@@ -29,6 +29,18 @@ describe("resolve()", () => {
     await expect(resolve(computed)).resolves.toBe(20);
   });
 
+  it("resolves async stores directly and returns the store proxy", async () => {
+    const store = $store(async () => {
+      await Promise.resolve();
+      return { count: 30 };
+    });
+
+    const result = await resolve(store);
+
+    expect(result).toBe(store);
+    expect(result.count).toBe(30);
+  });
+
   it("returns synchronous values and awaits returned Promises from getters", async () => {
     await expect(resolve(() => 42)).resolves.toBe(42);
     await expect(resolve(() => Promise.resolve("ready"))).resolves.toBe("ready");
@@ -42,6 +54,13 @@ describe("resolve()", () => {
     await expect(resolve(() => state.value)).resolves.toBe(10);
     await expect(resolve(() => computed.value)).resolves.toBe(20);
     await expect(resolve(() => store.count)).resolves.toBe(30);
+    await expect(resolve(store).then((value) => value.count)).resolves.toBe(30);
+  });
+
+  it("resolves synchronous stores without changing their identity", async () => {
+    const store = $store({ count: 0 });
+
+    await expect(resolve(store)).resolves.toBe(store);
   });
 
   it("retries an expression when it encounters multiple pending reads", async () => {
