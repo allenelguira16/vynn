@@ -21,7 +21,15 @@ async function flushEffects(): Promise<void> {
 }
 
 describe("resolve()", () => {
-  it("returns synchronous values and awaits returned Promises", async () => {
+  it("resolves reactive refs directly", async () => {
+    const state = $state(async () => 10);
+    const computed = $computed(() => state.value * 2);
+
+    await expect(resolve(state)).resolves.toBe(10);
+    await expect(resolve(computed)).resolves.toBe(20);
+  });
+
+  it("returns synchronous values and awaits returned Promises from getters", async () => {
     await expect(resolve(() => 42)).resolves.toBe(42);
     await expect(resolve(() => Promise.resolve("ready"))).resolves.toBe("ready");
   });
@@ -111,7 +119,7 @@ describe("resolve()", () => {
     const failure = new Error("Request failed.");
     const value = $computed(() => Promise.reject(failure));
 
-    await expect(resolve(() => value.value)).rejects.toBe(failure);
+    await expect(resolve(value)).rejects.toBe(failure);
   });
 
   it("preserves synchronous errors from the getter", async () => {

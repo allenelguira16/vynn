@@ -1,5 +1,6 @@
 import { untrack } from "../graph";
 import { NotReadyError } from "./not-ready-error";
+import { isRef, type ReactiveRef } from "../ref";
 
 /**
  * Resolves a pending read, including nested pending reads raised by its Promise.
@@ -24,10 +25,18 @@ async function waitForPending(promise: Promise<unknown>): Promise<void> {
  * The getter is evaluated outside the reactive tracking scope. Pending reads
  * are awaited and retried until the expression settles.
  */
-export async function resolve<T>(getter: () => T): Promise<Awaited<T>> {
-  if (typeof getter !== "function") {
-    throw new TypeError("[vynn]: resolve() requires a getter function.");
+export function resolve<T>(source: ReactiveRef<T>): Promise<Awaited<T>>;
+export function resolve<T>(source: () => T): Promise<Awaited<T>>;
+export async function resolve<T>(
+  source: ReactiveRef<T> | (() => T),
+): Promise<Awaited<T>> {
+  if (typeof source !== "function" && !isRef(source)) {
+    throw new TypeError("[vynn]: resolve() expects a reactive ref or getter function.");
   }
+
+  const getter = typeof source === "function"
+    ? source
+    : () => source.value;
 
   while (true) {
     try {
