@@ -7,6 +7,7 @@ export {
   type ComputedOptions,
   isPending,
 } from "./computed";
+export { resolve } from "./async/resolve";
 export { $store, type Store, type StoreValue } from "./store";
 export { $effect, $renderEffect } from "./effect";
 export { batch, transaction, untrack } from "./graph";
