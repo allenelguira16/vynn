@@ -6,6 +6,7 @@ on:
       - master
       - "perf/**"
       - "fix/**"
+      - "test/**"
   pull_request:
   workflow_dispatch:
 
@@ -37,8 +38,8 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Test memory lifecycle regressions
-        run: pnpm --filter vynn test:memory
+      - name: Run vynn-core tests
+        run: pnpm --filter vynn test
 
       - name: Run core runtime benchmarks
         run: pnpm bench:runtime
