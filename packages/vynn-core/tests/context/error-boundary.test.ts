@@ -69,6 +69,8 @@ describe("context/error-boundary.ts", () => {
     const root = createOwner(null);
     const child = runWithOwner(root, () => createOwner());
 
+    runWithOwner(root, getErrorBoundaryID);
+
     const rootValues = runWithOwner(root, getErrorBoundaryValues);
     const childValues = runWithOwner(child, getErrorBoundaryValues);
 
