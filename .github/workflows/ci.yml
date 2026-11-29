@@ -41,6 +41,61 @@ jobs:
       - name: Run vynn-core tests with coverage
         run: pnpm --filter vynn exec vitest run --coverage
 
+      - name: Run vynn-compiler tests with coverage
+        run: pnpm --filter vynn-compiler test:coverage
+
+      - name: Report uncovered compiler locations
+        if: failure()
+        working-directory: packages/vynn-compiler
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync } from "node:fs";
+
+          if (!existsSync("coverage/coverage-final.json")) {
+            console.log("Coverage JSON was not generated because the test run failed.");
+            process.exit(0);
+          }
+
+          const report = JSON.parse(readFileSync("coverage/coverage-final.json", "utf8"));
+          const file = Object.values(report).find((entry) => entry.path.endsWith("/src/index.ts"));
+
+          if (!file) {
+            console.log("No JSX compiler coverage entry was found.");
+            process.exit(0);
+          }
+
+          const ranges = (values) => {
+            const lines = [...new Set(values)].sort((a, b) => a - b);
+            const output = [];
+            for (const line of lines) {
+              const last = output[output.length - 1];
+              if (last && line === last[1] + 1) last[1] = line;
+              else output.push([line, line]);
+            }
+            return output.map(([start, end]) => start === end ? String(start) : `${start}-${end}`).join(", ");
+          };
+
+          const uncoveredStatements = Object.entries(file.s)
+            .filter(([, count]) => count === 0)
+            .map(([id]) => file.statementMap[id].start.line);
+          const uncoveredFunctions = Object.entries(file.f)
+            .filter(([, count]) => count === 0)
+            .map(([id]) => {
+              const fn = file.fnMap[id];
+              return `${fn.name} (line ${fn.loc.start.line})`;
+            });
+          const uncoveredBranches = Object.entries(file.b).flatMap(([id, counts]) => {
+            const branch = file.branchMap[id];
+            return counts.flatMap((count, index) =>
+              count === 0 ? [branch.locations[index].start.line] : [],
+            );
+          });
+
+          console.log("Uncovered JSX compiler statements:", ranges(uncoveredStatements));
+          console.log("Uncovered JSX compiler branch outcomes:", ranges(uncoveredBranches));
+          console.log("Uncovered JSX compiler functions:", uncoveredFunctions.join(", "));
+          NODE
+
       - name: Run core runtime benchmarks
         run: pnpm bench:runtime
 

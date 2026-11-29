@@ -25,7 +25,8 @@
   },
   "scripts": {
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@typescript-eslint/types": "^8.72.0",
@@ -36,7 +37,8 @@
   "devDependencies": {
     "@types/node": "^26.6.3",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.0.5",
+    "@vitest/coverage-v8": "^5.0.5"
   },
   "devEngines": {
     "packageManager": {

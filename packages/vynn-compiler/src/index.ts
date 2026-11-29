@@ -324,7 +324,11 @@ class TransformState {
     insideDocumentHead = false,
   ): void {
     if (isJSXElement(node)) {
-      const tagName = getJSXIdentifierName(node.openingElement.name).toLowerCase();
+      // Only intrinsic HTML tags participate in document-head detection.
+      // Member-expression component names such as <Layout.Head /> are not HTML tags.
+      const tagName = isJSXIdentifier(node.openingElement.name)
+        ? node.openingElement.name.name.toLowerCase()
+        : "";
       const isDocumentHead = tagName === "head" && parentTag === "html";
       const insideHead = insideDocumentHead || isDocumentHead;
 
@@ -344,7 +348,8 @@ class TransformState {
 
   private isHeadGroupElement(node: NodeOfType<"JSXElement">): boolean {
     return (
-      getJSXIdentifierName(node.openingElement.name).toLowerCase() === "head" &&
+      isJSXIdentifier(node.openingElement.name) &&
+      node.openingElement.name.name.toLowerCase() === "head" &&
       !this.documentHeadNodes.has(node)
     );
   }
@@ -1154,6 +1159,21 @@ class TransformState {
   }
 
   private transformTopLevelStatement(statement: Node): Node | Node[] {
+    // Eager module-level JSX cannot reserve hydration identities because no
+    // component Owner exists yet. Apply the same guard to exported variables.
+    const moduleVariables = isVariableDeclaration(statement)
+      ? statement
+      : isType(statement, "ExportNamedDeclaration") &&
+          isVariableDeclaration(statement.declaration)
+        ? statement.declaration
+        : null;
+
+    if (moduleVariables) {
+      for (const declaration of moduleVariables.declarations) {
+        this.assertJSXInitializerIsLazy(declaration);
+      }
+    }
+
     if (isType(statement, "ExportDefaultDeclaration")) {
       const declaration = statement.declaration;
 
