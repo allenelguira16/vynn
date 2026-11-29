@@ -18,7 +18,7 @@ This directory contains the single reactive implementation exported by `vynn-cor
 
 ## Async tracking boundary
 
-Dependency collection is synchronous by default. When the runtime exposes the native `AsyncContext.Variable` API, the graph uses it to carry a versioned computation context across async continuations, so reads after `await` are tracked without a shared global. In runtimes without that API, reads first performed after `await` remain untracked.
+Dependency collection is synchronous by default. When the runtime exposes the native `AsyncContext.Variable` API, the graph uses it to carry a versioned computation context across async continuations. The server entry also installs a Node `AsyncLocalStorage` backend with the same internal contract, so server-side reads after `await` are tracked before the JavaScript proposal is standardized. Browser runtimes without native `AsyncContext.Variable` retain synchronous-only dependency tracking.
 
 The TC39 Async Context proposal is still Stage 2, and web-platform propagation is a separate part of the work. Vynn therefore detects the API at runtime and does not assume that every browser provides it. Capturing every active async computation in a global variable would cross-contaminate concurrent work, so that fallback is deliberately not used.
 
@@ -32,7 +32,7 @@ const user = $computed(async (signal) => {
 });
 ```
 
-This does not subscribe to `userId`:
+In browser runtimes without native async-context support, this does not subscribe to `userId`. The Node server backend and browsers with native `AsyncContext.Variable` do track the read after `await`:
 
 ```ts
 const user = $computed(async () => {
@@ -43,7 +43,7 @@ const user = $computed(async () => {
 
 ## Remaining validation and limitations
 
-- Reads first performed after `await` are supported only in runtimes that expose native `AsyncContext.Variable`; other runtimes retain synchronous-only dependency tracking.
+- Reads first performed after `await` are supported when native `AsyncContext.Variable` is available or when the Node server entry has installed its `AsyncLocalStorage` backend. Browser runtimes without native support retain synchronous-only dependency tracking.
 - Cancellation is cooperative. A getter must pass the supplied signal to `fetch` or another cancellable operation; version checks still prevent stale results from being committed.
 - SSR and streaming use the existing Vynn pending-node pipeline through the shared suspension error. Async state/computed values participate in SSR serialization and hydration, but the complete request/hydration matrix still needs browser and server integration tests.
 - The scheduler has derived/render/effect priority, but it has not yet been benchmarked against every renderer lifecycle and nested batch scenario.

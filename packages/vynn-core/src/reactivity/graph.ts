@@ -21,10 +21,57 @@ export type Computation = {
   priority: 0 | 1 | 2;
 };
 
-type ExecutionContext = {
+export type ComputationExecutionContext = {
   computation: Computation;
   runID: number;
 };
+
+/**
+ * Async execution storage used by the reactive graph.
+ *
+ * Native AsyncContext.Variable is preferred when available. Server runtimes
+ * can install an AsyncLocalStorage-backed implementation without adding a
+ * Node dependency to the browser runtime.
+ */
+export interface ComputationExecutionStorage {
+  getStore(): ComputationExecutionContext | null | undefined;
+  run<T>(context: ComputationExecutionContext | null, callback: () => T): T;
+}
+
+const EXECUTION_CONTEXT_STORAGE_KEY = Symbol.for(
+  "vynn.reactivity-execution-context-storage.v1",
+);
+const globalStorage = globalThis as unknown as Record<symbol, unknown>;
+
+function getComputationExecutionStorage():
+  | ComputationExecutionStorage
+  | undefined {
+  return globalStorage[
+    EXECUTION_CONTEXT_STORAGE_KEY
+  ] as ComputationExecutionStorage | undefined;
+}
+
+/** Installs a fallback async execution backend when native AsyncContext is unavailable. */
+export function installComputationExecutionStorage(
+  storage: ComputationExecutionStorage,
+): void {
+  const existing = getComputationExecutionStorage();
+
+  if (existing && existing !== storage) {
+    throw new Error(
+      "[vynn]: Reactive execution storage has already been installed.",
+    );
+  }
+
+  if (!existing) {
+    Object.defineProperty(globalThis, EXECUTION_CONTEXT_STORAGE_KEY, {
+      configurable: false,
+      enumerable: false,
+      value: storage,
+      writable: false,
+    });
+  }
+}
 
 type AsyncContextVariable<T> = {
   get(): T | undefined;
@@ -40,10 +87,10 @@ const AsyncContextAPI = (globalThis as typeof globalThis & {
 }).AsyncContext;
 
 const asyncExecutionContext = AsyncContextAPI
-  ? new AsyncContextAPI.Variable<ExecutionContext | null>()
+  ? new AsyncContextAPI.Variable<ComputationExecutionContext | null>()
   : undefined;
 
-let active: ExecutionContext | undefined;
+let active: ComputationExecutionContext | undefined;
 let batchDepth = 0;
 let executionDepth = 0;
 let flushing = false;
@@ -82,13 +129,35 @@ export function node(storeTarget?: object, storeKey?: unknown): Source {
     : { firstObserver: null, secondObserver: null, storeTarget, storeKey };
 }
 
-function getActiveExecution(): ExecutionContext | undefined {
-  const context = asyncExecutionContext?.get();
-  return context === null ? undefined : context ?? active;
+function runWithExecutionContext<T>(
+  context: ComputationExecutionContext | null,
+  callback: () => T,
+): T {
+  if (asyncExecutionContext) {
+    return asyncExecutionContext.run(context, callback);
+  }
+
+  const storage = getComputationExecutionStorage();
+  return storage ? storage.run(context, callback) : callback();
+}
+
+function getActiveExecution(): ComputationExecutionContext | undefined {
+  const nativeContext = asyncExecutionContext?.get();
+  if (nativeContext !== undefined) {
+    return nativeContext ?? undefined;
+  }
+
+  const storedContext = getComputationExecutionStorage()?.getStore();
+  if (storedContext !== undefined) {
+    return storedContext ?? undefined;
+  }
+
+  return active;
 }
 
 export function supportsAsyncTracking(): boolean {
-  return asyncExecutionContext !== undefined;
+  return asyncExecutionContext !== undefined ||
+    getComputationExecutionStorage() !== undefined;
 }
 
 export function isTracking(): boolean {
@@ -351,9 +420,7 @@ export function untrack<T>(callback: () => T): T {
   active = undefined;
 
   try {
-    return asyncExecutionContext
-      ? asyncExecutionContext.run(null, callback)
-      : callback();
+    return runWithExecutionContext(null, callback);
   } finally {
     active = previous;
   }
@@ -413,9 +480,7 @@ export function execute<T>(computation: Computation, fn: () => T): T {
   executionDepth++;
 
   try {
-    return asyncExecutionContext
-      ? asyncExecutionContext.run(execution, fn)
-      : fn();
+    return runWithExecutionContext(execution, fn);
   } finally {
     active = previous;
     computation.running = false;
