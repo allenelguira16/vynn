@@ -1,4 +1,6 @@
-import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
+import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
+import { EventEmitter } from "node:events";
+import { VYNN_SSR_CSS_URL } from "../../../src/plugins/ssr-css.ts";
 import { resolve } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
@@ -6,12 +8,14 @@ import { describe, expect, it } from "vitest";
 import {
   addBaseToRequestUrl,
   createWebRequest,
+  isFrameworkRequest,
   isHtmlNavigation,
+  isWebResponse,
   joinAssetBase,
   negotiateResponseEncoding,
   toDevUrl,
   writeResponse,
-} from "../src/plugins/app/http";
+} from "../../../src/plugins/app/http";
 
 function request(method: string, headers: Record<string, string> = {}): IncomingMessage {
   return { method, headers } as unknown as IncomingMessage;
@@ -401,5 +405,178 @@ describe("SSR response compression", () => {
         server.close((error) => (error ? rejectClose(error) : resolveClose()));
       });
     }
+  });
+});
+
+
+describe("Vite request predicates", () => {
+  it("identifies Vite and Vynn internal URLs", () => {
+    expect(isFrameworkRequest("/@vite/client")).toBe(true);
+    expect(isFrameworkRequest("/@id/virtual:entry")).toBe(true);
+    expect(isFrameworkRequest("/favicon.ico?cache=1")).toBe(true);
+    expect(isFrameworkRequest(VYNN_SSR_CSS_URL)).toBe(true);
+    expect(isFrameworkRequest("/users")).toBe(false);
+  });
+
+  it("recognizes Web Response values across realms by their interface", () => {
+    expect(isWebResponse(new Response("ok"))).toBe(true);
+    expect(isWebResponse(new Response(null))).toBe(true);
+    expect(isWebResponse(null)).toBe(false);
+    expect(isWebResponse("response")).toBe(false);
+    expect(isWebResponse({ status: 200, headers: new Headers(), body: null })).toBe(false);
+    expect(
+      isWebResponse({
+        status: 200,
+        headers: { forEach() {} },
+        body: null,
+        arrayBuffer() {},
+      }),
+    ).toBe(true);
+  });
+
+  it("uses the Vite filesystem route for files outside the project root", () => {
+    expect(toDevUrl("/project", "/shared/components/Button.tsx")).toBe(
+      "/@fs//shared/components/Button.tsx",
+    );
+  });
+});
+
+describe("SSR compression negotiation", () => {
+  it("supports wildcard encodings and rejects invalid quality values", () => {
+    expect(negotiateResponseEncoding("*")).toBe("br");
+    expect(negotiateResponseEncoding("gzip;q=0.4, *;q=0.8")).toBe("br");
+    expect(negotiateResponseEncoding("br;q=1.1, gzip;q=0")).toBeNull();
+    expect(negotiateResponseEncoding("br;q=invalid, gzip;q=-1")).toBeNull();
+    expect(negotiateResponseEncoding("br;q=0.2, gzip;q=0.2")).toBe("br");
+  });
+});
+
+class TestResponseTarget extends EventEmitter {
+  statusCode = 0;
+  destroyed = false;
+  writableEnded = false;
+  headersSent = false;
+  readonly headers = new Map<string, string>();
+  readonly chunks: string[] = [];
+
+  setHeader(name: string, value: string): void {
+    this.headers.set(name.toLowerCase(), value);
+  }
+
+  getHeader(name: string): string | undefined {
+    return this.headers.get(name.toLowerCase());
+  }
+
+  removeHeader(name: string): void {
+    this.headers.delete(name.toLowerCase());
+  }
+
+  write(chunk: string | Uint8Array): boolean {
+    this.headersSent = true;
+    this.chunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString());
+    return true;
+  }
+
+  end(chunk?: string | Uint8Array): void {
+    if (chunk) {
+      this.chunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString());
+    }
+    this.headersSent = true;
+    this.writableEnded = true;
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.emit("close");
+  }
+}
+
+describe("SSR response writing", () => {
+  it("does not compress responses that should be passed through unchanged", async () => {
+    const responses = [
+      new Response("small body", {
+        headers: { "content-type": "text/plain", "content-length": "10" },
+      }),
+      new Response("body", {
+        headers: {
+          "content-type": "text/html",
+          "cache-control": "private, no-transform",
+        },
+      }),
+      new Response("body", {
+        headers: {
+          "content-type": "text/html",
+          "content-encoding": "br",
+        },
+      }),
+      new Response("body", {
+        status: 206,
+        headers: {
+          "content-type": "text/html",
+          "content-range": "bytes 0-3/4",
+        },
+      }),
+      new Response("image", { headers: { "content-type": "image/png" } }),
+      new Response("events", { headers: { "content-type": "text/event-stream" } }),
+    ];
+
+    for (const [index, response] of responses.entries()) {
+      const target = new TestResponseTarget();
+      await writeResponse(
+        target as unknown as ServerResponse,
+        response,
+        { acceptEncoding: "gzip, br" },
+      );
+
+      expect(target.headers.get("content-encoding")).toBe(index === 2 ? "br" : undefined);
+      expect(target.writableEnded).toBe(true);
+    }
+  });
+
+  it("ends empty responses without creating a body stream", async () => {
+    const target = new TestResponseTarget();
+
+    await writeResponse(
+      target as unknown as ServerResponse,
+      new Response(null, { status: 204 }),
+    );
+
+    expect(target.statusCode).toBe(204);
+    expect(target.writableEnded).toBe(true);
+    expect(target.chunks).toEqual([]);
+  });
+
+  it("cancels the body when the Node response has already disconnected", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const target = new TestResponseTarget();
+    target.destroyed = true;
+
+    await writeResponse(
+      target as unknown as ServerResponse,
+      new Response(body),
+      { acceptEncoding: "gzip" },
+    );
+
+    expect(cancelled).toBe(true);
+  });
+
+  it("keeps the response uncompressed when no supported encoding is accepted", async () => {
+    const target = new TestResponseTarget();
+
+    await writeResponse(
+      target as unknown as ServerResponse,
+      new Response("Vynn response", {
+        headers: { "content-type": "text/plain" },
+      }),
+      { acceptEncoding: "identity" },
+    );
+
+    expect(target.headers.has("content-encoding")).toBe(false);
+    expect(target.chunks.join("")).toBe("Vynn response");
   });
 });

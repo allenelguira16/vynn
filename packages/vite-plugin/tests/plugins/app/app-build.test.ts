@@ -1,7 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { vynnAppPlugin } from "../src/plugins/app/index.ts";
-import { createSsrHandlerCode } from "../src/plugins/app/documents.ts";
+import { vynnAppPlugin } from "../../../src/plugins/app/index.ts";
+import { createSsrHandlerCode } from "../../../src/plugins/app/documents.ts";
 
 describe("Vynn app build orchestration", () => {
   it("leaves environment scheduling to Vite's builder", () => {
@@ -34,20 +37,28 @@ describe("Vynn app build orchestration", () => {
       };
     };
 
-    const config = configHook(
-      {},
-      {
-        command: "build",
-        mode: "production",
-        isSsrBuild: false,
-        isPreview: false,
-      },
-    );
+    const root = mkdtempSync(join(tmpdir(), "vynn-app-build-"));
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "src", "App.tsx"), "export default function App() {}", "utf8");
 
-    expect(config.environments?.ssr?.build?.copyPublicDir).toBe(false);
-    expect(config.environments?.ssr?.build?.ssrManifest).toBe(false);
-    expect(config.environments?.client?.build?.ssrManifest).toBe(true);
-    expect(config.environments?.client?.build?.copyPublicDir).toBeUndefined();
+    try {
+      const config = configHook(
+        { root },
+        {
+          command: "build",
+          mode: "production",
+          isSsrBuild: false,
+          isPreview: false,
+        },
+      );
+
+      expect(config.environments?.ssr?.build?.copyPublicDir).toBe(false);
+      expect(config.environments?.ssr?.build?.ssrManifest).toBe(false);
+      expect(config.environments?.client?.build?.ssrManifest).toBe(true);
+      expect(config.environments?.client?.build?.copyPublicDir).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

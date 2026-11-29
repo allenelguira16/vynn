@@ -6,5 +6,19 @@ export default defineConfig({
     environment: "node",
     clearMocks: true,
     restoreMocks: true,
+
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "text-summary", "html", "json"],
+      reportsDirectory: "./coverage",
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.d.ts"],
+      thresholds: {
+        statements: 80,
+        branches: 80,
+        functions: 80,
+        lines: 80,
+      },
+    },
   },
 });

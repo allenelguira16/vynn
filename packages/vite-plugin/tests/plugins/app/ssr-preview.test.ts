@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PreviewServer, ResolvedConfig } from "vite";
 
-import { vynnAppPlugin } from "../src/plugins/app/index.ts";
+import { vynnAppPlugin } from "../../../src/plugins/app/index.ts";
 
 describe("Vynn SSR preview integration", () => {
   it("installs the SSR preview middleware with Vite's default SSR environment", () => {

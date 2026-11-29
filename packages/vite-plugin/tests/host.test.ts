@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ResolvedConfig } from "vite";
 
 import {
+  handleVynnDevRequest,
   hasExternalViteDeployment,
   isRunnableViteEnvironment,
+  loadVynnSsrHandler,
+  VYNN_SSR_HANDLER_ID,
 } from "../src/host.ts";
 
 function makeConfig(overrides: Record<string, unknown> = {}): ResolvedConfig {
@@ -100,5 +103,54 @@ describe("Vynn Vite deployment detection", () => {
         }),
       ),
     ).toBe(true);
+  });
+});
+
+
+describe("Vynn SSR host helpers", () => {
+  it("loads the generated SSR handler from the runnable environment", async () => {
+    const importModule = vi.fn(async (id: string) => {
+      expect(id).toBe(VYNN_SSR_HANDLER_ID);
+      return {
+        handleRequest: async () => new Response("rendered"),
+      };
+    });
+    const server = {
+      environments: { ssr: { runner: { import: importModule } } },
+    } as never;
+
+    const handler = await loadVynnSsrHandler(server);
+    expect(handler.handleRequest).toBeTypeOf("function");
+    expect(importModule).toHaveBeenCalledOnce();
+  });
+
+  it("rejects an SSR environment without a module runner", async () => {
+    await expect(
+      loadVynnSsrHandler({ environments: { ssr: {} } } as never),
+    ).rejects.toThrow("does not expose a Module Runner");
+  });
+
+  it("rejects a loaded module without handleRequest", async () => {
+    const server = {
+      environments: { ssr: { runner: { import: async () => ({}) } } },
+    };
+
+    await expect(loadVynnSsrHandler(server as never)).rejects.toThrow(
+      "does not export handleRequest()",
+    );
+  });
+
+  it("forwards development requests through the loaded handler", async () => {
+    const request = new Request("https://example.test/page?sort=name");
+    const response = new Response("page");
+    const handleRequest = vi.fn(async () => response);
+    const server = {
+      environments: {
+        ssr: { runner: { import: async () => ({ handleRequest }) } },
+      },
+    };
+
+    await expect(handleVynnDevRequest(server as never, request)).resolves.toBe(response);
+    expect(handleRequest).toHaveBeenCalledWith(request, []);
   });
 });

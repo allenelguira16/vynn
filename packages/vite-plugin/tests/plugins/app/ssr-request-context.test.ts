@@ -4,7 +4,7 @@ import {
   createAuthoredServerEntry,
   createServerEntry,
   createSsrHandlerCode,
-} from "../src/plugins/app/documents.ts";
+} from "../../../src/plugins/app/documents.ts";
 
 describe("SSR request context integration", () => {
   it("forwards the request into generated renderToServer entries", () => {
