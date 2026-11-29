@@ -1,0 +1,158 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { Route } from "../src/types";
+
+import { createMemoryHistory } from "../src/history";
+import { createRouter } from "../src/create-router";
+import { getRouterMatchState } from "../src/router-state";
+
+const route = (path: string, component: Route["component"] = (() => null) as Route["component"]): Route => ({
+  path,
+  component,
+});
+
+afterEach(() => {
+  window.history.replaceState(null, "", "/");
+});
+
+describe("createRouter", () => {
+  it("creates an independent router with reactive location and navigation methods", () => {
+    const history = createMemoryHistory({ initialEntries: ["/users/1?tab=profile"] });
+    const routes = [route("/users/:id")];
+    const router = createRouter({ routes, history, context: { tenant: "north" } });
+
+    expect(router.routes).toBe(routes);
+    expect(router.context).toEqual({ tenant: "north" });
+    expect(router.state.location).toEqual({ pathname: "/users/1", search: "?tab=profile" });
+
+    router.navigate("/users/2?tab=activity");
+    expect(router.state.location).toEqual({ pathname: "/users/2", search: "?tab=activity" });
+
+    router.replace("/users/3?tab=settings");
+    expect(router.state.location).toEqual({ pathname: "/users/3", search: "?tab=settings" });
+
+    router.dispose();
+  });
+
+  it("uses browser history by default in the browser", () => {
+    const router = createRouter({ routes: [route("/")], url: "/starting-point" });
+
+    expect(router.history.location).toBe("/starting-point");
+    expect(window.location.pathname).toBe("/starting-point");
+
+    router.dispose();
+  });
+
+  it("does not dispose a history instance supplied by the caller", () => {
+    const unsubscribe = vi.fn();
+    const history = {
+      location: "/",
+      push: vi.fn(),
+      replace: vi.fn(),
+      listen: vi.fn(() => unsubscribe),
+      dispose: vi.fn(),
+    };
+    const router = createRouter({ routes: [], history });
+
+    router.dispose();
+    router.dispose();
+
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(history.dispose).not.toHaveBeenCalled();
+  });
+
+  it("preloads a changed destination branch before publishing it", async () => {
+    let finishLoading!: () => void;
+    const preload = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishLoading = resolve;
+        }),
+    );
+    const lazyComponent = (() => null) as Route["component"] & {
+      preload?: () => Promise<void>;
+    };
+    lazyComponent.preload = preload;
+
+    const home = route("/", (() => null) as Route["component"]);
+    const destination = route("/lazy", lazyComponent);
+    const history = createMemoryHistory();
+    const router = createRouter({ routes: [home, destination], history });
+
+    router.navigate("/lazy");
+
+    expect(preload).toHaveBeenCalledOnce();
+    expect(getRouterMatchState(router).value[0]?.route).toBe(home);
+
+    finishLoading();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(getRouterMatchState(router).value[0]?.route).toBe(destination);
+    router.dispose();
+  });
+
+  it("commits a destination even when lazy preload rejects", async () => {
+    const preload = vi.fn(() => Promise.reject(new Error("chunk failed")));
+    const lazyComponent = (() => null) as Route["component"] & {
+      preload?: () => Promise<unknown>;
+    };
+    lazyComponent.preload = preload;
+
+    const destination = route("/lazy", lazyComponent);
+    const router = createRouter({
+      routes: [route("/"), destination],
+      history: createMemoryHistory(),
+    });
+
+    router.navigate("/lazy");
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(getRouterMatchState(router).value[0]?.route).toBe(destination);
+    router.dispose();
+  });
+
+  it("does not preload again when navigation stays in the same route branch", () => {
+    const preload = vi.fn();
+    const component = (() => null) as Route["component"] & { preload?: () => void };
+    component.preload = preload;
+    const dynamicRoute = route("/users/:id", component);
+    const router = createRouter({
+      routes: [dynamicRoute],
+      history: createMemoryHistory({ initialEntries: ["/users/1"] }),
+    });
+
+    router.navigate("/users/2?tab=activity");
+
+    expect(preload).not.toHaveBeenCalled();
+    expect(router.state.location).toEqual({
+      pathname: "/users/2",
+      search: "?tab=activity",
+    });
+    router.dispose();
+  });
+
+  it("ignores a pending preload after the router is disposed", async () => {
+    let finishLoading!: () => void;
+    const lazyComponent = (() => null) as Route["component"] & {
+      preload?: () => Promise<void>;
+    };
+    lazyComponent.preload = () =>
+      new Promise<void>((resolve) => {
+        finishLoading = resolve;
+      });
+
+    const home = route("/");
+    const destination = route("/lazy", lazyComponent);
+    const router = createRouter({
+      routes: [home, destination],
+      history: createMemoryHistory(),
+    });
+
+    router.navigate("/lazy");
+    router.dispose();
+    finishLoading();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(getRouterMatchState(router).value[0]?.route).toBe(home);
+  });
+});

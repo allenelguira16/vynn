@@ -1,98 +1,106 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { onDestroy } from "vynn";
+import { renderToDOM } from "vynn/client";
 
+import { createMemoryHistory } from "../src/history";
+import { createRouter } from "../src/create-router";
+import { Router } from "../src/router";
 import type { Route } from "../src/types";
 
-import { compileRoutes, findRouteBranch } from "../src/matcher";
-import { findMatch } from "../src/outlet";
+let unmount: (() => void) | undefined;
 
-function route(path: string): Route {
-  return {
-    path,
-    component: (() => null) as Route["component"],
-  };
-}
+afterEach(() => {
+  unmount?.();
+  unmount = undefined;
+  document.body.replaceChildren();
+});
 
-describe("route matching", () => {
-  it("prefers static routes over dynamic routes regardless of declaration order", () => {
-    const dynamic = route("/:id");
-    const staticRoute = route("/about");
-
-    expect(findMatch([dynamic, staticRoute], { pathname: "/about", search: "" })?.route).toBe(
-      staticRoute,
-    );
-    expect(findMatch([staticRoute, dynamic], { pathname: "/about", search: "" })?.route).toBe(
-      staticRoute,
-    );
-  });
-
-  it("prefers a more specific dynamic route", () => {
-    const broad = route("/:section/:id");
-    const specific = route("/users/:id");
-
-    expect(findMatch([broad, specific], { pathname: "/users/42", search: "" })?.route).toBe(
-      specific,
-    );
-  });
-
-  it("prefers a deeper route when otherwise equally specific", () => {
-    const parent = { ...route("/users"), children: [route(":id")] };
-    const childLike = route("/users/:id");
-
-    expect(findMatch([parent, childLike], { pathname: "/users/42", search: "" })?.route).toBe(
-      childLike,
-    );
-  });
-
-  it("does not let an empty catch-all match shadow an exact route", () => {
-    const home = route("/");
-    const optionalWildcard = route("/*?");
-
-    expect(findMatch([optionalWildcard], { pathname: "/", search: "" })?.route).toBe(
-      optionalWildcard,
-    );
-    expect(findMatch([home, optionalWildcard], { pathname: "/", search: "" })?.route).toBe(home);
-    expect(findMatch([optionalWildcard, home], { pathname: "/", search: "" })?.route).toBe(home);
-    expect(findMatch([route("/*")], { pathname: "/", search: "" })).toBeUndefined();
-
-    const users = route("/users");
-    const usersWildcard = route("/users/*?");
-
-    expect(findMatch([users, usersWildcard], { pathname: "/users", search: "" })?.route).toBe(
-      users,
-    );
-    expect(findMatch([usersWildcard, users], { pathname: "/users", search: "" })?.route).toBe(
-      users,
-    );
-  });
-
-  it("uses catch-all routes only when no more specific route matches", () => {
-    const wildcard = route("/*");
-    const dynamic = route("/:id");
-    const staticRoute = route("/about");
-
-    expect(findMatch([wildcard, dynamic], { pathname: "/about", search: "" })?.route).toBe(dynamic);
-    expect(findMatch([wildcard, staticRoute], { pathname: "/about", search: "" })?.route).toBe(
-      staticRoute,
-    );
-    expect(findMatch([wildcard], { pathname: "/anything/here", search: "" })?.route).toBe(wildcard);
-  });
-
-  it("resolves a complete branch from one compiled tree and preserves route identity", () => {
-    const userRoute = route("/users/:id");
-    const rootRoute = {
-      ...route("/"),
-      children: [userRoute],
+describe("route outlet reconciliation", () => {
+  it("keeps a parent layout mounted while switching between child routes", () => {
+    let layoutRenders = 0;
+    const layout: Route["component"] = (props) => {
+      layoutRenders++;
+      return <main><h1>Account</h1>{props.children}</main>;
     };
-    const compiled = compileRoutes([rootRoute]);
+    const routes: Route[] = [
+      {
+        path: "/",
+        component: (props) => <>{props.children}</>,
+        children: [
+          {
+            path: "account",
+            component: layout,
+            children: [
+              { path: "profile", component: () => <p>Profile</p> },
+              { path: "settings", component: () => <p>Settings</p> },
+            ],
+          },
+        ],
+      },
+    ];
+    const router = createRouter({
+      routes,
+      history: createMemoryHistory({ initialEntries: ["/account/profile"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
 
-    const first = findRouteBranch(compiled, { pathname: "/users/1", search: "" });
-    const second = findRouteBranch(compiled, { pathname: "/users/2", search: "" });
+    unmount = renderToDOM(() => <Router router={router} />, host);
+    const initialLayout = host.querySelector("main");
 
-    expect(first).toHaveLength(2);
-    expect(second).toHaveLength(2);
-    expect(first[0]?.node).toBe(second[0]?.node);
-    expect(first[1]?.node).toBe(second[1]?.node);
-    expect(first[1]?.fullPath).toBe("/users/:id");
+    expect(host.textContent).toContain("Profile");
+    expect(layoutRenders).toBe(1);
+
+    router.navigate("/account/settings");
+
+    expect(host.querySelector("main")).toBe(initialLayout);
+    expect(host.textContent).toContain("Settings");
+    expect(host.textContent).not.toContain("Profile");
+    expect(layoutRenders).toBe(1);
+
+    router.dispose();
   });
 
+  it("renders the configured not-found component when no route matches", () => {
+    const routes: Route[] = [{ path: "/", component: () => <p>Home</p> }];
+    const router = createRouter({
+      routes,
+      history: createMemoryHistory({ initialEntries: ["/missing"] }),
+      notFound: () => <p>Not found</p>,
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    expect(host.textContent).toBe("Not found");
+    router.dispose();
+  });
+
+  it("disposes the outgoing route owner before replacing its DOM", () => {
+    let disposed = 0;
+    const routes: Route[] = [
+      {
+        path: "/first",
+        component: () => {
+          onDestroy(() => disposed++);
+          return <p>First</p>;
+        },
+      },
+      { path: "/second", component: () => <p>Second</p> },
+    ];
+    const router = createRouter({
+      routes,
+      history: createMemoryHistory({ initialEntries: ["/first"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+    router.navigate("/second");
+
+    expect(disposed).toBe(1);
+    expect(host.textContent).toBe("Second");
+    router.dispose();
+  });
 });

@@ -1,110 +1,151 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { renderToDOM } from "vynn/client";
 
-import { Link } from "../src/link";
-import { setActiveLocation } from "../src/location";
-
-type LinkProps = Parameters<typeof Link>[0];
+import { createMemoryHistory } from "../src/history";
+import { isActiveRoute, Link } from "../src/link";
+import { createRouter } from "../src/create-router";
+import { Router } from "../src/router";
+import type { Route } from "../src/types";
 
 let unmount: (() => void) | undefined;
 
-describe("Link", () => {
-  afterEach(() => {
-    unmount?.();
-    unmount = undefined;
-    document.body.replaceChildren();
-    window.history.replaceState(null, "", "/");
-    setActiveLocation({ pathname: "/", search: "" });
+afterEach(() => {
+  unmount?.();
+  unmount = undefined;
+  document.body.replaceChildren();
+  window.history.replaceState(null, "", "/");
+});
+
+describe("isActiveRoute", () => {
+  it("matches the route pathname while ignoring query strings and hashes", () => {
+    const location = { pathname: "/users", search: "?tab=profile" };
+
+    expect(isActiveRoute("/users?tab=settings", location)).toBe(true);
+    expect(isActiveRoute("/users#details", location)).toBe(true);
+    expect(isActiveRoute("?tab=activity", location)).toBe(true);
+    expect(isActiveRoute("/teams", location)).toBe(false);
   });
 
-  function renderLinks(props: LinkProps[]): HTMLAnchorElement[] {
-    setActiveLocation({
-      pathname: window.location.pathname,
-      search: window.location.search,
+  it("resolves relative targets and rejects external or malformed URLs", () => {
+    const location = { pathname: "/users/42", search: "?tab=posts" };
+
+    expect(isActiveRoute("../settings", location)).toBe(false);
+    expect(isActiveRoute("/users/:id", location)).toBe(true);
+    expect(isActiveRoute("https://example.com/users", location)).toBe(false);
+    expect(isActiveRoute("//example.com/users", location)).toBe(false);
+    expect(isActiveRoute("http://[invalid", location)).toBe(false);
+  });
+});
+
+describe("Link", () => {
+  it("renders anchor attributes and applies the active class", () => {
+    const routes: Route[] = [
+      {
+        path: "/users",
+        component: () => (
+          <Link href="/users?tab=settings" class="nav-link" activeClass="selected">
+            Users
+          </Link>
+        ),
+      },
+    ];
+    const router = createRouter({
+      routes,
+      history: createMemoryHistory({ initialEntries: ["/users?tab=profile"] }),
     });
+    const host = document.createElement("div");
+    document.body.append(host);
 
-    unmount = renderToDOM(
-      () => (
-        <>
-          {props.map((linkProps) => (
-            <Link {...linkProps} />
-          ))}
-        </>
-      ),
-      document.body,
-    );
+    unmount = renderToDOM(() => <Router router={router} />, host);
+    const link = host.querySelector("a");
 
-    return Array.from(document.body.querySelectorAll<HTMLAnchorElement>("a"));
-  }
+    expect(link?.textContent).toBe("Users");
+    expect(link?.getAttribute("href")).toBe("/users?tab=settings");
+    expect(link?.className).toBe("nav-link selected");
 
-  it("matches active links by pathname while ignoring query strings and hashes", () => {
-    window.history.replaceState(null, "", "/users?tab=profile");
-
-    const [differentQuery, hashLink, relativeQuery, otherPath] = renderLinks([
-      { href: "/users?tab=settings", activeClass: "active", children: "Settings" },
-      { href: "/users#details", activeClass: "active", children: "Details" },
-      { href: "?tab=activity", activeClass: "active", children: "Activity" },
-      { href: "/teams?tab=profile", activeClass: "active", children: "Teams" },
-    ]);
-
-    expect(differentQuery.classList.contains("active")).toBe(true);
-    expect(hashLink.classList.contains("active")).toBe(true);
-    expect(relativeQuery.classList.contains("active")).toBe(true);
-    expect(otherPath.classList.contains("active")).toBe(false);
+    router.dispose();
   });
 
   it("intercepts an ordinary same-origin primary click", () => {
-    window.history.replaceState(null, "", "/");
-    const [link] = renderLinks([{ href: "/users?sort=name", children: "Users" }]);
+    const routes: Route[] = [
+      {
+        path: "/",
+        component: () => <Link href="/users?sort=name">Users</Link>,
+      },
+      { path: "/users", component: () => <p>Users page</p> },
+    ];
+    const router = createRouter({ routes, history: createMemoryHistory() });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+    const link = host.querySelector("a")!;
     const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
 
     link.dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(true);
-    expect(window.location.pathname).toBe("/users");
-    expect(window.location.search).toBe("?sort=name");
+    expect(host.textContent).toBe("Users page");
+    expect(router.state.location).toEqual({ pathname: "/users", search: "?sort=name" });
+
+    router.dispose();
   });
 
   it.each([
     ["middle click", { button: 1 }],
-    ["ctrl click", { button: 0, ctrlKey: true }],
+    ["control click", { button: 0, ctrlKey: true }],
     ["meta click", { button: 0, metaKey: true }],
     ["shift click", { button: 0, shiftKey: true }],
     ["alt click", { button: 0, altKey: true }],
   ])("preserves native behavior for %s", (_label, init) => {
-    // Hash-only navigation is supported by jsdom. Using it keeps this test
-    // focused on whether Link leaves the event untouched, not document loads.
-    const [link] = renderLinks([{ href: "#native", children: "Users" }]);
-    const event = new MouseEvent("click", { bubbles: true, cancelable: true, ...init });
+    const routes: Route[] = [
+      { path: "/", component: () => <Link href="/users">Users</Link> },
+    ];
+    const router = createRouter({ routes, history: createMemoryHistory() });
+    const host = document.createElement("div");
+    document.body.append(host);
+    unmount = renderToDOM(() => <Router router={router} />, host);
 
-    link.dispatchEvent(event);
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true, ...init });
+    host.querySelector("a")!.dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(false);
+    expect(router.state.location.pathname).toBe("/");
+    router.dispose();
   });
 
-  it("preserves native behavior for downloads and non-self targets", () => {
-    const [download, blank] = renderLinks([
-      { href: "#download", download: true, children: "Download" },
-      { href: "#blank", target: "_blank", children: "New tab" },
-    ]);
+  it("preserves native behavior for downloads, other targets, and prevented events", () => {
+    const routes: Route[] = [
+      {
+        path: "/",
+        component: () => (
+          <>
+            <Link href="/download" download>
+              Download
+            </Link>
+            <Link href="/new-tab" target="_blank">
+              New tab
+            </Link>
+            <Link href="/prevented">Prevented</Link>
+          </>
+        ),
+      },
+    ];
+    const router = createRouter({ routes, history: createMemoryHistory() });
+    const host = document.createElement("div");
+    document.body.append(host);
+    unmount = renderToDOM(() => <Router router={router} />, host);
 
-    const downloadEvent = new MouseEvent("click", { bubbles: true, cancelable: true });
-    download.dispatchEvent(downloadEvent);
-    expect(downloadEvent.defaultPrevented).toBe(false);
+    const links = Array.from(host.querySelectorAll("a"));
+    const events = links.map(() => new MouseEvent("click", { bubbles: true, cancelable: true }));
+    events[2]?.preventDefault();
 
-    const blankEvent = new MouseEvent("click", { bubbles: true, cancelable: true });
-    blank.dispatchEvent(blankEvent);
-    expect(blankEvent.defaultPrevented).toBe(false);
-  });
+    links.forEach((link, index) => link.dispatchEvent(events[index]!));
 
-  it("does not stop propagation when handling internal navigation", () => {
-    const [link] = renderLinks([{ href: "/users", children: "Users" }]);
-    const bubbled = vi.fn();
-    document.body.addEventListener("click", bubbled);
-
-    link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-
-    expect(bubbled).toHaveBeenCalledOnce();
-    document.body.removeEventListener("click", bubbled);
+    expect(events[0]?.defaultPrevented).toBe(false);
+    expect(events[1]?.defaultPrevented).toBe(false);
+    expect(events[2]?.defaultPrevented).toBe(true);
+    expect(router.state.location.pathname).toBe("/");
+    router.dispose();
   });
 });

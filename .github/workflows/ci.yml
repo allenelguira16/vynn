@@ -48,6 +48,62 @@ jobs:
         id: vite-plugin-coverage
         run: pnpm --filter vite-plugin-vynn test:coverage
 
+      - name: Run vynn-router tests with coverage
+        id: router-coverage
+        run: pnpm --filter vynn-router test:coverage
+
+      - name: Report uncovered router locations
+        if: failure() && steps.router-coverage.outcome == 'failure'
+        working-directory: packages/vynn-router
+        run: |
+          node --input-type=module <<'NODE'
+          import { existsSync, readFileSync } from "node:fs";
+
+          if (!existsSync("coverage/coverage-final.json")) {
+            console.log("Coverage JSON was not generated because the router test run failed.");
+            process.exit(0);
+          }
+
+          const report = JSON.parse(readFileSync("coverage/coverage-final.json", "utf8"));
+          const ranges = (values) => {
+            const lines = [...new Set(values)].sort((a, b) => a - b);
+            const output = [];
+            for (const line of lines) {
+              const last = output[output.length - 1];
+              if (last && line === last[1] + 1) last[1] = line;
+              else output.push([line, line]);
+            }
+            return output
+              .map(([start, end]) => start === end ? String(start) : `${start}-${end}`)
+              .join(", ");
+          };
+
+          for (const file of Object.values(report)) {
+            const statements = Object.entries(file.s)
+              .filter(([, count]) => count === 0)
+              .map(([id]) => file.statementMap[id].start.line);
+            const functions = Object.entries(file.f)
+              .filter(([, count]) => count === 0)
+              .map(([id]) => {
+                const fn = file.fnMap[id];
+                return `${fn.name} (line ${fn.loc.start.line})`;
+              });
+            const branches = Object.entries(file.b).flatMap(([id, counts]) => {
+              const branch = file.branchMap[id];
+              return counts.flatMap((count, index) =>
+                count === 0 ? [branch.locations[index].start.line] : [],
+              );
+            });
+
+            if (statements.length || functions.length || branches.length) {
+              console.log(`\\n${file.path}`);
+              console.log("  Uncovered statements:", ranges(statements));
+              console.log("  Uncovered branch outcomes:", ranges(branches));
+              console.log("  Uncovered functions:", functions.join(", "));
+            }
+          }
+          NODE
+
       - name: Report uncovered compiler locations
         if: failure()
         working-directory: packages/vynn-compiler
