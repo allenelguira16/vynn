@@ -113,10 +113,14 @@ export function installDynamicTemplateHydration(): void {
 }
 
 function getTemplateAnchorMarker(id: string): string {
-  return id.startsWith("start-") ? "$vs" + id.slice("start-".length) : "$v" + id;
+  if (id.startsWith("start-")) return "$vs" + id.slice("start-".length);
+  return id.startsWith("s") ? "$v~" + id : "$v" + id;
 }
 
 function getTemplateAnchorId(value: string): string | undefined {
+  const escaped = /^\$v~([A-Za-z0-9_-]+)$/.exec(value);
+  if (escaped) return escaped[1];
+
   const compact = /^\$v(s?)([A-Za-z0-9_-]+)$/.exec(value);
   if (compact) return (compact[1] ? "start-" : "") + compact[2];
 
@@ -151,7 +155,7 @@ function normalizeTemplateTextAnchors(root: Node): void {
     if (current.nodeType === 3) textNodes.push(current as Text);
   }
 
-  const marker = /<!--(\$vs?[A-Za-z0-9_-]+|vynn:slot:(?:start-)?[A-Za-z0-9_-]+)-->/g;
+  const marker = /<!--(\$v(?:~[A-Za-z0-9_-]+|s?[A-Za-z0-9_-]+)|vynn:slot:(?:start-)?[A-Za-z0-9_-]+)-->/g;
 
   for (const text of textNodes) {
     const value = text.data;

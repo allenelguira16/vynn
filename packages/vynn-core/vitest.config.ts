@@ -13,11 +13,17 @@ export default defineConfig({
 
     coverage: {
       provider: "v8",
-      reporter: ["text", "html"],
+      reporter: ["text", "text-summary", "html"],
       reportsDirectory: "./coverage",
+      thresholds: {
+        statements: 80,
+        branches: 80,
+        functions: 80,
+        lines: 80,
+      },
 
       // Include untested modules as well.
-      include: ["src/**/*.ts", "tests/**/*.ts"],
+      include: ["src/**/*.ts"],
       exclude: ["src/**/*.d.ts"],
     },
   },

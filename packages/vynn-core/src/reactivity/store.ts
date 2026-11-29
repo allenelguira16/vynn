@@ -24,18 +24,18 @@ export type StoreValue<T> =
     ? Value
     : T extends Function | Date | Error | RegExp | PromiseLike<unknown>
       ? T
-      : T extends WeakMap<infer Key extends object, infer Value>
-        ? WeakMap<Key, Value>
-        : T extends WeakSet<infer Value extends object>
-          ? WeakSet<Value>
-          : T extends Map<infer Key, infer Value>
-            ? Map<Key, StoreCollectionValue<Value>>
-            : T extends ReadonlyMap<infer Key, infer Value>
-              ? ReadonlyMap<Key, StoreCollectionValue<Value>>
-              : T extends Set<infer Value>
-                ? Set<StoreCollectionValue<Value>>
-                : T extends ReadonlySet<infer Value>
-                  ? ReadonlySet<StoreCollectionValue<Value>>
+      : T extends Map<infer Key, infer Value>
+        ? Map<Key, StoreCollectionValue<Value>>
+        : T extends ReadonlyMap<infer Key, infer Value>
+          ? ReadonlyMap<Key, StoreCollectionValue<Value>>
+          : T extends Set<infer Value>
+            ? Set<StoreCollectionValue<Value>>
+            : T extends ReadonlySet<infer Value>
+              ? ReadonlySet<StoreCollectionValue<Value>>
+              : T extends WeakMap<infer Key extends object, infer Value>
+                ? WeakMap<Key, Value>
+                : T extends WeakSet<infer Value extends object>
+                  ? WeakSet<Value>
                   : T extends readonly unknown[]
                     ? { [Key in keyof T]: StoreArrayValue<T[Key]> }
                     : T extends object

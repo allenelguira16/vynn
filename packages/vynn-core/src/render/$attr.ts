@@ -40,6 +40,10 @@ const properties = new Set([
   "indeterminate",
 ]);
 
+// These properties have no corresponding HTML attribute. They still need to
+// be assigned on the client, but serializing them would create misleading markup.
+const propertiesWithoutAttributes = new Set(["indeterminate"]);
+
 const booleanAttributes = new Set([
   "allowfullscreen",
   "async",
@@ -238,6 +242,8 @@ export function setDOMAttributeValue<E extends Element>(
       return;
     }
 
+    if (propertiesWithoutAttributes.has(name)) return;
+
     const key = getAttributeName(node.namespaceURI, name);
 
     if (next == null) {
@@ -291,11 +297,16 @@ export function setDOMAttributeValue<E extends Element>(
     return;
   }
 
-  if (isHtmlElement && properties.has(name) && !booleanAttributes.has(name.toLowerCase())) {
+  if (isHtmlElement && properties.has(name)) {
     Reflect.set(element, name, next);
 
-    if (next == null) {
+    if (next == null || propertiesWithoutAttributes.has(name)) {
       removeDOMAttribute(element, attributeName);
+    } else if (
+      booleanAttributes.has(attributeName.toLowerCase()) &&
+      typeof next === "boolean"
+    ) {
+      element.toggleAttribute(attributeName, next);
     } else {
       setDOMAttribute(element, attributeName, String(next));
     }
@@ -330,7 +341,6 @@ export function $attr<E extends Element>(
   name: string,
   value: AttributeValue | (() => AttributeValue),
 ): void {
-
   if (import.meta.env.SSR) {
     const next = typeof value === "function" ? value() : value;
     setDOMAttributeValue(element, name, next);
@@ -353,7 +363,7 @@ export function $attr<E extends Element>(
         const isHtmlBooleanAttribute =
           isHtmlElement && booleanAttributes.has(attributeName.toLowerCase());
         const expectedValue =
-          next == null
+          next == null || propertiesWithoutAttributes.has(name)
             ? null
             : isHtmlBooleanAttribute && typeof next === "boolean"
               ? next

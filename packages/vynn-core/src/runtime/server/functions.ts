@@ -20,7 +20,7 @@ import { deserializeServerFunctionValue, serializeServerFunctionValue } from "..
 
 export type ServerFunctionImplementation = (...args: unknown[]) => unknown;
 
-type CaptureAwareServerFunctionImplementation = (
+export type CaptureAwareServerFunctionImplementation = (
   captures: unknown[],
   ...args: unknown[]
 ) => unknown;
@@ -34,7 +34,15 @@ type RegisteredServerFunction = {
 
 export type ServerFunctionResolver = (
   id: string,
-) => ServerFunctionImplementation | undefined | Promise<ServerFunctionImplementation | undefined>;
+) =>
+  | ServerFunctionImplementation
+  | CaptureAwareServerFunctionImplementation
+  | undefined
+  | Promise<
+      | ServerFunctionImplementation
+      | CaptureAwareServerFunctionImplementation
+      | undefined
+    >;
 
 export type ServerFunctionHandlerOptions = {
   /** Absolute pathname for the RPC endpoint. */
@@ -129,7 +137,9 @@ async function readRequestBody(request: Request, maxBytes: number): Promise<stri
 
       total += result.value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel().catch(() => undefined);
+        // The request may be cloned by the caller. Do not await cancellation
+        // here because a tee waits for its other branch to be cancelled too.
+        void reader.cancel().catch(() => undefined);
         throw Object.assign(new Error("Request body too large."), { statusCode: 413 });
       }
 
@@ -306,13 +316,21 @@ export function createServerFunctionHandler(
       });
     }
 
-    const requestForContext = request.clone();
+    const requestForPayload = request.clone();
     let rawPayload: unknown;
 
     try {
-      rawPayload = JSON.parse(await readRequestBody(request, maxRequestBytes));
+      rawPayload = JSON.parse(await readRequestBody(requestForPayload, maxRequestBytes));
     } catch (error) {
       const statusCode = (error as Error & { statusCode?: number }).statusCode === 413 ? 413 : 400;
+
+      // Both branches of a cloned request must be cancelled. Cancelling only
+      // the branch being read can leave a streaming request hanging.
+      await Promise.all([
+        request.body?.cancel().catch(() => undefined),
+        requestForPayload.body?.cancel().catch(() => undefined),
+      ]);
+
       return createServerFunctionResponse(statusCode, {
         ok: false,
         error: statusCode === 413 ? "Request body too large." : "Invalid JSON request body.",
@@ -393,7 +411,7 @@ export function createServerFunctionHandler(
         activeContext?.request === request
           ? activeContext
           : createServerFunctionContext({
-              request: requestForContext,
+              request,
               functionId: id,
               signal: request.signal,
             });

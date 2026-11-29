@@ -154,7 +154,9 @@ export function resolveStream(
       // disposed the render owner while this boundary was waiting.
       if (streamClosed) return;
 
-      enqueuePatch(renderPatch(boundaryId, await resolve(node.children())));
+      const html = await resolve(node.children());
+      enqueuePatch(renderPatch(boundaryId, html));
+      enqueueHeadPatch();
     } catch (error) {
       try {
         const boundary = error instanceof Error ? node.errorBoundary?.(error) : undefined;
@@ -166,6 +168,7 @@ export function resolveStream(
 
         const fallbackHTML = await resolve(boundary.fallback());
         enqueuePatch(renderErrorBoundaryPatch(boundary.id, fallbackHTML));
+        enqueueHeadPatch();
       } catch (boundaryError) {
         failStream(boundaryError);
       }

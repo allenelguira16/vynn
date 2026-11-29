@@ -126,11 +126,13 @@ export const Catch = $cmpnt(function Catch(props: {
   }
 
   const error = $state<Error | undefined>();
+  const parentErrorBoundary = getErrorBoundary();
+  const handleError = (newError: Error) => {
+    error.value = newError;
+  };
 
   return runWithRuntimeContext(runtimeContext, () => {
-    enterErrorBoundary((newError) => {
-      error.value = newError;
-    });
+    enterErrorBoundary(handleError);
 
   let viewOwner: Owner | undefined;
 
@@ -153,7 +155,19 @@ export const Catch = $cmpnt(function Catch(props: {
         return props.children;
       }
 
-      return props.fallback?.(error.value!, () => (error.value = undefined));
+      // Fallbacks belong to the parent error boundary. Keep that boundary on
+      // the replaceable view owner so effects created by the fallback inherit it.
+      enterErrorBoundary(parentErrorBoundary);
+
+      // The render effect itself is owned by this Catch component, so it must
+      // also see the parent boundary while the fallback is being evaluated.
+      runWithOwner(currentOwner, () => enterErrorBoundary(parentErrorBoundary));
+
+      // A thrown fallback intentionally leaves the parent boundary installed
+      // until the render effect reports the failure.
+      const fallback = props.fallback?.(error.value!, () => (error.value = undefined));
+      runWithOwner(currentOwner, () => enterErrorBoundary(handleError));
+      return fallback;
     });
   });
   });

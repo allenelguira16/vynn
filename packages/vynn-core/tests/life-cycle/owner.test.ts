@@ -1,0 +1,245 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  allocateOwnerIdentityID,
+  appendOwnerIdentityID,
+  createOwner,
+  disposeOwner,
+  enterOwnerIDTracker,
+  getOwner,
+  getOwnerChildren,
+  getOwnerCleanups,
+  getOwnerContextMap,
+  getOwnerMounts,
+  reserveOwnerIDReservations,
+  runWithOwner,
+  setOwnerDisposeCallback,
+} from "../../src/life-cycle/owner";
+
+describe("life-cycle/owner.ts", () => {
+  it("creates a root owner", () => {
+    const owner = createOwner(null);
+
+    expect(owner.parent).toBeNull();
+    expect(owner.id).toBe("0");
+
+    disposeOwner(owner);
+  });
+
+  it("restores the previous owner after execution", () => {
+    const owner = createOwner(null);
+
+    expect(getOwner()).toBeNull();
+
+    runWithOwner(owner, () => {
+      expect(getOwner()).toBe(owner);
+    });
+
+    expect(getOwner()).toBeNull();
+
+    disposeOwner(owner);
+  });
+
+  it("attaches child owners to their parent", () => {
+    const parent = createOwner(null);
+    const child = runWithOwner(parent, () => createOwner());
+
+    expect(child.parent).toBe(parent);
+    expect(parent.children).toContain(child);
+
+    disposeOwner(parent);
+  });
+
+  it("disposes children before parent cleanups", () => {
+    const owner = createOwner(null);
+    const child = runWithOwner(owner, () => createOwner());
+    const calls: string[] = [];
+
+    child.cleanups = [() => calls.push("child")];
+    owner.cleanups = [() => calls.push("parent")];
+
+    disposeOwner(owner);
+
+    expect(calls).toEqual(["child", "parent"]);
+    expect(owner.disposed).toBe(true);
+    expect(child.disposed).toBe(true);
+  });
+
+  it("runs cleanup callbacks only once", () => {
+    const owner = createOwner(null);
+    const cleanup = vi.fn();
+
+    owner.cleanups = [cleanup];
+
+    disposeOwner(owner);
+    disposeOwner(owner);
+
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores the owner when the callback throws", () => {
+    const owner = createOwner(null);
+
+    expect(() =>
+      runWithOwner(owner, () => {
+        throw new Error("test error");
+      }),
+    ).toThrow("test error");
+
+    expect(getOwner()).toBeNull();
+
+    disposeOwner(owner);
+  });
+
+  it("lazily creates and reuses owner metadata collections", () => {
+    const owner = createOwner(null);
+
+    expect(getOwnerChildren(owner)).toBe(owner.children);
+    expect(getOwnerCleanups(owner)).toBe(owner.cleanups);
+    expect(getOwnerMounts(owner)).toBe(owner.mount);
+    expect(getOwnerContextMap(owner)).toBe(owner.context);
+
+    disposeOwner(owner);
+  });
+
+  it("supports transparent owners without consuming an identity slot", () => {
+    const root = createOwner(null);
+    let transparent!: ReturnType<typeof createOwner>;
+    let child!: ReturnType<typeof createOwner>;
+
+    runWithOwner(root, () => {
+      transparent = createOwner(root, { identity: false });
+      child = createOwner(transparent);
+    });
+
+    expect(transparent.id).toBeUndefined();
+    expect(transparent.identityOwner).toBe(root);
+    expect(child.id).toBe("0.");
+    expect(root.nodeCount).toBe(1);
+
+    disposeOwner(root);
+  });
+
+  it("encodes nonzero identity indexes and compresses consecutive zero indexes", () => {
+    expect(appendOwnerIdentityID("0", 0)).toBe("0.");
+    expect(appendOwnerIdentityID("0", 1)).toBe("01");
+    expect(appendOwnerIdentityID("0", 35)).toBe("0z");
+    expect(appendOwnerIdentityID("0", 36)).toBe("0A10");
+    expect(appendOwnerIdentityID("0..", 0)).toBe("0~3");
+    expect(appendOwnerIdentityID("0~3", 0)).toBe("0~4");
+    expect(appendOwnerIdentityID("0~A10", 0)).toBe("0~A11");
+    expect(appendOwnerIdentityID("0~@", 0)).toBe("0~@.");
+  });
+
+  it("allocates resource IDs alongside child owner identities", () => {
+    expect(allocateOwnerIdentityID()).toBeUndefined();
+
+    const root = createOwner(null);
+    const resourceID = runWithOwner(root, () => allocateOwnerIdentityID());
+    const child = runWithOwner(root, () => createOwner());
+
+    expect(resourceID).toBe("0.");
+    expect(child.id).toBe("01");
+
+    disposeOwner(root);
+  });
+
+  it("records identity reservations through transparent owner scopes", () => {
+    const root = createOwner(null);
+    const tracker = new Map<string, number>();
+
+    runWithOwner(root, () => {
+      enterOwnerIDTracker(tracker);
+      const transparent = createOwner(root, { identity: false });
+
+      runWithOwner(transparent, () => {
+        expect(allocateOwnerIdentityID()).toBe("0.");
+      });
+    });
+
+    expect(tracker.get("0")).toBe(1);
+
+    runWithOwner(root, () => {
+      reserveOwnerIDReservations({
+        "0": 4,
+        invalid: -1,
+        unsafe: Number.MAX_SAFE_INTEGER + 1,
+      });
+    });
+
+    expect(root.nodeCount).toBe(4);
+    const next = runWithOwner(root, () => createOwner());
+    expect(next.id).toBe("04");
+
+    disposeOwner(root);
+  });
+
+  it("ignores owner ID reservations when there is no active owner", () => {
+    expect(() => reserveOwnerIDReservations({ "0": 5 })).not.toThrow();
+    expect(() => enterOwnerIDTracker(new Map())).not.toThrow();
+  });
+
+  it("runs the owner finalizer only once", () => {
+    const owner = createOwner(null);
+    const finalize = vi.fn();
+
+    setOwnerDisposeCallback(owner, finalize);
+
+    disposeOwner(owner);
+    disposeOwner(owner);
+
+    expect(finalize).toHaveBeenCalledOnce();
+  });
+
+  it("continues through failing cleanups and reports every failure", () => {
+    const parent = createOwner(null);
+    const child = runWithOwner(parent, () => createOwner());
+    const first = new Error("first cleanup failed");
+    const second = new Error("second cleanup failed");
+    const calls: string[] = [];
+
+    child.cleanups = [() => {
+      calls.push("child");
+      throw first;
+    }];
+    parent.cleanups = [
+      () => {
+        calls.push("parent first");
+        throw second;
+      },
+      () => calls.push("parent last"),
+    ];
+
+    let thrown: unknown;
+    try {
+      disposeOwner(parent);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(AggregateError);
+    expect((thrown as AggregateError).errors).toEqual([first, second]);
+    expect(calls).toEqual(["child", "parent first", "parent last"]);
+    expect(parent.disposed).toBe(true);
+    expect(child.disposed).toBe(true);
+    expect(parent.children).toHaveLength(0);
+  });
+
+  it("runs cleanup callbacks only from the list captured at disposal start", () => {
+    const owner = createOwner(null);
+    const lateCleanup = vi.fn();
+
+    owner.cleanups = [() => {
+      getOwnerCleanups(owner).push(lateCleanup);
+    }];
+
+    disposeOwner(owner);
+
+    expect(lateCleanup).not.toHaveBeenCalled();
+    expect(owner.cleanups).toEqual([lateCleanup]);
+
+    disposeOwner(owner);
+    expect(lateCleanup).not.toHaveBeenCalled();
+  });
+
+});

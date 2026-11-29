@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+
+import { $attr } from "../../src/render/$attr";
+import { createSSRNode } from "../../src/render/resolve-node";
+import { renderToServer } from "../../src/server/render-to-server";
+import type { JSX } from "../../src/types/jsx";
+
+describe("server form-control attribute serialization", () => {
+  it("serializes reflected boolean properties and omits the indeterminate property", () => {
+    const result = renderToServer(() => {
+      const root = createSSRNode("main");
+      const input = createSSRNode("input");
+      const select = createSSRNode("select");
+      const video = createSSRNode("video");
+
+      $attr(input as unknown as HTMLInputElement, "indeterminate", true);
+      $attr(input as unknown as HTMLInputElement, "required", true);
+      $attr(input as unknown as HTMLInputElement, "readOnly", true);
+      $attr(select as unknown as HTMLSelectElement, "multiple", true);
+      $attr(video as unknown as HTMLVideoElement, "muted", true);
+
+      root.appendChild(input);
+      root.appendChild(select);
+      root.appendChild(video);
+
+      return root as unknown as JSX.Element;
+    }, "sync");
+
+    expect(result.body).toBe(
+      '<main><input required="" readonly=""><select multiple=""></select><video muted=""></video></main>',
+    );
+    expect(result.body).not.toContain("indeterminate");
+  });
+
+  it("omits reflected boolean properties set to false", () => {
+    const result = renderToServer(() => {
+      const input = createSSRNode("input");
+      const select = createSSRNode("select");
+      const video = createSSRNode("video");
+
+      $attr(input as unknown as HTMLInputElement, "required", false);
+      $attr(input as unknown as HTMLInputElement, "readOnly", false);
+      $attr(select as unknown as HTMLSelectElement, "multiple", false);
+      $attr(video as unknown as HTMLVideoElement, "muted", false);
+
+      const root = createSSRNode("main");
+      root.appendChild(input);
+      root.appendChild(select);
+      root.appendChild(video);
+
+      return root as unknown as JSX.Element;
+    }, "sync");
+
+    expect(result.body).toBe("<main><input><select></select><video></video></main>");
+  });
+});

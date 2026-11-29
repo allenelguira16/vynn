@@ -144,6 +144,7 @@ export type HTMLInputAttributes<T extends Element = HTMLInputElement> = HTMLVoid
   autoFocus?: boolean;
   capture?: boolean | "user" | "environment";
   checked?: boolean;
+  indeterminate?: boolean;
   crossOrigin?: "anonymous" | "use-credentials" | "";
   disabled?: boolean;
   enterKeyHint?: "enter" | "done" | "go" | "next" | "previous" | "search" | "send";

@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  applyRequestContextResponse,
+  createServerFunctionContext,
+  getCurrentRequestContext,
+  getRequestContext,
+  runWithRequestContext,
+  runWithServerFunctionContext,
+  runWithServerFunctionInvocation,
+} from "../../../src/runtime/server/function-context";
+
+describe("runtime/server/function-context.ts", () => {
+  it("throws when request context is read outside a server request", () => {
+    expect(() => getRequestContext()).toThrow("No request context is active");
+    expect(getCurrentRequestContext()).toBeUndefined();
+  });
+
+  it("creates isolated request locals and preserves the request signal", () => {
+    const controller = new AbortController();
+    const request = new Request("https://app.test/", { signal: controller.signal });
+    const context = createServerFunctionContext({
+      request,
+      functionId: "vynn_0123456789abcdef0123",
+      locals: new Map([["userId", 42]]),
+    });
+
+    expect(context.request).toBe(request);
+    expect(context.functionId).toBe("vynn_0123456789abcdef0123");
+    expect(context.signal).toBe(request.signal);
+    expect(context.signal).not.toBe(controller.signal);
+    expect(context.locals.get<number>("userId")).toBe(42);
+  });
+
+  it("reads incoming cookies and writes encoded, configurable response cookies", () => {
+    const request = new Request("https://app.test/", {
+      headers: { cookie: "session=hello%20world; theme=dark; malformed=%E0%A4%A" },
+    });
+    const context = createServerFunctionContext({ request });
+
+    expect(context.cookies.get("session")).toBe("hello world");
+    expect(context.cookies.get("theme")).toBe("dark");
+    expect(context.cookies.get("missing")).toBeUndefined();
+    expect(context.cookies.get("malformed")).toBe("%E0%A4%A");
+
+    context.cookies.set("session", "hello world", {
+      httpOnly: true,
+      secure: true,
+      sameSite: "Lax",
+      path: "/",
+      maxAge: 60,
+    });
+    context.cookies.delete("expired", { path: "/" });
+
+    const cookieHeader = context.response.headers.get("set-cookie") ?? "";
+    expect(cookieHeader).toContain("session=hello%20world");
+    expect(cookieHeader).toContain("HttpOnly");
+    expect(cookieHeader).toContain("Secure");
+    expect(cookieHeader).toContain("SameSite=Lax");
+    expect(cookieHeader).toContain("Max-Age=60");
+    expect(cookieHeader).toContain("expired=");
+    expect(cookieHeader).toContain("Max-Age=0");
+  });
+
+  it("validates cookie names, options, and response status values", () => {
+    const context = createServerFunctionContext({
+      request: new Request("https://app.test/"),
+    });
+
+    expect(() => context.cookies.set("bad;name", "value")).toThrow("Invalid cookie name");
+    expect(() => context.cookies.set("session", "value", { maxAge: 1.5 })).toThrow(
+      "maxAge must be an integer",
+    );
+    expect(() => context.cookies.set("session", "value", { path: "/; Secure" })).toThrow(
+      "Invalid cookie path",
+    );
+    expect(() => {
+      context.response.status = 302;
+    }).toThrow("body-bearing 2xx status");
+    expect(() => {
+      context.response.status = 204;
+    }).toThrow("body-bearing 2xx status");
+    expect(() => createServerFunctionContext({
+      request: new Request("https://app.test/"),
+      response: { status: 500 },
+    })).toThrow("body-bearing 2xx status");
+  });
+
+  it("keeps the active request context available across asynchronous work", async () => {
+    const request = new Request("https://app.test/");
+    const context = createServerFunctionContext({ request });
+
+    await runWithServerFunctionContext(context, async () => {
+      expect(getRequestContext()).toBe(context);
+      await Promise.resolve();
+      expect(getRequestContext()).toBe(context);
+
+      await runWithServerFunctionInvocation("vynn_0123456789abcdef0123", async () => {
+        expect(getRequestContext().functionId).toBe("vynn_0123456789abcdef0123");
+        await Promise.resolve();
+        expect(getRequestContext().request).toBe(request);
+      });
+
+      expect(getRequestContext()).toBe(context);
+    });
+
+    expect(getCurrentRequestContext()).toBeUndefined();
+  });
+
+  it("reuses the active context when the same request is entered again", () => {
+    const request = new Request("https://app.test/");
+    let firstContext: ReturnType<typeof createServerFunctionContext> | undefined;
+
+    runWithRequestContext(request, (context) => {
+      firstContext = context;
+      context.locals.set("trace", "shared");
+
+      runWithRequestContext(request, (nested) => {
+        expect(nested).toBe(context);
+        expect(nested.locals.get<string>("trace")).toBe("shared");
+      });
+    });
+
+    expect(firstContext).toBeDefined();
+  });
+
+  it("applies response status, headers, and cookies to the returned response", async () => {
+    const request = new Request("https://app.test/");
+    const context = createServerFunctionContext({ request });
+    context.response.status = 201;
+    context.response.headers.set("x-request-id", "request-123");
+    context.cookies.set("session", "active", { httpOnly: true });
+
+    const response = applyRequestContextResponse(
+      new Response("created", { headers: { "x-existing": "keep" } }),
+      context,
+    );
+
+    expect(response.status).toBe(201);
+    expect(response.headers.get("x-request-id")).toBe("request-123");
+    expect(response.headers.get("x-existing")).toBe("keep");
+    expect(response.headers.get("set-cookie")).toContain("session=active");
+    expect(await response.text()).toBe("created");
+  });
+
+  it("returns the original response when no request metadata changed", () => {
+    const context = createServerFunctionContext({
+      request: new Request("https://app.test/"),
+    });
+    const response = new Response("unchanged");
+
+    expect(applyRequestContextResponse(response, context)).toBe(response);
+  });
+});
