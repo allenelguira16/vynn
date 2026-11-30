@@ -4,6 +4,15 @@ import { $computed } from "../../src/reactivity/computed";
 import { $effect } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
 import { $store } from "../../src/reactivity/store";
+import { ASYNC_DATA_SSR_KEY } from "../../src/const";
+import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
+import {
+  initializeAsyncRuntime,
+  peekAsyncResourceID,
+  setAsyncHydrationProbe,
+  setAsyncValueDeserializer,
+} from "../../src/runtime/async/runtime";
+import { withFakeAsyncApis } from "../../src/utils/fake-async";
 
 function createGate() {
   let resolve!: () => void;
@@ -39,6 +48,58 @@ describe("reactivity generators", () => {
     baseCount.value = 2;
     await flushPromises();
     expect(count.value).toBe(2);
+  });
+
+  it("tracks post-yield dependencies while hydrating a server-rendered generator value", async () => {
+    const baseCount = $state(1);
+    const owner = createOwner(null);
+    const resourceID = peekAsyncResourceID(owner);
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        [ASYNC_DATA_SSR_KEY]: {
+          [resourceID as string]: 99,
+        },
+      },
+    });
+
+    try {
+      runWithOwner(owner, () => {
+        initializeAsyncRuntime();
+        setAsyncValueDeserializer(value => value);
+        setAsyncHydrationProbe(withFakeAsyncApis);
+      });
+
+      const count = runWithOwner(owner, () =>
+        $computed(function* () {
+          yield new Promise<void>(resolve => setTimeout(resolve, 1));
+          return baseCount.value;
+        }),
+      );
+
+      // Hydration can render the server value before the live generator settles.
+      expect(count.value).toBe(99);
+
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(count.value).toBe(1);
+
+      // The read after yield must have become a real dependency.
+      baseCount.value = 2;
+      await flushPromises();
+      expect(count.value).toBe(2);
+    } finally {
+      disposeOwner(owner);
+      setAsyncHydrationProbe(callback => callback());
+      setAsyncValueDeserializer(value => value);
+
+      if (originalWindow) {
+        Object.defineProperty(globalThis, "window", originalWindow);
+      } else {
+        Reflect.deleteProperty(globalThis, "window");
+      }
+    }
   });
 
   it("tracks async state initializer dependencies after a yield", async () => {
