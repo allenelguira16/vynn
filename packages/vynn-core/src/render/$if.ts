@@ -2,8 +2,8 @@ import type { JSX } from "../jsx-runtime";
 
 import { isHydrating } from "../client/hydration-runtime";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
-import { $renderEffect } from "../reactivity/effect";
-import { untrack } from "../reactivity/effect";
+import { $renderEffect } from "../reactivity/render-effect";
+import { untrack } from "../reactivity/graph";
 import { markParked, unmarkParked } from "./$cmpnt.util";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 import { resolveNode, resolveSSRChild } from "./resolve-node";

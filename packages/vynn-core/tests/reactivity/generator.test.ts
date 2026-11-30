@@ -30,27 +30,55 @@ async function flushPromises(): Promise<void> {
 }
 
 describe("reactivity generators", () => {
-  it("tracks computed dependencies after multiple yields", async () => {
-    const baseCount = $state(1);
+  it("tracks reads before the first yield but not reads after it", async () => {
+    const beforeYield = $state(1);
+    const afterYield = $state(10);
     const gate = createGate();
 
     const count = $computed(function* () {
+      const initial = beforeYield.value;
       yield gate.promise;
+
+      const extra = afterYield.value;
       yield Promise.resolve();
-      return baseCount.value;
+
+      return initial + extra;
     });
 
     expect(() => count.value).toThrow();
+
+    beforeYield.value = 2;
+    afterYield.value = 20;
     gate.resolve();
     await flushPromises();
 
-    expect(count.value).toBe(1);
-    baseCount.value = 2;
+    expect(count.value).toBe(22);
+
+    afterYield.value = 30;
     await flushPromises();
-    expect(count.value).toBe(2);
+    expect(count.value).toBe(22);
+
+    beforeYield.value = 3;
+    await flushPromises();
+    expect(count.value).toBe(33);
   });
 
-  it("tracks post-yield dependencies while hydrating a server-rendered generator value", async () => {
+
+  it("keeps computed getter restrictions after the first yield", async () => {
+    const count = $computed(function* () {
+      yield Promise.resolve();
+      $state(0);
+      return 1;
+    });
+
+    await flushPromises();
+
+    expect(() => count.value).toThrow(
+      "[vynn]: $state() cannot be created inside a $computed getter.",
+    );
+  });
+
+  it("does not track post-yield reads while hydrating a generator value", async () => {
     const originalSSR = import.meta.env.SSR;
     vi.stubEnv("SSR", false);
 
@@ -85,15 +113,15 @@ describe("reactivity generators", () => {
       // Hydration can render the server value before the live generator settles.
       expect(count.value).toBe(99);
 
-      // Changes during the wait are picked up by the read after yield.
+      // The resumed generator reads the latest value, but does not subscribe to it.
       baseCount.value = 2;
       await new Promise(resolve => setTimeout(resolve, 15));
       expect(count.value).toBe(2);
 
-      // Once read, the value is a real dependency and starts a fresh generator.
+      // The post-yield read is available, but it does not subscribe the generator.
       baseCount.value = 3;
       await new Promise(resolve => setTimeout(resolve, 15));
-      expect(count.value).toBe(3);
+      expect(count.value).toBe(2);
     } finally {
       disposeOwner(owner);
       vi.stubEnv("SSR", originalSSR);
@@ -108,7 +136,28 @@ describe("reactivity generators", () => {
     }
   });
 
-  it("tracks async state initializer dependencies after a yield", async () => {
+
+  it("tracks async state initializer dependencies before the first yield", async () => {
+    const baseCount = $state(1);
+    const gate = createGate();
+
+    const count = $state(function* () {
+      const initial = baseCount.value;
+      yield gate.promise;
+      return initial;
+    });
+
+    expect(() => count.value).toThrow();
+    baseCount.value = 2;
+    expect(() => count.value).toThrow();
+
+    gate.resolve();
+    await flushPromises();
+
+    expect(count.value).toBe(2);
+  });
+
+  it("does not track state initializer dependencies first read after a yield", async () => {
     const baseCount = $state(1);
     const gate = createGate();
 
@@ -124,7 +173,7 @@ describe("reactivity generators", () => {
     expect(count.value).toBe(1);
     baseCount.value = 2;
     await flushPromises();
-    expect(count.value).toBe(2);
+    expect(count.value).toBe(1);
   });
 
   it("supports generator-based async store initializers", async () => {
@@ -143,10 +192,31 @@ describe("reactivity generators", () => {
     expect(store.count).toBe(1);
     baseCount.value = 2;
     await flushPromises();
+    expect(store.count).toBe(1);
+  });
+
+
+  it("tracks async store initializer dependencies before the first yield", async () => {
+    const baseCount = $state(1);
+    const gate = createGate();
+
+    const store = $store(function* () {
+      const initial = baseCount.value;
+      yield gate.promise;
+      return { count: initial };
+    });
+
+    expect(() => store.count).toThrow();
+    baseCount.value = 2;
+    expect(() => store.count).toThrow();
+
+    gate.resolve();
+    await flushPromises();
+
     expect(store.count).toBe(2);
   });
 
-  it("tracks async state initializer dependencies after yield during hydration", async () => {
+  it("does not track post-yield state reads during hydration", async () => {
     const originalSSR = import.meta.env.SSR;
     vi.stubEnv("SSR", false);
 
@@ -186,7 +256,7 @@ describe("reactivity generators", () => {
 
       baseCount.value = 3;
       await new Promise(resolve => setTimeout(resolve, 15));
-      expect(count.value).toBe(3);
+      expect(count.value).toBe(2);
     } finally {
       disposeOwner(owner);
       vi.stubEnv("SSR", originalSSR);
@@ -201,7 +271,7 @@ describe("reactivity generators", () => {
     }
   });
 
-  it("tracks effect dependencies after a yield", async () => {
+  it("does not track effect dependencies first read after a yield", async () => {
     const baseCount = $state(1);
     const gate = createGate();
     const values: number[] = [];
@@ -219,7 +289,7 @@ describe("reactivity generators", () => {
     expect(values).toEqual([1]);
     baseCount.value = 2;
     await flushPromises();
-    expect(values).toEqual([1, 2]);
+    expect(values).toEqual([1]);
     stop();
   });
 

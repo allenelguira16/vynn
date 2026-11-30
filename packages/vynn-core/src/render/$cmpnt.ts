@@ -4,7 +4,7 @@ import type { JSX } from "../jsx-runtime";
 import { runAfterHydration } from "../client/hydration-runtime";
 
 import { createOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
-import { untrack } from "../reactivity/effect";
+import { untrack } from "../reactivity/graph";
 import {
   addUnmountListener,
   isRootNode,

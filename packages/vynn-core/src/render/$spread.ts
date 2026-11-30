@@ -1,7 +1,7 @@
 import { bindRuntimeContext } from "../runtime/context";
 
 import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
-import { $renderEffect } from "../reactivity/effect";
+import { $renderEffect } from "../reactivity/render-effect";
 import { $attr, setDOMAttributeValue, type AttributeValue } from "./$attr";
 
 type EventBinding = {

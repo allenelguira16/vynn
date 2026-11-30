@@ -10,7 +10,7 @@ import {
   type Owner,
 } from "../life-cycle/owner";
 import { $computed } from "../reactivity/computed";
-import { untrack } from "../reactivity/effect";
+import { untrack } from "../reactivity/graph";
 import { createStateValue, type State } from "../reactivity/state";
 import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";

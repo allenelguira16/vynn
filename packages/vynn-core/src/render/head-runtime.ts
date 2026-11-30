@@ -24,7 +24,7 @@ import { getOwnerContext, setOwnerContext } from "../context/owner-context";
 import { runWithRuntimeContextScope } from "../runtime/context";
 import { withHeadElementCreation } from "./head-element-context";
 import { registerHeadDocumentLifecycle } from "./head-document-lifecycle";
-import { $renderEffect } from "../reactivity/effect";
+import { $renderEffect } from "../reactivity/render-effect";
 import { assertSafeAttributeName } from "./attribute-name";
 
 const HEAD_GROUP_CONTEXT = Symbol.for("vynn.head-group-context");

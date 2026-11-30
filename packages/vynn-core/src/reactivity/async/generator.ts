@@ -1,4 +1,4 @@
-import { resumeExecution, untrack, type ExecutionContext } from "../graph";
+import { resumeExecution, type ExecutionContext } from "../graph";
 
 export type ReactiveGenerator<T> = Generator<unknown, T, unknown>;
 
@@ -40,12 +40,10 @@ export function runReactiveGenerator<T>(
     resolveCancellation = resolve;
   });
 
-  const invoke = <Value>(
-    callback: () => Value,
-    shouldTrack = true,
-  ): Value => resumeExecution(execution, () =>
-    runInContext(() => shouldTrack ? callback() : untrack(callback)),
-  );
+  // The initial iterator.next() runs inside execute() and collects dependencies.
+  // Every resumed step keeps the same execution context but cannot add dependencies.
+  const invoke = <Value>(callback: () => Value): Value =>
+    resumeExecution(execution, () => runInContext(callback));
 
   // Drain yields in finally while the old run is being closed.
   const finishClose = (step: IteratorResult<unknown, T>): void => {
@@ -59,7 +57,7 @@ export function runReactiveGenerator<T>(
       value => {
         if (!closing) return;
         try {
-          finishClose(invoke(() => iterator.next(value), false));
+          finishClose(invoke(() => iterator.next(value)));
         } catch {
           completed = true;
           closing = false;
@@ -68,7 +66,7 @@ export function runReactiveGenerator<T>(
       cause => {
         if (!closing) return;
         try {
-          finishClose(invoke(() => iterator.throw(cause), false));
+          finishClose(invoke(() => iterator.throw(cause)));
         } catch {
           completed = true;
           closing = false;
@@ -84,7 +82,7 @@ export function runReactiveGenerator<T>(
     resolveCancellation(cancelledToken);
 
     try {
-      finishClose(invoke(() => iterator.return(undefined as T), false));
+      finishClose(invoke(() => iterator.return(undefined as T)));
     } catch {
       completed = true;
       closing = false;
@@ -96,6 +94,10 @@ export function runReactiveGenerator<T>(
       completed = true;
       return step.value;
     }
+
+    // The first yield ends dependency collection for this generator execution.
+    execution.tracking = false;
+
     if (cancelled || !isCurrent()) {
       cancel();
       return undefined as T;

@@ -32,6 +32,24 @@ function selectedScenarios(args) {
   return [selected];
 }
 
+function selectedApps(args) {
+  const inline = args.find((arg) => arg.startsWith("--framework="));
+  const index = args.indexOf("--framework");
+  const selected = inline?.slice("--framework=".length) ?? (index >= 0 ? args[index + 1] : undefined);
+
+  if (selected === undefined) return apps;
+
+  const requested = selected.split(",").map((value) => value.trim()).filter(Boolean);
+  const selectedApps = apps.filter((app) => requested.includes(app.id));
+
+  if (selectedApps.length !== requested.length) {
+    const valid = apps.map((app) => app.id).join(", ");
+    throw new Error(`Unknown framework selection "${selected}". Choose: ${valid}.`);
+  }
+
+  return selectedApps;
+}
+
 function runBuild(app, scenario) {
   const args = ["--filter", app.packageName, "exec", "vite", "build", "--mode", scenario];
   const isWindows = process.platform === "win32";
@@ -248,6 +266,7 @@ async function main() {
   const args = process.argv.slice(2);
   const ssrOnly = args.includes("--ssr");
   const selected = ssrOnly ? [] : selectedScenarios(args);
+  const selectedFrameworks = ssrOnly ? [] : selectedApps(args);
   const results = [];
 
   if (ssrOnly) {
@@ -256,7 +275,7 @@ async function main() {
   }
 
   for (const scenario of selected) {
-    for (const app of apps) {
+    for (const app of selectedFrameworks) {
       console.log("");
       console.log(`Building ${app.label} / ${scenario}...`);
       runBuild(app, scenario);

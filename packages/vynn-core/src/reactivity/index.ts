@@ -5,11 +5,12 @@ export {
   $computed,
   type Computed,
   type ComputedOptions,
-  isPending,
 } from "./computed";
+export { isPending } from "./async/pending";
 export { resolve } from "./async/resolve";
 export { $store, type Store, type StoreValue } from "./store";
-export { $effect, $renderEffect } from "./effect";
+export { $effect } from "./effect";
+export { $renderEffect } from "./render-effect";
 export { batch, transaction, untrack } from "./graph";
 
 export type Async<T> = StateValue<T>;

@@ -547,8 +547,8 @@ export function $state<T>(
       resolve(hydrated.value as T);
 
       if (probeIsGenerator && isPromiseLike<T>(probeResult)) {
-        // Do not stop at the first yield. The live generator must resume so
-        // later reads become dependencies, while the SSR snapshot stays usable.
+        // Do not stop at the first yield. The live generator must resume
+        // to produce its real value, even though post-yield reads are untracked.
         generatorController = probeController;
         const promise = Promise.resolve(probeResult);
         const current = version;

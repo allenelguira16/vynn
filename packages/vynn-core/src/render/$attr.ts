@@ -5,7 +5,7 @@ import {
   diagnoseHydrationAttribute,
 } from "../client/hydration-runtime";
 
-import { $renderEffect } from "../reactivity/effect";
+import { $renderEffect } from "../reactivity/render-effect";
 import { assertSafeAttributeName } from "./attribute-name";
 import { HTML_NAMESPACE, SVG_NAMESPACE } from "./namespace";
 

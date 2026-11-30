@@ -4,8 +4,7 @@ export type Source = {
   firstObserver: Computation | null;
   secondObserver: Computation | null;
   observers?: Set<Computation>;
-  storeTarget?: object;
-  storeKey?: unknown;
+  onUnobserved?: () => void;
 };
 
 export type Computation = {
@@ -24,6 +23,7 @@ export type Computation = {
 export type ExecutionContext = {
   computation: Computation;
   runID: number;
+  tracking: boolean;
 };
 
 type AsyncContextVariable<T> = {
@@ -51,35 +51,32 @@ let flushing = false;
 const derivedQueue = new Set<Computation>();
 const renderQueue = new Set<Computation>();
 const effectQueue = new Set<Computation>();
-const unobservedStoreSources = new Set<Source>();
-let sourceUnobservedHandler: ((source: Source) => void) | undefined;
+const unobservedSources = new Set<Source>();
 
-export function setSourceUnobservedHandler(
-  handler: (source: Source) => void,
-): void {
-  sourceUnobservedHandler = handler;
-}
+function flushUnobservedSources(): void {
+  if (unobservedSources.size === 0) return;
 
-function flushUnobservedStoreSources(): void {
-  if (unobservedStoreSources.size === 0) return;
-
-  for (const source of unobservedStoreSources) {
+  for (const source of unobservedSources) {
     if (
       source.firstObserver === null &&
       source.secondObserver === null &&
       source.observers === undefined
     ) {
-      sourceUnobservedHandler?.(source);
+      source.onUnobserved?.();
     }
   }
 
-  unobservedStoreSources.clear();
+  unobservedSources.clear();
 }
 
-export function node(storeTarget?: object, storeKey?: unknown): Source {
-  return storeTarget === undefined
-    ? { firstObserver: null, secondObserver: null }
-    : { firstObserver: null, secondObserver: null, storeTarget, storeKey };
+export function node(onUnobserved?: () => void): Source {
+  const source: Source = {
+    firstObserver: null,
+    secondObserver: null,
+  };
+
+  if (onUnobserved) source.onUnobserved = onUnobserved;
+  return source;
 }
 
 function getActiveExecution(): ExecutionContext | undefined {
@@ -94,6 +91,7 @@ export function supportsAsyncTracking(): boolean {
 export function isTracking(): boolean {
   const execution = getActiveExecution();
   return !!execution &&
+    execution.tracking &&
     !execution.computation.disposed &&
     execution.computation.runID === execution.runID;
 }
@@ -120,6 +118,7 @@ export function track(source: Source): void {
   const execution = getActiveExecution();
   if (
     !execution ||
+    !execution.tracking ||
     execution.computation.disposed ||
     execution.computation.runID !== execution.runID
   ) {
@@ -359,13 +358,13 @@ export function untrack<T>(callback: () => T): T {
   }
 }
 
-export function cleanup(computation: Computation, deferStoreSources = false): void {
+export function cleanup(computation: Computation, deferUnobservedSources = false): void {
   const dependencies = computation.dependencies;
   if (!dependencies) return;
 
   const releaseIfUnobserved = (source: Source): void => {
     if (
-      source.storeTarget === undefined ||
+      !source.onUnobserved ||
       source.firstObserver !== null ||
       source.secondObserver !== null ||
       source.observers !== undefined
@@ -373,8 +372,8 @@ export function cleanup(computation: Computation, deferStoreSources = false): vo
       return;
     }
 
-    if (deferStoreSources) unobservedStoreSources.add(source);
-    else sourceUnobservedHandler?.(source);
+    if (deferUnobservedSources) unobservedSources.add(source);
+    else source.onUnobserved();
   };
 
   if (dependencies instanceof Set) {
@@ -412,7 +411,7 @@ function runInExecutionContext<T>(
     active = previous;
     computation.running = previousRunning;
     executionDepth--;
-    if (executionDepth === 0) flushUnobservedStoreSources();
+    if (executionDepth === 0) flushUnobservedSources();
   }
 }
 
@@ -432,6 +431,7 @@ export function execute<T>(
   const execution: ExecutionContext = {
     computation,
     runID: ++computation.runID,
+    tracking: true,
   };
 
   return runInExecutionContext(execution, () => callback(execution));

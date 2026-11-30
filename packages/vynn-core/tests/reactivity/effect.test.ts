@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { $computed } from "../../src/reactivity/computed";
-import { $effect, $renderEffect, batch } from "../../src/reactivity/effect";
+import { $effect, batch } from "../../src/reactivity/effect";
+import { $renderEffect } from "../../src/reactivity/render-effect";
 import { $state } from "../../src/reactivity/state";
 
 async function flushEffects(): Promise<void> {

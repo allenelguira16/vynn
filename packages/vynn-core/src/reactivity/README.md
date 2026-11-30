@@ -41,13 +41,14 @@ const user = $computed(async () => {
 });
 ```
 
-Regular generator callbacks can opt into resumable dependency tracking without
-compiler transformations or a runtime async-context implementation. Vynn awaits
-each yielded value and resumes every step inside the same versioned reactive
+Regular generator callbacks remain supported without compiler
+transformations or a runtime async-context implementation. Vynn awaits each
+yielded value and resumes every step inside the same versioned reactive
 execution. This is supported by `$computed`, async `$state` and `$store`
-initializers, and `$effect`. A generator's final return value becomes the
-computed/state/store value; for `$effect`, a returned cleanup function is used
-as the effect cleanup.
+initializers, and `$effect`. Reads before the first `yield` are tracked;
+subsequent steps continue in the same execution with dependency collection
+disabled. A generator's final return value becomes the computed/state/store
+value; for `$effect`, a returned cleanup function is used as the effect cleanup.
 
 Use a regular generator and yield asynchronous work:
 
@@ -58,8 +59,9 @@ const count = $computed(function* () {
 });
 ```
 
-Reads after each yield are tracked. Stale or disposed runs are closed and cannot
-publish results. Async generators are not supported. Do not use `await` inside
+Reads before the first yield are tracked. Every resumed step after the
+first yield continues execution without collecting additional dependencies.
+Stale or disposed runs are closed and cannot publish results. Async generators are not supported. Do not use `await` inside
 these generators: Vynn can only restore tracking at the explicit `yield`
 boundaries it controls. `$renderEffect` remains synchronous.
 

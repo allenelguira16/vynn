@@ -5,7 +5,7 @@ import { bindRuntimeContext, createRuntimeContext, runWithRuntimeContext } from 
 import { enterAsyncBoundary } from "../context/async-boundary";
 import { isPromiseFromLazy } from "../runtime/lazy";
 import { getOwner, runWithOwner } from "../life-cycle/owner";
-import { untrack } from "../reactivity/effect";
+import { untrack } from "../reactivity/graph";
 import { $state } from "../reactivity/state";
 import { $cmpnt } from "../render/$cmpnt";
 import { $if } from "../render/$if";

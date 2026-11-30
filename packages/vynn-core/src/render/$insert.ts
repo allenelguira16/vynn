@@ -9,7 +9,7 @@ import {
 import { $claimTemplateAnchor } from "./$template";
 import { withHeadElementCreation } from "./head-element-context";
 
-import { $renderEffect } from "../reactivity/effect";
+import { $renderEffect } from "../reactivity/render-effect";
 import { getOwner, getOwnerCleanups } from "../life-cycle/owner";
 import { removeRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";

@@ -211,6 +211,9 @@ jobs:
       - name: Run core runtime benchmarks
         run: pnpm bench:runtime
 
+      - name: Measure Vynn client bundle sizes
+        run: pnpm bench:size --framework=vynn
+
       - name: Type-check framework packages
         run: pnpm typecheck
 

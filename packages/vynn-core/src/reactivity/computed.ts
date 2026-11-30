@@ -205,8 +205,8 @@ export function $computed<T>(
 
           if (probeIsGenerator) {
             // Generator execution starts only after the fake-async wrapper has
-            // restored native APIs. Keep the real run alive so reads after
-            // yield become dependencies, while the SSR value remains readable.
+            // restored native APIs. Keep the real run alive so it can resume
+            // and settle normally, while the SSR value remains readable.
             generatorController = probeController;
             cancelGenerator = probeCancel;
             if (hydrated.found) {

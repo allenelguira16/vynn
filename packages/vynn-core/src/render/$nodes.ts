@@ -2,7 +2,7 @@ import type { ServerRenderedLazyRange } from "../client/hydration-runtime";
 import type { JSX } from "../jsx-runtime";
 
 
-import { $renderEffect } from "../reactivity/effect";
+import { $renderEffect } from "../reactivity/render-effect";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 
