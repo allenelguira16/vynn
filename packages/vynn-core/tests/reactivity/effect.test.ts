@@ -42,6 +42,24 @@ describe("reactivity/effect.ts", () => {
     expect(effect).toHaveBeenCalledTimes(1);
   });
 
+
+  it("keeps the effect disposer idempotent", async () => {
+    const count = $state(0);
+    const effect = vi.fn(() => {
+      void count.value;
+    });
+    const stop = $effect(effect);
+
+    await flushEffects();
+
+    stop();
+    stop();
+    count.value = 1;
+    await flushEffects();
+
+    expect(effect).toHaveBeenCalledTimes(1);
+  });
+
   it("runs cleanup before the next effect execution", async () => {
     const count = $state(0);
     const calls: string[] = [];

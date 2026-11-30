@@ -22,6 +22,7 @@ import {
   installHydrationRuntime,
 } from "./hydration-runtime";
 import { installDynamicTemplateHydration } from "../render/$template";
+import { dynamicTemplateHydration } from "../render/$template-hydration";
 
 import { removeInternalRangeMarkers } from "../dom/internal-range";
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
@@ -64,7 +65,7 @@ const afterHydrationTasks = new Set<AfterHydrationTask>();
 let hydrationCheckScheduled = false;
 
 export function withHydration(callback: () => void, root: Node) {
-  installDynamicTemplateHydration();
+  installDynamicTemplateHydration(dynamicTemplateHydration);
   [serverRenderedElements, serverRenderedTexts, serverRenderedLazy, serverRenderedScopes] =
     getServerRenderedNodes(root);
 

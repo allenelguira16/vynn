@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { $computed, isAsyncComputed } from "../../src/reactivity/computed";
 import { isPendingInternal } from "../../src/reactivity/async/pending";
-import { $effect } from "../../src/reactivity/effect";
+import { $effect, untrack } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
 import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
 
@@ -26,6 +26,41 @@ describe("reactivity/computed.ts", () => {
     count.value = 3;
 
     expect(doubled.value).toBe(6);
+  });
+
+
+  it("restores the outer computation after a nested computed executes", () => {
+    const source = $state(1);
+    const revision = $state(10);
+    const nested = $computed(() => source.value * 2);
+    const outer = $computed(() => {
+      nested.value;
+      return revision.value;
+    });
+
+    expect(outer.value).toBe(10);
+
+    revision.value = 20;
+
+    expect(outer.value).toBe(20);
+  });
+
+  it("restores dependency tracking after an untracked read", () => {
+    const tracked = $state(1);
+    const ignored = $state(10);
+    const value = $computed(() => {
+      const current = tracked.value;
+      untrack(() => ignored.value);
+      return current;
+    });
+
+    expect(value.value).toBe(1);
+
+    ignored.value = 20;
+    expect(value.value).toBe(1);
+
+    tracked.value = 2;
+    expect(value.value).toBe(2);
   });
 
   it("only reruns consumers when the derived value changes", async () => {

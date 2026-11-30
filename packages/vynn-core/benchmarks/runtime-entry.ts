@@ -1,6 +1,8 @@
 export { $computed } from "../src/reactivity/computed";
 export { $state } from "../src/reactivity/state";
 export { $store } from "../src/reactivity/store";
+export { $insert } from "../src/render/$insert";
+export { runWithRuntimeContext, getRuntimeContext } from "../src/runtime/context";
 
 export {
   createOwner,

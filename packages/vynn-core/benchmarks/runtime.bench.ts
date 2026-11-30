@@ -4,6 +4,7 @@ import * as runtime from "../node_modules/.cache/vynn-runtime-bench/runtime.js";
 
 const {
   $computed,
+  $insert,
   $state,
   $store,
   createOwner,
@@ -12,6 +13,8 @@ const {
   claimHydrationElement,
   claimHydrationText,
   withHydration,
+  runWithRuntimeContext,
+  getRuntimeContext,
 } = runtime;
 
 let benchmarkSink: unknown;
@@ -21,6 +24,20 @@ function assertBenchmarkSink(): void {
     throw new Error("The benchmark did not produce a result.");
   }
 }
+
+
+test("runtime context re-entry", async ({ bench }) => {
+  const context = getRuntimeContext();
+  const callback = () => {
+    benchmarkSink = context;
+  };
+
+  await bench("re-enter the active runtime context", () => {
+    runWithRuntimeContext(context, callback);
+  }).run();
+
+  assertBenchmarkSink();
+});
 
 test("store dependency churn and cleanup", async ({ bench }) => {
   benchmarkSink = undefined;
@@ -82,6 +99,29 @@ test("nested store reads across 1k items", async ({ bench }) => {
       "recompute a derived total from 1,000 nested records",
       recomputeNestedRecords,
     ).run();
+
+    assertBenchmarkSink();
+  } finally {
+    disposeOwner(owner);
+  }
+});
+
+test("reactive scalar text binding", async ({ bench }) => {
+  const owner = createOwner(null);
+  const element = document.createElement("p");
+  const state = runWithOwner(owner, () => {
+    const value = $state(0);
+    $insert(element, () => value.value);
+    return value;
+  });
+
+  benchmarkSink = element.textContent;
+
+  try {
+    await bench("update one reactive Text node", () => {
+      state.value++;
+      benchmarkSink = element.textContent;
+    }).run();
 
     assertBenchmarkSink();
   } finally {

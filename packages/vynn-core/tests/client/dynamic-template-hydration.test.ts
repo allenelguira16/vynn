@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
 import { $state } from "../../src/reactivity/state";
-import { $finishTemplate, $template } from "../../src/render/$template";
+import { $child, $finishTemplate, $sibling, $template } from "../../src/render/$template";
 import { $insert } from "../../src/render/$insert";
 
 describe("client dynamic template hydration", () => {
@@ -183,5 +183,37 @@ describe("client dynamic template hydration", () => {
     document.head.replaceChildren();
     document.body.replaceChildren();
   });
+
+  it("resolves template children and siblings through the hydration descriptor map", () => {
+    const container = document.createElement("main");
+    container.innerHTML = "<div><span>Server first</span><b>Server second</b></div>";
+
+    const serverRoot = container.firstElementChild as HTMLDivElement;
+    const serverFirst = serverRoot.firstElementChild as HTMLSpanElement;
+    const serverSecond = serverRoot.lastElementChild as HTMLElement;
+    const createLayout = $template<HTMLDivElement>(
+      "<div><span>Client first</span><b>Client second</b></div>",
+    );
+
+    let layout!: HTMLDivElement;
+    let first!: Element;
+    let second!: Element;
+
+    const unmount = hydrateToDOM(() => {
+      layout = createLayout();
+      first = $child(layout);
+      second = $sibling(first);
+      $finishTemplate(layout);
+      return layout;
+    }, container);
+
+    expect(layout).toBe(serverRoot);
+    expect(first).toBe(serverFirst);
+    expect(second).toBe(serverSecond);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
 
 });

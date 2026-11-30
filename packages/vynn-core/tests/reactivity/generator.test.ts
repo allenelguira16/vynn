@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { $computed } from "../../src/reactivity/computed";
-import { $effect } from "../../src/reactivity/effect";
+import { $effect, $renderEffect } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
 import { $store } from "../../src/reactivity/store";
+import { assertSupportedCallback } from "../../src/reactivity/callback";
+import { isPending, isPendingInternal } from "../../src/reactivity/async/pending";
 import { ASYNC_DATA_SSR_KEY } from "../../src/const";
 import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
 import {
@@ -12,11 +14,10 @@ import {
   setAsyncHydrationProbe,
   setAsyncValueDeserializer,
 } from "../../src/runtime/async/runtime";
-import { withFakeAsyncApis } from "../../src/utils/fake-async";
 
-function createGate() {
-  let resolve!: () => void;
-  const promise = new Promise<void>(done => {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => {
     resolve = done;
   });
 
@@ -29,311 +30,375 @@ async function flushPromises(): Promise<void> {
   }
 }
 
-describe("reactivity generators", () => {
-  it("tracks computed dependencies after multiple yields", async () => {
-    const baseCount = $state(1);
-    const gate = createGate();
+async function flushEffects(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
 
-    const count = $computed(function* () {
-      yield gate.promise;
-      yield Promise.resolve();
-      return baseCount.value;
-    });
+function setupClientHydration(
+  owner: ReturnType<typeof createOwner>,
+  resourceID: string | undefined,
+  value: unknown,
+): () => void {
+  const originalSSR = import.meta.env.SSR;
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 
-    expect(() => count.value).toThrow();
-    gate.resolve();
-    await flushPromises();
-
-    expect(count.value).toBe(1);
-    baseCount.value = 2;
-    await flushPromises();
-    expect(count.value).toBe(2);
+  vi.stubEnv("SSR", false);
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      [ASYNC_DATA_SSR_KEY]: {
+        [resourceID as string]: value,
+      },
+    },
   });
 
-  it("tracks post-yield dependencies while hydrating a server-rendered generator value", async () => {
+  runWithOwner(owner, () => {
+    initializeAsyncRuntime();
+    setAsyncValueDeserializer(value => value);
+    setAsyncHydrationProbe(callback => callback());
+  });
+
+  return () => {
+    vi.stubEnv("SSR", originalSSR);
+    setAsyncValueDeserializer(value => value);
+    setAsyncHydrationProbe(callback => callback());
+
+    if (originalWindow) {
+      Object.defineProperty(globalThis, "window", originalWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, "window");
+    }
+  };
+}
+
+async function waitForTimers(): Promise<void> {
+  await new Promise(resolve => setTimeout(resolve, 15));
+}
+
+describe("generator callbacks", () => {
+  it("ignores non-function callbacks", () => {
+    expect(() => assertSupportedCallback(null, "$state")).not.toThrow();
+  });
+  it("rejects generator state initializers", () => {
+    const initializer = function* () {
+      yield Promise.resolve();
+      return 1;
+    };
+
+    expect(() => $state(initializer as unknown as () => number)).toThrow(
+      "$state() does not support generator functions",
+    );
+  });
+
+  it("rejects generator computed getters", () => {
+    const getter = function* () {
+      yield Promise.resolve();
+      return 1;
+    };
+
+    expect(() => $computed(getter as unknown as () => number)).toThrow(
+      "$computed() does not support generator functions",
+    );
+  });
+
+  it("rejects generator effect callbacks", () => {
+    const callback = function* () {
+      yield Promise.resolve();
+    };
+
+    expect(() => $effect(callback as unknown as () => void)).toThrow(
+      "$effect() does not support generator functions",
+    );
+  });
+
+  it("rejects generator render-effect callbacks", () => {
+    const callback = function* () {
+      yield Promise.resolve();
+    };
+
+    expect(() => $renderEffect(callback as unknown as () => void)).toThrow(
+      "$renderEffect() does not support generator functions",
+    );
+  });
+
+  it("rejects async-generator callbacks", () => {
+    const getter = async function* () {
+      yield Promise.resolve();
+      return 1;
+    };
+
+    expect(() => $computed(getter as unknown as () => number)).toThrow(
+      "$computed() does not support generator functions",
+    );
+  });
+
+  it("rejects generator store initializers through the computed primitive", () => {
+    const initializer = function* () {
+      yield Promise.resolve();
+      return { value: 1 };
+    };
+
+    expect(() => $store(initializer as unknown as () => { value: number })).toThrow(
+      "$computed() does not support generator functions",
+    );
+  });
+});
+
+
+describe("Promise-backed reactive resources", () => {
+  it("refreshes the pending status when an async computed is read", () => {
     const originalSSR = import.meta.env.SSR;
     vi.stubEnv("SSR", false);
 
-    const baseCount = $state(1);
-    const owner = createOwner(null);
-    const resourceID = peekAsyncResourceID(owner);
-    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        [ASYNC_DATA_SSR_KEY]: {
-          [resourceID as string]: 99,
-        },
-      },
-    });
-
     try {
-      runWithOwner(owner, () => {
-        initializeAsyncRuntime();
-        setAsyncValueDeserializer(value => value);
-        setAsyncHydrationProbe(withFakeAsyncApis);
-      });
+      const request = deferred<number>();
+      const value = $computed(() => request.promise);
 
-      const count = runWithOwner(owner, () =>
-        $computed(function* () {
-          yield new Promise<void>(resolve => setTimeout(resolve, 1));
-          return baseCount.value;
-        }),
-      );
-
-      // Hydration can render the server value before the live generator settles.
-      expect(count.value).toBe(99);
-
-      // Changes during the wait are picked up by the read after yield.
-      baseCount.value = 2;
-      await new Promise(resolve => setTimeout(resolve, 15));
-      expect(count.value).toBe(2);
-
-      // Once read, the value is a real dependency and starts a fresh generator.
-      baseCount.value = 3;
-      await new Promise(resolve => setTimeout(resolve, 15));
-      expect(count.value).toBe(3);
+      expect(isPending(value)).toBe(true);
     } finally {
-      disposeOwner(owner);
       vi.stubEnv("SSR", originalSSR);
-      setAsyncHydrationProbe(callback => callback());
-      setAsyncValueDeserializer(value => value);
-
-      if (originalWindow) {
-        Object.defineProperty(globalThis, "window", originalWindow);
-      } else {
-        Reflect.deleteProperty(globalThis, "window");
-      }
     }
   });
 
-  it("tracks async state initializer dependencies after a yield", async () => {
-    const baseCount = $state(1);
-    const gate = createGate();
+  it("aborts stale async state requests and ignores their resolutions", async () => {
+    const revision = $state(1);
+    const requests: Array<{
+      signal: AbortSignal;
+      resolve: (value: number) => void;
+    }> = [];
 
-    const count = $state(function* () {
-      yield gate.promise;
-      return baseCount.value;
+    const value = $state((signal: AbortSignal) => {
+      const current = revision.value;
+      const request = deferred<number>();
+      requests.push({ signal, resolve: request.resolve });
+      return request.promise.then(() => current);
     });
 
-    expect(() => count.value).toThrow();
-    gate.resolve();
+    expect(requests).toHaveLength(1);
+    expect(isPendingInternal(value)).toBe(true);
+
+    revision.value = 2;
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0].signal.aborted).toBe(true);
+    expect(requests[1].signal.aborted).toBe(false);
+
+    requests[0].resolve(0);
     await flushPromises();
 
-    expect(count.value).toBe(1);
-    baseCount.value = 2;
+    expect(isPendingInternal(value)).toBe(true);
+    expect(() => value.value).toThrow();
+
+    requests[1].resolve(0);
     await flushPromises();
-    expect(count.value).toBe(2);
+
+    expect(value.value).toBe(2);
+    expect(isPendingInternal(value)).toBe(false);
   });
 
-  it("supports generator-based async store initializers", async () => {
-    const baseCount = $state(1);
-    const gate = createGate();
+  it("aborts stale async computed requests and keeps the latest value", async () => {
+    const revision = $state(1);
+    const requests: Array<{
+      signal: AbortSignal;
+      resolve: (value: number) => void;
+    }> = [];
 
-    const store = $store(function* () {
-      yield gate.promise;
-      return { count: baseCount.value };
+    const value = $computed((signal: AbortSignal) => {
+      const current = revision.value;
+      const request = deferred<number>();
+      requests.push({ signal, resolve: request.resolve });
+      return request.promise.then(() => current);
     });
 
-    expect(() => store.count).toThrow();
-    gate.resolve();
+    expect(requests).toHaveLength(1);
+    expect(isPendingInternal(value)).toBe(true);
+
+    revision.value = 2;
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0].signal.aborted).toBe(true);
+    expect(requests[1].signal.aborted).toBe(false);
+
+    requests[0].resolve(0);
     await flushPromises();
 
-    expect(store.count).toBe(1);
-    baseCount.value = 2;
+    expect(isPendingInternal(value)).toBe(true);
+    expect(() => value.value).toThrow();
+
+    requests[1].resolve(0);
     await flushPromises();
+
+    expect(value.value).toBe(2);
+    expect(isPendingInternal(value)).toBe(false);
+  });
+
+  it("keeps async store initialization reactive to synchronous dependencies", async () => {
+    const revision = $state(1);
+    const requests: Array<{
+      signal: AbortSignal;
+      resolve: (value: { count: number }) => void;
+    }> = [];
+
+    const store = $store((signal: AbortSignal) => {
+      const current = revision.value;
+      const request = deferred<{ count: number }>();
+      requests.push({ signal, resolve: request.resolve });
+      return request.promise.then(value => ({ ...value, count: current }));
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(isPendingInternal(store)).toBe(true);
+
+    revision.value = 2;
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0].signal.aborted).toBe(true);
+
+    requests[0].resolve({ count: 0 });
+    await flushPromises();
+
+    expect(isPendingInternal(store)).toBe(true);
+
+    requests[1].resolve({ count: 0 });
+    await flushPromises();
+
     expect(store.count).toBe(2);
+    expect(isPendingInternal(store)).toBe(false);
   });
 
-  it("tracks async state initializer dependencies after yield during hydration", async () => {
-    const originalSSR = import.meta.env.SSR;
-    vi.stubEnv("SSR", false);
+  it("runs effect cleanup before reruns and when the effect is stopped", async () => {
+    const count = $state(1);
+    const events: string[] = [];
 
+    const stop = $effect(() => {
+      const current = count.value;
+      events.push(`run:${current}`);
+      return () => events.push(`cleanup:${current}`);
+    });
+
+    await flushEffects();
+    expect(events).toEqual(["run:1"]);
+
+    count.value = 2;
+    await flushEffects();
+
+    expect(events).toEqual(["run:1", "cleanup:1", "run:2"]);
+
+    stop();
+
+    expect(events).toEqual(["run:1", "cleanup:1", "run:2", "cleanup:2"]);
+  });
+});
+
+
+describe("Promise-backed resource hydration", () => {
+  it("hydrates async computed values and refreshes tracked dependencies", async () => {
     const baseCount = $state(1);
     const owner = createOwner(null);
     const resourceID = peekAsyncResourceID(owner);
-    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-
-    Object.defineProperty(globalThis, "window", {
-      configurable: true,
-      value: {
-        [ASYNC_DATA_SSR_KEY]: {
-          [resourceID as string]: 99,
-        },
-      },
-    });
+    const restore = setupClientHydration(owner, resourceID, 99);
 
     try {
-      runWithOwner(owner, () => {
-        initializeAsyncRuntime();
-        setAsyncValueDeserializer(value => value);
-        setAsyncHydrationProbe(withFakeAsyncApis);
-      });
-
       const count = runWithOwner(owner, () =>
-        $state(function* () {
-          yield new Promise<void>(resolve => setTimeout(resolve, 10));
-          return baseCount.value;
+        $computed((signal: AbortSignal) => {
+          const current = baseCount.value;
+          return new Promise<number>(resolve => {
+            const timer = setTimeout(() => resolve(current), 5);
+            signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+          });
         }),
       );
 
       expect(count.value).toBe(99);
 
       baseCount.value = 2;
-      await new Promise(resolve => setTimeout(resolve, 15));
+      await waitForTimers();
       expect(count.value).toBe(2);
 
       baseCount.value = 3;
-      await new Promise(resolve => setTimeout(resolve, 15));
+      await waitForTimers();
       expect(count.value).toBe(3);
     } finally {
       disposeOwner(owner);
-      vi.stubEnv("SSR", originalSSR);
-      setAsyncHydrationProbe(callback => callback());
-      setAsyncValueDeserializer(value => value);
-
-      if (originalWindow) {
-        Object.defineProperty(globalThis, "window", originalWindow);
-      } else {
-        Reflect.deleteProperty(globalThis, "window");
-      }
+      restore();
     }
   });
 
-  it("tracks effect dependencies after a yield", async () => {
-    const baseCount = $state(1);
-    const gate = createGate();
-    const values: number[] = [];
 
-    const stop = $effect(function* () {
-      yield gate.promise;
-      values.push(baseCount.value);
-    });
+  it("refreshes an async state after a nested pending read rejects its initializer Promise", async () => {
+    const dependencyRequest = deferred<number>();
+    const dependency = $state(() => dependencyRequest.promise);
 
-    await flushPromises();
-    expect(values).toEqual([]);
-    gate.resolve();
-    await flushPromises();
-
-    expect(values).toEqual([1]);
-    baseCount.value = 2;
-    await flushPromises();
-    expect(values).toEqual([1, 2]);
-    stop();
-  });
-
-  it("closes stale generators and ignores their eventual results", async () => {
-    const baseCount = $state(0);
-    const gates = [createGate(), createGate()];
-    const closed: number[] = [];
-
-    const count = $computed(function* () {
-      const current = baseCount.value;
+    const value = $state(() => {
       try {
-        yield gates[current].promise;
-        return current;
-      } finally {
-        closed.push(current);
-      }
-    });
-
-    baseCount.value = 1;
-    expect(closed).toEqual([0]);
-    expect(() => count.value).toThrow();
-
-    gates[0].resolve();
-    await flushPromises();
-    expect(() => count.value).toThrow();
-
-    gates[1].resolve();
-    await flushPromises();
-    expect(count.value).toBe(1);
-    expect(closed).toEqual([0, 1]);
-  });
-
-  it("aborts the previous signal before closing a stale generator", () => {
-    const baseCount = $state(0);
-    const gates = [createGate(), createGate()];
-    const aborted: boolean[] = [];
-
-    const count = $computed(function* (signal) {
-      const current = baseCount.value;
-      try {
-        yield gates[current].promise;
-        return current;
-      } finally {
-        aborted.push(signal.aborted);
-      }
-    });
-
-    baseCount.value = 1;
-
-    expect(aborted).toEqual([true]);
-    expect(() => count.value).toThrow();
-  });
-
-  it("throws rejected yielded promises back into the generator", async () => {
-    const failure = new Error("request failed");
-
-    const value = $computed(function* () {
-      try {
-        yield Promise.reject(failure);
+        return dependency.value + 1;
       } catch (cause) {
-        expect(cause).toBe(failure);
-      }
-      yield Promise.resolve();
-      return 42;
-    });
-
-    await flushPromises();
-    expect(value.value).toBe(42);
-  });
-
-  it("closes an effect generator when its dependencies change", async () => {
-    const baseCount = $state(0);
-    const gates = [createGate(), createGate()];
-    const values: number[] = [];
-    const closed: number[] = [];
-
-    const stop = $effect(function* () {
-      const current = baseCount.value;
-      try {
-        yield gates[current].promise;
-        values.push(current);
-      } finally {
-        closed.push(current);
+        return Promise.reject(cause);
       }
     });
 
-    baseCount.value = 1;
-    await flushPromises();
-    expect(closed).toEqual([0]);
+    expect(isPendingInternal(value)).toBe(true);
 
-    gates[0].resolve();
+    dependencyRequest.resolve(5);
     await flushPromises();
-    expect(values).toEqual([]);
 
-    gates[1].resolve();
-    await flushPromises();
-    expect(values).toEqual([1]);
-    expect(closed).toEqual([0, 1]);
-    stop();
+    expect(value.value).toBe(6);
+    expect(isPendingInternal(value)).toBe(false);
   });
 
-  it("runs generator effect finally blocks when an effect is stopped", () => {
-    const gate = createGate();
-    const closed: string[] = [];
+  it("hydrates async state values and refreshes tracked dependencies", async () => {
+    const baseCount = $state(1);
+    const owner = createOwner(null);
+    const resourceID = peekAsyncResourceID(owner);
+    const restore = setupClientHydration(owner, resourceID, 99);
 
-    const stop = $effect(function* () {
-      try {
-        yield gate.promise;
-      } finally {
-        closed.push("closed");
-      }
-    });
+    try {
+      const count = runWithOwner(owner, () =>
+        $state((signal: AbortSignal) => {
+          const current = baseCount.value;
+          return new Promise<number>(resolve => {
+            const timer = setTimeout(() => resolve(current), 5);
+            signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+          });
+        }),
+      );
 
-    stop();
-    expect(closed).toEqual(["closed"]);
+      expect(count.value).toBe(99);
+
+      baseCount.value = 2;
+      await waitForTimers();
+      expect(count.value).toBe(2);
+
+      baseCount.value = 3;
+      await waitForTimers();
+      expect(count.value).toBe(3);
+    } finally {
+      disposeOwner(owner);
+      restore();
+    }
   });
+
+  it("keeps a hydrated async state reactive when its probe reads a pending dependency", async () => {
+    const dependencyRequest = deferred<number>();
+    const dependency = $state(() => dependencyRequest.promise);
+    const owner = createOwner(null);
+    const resourceID = peekAsyncResourceID(owner);
+    const restore = setupClientHydration(owner, resourceID, 99);
+
+    try {
+      const value = runWithOwner(owner, () => $state(() => dependency.value + 1));
+
+      expect(value.value).toBe(99);
+
+      dependencyRequest.resolve(5);
+      await flushPromises();
+
+      expect(value.value).toBe(6);
+    } finally {
+      disposeOwner(owner);
+      restore();
+    }
+  });
+
 });

@@ -86,6 +86,8 @@ The report distinguishes the static entry graph from chunks reachable only throu
 
 The **minimal** scenario measures the cost of mounting and rendering a tiny application, not the unpacked size of a package on npm. It includes the framework and renderer code needed by that app. The **counter** scenario adds a synchronous reactive workload. The **async** scenario adds an async derived value and a loading boundary. Each framework uses its native async-read pattern; the fallback is configured to show on both initial load and subsequent invalidations so the UI behavior is comparable.
 
+The standalone state primitive benchmark bypasses JSX compilation and measures the public runtime API directly, without JSX, DOM renderer, or component runtime overhead.
+
 The applications use their frameworks' normal client entry points:
 
 - Vynn's integrated client-only app entry and `renderToDOM`.

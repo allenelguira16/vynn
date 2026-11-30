@@ -6,6 +6,7 @@ import {
   withHydrationClaimsDisabled,
 } from "../client/hydration-runtime";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
+import { assertSupportedCallback } from "./callback";
 import {
   assertNotInComputedGetter,
   batch,
@@ -13,16 +14,11 @@ import {
   execute,
   runComputation,
   untrack,
-  isPromiseLike,
 } from "./graph";
-import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 
 type EffectCleanup = () => void;
 type SyncEffectCallback = () => void | EffectCleanup;
-type EffectCallback = () =>
-  | void
-  | EffectCleanup
-  | Generator<unknown, void | EffectCleanup, unknown>;
+type EffectCallback = () => void | EffectCleanup;
 
 function reportError(error: unknown, owner: ReturnType<typeof getOwner>): void {
   if (error instanceof NotReadyError) return;
@@ -38,6 +34,7 @@ function reportError(error: unknown, owner: ReturnType<typeof getOwner>): void {
 
 function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
   assertNotInComputedGetter(priority === 1 ? "$renderEffect" : "$effect");
+  assertSupportedCallback(callback, priority === 1 ? "$renderEffect" : "$effect");
 
   const owner = getOwner();
   const runtimeContext = getRuntimeContext();
@@ -56,14 +53,9 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
     );
 
   let cleanup: void | EffectCleanup;
-  let stopped = false;
-  let cancelGenerator: (() => void) | undefined;
 
   const computation = createComputation(() => {
     batch(() => {
-      cancelGenerator?.();
-      cancelGenerator = undefined;
-
       const previousCleanup = cleanup;
       cleanup = undefined;
 
@@ -75,67 +67,10 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
         }
       }
 
-      cleanup = execute(computation, execution => {
+      cleanup = execute(computation, () => {
         try {
-          return runInEffectContext(() => {
-            const result = callback();
-            if (!isReactiveGenerator(result)) return result;
-
-            if (priority === 1) {
-              throw new TypeError(
-                "[vynn]: $renderEffect() must remain synchronous and cannot use a generator.",
-              );
-            }
-
-            const generatorRun = runReactiveGenerator(
-              result,
-              execution,
-              runInEffectContext,
-              () => !stopped &&
-                !computation.disposed &&
-                computation.runID === execution.runID,
-            );
-            cancelGenerator = generatorRun.cancel;
-
-            if (isPromiseLike(generatorRun.result)) {
-              void Promise.resolve(generatorRun.result).then(
-                nextCleanup => {
-                  if (
-                    stopped ||
-                    computation.disposed ||
-                    computation.runID !== execution.runID
-                  ) {
-                    return;
-                  }
-
-                  cleanup = typeof nextCleanup === "function"
-                    ? nextCleanup as EffectCleanup
-                    : undefined;
-                },
-                cause => {
-                  if (
-                    stopped ||
-                    computation.disposed ||
-                    computation.runID !== execution.runID
-                  ) {
-                    return;
-                  }
-
-                  runWithRuntimeContext(runtimeContext, () => reportError(cause, owner));
-                },
-              ).catch(cause => {
-                queueMicrotask(() => {
-                  throw cause;
-                });
-              });
-
-              return undefined;
-            }
-
-            return typeof generatorRun.result === "function"
-              ? generatorRun.result as EffectCleanup
-              : undefined;
-          });
+          const result = runInEffectContext(callback);
+          return typeof result === "function" ? result : undefined;
         } catch (cause) {
           reportError(cause, owner);
           return undefined;
@@ -145,8 +80,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
   }, priority);
 
   const stop = () => {
-    if (stopped) return;
-    stopped = true;
+    if (computation.disposed) return;
 
     if (owner) {
       const cleanups = owner.cleanups;
@@ -158,8 +92,6 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
 
     const finalCleanup = cleanup;
     cleanup = undefined;
-    cancelGenerator?.();
-    cancelGenerator = undefined;
     computation.dispose();
 
     if (finalCleanup) {

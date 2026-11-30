@@ -22,6 +22,37 @@ describe("runtime/context.ts", () => {
     });
   });
 
+  it("reuses the active context without changing nested context semantics", () => {
+    const context = createRuntimeContext();
+
+    runWithRuntimeContext(context, () => {
+      expect(runWithRuntimeContext(context, getRuntimeContext)).toBe(context);
+
+      const child = createRuntimeContext(context);
+      runWithRuntimeContext(child, () => {
+        expect(getRuntimeContext()).toBe(child);
+      });
+
+      expect(getRuntimeContext()).toBe(context);
+    });
+
+    expect(getRuntimeContext()).not.toBe(context);
+  });
+
+  it("keeps the active context when a same-context callback throws", () => {
+    const context = createRuntimeContext();
+    const failure = new Error("same context failed");
+
+    expect(() => runWithRuntimeContext(context, () =>
+      runWithRuntimeContext(context, () => {
+        expect(getRuntimeContext()).toBe(context);
+        throw failure;
+      }),
+    )).toThrow(failure);
+
+    expect(getRuntimeContext()).not.toBe(context);
+  });
+
   it("restores the previous context after execution", () => {
     const previous = getRuntimeContext();
     const context = createRuntimeContext();

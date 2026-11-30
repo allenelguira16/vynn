@@ -4,12 +4,12 @@ export type Source = {
   firstObserver: Computation | null;
   secondObserver: Computation | null;
   observers?: Set<Computation>;
-  storeTarget?: object;
-  storeKey?: unknown;
+  onUnobserved?: () => void;
 };
 
 export type Computation = {
   dependencies: Source | Set<Source> | undefined;
+  dependencySet?: Set<Source>;
   callback: () => void;
   runtimeContext: ReturnType<typeof getRuntimeContext>;
   run: () => void;
@@ -43,7 +43,9 @@ const asyncExecutionContext = AsyncContextAPI
   ? new AsyncContextAPI.Variable<ExecutionContext | null>()
   : undefined;
 
-let active: ExecutionContext | undefined;
+type ActiveExecution = ExecutionContext | Computation;
+
+let active: Computation | undefined;
 let batchDepth = 0;
 let executionDepth = 0;
 let flushing = false;
@@ -51,40 +53,45 @@ let flushing = false;
 const derivedQueue = new Set<Computation>();
 const renderQueue = new Set<Computation>();
 const effectQueue = new Set<Computation>();
-const unobservedStoreSources = new Set<Source>();
-let sourceUnobservedHandler: ((source: Source) => void) | undefined;
+const unobservedSources = new Set<Source>();
 
-export function setSourceUnobservedHandler(
-  handler: (source: Source) => void,
-): void {
-  sourceUnobservedHandler = handler;
-}
+function flushUnobservedSources(): void {
+  if (unobservedSources.size === 0) return;
 
-function flushUnobservedStoreSources(): void {
-  if (unobservedStoreSources.size === 0) return;
-
-  for (const source of unobservedStoreSources) {
+  for (const source of unobservedSources) {
     if (
       source.firstObserver === null &&
       source.secondObserver === null &&
       source.observers === undefined
     ) {
-      sourceUnobservedHandler?.(source);
+      source.onUnobserved?.();
     }
   }
 
-  unobservedStoreSources.clear();
+  unobservedSources.clear();
 }
 
-export function node(storeTarget?: object, storeKey?: unknown): Source {
-  return storeTarget === undefined
-    ? { firstObserver: null, secondObserver: null }
-    : { firstObserver: null, secondObserver: null, storeTarget, storeKey };
+export function node(onUnobserved?: () => void): Source {
+  return {
+    firstObserver: null,
+    secondObserver: null,
+    ...(onUnobserved ? { onUnobserved } : {}),
+  };
 }
 
-function getActiveExecution(): ExecutionContext | undefined {
+function getActiveExecution(): ActiveExecution | undefined {
   const context = asyncExecutionContext?.get();
   return context === null ? undefined : context ?? active;
+}
+
+function getExecutionComputation(execution: ActiveExecution): Computation {
+  return "computation" in execution ? execution.computation : execution;
+}
+
+function isCurrentExecution(execution: ActiveExecution): boolean {
+  const computation = getExecutionComputation(execution);
+  return !computation.disposed &&
+    (!("computation" in execution) || computation.runID === execution.runID);
 }
 
 export function supportsAsyncTracking(): boolean {
@@ -93,9 +100,7 @@ export function supportsAsyncTracking(): boolean {
 
 export function isTracking(): boolean {
   const execution = getActiveExecution();
-  return !!execution &&
-    !execution.computation.disposed &&
-    execution.computation.runID === execution.runID;
+  return !!execution && isCurrentExecution(execution);
 }
 
 /**
@@ -106,9 +111,8 @@ export function assertNotInComputedGetter(primitive: string): void {
   const execution = getActiveExecution();
   if (
     execution &&
-    !execution.computation.disposed &&
-    execution.computation.runID === execution.runID &&
-    execution.computation.priority === 0
+    isCurrentExecution(execution) &&
+    getExecutionComputation(execution).priority === 0
   ) {
     throw new Error(
       `[vynn]: ${primitive}() cannot be created inside a $computed getter. Create it outside the getter and read its value instead.`,
@@ -118,15 +122,9 @@ export function assertNotInComputedGetter(primitive: string): void {
 
 export function track(source: Source): void {
   const execution = getActiveExecution();
-  if (
-    !execution ||
-    execution.computation.disposed ||
-    execution.computation.runID !== execution.runID
-  ) {
-    return;
-  }
+  if (!execution || !isCurrentExecution(execution)) return;
 
-  const computation = execution.computation;
+  const computation = getExecutionComputation(execution);
   const dependencies = computation.dependencies;
 
   if (
@@ -143,7 +141,10 @@ export function track(source: Source): void {
   } else if (dependencies instanceof Set) {
     dependencies.add(source);
   } else {
-    computation.dependencies = new Set([dependencies, source]);
+    const dependencySet = computation.dependencySet ??= new Set<Source>();
+    dependencySet.add(dependencies);
+    dependencySet.add(source);
+    computation.dependencies = dependencySet;
   }
 
   addObserver(source, computation);
@@ -365,7 +366,6 @@ export function cleanup(computation: Computation, deferStoreSources = false): vo
 
   const releaseIfUnobserved = (source: Source): void => {
     if (
-      source.storeTarget === undefined ||
       source.firstObserver !== null ||
       source.secondObserver !== null ||
       source.observers !== undefined
@@ -373,8 +373,8 @@ export function cleanup(computation: Computation, deferStoreSources = false): vo
       return;
     }
 
-    if (deferStoreSources) unobservedStoreSources.add(source);
-    else sourceUnobservedHandler?.(source);
+    if (deferStoreSources) unobservedSources.add(source);
+    else source.onUnobserved?.();
   };
 
   if (dependencies instanceof Set) {
@@ -392,33 +392,36 @@ export function cleanup(computation: Computation, deferStoreSources = false): vo
 }
 
 function runInExecutionContext<T>(
-  execution: ExecutionContext,
+  computation: Computation,
+  runID: number,
   callback: () => T,
 ): T {
-  const { computation } = execution;
   const previous = active;
   const previousRunning = computation.running;
-  active = execution;
+  active = computation;
   computation.running = true;
   executionDepth++;
 
   try {
-    return runWithRuntimeContext(computation.runtimeContext, () =>
-      asyncExecutionContext
-        ? asyncExecutionContext.run(execution, callback)
-        : callback(),
-    );
+    if (asyncExecutionContext) {
+      const execution = { computation, runID };
+      return runWithRuntimeContext(computation.runtimeContext, () =>
+        asyncExecutionContext.run(execution, callback),
+      );
+    }
+
+    return runWithRuntimeContext(computation.runtimeContext, callback);
   } finally {
     active = previous;
     computation.running = previousRunning;
     executionDepth--;
-    if (executionDepth === 0) flushUnobservedStoreSources();
+    if (executionDepth === 0) flushUnobservedSources();
   }
 }
 
 export function execute<T>(
   computation: Computation,
-  callback: (execution: ExecutionContext) => T,
+  callback: () => T,
 ): T {
   if (computation.disposed) {
     throw new Error("Cannot execute a disposed reactive computation.");
@@ -429,24 +432,9 @@ export function execute<T>(
 
   cleanup(computation, true);
 
-  const execution: ExecutionContext = {
-    computation,
-    runID: ++computation.runID,
-  };
+  const runID = ++computation.runID;
 
-  return runInExecutionContext(execution, () => callback(execution));
-}
-
-/** Resume one generator step without clearing dependencies or changing runID. */
-export function resumeExecution<T>(
-  execution: ExecutionContext,
-  callback: () => T,
-): T {
-  try {
-    return runInExecutionContext(execution, callback);
-  } finally {
-    flush();
-  }
+  return runInExecutionContext(computation, runID, callback);
 }
 
 export function runComputation(computation: Computation): void {

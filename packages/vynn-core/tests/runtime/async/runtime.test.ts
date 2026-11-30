@@ -50,6 +50,21 @@ describe("runtime/async/runtime.ts", () => {
     });
   });
 
+  it("resets resource-object identities when a render runtime is reinitialized", () => {
+    const owner = createOwner();
+    const resource = {};
+
+    runWithOwner(owner, () => {
+      initializeAsyncRuntime();
+      const firstID = allocateAsyncResourceIDFor(resource);
+
+      initializeAsyncRuntime();
+      const nextID = allocateAsyncResourceIDFor(resource);
+
+      expect(nextID).not.toBe(firstID);
+    });
+  });
+
   it("allocates nested identities inside a resource scope and restores the outer cursor", () => {
     const owner = createOwner();
 

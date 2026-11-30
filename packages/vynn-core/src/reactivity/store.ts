@@ -5,7 +5,6 @@ import {
   isTracking,
   node,
   notify,
-  setSourceUnobservedHandler,
   track,
   untrack,
   assertNotInComputedGetter,
@@ -58,18 +57,13 @@ const proxyToRaw = new WeakMap<object, object>();
 const dependencies = new WeakMap<object, Map<unknown, Source>>();
 let suppressedStoreNotifications = 0;
 
-function releaseStoreSource(source: Source): void {
-  const target = source.storeTarget;
-  if (target === undefined) return;
-
+function releaseStoreSource(target: object, key: unknown, source: Source): void {
   const targetDependencies = dependencies.get(target);
-  if (targetDependencies?.get(source.storeKey) !== source) return;
+  if (targetDependencies?.get(key) !== source) return;
 
-  targetDependencies.delete(source.storeKey);
+  targetDependencies.delete(key);
   if (targetDependencies.size === 0) dependencies.delete(target);
 }
-
-setSourceUnobservedHandler(releaseStoreSource);
 
 function isPlainObject(value: unknown): value is Record<PropertyKey, unknown> {
   if (value === null || typeof value !== "object") return false;
@@ -111,8 +105,12 @@ function sourceFor(target: object, key: unknown): Source {
 
   let source = targetDependencies.get(key);
   if (!source) {
-    source = node(target, key);
-    targetDependencies.set(key, source);
+    const created = node(() => {
+      const current = dependencies.get(target)?.get(key);
+      if (current) releaseStoreSource(target, key, current);
+    });
+    source = created;
+    targetDependencies.set(key, created);
   }
   return source;
 }
@@ -666,11 +664,11 @@ function createAsyncStore<T extends object>(initial: Computed<T>): Store<T> {
 
 type StoreInitializer<T extends object> = (
   signal: AbortSignal,
-) => T | PromiseLike<T> | Generator<unknown, T, unknown>;
+) => T | PromiseLike<T>;
 
 export function $store<T extends object>(initializer: StoreInitializer<T>): Store<T>;
 export function $store<T extends object>(
-  initializer: () => T | PromiseLike<T> | Generator<unknown, T, unknown>,
+  initializer: () => T | PromiseLike<T>,
 ): Store<T>;
 export function $store<T extends object>(value: T): Store<T>;
 export function $store<T extends object>(source?: T | StoreInitializer<T>): Store<T> {

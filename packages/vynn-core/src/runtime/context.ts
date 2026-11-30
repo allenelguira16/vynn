@@ -71,9 +71,14 @@ export function getRuntimeContextStore(): RuntimeContext | undefined {
 export function runWithRuntimeContext<T>(context: RuntimeContext, callback: () => T): T {
   const storage = getRuntimeStorage();
 
-  if (storage) return storage.run(context, callback);
+  if (storage) {
+    if (storage.getStore() === context) return callback();
+    return storage.run(context, callback);
+  }
 
   const previous = getGlobalRuntimeContext();
+  if (previous === context) return callback();
+
   globalContext[RUNTIME_CONTEXT_KEY] = context;
 
   try {

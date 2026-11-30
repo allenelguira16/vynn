@@ -132,8 +132,10 @@ export function $insert<E extends Element>(
     throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
   }
 
+  const isTitle = element.localName === "title";
+  const childNamespace = getChildDOMNamespace(element.namespaceURI, element.localName);
   const slotStartAnchor =
-    typeof before === "string" && element.localName === "title"
+    typeof before === "string" && isTitle
       ? ($claimTemplateAnchor(element, "start-" + before) as Node)
       : null;
   const slotAnchor =
@@ -150,10 +152,9 @@ export function $insert<E extends Element>(
   const owner = getOwner();
   const dispose = $renderEffect(() => {
     const initialHydration = !rendered && isHydrating();
-    const childNamespace = getChildDOMNamespace(element.namespaceURI, element.localName);
     const renderChild = typeof child === "function" ? child : () => child;
 
-    if (element.localName === "title") {
+    if (isTitle) {
       const newNodes = withDOMNamespace(childNamespace, () =>
         withHeadElementCreation(() => resolveNode(renderChild, false)),
       );
@@ -216,48 +217,47 @@ export function $insert<E extends Element>(
       return;
     }
 
-    const resolved = withDOMNamespace(childNamespace, () => {
-      const value = renderChild();
+    let textValue: string | undefined;
+    let claimText = false;
+    let resolvedNodes: Node[] | undefined;
 
-      // Match resolveElement's primitive semantics, but avoid creating a
-      // temporary Text node and singleton Node[] for the common text case.
-      if (
-        value === null ||
-        value === undefined ||
-        value === false ||
-        typeof value === "string" ||
-        typeof value === "number"
-      ) {
-        return {
-          kind: "text" as const,
-          textValue:
-            typeof value === "string" || typeof value === "number"
-              ? String(value)
-              : "",
-          claimText: typeof value === "string" || typeof value === "number",
-        };
-      }
+    const value = withDOMNamespace(childNamespace, renderChild);
 
-      return { kind: "nodes" as const, nodes: resolveNode(() => value) };
-    });
+    // Keep the scalar path free of wrapper callbacks, result objects, and
+    // temporary Node arrays. Only non-scalar children need node resolution.
+    if (
+      value === null ||
+      value === undefined ||
+      value === false ||
+      typeof value === "string" ||
+      typeof value === "number"
+    ) {
+      const isPrimitiveText = typeof value === "string" || typeof value === "number";
+      textValue = isPrimitiveText ? String(value) : "";
+      claimText = isPrimitiveText;
+    } else {
+      resolvedNodes = withDOMNamespace(childNamespace, () =>
+        resolveNode(() => value),
+      );
+    }
 
-    if (resolved.kind === "text") {
+    if (textValue !== undefined) {
       let text = oldText;
 
       if (!text) {
-        if (resolved.claimText) {
+        if (claimText) {
           const hydrating = isHydrationClaimActive();
           const claimed = claimHydrationText();
 
-          if (claimed && (!hydrating || synchronizeHydrationText(claimed, resolved.textValue))) {
+          if (claimed && (!hydrating || synchronizeHydrationText(claimed, textValue))) {
             text = claimed;
           }
         }
 
-        text ??= document.createTextNode(resolved.textValue);
+        text ??= document.createTextNode(textValue);
       }
 
-      text.data = resolved.textValue;
+      text.data = textValue;
 
       // Retire a previous non-scalar child before switching to this Text node.
       for (const node of oldNodes ?? []) {
@@ -277,7 +277,7 @@ export function $insert<E extends Element>(
       return;
     }
 
-    const newNodes = resolved.nodes;
+    const newNodes = resolvedNodes!;
     const previousNodes = oldNodes ?? (oldText ? [oldText] : []);
 
     if (previousNodes.length === 0) {

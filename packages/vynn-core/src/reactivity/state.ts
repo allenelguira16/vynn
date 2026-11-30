@@ -1,57 +1,70 @@
 import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
-import { bindRuntimeContext } from "../runtime/context";
 import {
   allocateAsyncResourceID,
-  allocateAsyncResourceIDFor,
-  hasAsyncResourceValue,
-  readAsyncResourceValue,
   createAsyncResourceScopeRunner,
-  writeAsyncResourceValue,
-  getAsyncResourceReadOwner,
-} from "../runtime/async/runtime";
+} from "../runtime/async/resource-scope";
+import {
+  getAsyncResourceRegistry,
+} from "../runtime/async/registry-bridge";
 import {
   batch,
   createComputation,
   execute,
-  hasDependency,
   isPromiseLike,
+  hasDependency,
+  runComputation,
   node,
   notify,
-  runComputation,
   track,
   type Source,
   assertNotInComputedGetter,
 } from "./graph";
-import { createAbortControllerSlot, settleAsync } from "./async/resource";
-import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 import { PendingReadError } from "./async/pending-error";
 import { registerPending } from "./async/pending";
-import { markRef, type WritableReactiveRef } from "./ref";
+import { markRef } from "./ref";
+import { assertSupportedCallback } from "./callback";
+import { createStateValue, type State } from "./state-value";
 
-export type State<T> = WritableReactiveRef<T>;
-type StateInitializer<T> = (
-  signal: AbortSignal,
-) => T | PromiseLike<T> | Generator<unknown, T, unknown>;
+export { createStateValue };
+export type { State };
 
-function cell<T>(
-  initial: T,
-  initialized = true,
-  onWrite: () => void = () => {},
-  beforeRead: () => void = () => {},
-  onRead: (value: T) => void = () => {},
-): {
+type StateInitializer<T> = (signal: AbortSignal) => T | PromiseLike<T>;
+
+type StateCellHooks<T> = {
+  onWrite?: () => void;
+  beforeRead?: () => void;
+  onRead?: (value: T) => void;
+};
+
+type StateCell<T> = {
   state: State<T>;
   fail: (error: unknown) => void;
   setPending: (promise: Promise<unknown>) => void;
   getPendingPromise: () => Promise<unknown> | undefined;
   resolve: (value: T) => void;
-} {
+  setHooks: (hooks: StateCellHooks<T>) => void;
+};
+
+type AsyncStateRuntime = {
+  version: number;
+  controller?: AbortController;
+  disposed: boolean;
+  runner?: () => void;
+};
+
+function cell<T>(
+  initial: T,
+  initialized = true,
+): StateCell<T> {
   const source: Source = node();
   let value = initial;
   let hasValue = initialized;
   let error: unknown;
   let hasError = false;
   let pendingPromise: Promise<unknown> | undefined;
+  let onWrite = () => {};
+  let beforeRead = () => {};
+  let onRead = (_value: T) => {};
 
   const setValue = (next: T, manual: boolean) => {
     const changed = hasError || !hasValue || pendingPromise !== undefined || !Object.is(value, next);
@@ -88,6 +101,11 @@ function cell<T>(
 
   return {
     state,
+    setHooks(hooks) {
+      if (hooks.onWrite) onWrite = hooks.onWrite;
+      if (hooks.beforeRead) beforeRead = hooks.beforeRead;
+      if (hooks.onRead) onRead = hooks.onRead;
+    },
     setPending(promise) {
       if (pendingPromise === promise) return;
       pendingPromise = promise;
@@ -96,8 +114,8 @@ function cell<T>(
     getPendingPromise() {
       return pendingPromise;
     },
-    resolve(value) {
-      setValue(value, false);
+    resolve(next) {
+      setValue(next, false);
     },
     fail(cause) {
       error = cause;
@@ -110,44 +128,21 @@ function cell<T>(
 
 /**
  * Creates a plain state cell for an already-evaluated value.
- *
- * Unlike $state(value), this does not interpret function values as
- * initializers or promise values as asynchronous resources. It is intended
- * for runtime internals that need to store arbitrary user values.
+ * Function and Promise values are stored as-is.
  */
-export function createStateValue<T>(value: T): State<T> {
-  // List item/index cells are always synchronous values. Avoid constructing
-  // the async-capable cell state machine and its pending/error closures.
-  const source = node();
-  let current = value;
-
-  return markRef<{ value: T }, T>(
-    {
-      get value() {
-        track(source);
-        return current;
-      },
-      set value(next: T) {
-        if (Object.is(current, next)) return;
-        current = next;
-        notify(source);
-      },
-    },
-    true,
-  ) as State<T>;
-}
-
-export function $state<T>(initializer: StateInitializer<T>): State<T>;
+export function $state<T>(initializer: (signal: AbortSignal) => T | PromiseLike<T>): State<T>;
 export function $state<T>(initializer: () => PromiseLike<T>): State<T>;
 export function $state<T>(initializer: () => T): State<T>;
 export function $state<T>(initializer: () => T | PromiseLike<T>): State<T>;
 export function $state<T>(initial?: T): State<T>;
-export function $state<T>(
-  input?: T | StateInitializer<T>,
-): State<T> {
+export function $state<T>(input?: T | StateInitializer<T>): State<T> {
   assertNotInComputedGetter("$state");
 
-  if (typeof input !== "function") return cell(input as T).state;
+  if (typeof input !== "function") {
+    return createStateValue(input as T);
+  }
+
+  assertSupportedCallback(input, "$state");
 
   const owner = getOwner();
   if (owner?.disposed) {
@@ -155,30 +150,13 @@ export function $state<T>(
   }
 
   const resourceID = allocateAsyncResourceID();
-  const controllerSlot = createAbortControllerSlot();
-  let pending = false;
-  let asyncResource = false;
-  let hydrationRead = false;
-  let resourceReadOwner: ReturnType<typeof getOwner> = null;
-  let resourceReadID: string | undefined;
-  let version = 0;
+  const runResourceScope = createAsyncResourceScopeRunner(resourceID, owner);
+  const cellValue = cell<T>(undefined as T, false);
+  const state = cellValue.state;
+  const status: { pending: boolean } = { pending: false };
   let updatePending = (_notifyObservers?: boolean) => {};
+  let runtime: AsyncStateRuntime | undefined;
   let ownerCleanup: (() => void) | undefined;
-  let resolveState = (_value: T) => {};
-  let reactive = false;
-  let generatorController: AbortController | undefined;
-  let cancelGenerator: (() => void) | undefined;
-  let computation: ReturnType<typeof createComputation> | undefined;
-
-  const disposeComputation = () => {
-    generatorController?.abort();
-    generatorController = undefined;
-    cancelGenerator?.();
-    cancelGenerator = undefined;
-    if (!computation) return;
-    computation.dispose();
-    computation = undefined;
-  };
 
   const releaseOwnerCleanup = () => {
     if (!owner || !ownerCleanup) return;
@@ -190,90 +168,43 @@ export function $state<T>(
     ownerCleanup = undefined;
   };
 
-  const registerOwnerCleanup = () => {
-    if (!owner || ownerCleanup) return;
-
-    ownerCleanup = () => {
-      version++;
-      controllerSlot.abort();
-      generatorController?.abort();
-      generatorController = undefined;
-      cancelGenerator?.();
-      cancelGenerator = undefined;
-      pending = false;
-      updatePending(false);
-      disposeComputation();
-      ownerCleanup = undefined;
-    };
-    getOwnerCleanups(owner).push(ownerCleanup);
+  const disposeResource = () => {
+    if (!runtime || runtime.disposed) return;
+    runtime.version++;
+    runtime.controller?.abort();
+    runtime.controller = undefined;
+    status.pending = false;
+    runtime.disposed = true;
+    updatePending(false);
+    computation.dispose();
+    releaseOwnerCleanup();
   };
 
-  const cellValue = cell<T>(
-    undefined as T,
-    false,
-    () => {
-      version++;
-      controllerSlot.abort();
-      generatorController?.abort();
-      generatorController = undefined;
-      cancelGenerator?.();
-      cancelGenerator = undefined;
-      if (pending) {
-        pending = false;
-        updatePending();
-      }
-      // Keep an async initializer alive when it has reactive dependencies.
-      // A manual write replaces the current value and invalidates in-flight work,
-      // but a later dependency change should still be able to refresh the resource.
-      if (computation?.dependencies === undefined) {
-        disposeComputation();
-        releaseOwnerCleanup();
-      }
-    },
-    () => {
-      resourceReadOwner = getAsyncResourceReadOwner();
-      resourceReadID = undefined;
-      if (!asyncResource || !resourceReadOwner) return;
+  const onWrite = () => {
+    if (!runtime || runtime.disposed) return;
 
-      resourceReadID = resourceID ?? allocateAsyncResourceIDFor(state, resourceReadOwner);
+    runtime.version++;
+    runtime.controller?.abort();
+    runtime.controller = undefined;
 
-      if (
-        !import.meta.env.SSR &&
-        owner === null &&
-        !hydrationRead &&
-        resourceReadID !== undefined &&
-        hasAsyncResourceValue(resourceReadID, resourceReadOwner)
-      ) {
-        const hydrated = readAsyncResourceValue<T>(resourceReadID, resourceReadOwner);
-        if (hydrated.found) {
-          hydrationRead = true;
-          version++;
-          controllerSlot.abort();
-          pending = false;
-          resolveState(hydrated.value as T);
-          updatePending();
-        }
-      }
-    },
-    value => {
-      if (
-        import.meta.env.SSR &&
-        asyncResource &&
-        resourceReadID !== undefined &&
-        resourceReadOwner
-      ) {
-        writeAsyncResourceValue(resourceReadID, value, resourceReadOwner);
-      }
-    },
-  );
-  const state = cellValue.state;
-  const { fail, setPending, getPendingPromise, resolve } = cellValue;
-  resolveState = resolve;
+    if (status.pending) {
+      status.pending = false;
+      updatePending();
+    }
+
+    if (computation.dependencies === undefined) {
+      runtime.disposed = true;
+      computation.dispose();
+      releaseOwnerCleanup();
+    }
+  };
+
+  cellValue.setHooks({ onWrite });
 
   updatePending = registerPending(
     state,
-    () => pending,
-    getPendingPromise,
+    () => status.pending,
+    cellValue.getPendingPromise,
     true,
     () => {
       try {
@@ -285,307 +216,295 @@ export function $state<T>(
     },
   );
 
-  const stopIfUnobserved = (): void => {
-    if (computation?.dependencies !== undefined) return;
-    disposeComputation();
-    releaseOwnerCleanup();
-  };
+  let runBeforeAsyncModule = () => {};
+  const computation = createComputation(() => {
+    if (runtime?.runner) runtime.runner();
+    else runBeforeAsyncModule();
+  }, 0);
 
   const executeInitializer = (
     signal: AbortSignal,
-    current: number,
-    onGenerator?: () => void,
-  ): T | PromiseLike<T> => {
-    const activeComputation = computation;
-    if (!activeComputation) {
-      throw new Error("[vynn]: Cannot execute a disposed async state initializer.");
-    }
+    probe = false,
+  ): T | PromiseLike<T> => execute(computation, () => {
+    const previousPriority = computation.priority;
+    computation.priority = 1;
 
-    const runResourceScope = createAsyncResourceScopeRunner(resourceID, owner);
-    const runInInitializerContext = <Value>(callback: () => Value): Value => {
-      const previousPriority = activeComputation.priority;
-      activeComputation.priority = 1;
-
-      try {
-        return runWithOwner(owner, () => runResourceScope(callback));
-      } finally {
-        activeComputation.priority = previousPriority;
-      }
-    };
-
-    return execute(activeComputation, execution =>
-      runInInitializerContext(() => {
-        const result = (input as StateInitializer<T>)(signal);
-        if (!isReactiveGenerator<T>(result)) return result;
-
-        onGenerator?.();
-        const generatorRun = runReactiveGenerator(
-          result,
-          execution,
-          runInInitializerContext,
-          () => current === version && !activeComputation.disposed,
-        );
-        cancelGenerator = generatorRun.cancel;
-        return generatorRun.result;
-      }),
-    );
-  };
-
-  const waitFor = (promise: Promise<unknown>): void => {
-    asyncResource = true;
-    reactive = true;
-    if (computation) computation.priority = 0;
-    controllerSlot.abort();
-    registerOwnerCleanup();
-    const current = ++version;
-
-    batch(() => {
-      setPending(promise);
-      pending = true;
-      updatePending();
-    });
-
-    void settleAsync({
-      promise,
-      isCurrent: () => current === version && !!computation && !computation.disposed,
-      resolve: bindRuntimeContext(() => {
-        if (computation) runComputation(computation);
-      }),
-      reject: bindRuntimeContext(cause => {
-        if (cause instanceof PendingReadError && computation && hasDependency(computation, cause.source)) {
-          batch(() => {
-            setPending(cause.promise);
-            pending = true;
-            updatePending();
-          });
-          return;
-        }
-
-        runWithOwner(owner, () => batch(() => {
-          fail(cause);
-          pending = false;
-          updatePending();
-          stopIfUnobserved();
-        }));
-      }),
-    });
-  };
-
-  const start = (): void => {
-    const activeComputation = computation;
-    if (!activeComputation || activeComputation.disposed) return;
-
-    const current = ++version;
-    const controller = controllerSlot.start(input.length > 0);
-    generatorController?.abort();
-    generatorController = undefined;
-    cancelGenerator?.();
-    cancelGenerator = undefined;
-
-    let result: T | PromiseLike<T>;
     try {
-      result = executeInitializer(controller?.signal as AbortSignal, current);
-    } catch (cause) {
-      controllerSlot.abortRun(controller);
+      return runWithOwner(owner, () => runResourceScope(() => {
+        const registry = getAsyncResourceRegistry();
+        const initialize = () => (input as StateInitializer<T>)(signal);
+        return probe && registry
+          ? registry.withAsyncHydrationProbe(initialize)
+          : initialize();
+      }));
+    } finally {
+      computation.priority = previousPriority;
+    }
+  });
 
-      if (cause instanceof PendingReadError) {
-        if (hasDependency(activeComputation, cause.source)) {
-          asyncResource = true;
-          reactive = true;
-          activeComputation.priority = 0;
-          registerOwnerCleanup();
+  const registerOwnerCleanup = () => {
+    if (!owner || ownerCleanup) return;
 
-          batch(() => {
-            setPending(cause.promise);
-            pending = true;
-            updatePending();
-          });
-        } else {
-          waitFor(cause.promise);
-        }
-        return;
-      }
+    ownerCleanup = () => disposeResource();
+    getOwnerCleanups(owner).push(ownerCleanup);
+  };
 
-      batch(() => {
-        fail(cause);
-        pending = false;
-        updatePending();
-      });
-      if (reactive) stopIfUnobserved();
-      else {
-        disposeComputation();
-        releaseOwnerCleanup();
-      }
+  const stopIfUnobserved = () => {
+    if (!runtime || runtime.disposed || computation.dependencies !== undefined) return;
+    runtime.version++;
+    runtime.controller?.abort();
+    runtime.controller = undefined;
+    status.pending = false;
+    runtime.disposed = true;
+    updatePending(false);
+    computation.dispose();
+    releaseOwnerCleanup();
+  };
+
+  const setPending = (promise: Promise<unknown>) => {
+    status.pending = true;
+    cellValue.setPending(promise);
+    updatePending();
+  };
+
+  const failBeforeAsyncModule = (
+    cause: unknown,
+    controller: AbortController | undefined,
+    current: number,
+  ) => {
+    if (!runtime || runtime.disposed || current !== runtime.version) return;
+    if (runtime.controller === controller) runtime.controller = undefined;
+
+    if (cause instanceof PendingReadError && hasDependency(computation, cause.source)) {
+      setPending(cause.promise);
       return;
     }
 
+    controller?.abort();
+    cellValue.fail(cause);
+    status.pending = false;
+    updatePending();
+    stopIfUnobserved();
+  };
+
+  const settleBeforeAsyncModule = (
+    result: T | PromiseLike<T>,
+    controller: AbortController | undefined,
+    current: number,
+  ) => {
     let asyncResult: boolean;
     try {
       asyncResult = isPromiseLike<T>(result);
     } catch (cause) {
-      controllerSlot.abortRun(controller);
-      batch(() => {
-        fail(cause);
-        pending = false;
-        updatePending();
-      });
-      if (reactive) stopIfUnobserved();
-      else {
-        disposeComputation();
-        releaseOwnerCleanup();
-      }
+      failBeforeAsyncModule(cause, controller, current);
       return;
     }
 
     if (!asyncResult) {
-      controllerSlot.finish(controller);
-
-      batch(() => {
-        resolve(result as T);
-        pending = false;
-        updatePending();
-      });
-
-      if (reactive) {
-        stopIfUnobserved();
-      } else {
-        // A synchronous initializer remains a one-shot initializer. Its
-        // reads are deliberately not retained as reactive dependencies.
-        disposeComputation();
-        releaseOwnerCleanup();
-      }
+      if (runtime && runtime.controller === controller) runtime.controller = undefined;
+      cellValue.resolve(result as T);
+      status.pending = false;
+      updatePending();
+      stopIfUnobserved();
       return;
     }
 
-    asyncResource = true;
-    reactive = true;
-    activeComputation.priority = 0;
-
     const promise = Promise.resolve(result as PromiseLike<T>);
-    registerOwnerCleanup();
-    batch(() => {
-      setPending(promise);
-      pending = true;
-      updatePending();
-    });
+    setPending(promise);
 
-    void settleAsync({
-      promise,
-      isCurrent: () => current === version && !activeComputation.disposed,
-      resolve: bindRuntimeContext(value => runWithOwner(owner, () => batch(() => {
-        controllerSlot.finish(controller);
-        resolve(value as T);
-        pending = false;
+    void promise.then(
+      value => {
+        if (!runtime || runtime.disposed || current !== runtime.version) return;
+        if (runtime.controller === controller) runtime.controller = undefined;
+        cellValue.resolve(value);
+        status.pending = false;
         updatePending();
         stopIfUnobserved();
-      }))),
-      reject: bindRuntimeContext(cause => {
-        if (cause instanceof PendingReadError && hasDependency(activeComputation, cause.source)) {
-          controllerSlot.finish(controller);
-          batch(() => {
-            setPending(cause.promise);
-            pending = true;
-            updatePending();
-          });
-          return;
-        }
+      },
+      cause => failBeforeAsyncModule(cause, controller, current),
+    );
+  };
 
-        runWithOwner(owner, () => batch(() => {
-          controllerSlot.finish(controller);
-          fail(cause);
-          pending = false;
-          updatePending();
-          stopIfUnobserved();
-        }));
-      }),
+  const waitForBeforeAsyncModule = (promise: Promise<unknown>) => {
+    if (!runtime || runtime.disposed) return;
+    const current = ++runtime.version;
+    runtime.controller?.abort();
+    runtime.controller = undefined;
+    setPending(promise);
+
+    void Promise.resolve(promise).then(
+      () => {
+        if (runtime && !runtime.disposed && current === runtime.version) {
+          runComputation(computation);
+        }
+      },
+      cause => failBeforeAsyncModule(cause, undefined, current),
+    );
+  };
+
+  runBeforeAsyncModule = () => {
+    if (!runtime || runtime.disposed) return;
+
+    const current = ++runtime.version;
+    runtime.controller?.abort();
+    const controller = input.length > 0 ? new AbortController() : undefined;
+    runtime.controller = controller;
+
+    let result: T | PromiseLike<T>;
+    try {
+      result = executeInitializer(controller?.signal as AbortSignal);
+    } catch (cause) {
+      if (cause instanceof PendingReadError) {
+        if (runtime.controller === controller) runtime.controller = undefined;
+        controller?.abort();
+
+        if (hasDependency(computation, cause.source)) setPending(cause.promise);
+        else waitForBeforeAsyncModule(cause.promise);
+        return;
+      }
+
+      failBeforeAsyncModule(cause, controller, current);
+      return;
+    }
+
+    settleBeforeAsyncModule(result, controller, current);
+  };
+
+  const attachAsyncRuntime = (hydrated = false) => {
+    if (!runtime || runtime.disposed) return;
+
+    registerOwnerCleanup();
+    void import("./state-async").then(({ attachAsyncState }) => {
+      attachAsyncState({
+        input: input as StateInitializer<T>,
+        owner,
+        resourceID,
+        computation,
+        cell: cellValue,
+        runtime: runtime as AsyncStateRuntime,
+        status,
+        updatePending,
+        executeInitializer,
+        stopIfUnobserved,
+        hydrated,
+      });
+    }).catch(cause => {
+      if (!runtime || runtime.disposed) return;
+      runtime.version++;
+      runtime.controller?.abort();
+      runtime.controller = undefined;
+      cellValue.fail(cause);
+      status.pending = false;
+      updatePending();
+      runtime.disposed = true;
+      computation.dispose();
+      releaseOwnerCleanup();
     });
   };
 
-  const initialComputation = createComputation(start, 0);
-  computation = initialComputation;
-
-  // Recreate nested resource slots without repeating async side effects,
-  // then use the server's resolved one-shot value. The probe also collects
-  // synchronous dependencies so a hydrated async state can refresh later.
+  // The hydration entrypoint installs this registry before creating the app.
+  // Consume an existing snapshot synchronously so the first read is available.
+  const registry = getAsyncResourceRegistry();
   if (
     !import.meta.env.SSR &&
     resourceID !== undefined &&
-    hasAsyncResourceValue(resourceID, owner)
+    registry?.hasAsyncResourceValue(resourceID, owner)
   ) {
-    const hydrated = readAsyncResourceValue<T>(resourceID, owner);
+    const hydrated = registry.readAsyncResourceValue<T>(resourceID, owner);
 
     if (hydrated.found) {
-      asyncResource = true;
-      reactive = true;
-      const probeController = new AbortController();
-      let probeIsGenerator = false;
-      let probeResult: T | PromiseLike<T>;
+      const controller = new AbortController();
+      runtime = {
+        version: 1,
+        controller,
+        disposed: false,
+      };
+      computation.priority = 0;
+      cellValue.resolve(hydrated.value as T);
 
       try {
-        probeResult = executeInitializer(
-          probeController.signal,
-          version,
-          () => {
-            probeIsGenerator = true;
-          },
-        );
+        const probeResult = executeInitializer(controller.signal, true);
+        if (isPromiseLike<T>(probeResult)) {
+          void Promise.resolve(probeResult).catch(() => {});
+        }
       } catch {
-        // The serialized result remains authoritative if probing suspends.
-        probeController.abort();
-        cancelGenerator?.();
-        cancelGenerator = undefined;
-
-        if (computation) computation.priority = 0;
-        registerOwnerCleanup();
-        resolve(hydrated.value as T);
-        stopIfUnobserved();
-        return state;
+        // The serialized value remains authoritative if the probe suspends.
       }
 
-      if (computation) computation.priority = 0;
-      registerOwnerCleanup();
-      resolve(hydrated.value as T);
-
-      if (probeIsGenerator && isPromiseLike<T>(probeResult)) {
-        // Do not stop at the first yield. The live generator must resume so
-        // later reads become dependencies, while the SSR snapshot stays usable.
-        generatorController = probeController;
-        const promise = Promise.resolve(probeResult);
-        const current = version;
-
-        void settleAsync({
-          promise,
-          isCurrent: () =>
-            current === version &&
-            !!computation &&
-            !computation.disposed,
-          resolve: bindRuntimeContext(value => runWithOwner(owner, () => batch(() => {
-            generatorController = undefined;
-            resolve(value);
-            pending = false;
-            updatePending();
-            stopIfUnobserved();
-          }))),
-          reject: bindRuntimeContext(cause => runWithOwner(owner, () => batch(() => {
-            generatorController = undefined;
-            fail(cause);
-            pending = false;
-            updatePending();
-            stopIfUnobserved();
-          }))),
-        });
-
-        return state;
-      }
-
-      probeController.abort();
-      cancelGenerator?.();
-      cancelGenerator = undefined;
-      stopIfUnobserved();
+      controller.abort();
+      runtime.controller = undefined;
+      attachAsyncRuntime(true);
       return state;
     }
   }
 
-  runComputation(initialComputation);
+  const initialController = input.length > 0 ? new AbortController() : undefined;
+  runtime = {
+    version: 1,
+    controller: initialController,
+    disposed: false,
+  };
+
+  let initialResult: T | PromiseLike<T> | undefined;
+  let initialError: unknown;
+  let hasInitialError = false;
+
+  try {
+    initialResult = executeInitializer(initialController?.signal as AbortSignal);
+  } catch (cause) {
+    hasInitialError = true;
+    initialError = cause;
+  }
+
+  let asyncResult = false;
+  if (!hasInitialError) {
+    try {
+      asyncResult = isPromiseLike<T>(initialResult);
+    } catch (cause) {
+      hasInitialError = true;
+      initialError = cause;
+    }
+  }
+
+  if (!asyncResult && !hasInitialError) {
+    runtime.controller = undefined;
+    cellValue.resolve(initialResult as T);
+    computation.dispose();
+    runtime.disposed = true;
+    return state;
+  }
+
+  registerOwnerCleanup();
+
+  if (hasInitialError) {
+    if (!(initialError instanceof PendingReadError)) {
+      initialController?.abort();
+      runtime.controller = undefined;
+      cellValue.fail(initialError);
+      status.pending = false;
+      updatePending();
+      runtime.disposed = true;
+      computation.dispose();
+      releaseOwnerCleanup();
+      return state;
+    }
+
+    initialController?.abort();
+    runtime.controller = undefined;
+    if (hasDependency(computation, initialError.source)) {
+      setPending(initialError.promise);
+    } else {
+      waitForBeforeAsyncModule(initialError.promise);
+    }
+  } else {
+    settleBeforeAsyncModule(
+      initialResult as T | PromiseLike<T>,
+      initialController,
+      runtime.version,
+    );
+  }
+
+  attachAsyncRuntime();
+
   return state;
 }

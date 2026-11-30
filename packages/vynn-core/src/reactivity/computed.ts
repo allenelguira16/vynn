@@ -20,20 +20,22 @@ import {
   allocateAsyncResourceID,
   allocateAsyncResourceIDFor,
   peekAsyncResourceID,
-  hasAsyncResourceValue,
-  readAsyncResourceValue,
-  withAsyncHydrationProbe,
-  writeAsyncResourceValue,
+} from "../runtime/async/resource-scope";
+import {
+  getAsyncResourceRegistry,
+  withAsyncResourceRegistry,
+} from "../runtime/async/registry-bridge";
+import {
   getAsyncResourceReadOwner,
   withAsyncResourceReadOwner,
-} from "../runtime/async/runtime";
+} from "../runtime/async/resource-owner";
 import { bindRuntimeContext } from "../runtime/context";
 import { isAsyncGetterFromLazy, registerPromiseFromLazy } from "../runtime/lazy";
 import { createAbortControllerSlot, settleAsync } from "./async/resource";
-import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 import { registerPending } from "./async/pending";
 import { PendingReadError } from "./async/pending-error";
 import { markRef, type ReactiveRef } from "./ref";
+import { assertSupportedCallback } from "./callback";
 
 export type Computed<T> = ReactiveRef<T>;
 
@@ -49,10 +51,6 @@ export type ComputedOptions<T> = {
 };
 
 export function $computed<T>(
-  getter: (signal: AbortSignal) => Generator<unknown, T, unknown>,
-  options?: ComputedOptions<T>,
-): Computed<T>;
-export function $computed<T>(
   getter: (signal: AbortSignal) => PromiseLike<T>,
   options?: ComputedOptions<T>,
 ): Computed<T>;
@@ -61,7 +59,7 @@ export function $computed<T>(
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
-  getter: () => Generator<unknown, T, unknown>,
+  getter: (signal: AbortSignal) => T | PromiseLike<T>,
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
@@ -69,15 +67,11 @@ export function $computed<T>(
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
-  getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
-  options?: ComputedOptions<T>,
-): Computed<T>;
-export function $computed<T>(
   getter: () => PromiseLike<T>,
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
-  getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
+  getter: (signal: AbortSignal) => T | PromiseLike<T>,
   options: ComputedOptions<T> = {},
 ): Computed<T> {
   assertNotInComputedGetter("$computed");
@@ -85,6 +79,7 @@ export function $computed<T>(
   if (typeof getter !== "function") {
     throw new TypeError("[vynn]: $computed() requires a getter function.");
   }
+  assertSupportedCallback(getter, "$computed");
 
   const owner = getOwner();
   if (owner?.disposed) {
@@ -107,8 +102,6 @@ export function $computed<T>(
   let hydrationProbeComplete = false;
   let hydratedValue: { found: boolean; value: T | undefined } | undefined;
   const controllerSlot = createAbortControllerSlot();
-  let generatorController: AbortController | undefined;
-  let cancelGenerator: (() => void) | undefined;
   let updatePending = (_notifyObservers?: boolean) => {};
 
   const isEqual = (next: T): boolean => {
@@ -120,68 +113,39 @@ export function $computed<T>(
     dirty = false;
     const current = ++version;
     const controller = controllerSlot.start(getter.length > 0);
-    generatorController?.abort();
-    generatorController = undefined;
-    cancelGenerator?.();
-    cancelGenerator = undefined;
 
     const executeGetter = (
       signal: AbortSignal,
-      runVersion: number,
-      onCancel: (cancel: () => void) => void,
       probe: boolean,
-      onGenerator?: () => void,
-    ): T | PromiseLike<T> => execute(computation, execution => {
+    ): T | PromiseLike<T> => execute(computation, () => {
       const runInContext = <Value>(callback: () => Value): Value =>
         runWithOwner(null, () => withAsyncResourceReadOwner(owner, callback));
 
-      const result = runInContext(() =>
-        probe
-          ? withAsyncHydrationProbe(() => getter(signal))
+      const registry = getAsyncResourceRegistry();
+      return runInContext(() =>
+        probe && registry
+          ? registry.withAsyncHydrationProbe(() => getter(signal))
           : getter(signal),
       );
-      if (!isReactiveGenerator<T>(result)) return result;
-
-      onGenerator?.();
-
-      const generatorRun = runReactiveGenerator(
-        result,
-        execution,
-        runInContext,
-        () => runVersion === version && !computation.disposed,
-      );
-      onCancel(generatorRun.cancel);
-      return generatorRun.result;
     });
 
     let result!: T | PromiseLike<T>;
     try {
       let usedProbeResult = false;
+      const registry = getAsyncResourceRegistry();
 
       if (
         !hydrationProbeComplete &&
         !import.meta.env.SSR &&
         !lazyGetter &&
         owner &&
-        hasAsyncResourceValue(hydrationResourceID, owner)
+        registry?.hasAsyncResourceValue(hydrationResourceID, owner)
       ) {
         const probeController = new AbortController();
-        let probeCancel: (() => void) | undefined;
-        let probeIsGenerator = false;
         let probeResult: T | PromiseLike<T>;
 
         try {
-          probeResult = executeGetter(
-            probeController.signal,
-            current,
-            cancel => {
-              probeCancel = cancel;
-            },
-            true,
-            () => {
-              probeIsGenerator = true;
-            },
-          );
+          probeResult = executeGetter(probeController.signal, true);
         } catch (cause) {
           probeController.abort();
 
@@ -201,41 +165,24 @@ export function $computed<T>(
           // Dependencies have already claimed their hydration slots during the
           // probe. Allocate this computed's slot only after those reads.
           resourceID ??= allocateAsyncResourceID(owner);
-          const hydrated = readAsyncResourceValue<T>(resourceID, owner);
+          const hydrated = registry.readAsyncResourceValue<T>(resourceID, owner);
 
-          if (probeIsGenerator) {
-            // Generator execution starts only after the fake-async wrapper has
-            // restored native APIs. Keep the real run alive so reads after
-            // yield become dependencies, while the SSR value remains readable.
-            generatorController = probeController;
-            cancelGenerator = probeCancel;
-            if (hydrated.found) {
-              hydratedValue = hydrated;
-              result = probeResult;
-              usedProbeResult = true;
-            } else {
-              result = probeResult;
-              usedProbeResult = true;
-            }
-          } else {
-            // Ordinary async getters retain the existing fake-async probe:
-            // their async side effects are performed only by the live run.
-            void Promise.resolve(probeResult).catch(() => {});
-            probeController.abort();
-            probeCancel?.();
+          // The probe only discovers the Promise shape and collects
+          // synchronous dependencies. Do not run its async work to completion.
+          void Promise.resolve(probeResult).catch(() => {});
+          probeController.abort();
 
-            if (hydrated.found) {
-              hydratedValue = hydrated;
-              result = hydrated.value as T;
-              usedProbeResult = true;
-            }
+          if (hydrated.found) {
+            hydratedValue = hydrated;
+            result = hydrated.value as T;
+            usedProbeResult = true;
           }
         } else {
           // A synchronous derived getter is its own result. It may have read
           // and consumed an async dependency, but it must not claim that
           // dependency's serialized value as its own.
           hydrationProbeComplete = true;
-          if (!probeIsGenerator) probeController.abort();
+          probeController.abort();
           result = probeResult as T;
           usedProbeResult = true;
         }
@@ -248,14 +195,7 @@ export function $computed<T>(
       }
 
       if (!usedProbeResult) {
-        result = executeGetter(
-          controller?.signal as AbortSignal,
-          current,
-          cancel => {
-            cancelGenerator = cancel;
-          },
-          false,
-        );
+        result = executeGetter(controller?.signal as AbortSignal, false);
       }
     } catch (cause) {
       controllerSlot.abortRun(controller);
@@ -308,14 +248,13 @@ export function $computed<T>(
       hydratedValue = undefined;
 
       if (asyncResult) {
-        const promise = Promise.resolve(result as PromiseLike<T>);
+        const promise = withAsyncResourceRegistry(Promise.resolve(result as PromiseLike<T>));
 
         void settleAsync({
           promise,
           isCurrent: () => current === version && !computation.disposed,
           resolve: bindRuntimeContext(nextValue => batch(() => {
             controllerSlot.finish(controller);
-            generatorController = undefined;
 
             const changed = pending || hasError || !isEqual(nextValue as T);
             value = nextValue as T;
@@ -329,7 +268,6 @@ export function $computed<T>(
           })),
           reject: bindRuntimeContext(cause => batch(() => {
             controllerSlot.finish(controller);
-            generatorController = undefined;
 
             const changed = !hasError || pending || !Object.is(error, cause);
             error = cause;
@@ -342,7 +280,6 @@ export function $computed<T>(
         });
       } else {
         controllerSlot.finish(controller);
-        generatorController = undefined;
       }
 
       batch(() => {
@@ -364,7 +301,7 @@ export function $computed<T>(
         resourceID = allocateAsyncResourceID(owner);
       }
       asyncComputeds.add(computed);
-      const promise = Promise.resolve(result as PromiseLike<T>);
+      const promise = withAsyncResourceRegistry(Promise.resolve(result as PromiseLike<T>));
       if (lazyGetter) registerPromiseFromLazy(promise);
       const changed = !pending || pendingPromise !== promise || hasError;
 
@@ -378,7 +315,6 @@ export function $computed<T>(
         isCurrent: () => current === version && !computation.disposed,
         resolve: bindRuntimeContext(next => batch(() => {
           controllerSlot.finish(controller);
-          generatorController = undefined;
           const valueChanged = pending || hasError || !isEqual(next as T);
           value = next as T;
           hasValue = true;
@@ -391,7 +327,6 @@ export function $computed<T>(
         })),
         reject: bindRuntimeContext(cause => batch(() => {
           controllerSlot.finish(controller);
-          generatorController = undefined;
           let errorChanged: boolean;
 
           if (
@@ -457,6 +392,7 @@ export function $computed<T>(
 
       const readerOwner = getAsyncResourceReadOwner();
       const isAsyncResource = asyncComputeds.has(computed);
+      const registry = getAsyncResourceRegistry();
       const readResourceID = !lazyGetter && isAsyncResource
         ? (resourceID ?? (readerOwner
           ? allocateAsyncResourceIDFor(computed, readerOwner)
@@ -471,9 +407,9 @@ export function $computed<T>(
         !import.meta.env.SSR &&
         readResourceID !== undefined &&
         readerOwner &&
-        hasAsyncResourceValue(readResourceID, readerOwner)
+        registry?.hasAsyncResourceValue(readResourceID, readerOwner)
       ) {
-        const hydrated = readAsyncResourceValue<T>(readResourceID, readerOwner);
+        const hydrated = registry.readAsyncResourceValue<T>(readResourceID, readerOwner);
         if (hydrated.found) {
           const next = hydrated.value as T;
           const changed = pending || hasError || !isEqual(next);
@@ -510,7 +446,7 @@ export function $computed<T>(
         readerOwner &&
         asyncComputeds.has(computed)
       ) {
-        writeAsyncResourceValue(readResourceID, value, readerOwner);
+        registry?.writeAsyncResourceValue(readResourceID, value, readerOwner);
       }
       return value as T;
     },
@@ -534,10 +470,6 @@ export function $computed<T>(
   if (owner) getOwnerCleanups(owner).push(() => {
     version++;
     controllerSlot.abort();
-    generatorController?.abort();
-    generatorController = undefined;
-    cancelGenerator?.();
-    cancelGenerator = undefined;
     pending = false;
     pendingPromise = undefined;
     computation.dispose();
