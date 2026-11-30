@@ -167,10 +167,13 @@ export function $state<T>(
   let resolveState = (_value: T) => {};
   let state!: State<T>;
   let reactive = false;
+  let generatorController: AbortController | undefined;
   let cancelGenerator: (() => void) | undefined;
   let computation: ReturnType<typeof createComputation> | undefined;
 
   const disposeComputation = () => {
+    generatorController?.abort();
+    generatorController = undefined;
     cancelGenerator?.();
     cancelGenerator = undefined;
     if (!computation) return;
@@ -194,6 +197,8 @@ export function $state<T>(
     ownerCleanup = () => {
       version++;
       controllerSlot.abort();
+      generatorController?.abort();
+      generatorController = undefined;
       cancelGenerator?.();
       cancelGenerator = undefined;
       pending = false;
@@ -210,6 +215,8 @@ export function $state<T>(
     () => {
       version++;
       controllerSlot.abort();
+      generatorController?.abort();
+      generatorController = undefined;
       cancelGenerator?.();
       cancelGenerator = undefined;
       if (pending) {
@@ -288,6 +295,7 @@ export function $state<T>(
   const executeInitializer = (
     signal: AbortSignal,
     current: number,
+    onGenerator?: () => void,
   ): T | PromiseLike<T> => {
     const activeComputation = computation;
     if (!activeComputation) {
@@ -311,6 +319,7 @@ export function $state<T>(
         const result = (input as StateInitializer<T>)(signal);
         if (!isReactiveGenerator<T>(result)) return result;
 
+        onGenerator?.();
         const generatorRun = runReactiveGenerator(
           result,
           execution,
@@ -369,6 +378,8 @@ export function $state<T>(
 
     const current = ++version;
     const controller = controllerSlot.start(input.length > 0);
+    generatorController?.abort();
+    generatorController = undefined;
     cancelGenerator?.();
     cancelGenerator = undefined;
 
@@ -508,23 +519,69 @@ export function $state<T>(
       asyncResource = true;
       reactive = true;
       const probeController = new AbortController();
+      let probeIsGenerator = false;
+      let probeResult: T | PromiseLike<T>;
 
       try {
-        const probeResult = executeInitializer(probeController.signal, version);
-        if (isPromiseLike<T>(probeResult)) {
-          void Promise.resolve(probeResult).catch(() => {});
-        }
+        probeResult = executeInitializer(
+          probeController.signal,
+          version,
+          () => {
+            probeIsGenerator = true;
+          },
+        );
       } catch {
         // The serialized result remains authoritative if probing suspends.
-      } finally {
         probeController.abort();
         cancelGenerator?.();
         cancelGenerator = undefined;
+
+        if (computation) computation.priority = 0;
+        registerOwnerCleanup();
+        resolve(hydrated.value as T);
+        stopIfUnobserved();
+        return state;
       }
 
       if (computation) computation.priority = 0;
       registerOwnerCleanup();
       resolve(hydrated.value as T);
+
+      if (probeIsGenerator && isPromiseLike<T>(probeResult)) {
+        // Do not stop at the first yield. The live generator must resume so
+        // later reads become dependencies, while the SSR snapshot stays usable.
+        generatorController = probeController;
+        const promise = Promise.resolve(probeResult);
+        const current = version;
+
+        void settleAsync({
+          promise,
+          isCurrent: () =>
+            current === version &&
+            !!computation &&
+            !computation.disposed,
+          resolve: bindRuntimeContext(value => runWithOwner(owner, () => batch(() => {
+            generatorController = undefined;
+            resolve(value);
+            pending = false;
+            updatePending();
+            stopIfUnobserved();
+          }))),
+          reject: bindRuntimeContext(cause => runWithOwner(owner, () => batch(() => {
+            generatorController = undefined;
+            fail(cause);
+            pending = false;
+            updatePending();
+            stopIfUnobserved();
+          }))),
+        });
+
+        return state;
+      }
+
+      probeController.abort();
+      cancelGenerator?.();
+      cancelGenerator = undefined;
       stopIfUnobserved();
       return state;
     }
