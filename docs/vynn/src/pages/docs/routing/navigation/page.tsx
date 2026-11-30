@@ -63,8 +63,9 @@ function Actions() {
 
     <h2>Read the current URL</h2>
     <p>
-      <code>$location</code> exposes the current pathname and search string. It is reactive, so
-      bindings that read these properties update after navigation.
+      <code>$location</code> exposes the current pathname, search string, and hash (including the
+      leading <code>#</code>, or an empty string). It is reactive, so bindings that read these
+      properties update after navigation.
     </p>
     <CodeBlock
       lang="ts"
@@ -72,17 +73,26 @@ function Actions() {
 
 export default function CurrentLocation() {
   return (
-    <p>
-      Path: {$location.pathname}
-      Query: {$location.search}
-      Tab: {$search.tab ?? "overview"}
-    </p>
+    <>
+      <p>Path: {$location.pathname}</p>
+      <p>Query: {$location.search}</p>
+      <p>Hash: {$location.hash}</p>
+      <p>Tab: {$search.tab ?? "overview"}</p>
+      <button onClick={() => { $search.tab = "activity"; }}>
+        Show activity
+      </button>
+      <button onClick={() => { delete $search.tab; }}>
+        Clear tab
+      </button>
+    </>
   );
 }`}
     />
     <p>
-      Use <code>$params</code> for dynamic path segments and <code>$search</code> for individual
-      query values. See <a href="/docs/routing/dynamic-routes">Dynamic routes</a>.
+      Use <code>$params</code> for dynamic path segments and <code>$search</code> for reactive
+      query state. Read a key through property access, assign a string or string array to update
+      it, and use <code>delete</code> to remove it. Query writes in the same synchronous turn are
+      grouped into one history entry. See <a href="/docs/routing/dynamic-routes">Dynamic routes</a>.
     </p>
   </article>
 );

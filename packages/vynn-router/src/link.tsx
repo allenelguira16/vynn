@@ -15,7 +15,7 @@ export function isActiveRoute(targetPath: string, location = currentLocation()):
   // Active state describes the route, not a particular query or fragment.
   // Resolve relative URLs the same way the click handler does, then pass only
   // the pathname to the route matcher.
-  const base = `http://vynn.local${location.pathname}${location.search}`;
+  const base = `http://vynn.local${location.pathname}${location.search}${location.hash}`;
 
   try {
     const target = new URL(targetPath, base);

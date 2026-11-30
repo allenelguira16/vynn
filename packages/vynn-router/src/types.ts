@@ -5,6 +5,32 @@ import type { RouterHistory } from "./history";
 export type Location = {
   pathname: string;
   search: string;
+  /** URL fragment, including the leading #, or an empty string. */
+  hash: string;
+};
+
+export type StandardSchemaIssue = {
+  readonly message: string;
+  readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[];
+};
+
+export type StandardSchemaResult<Output> =
+  | { readonly value: Output; readonly issues?: undefined }
+  | { readonly issues: readonly StandardSchemaIssue[]; readonly value?: undefined };
+
+/** Structural Standard Schema v1 support; validators remain application dependencies. */
+export type StandardSchemaV1<Input = unknown, Output = Input> = {
+  readonly "~standard": {
+    readonly version: 1;
+    readonly vendor: string;
+    readonly validate: (
+      value: unknown,
+    ) => StandardSchemaResult<Output> | Promise<StandardSchemaResult<Output>>;
+    readonly types?: {
+      readonly input: Input;
+      readonly output: Output;
+    };
+  };
 };
 
 export type RouteParams = Readonly<Record<string, string | undefined>>;
@@ -27,6 +53,8 @@ export type Route<TContext = undefined> = {
   path: string;
   component: FC<PropsWithChildren>;
   beforeLoad?: (context: BeforeLoadContext<TContext>) => unknown;
+  /** Validates and transforms this route's URL query parameters. */
+  search?: StandardSchemaV1;
   children?: Route<TContext>[];
 };
 

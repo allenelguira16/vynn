@@ -10,7 +10,7 @@ import {
   toSegments,
 } from "../src/path";
 
-const location = (pathname: string) => ({ pathname, search: "" });
+const location = (pathname: string) => ({ pathname, search: "", hash: "" });
 
 describe("path utilities", () => {
   it("normalizes repeated slashes, trailing slashes, and empty paths", () => {

@@ -81,15 +81,29 @@ export default function DocsPage() {
 
     <h2>Query parameters</h2>
     <p>
-      Query parameters are separate from path parameters. Read them through the reactive
-      <code>$search</code> object.
+      Query parameters are separate from path parameters. Read and update them through the
+      reactive <code>$search</code> object. A key with repeated values reads as a string array.
     </p>
     <CodeBlock
       lang="ts"
       code={`import { $search } from "vynn-router";
 
 export default function SearchPage() {
-  return <p>Search query: {$search.q ?? "Nothing entered"}</p>;
+  return (
+    <>
+      <p>Search query: {$search.q ?? "Nothing entered"}</p>
+      <p>Tags: {Array.isArray($search.tag) ? $search.tag.join(", ") : $search.tag ?? ""}</p>
+      <button onClick={() => { $search.q = "vynn"; }}>
+        Update search
+      </button>
+      <button onClick={() => { $search.tag = ["jsx", "router"]; }}>
+        Update tags
+      </button>
+      <button onClick={() => { delete $search.q; }}>
+        Clear search
+      </button>
+    </>
+  );
 }`}
     />
   </article>

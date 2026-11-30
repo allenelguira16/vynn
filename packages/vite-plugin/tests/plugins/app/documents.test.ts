@@ -39,7 +39,7 @@ describe("generated Vynn entries", () => {
 
     expect(code).toContain('import { hydrateToDOM } from "vynn/client"');
     expect(code).toContain('Reflect.get(appModule, "default") ?? Reflect.get(appModule, "App")');
-    expect(code).toContain("window.location.pathname + window.location.search");
+    expect(code).toContain("window.location.pathname + window.location.search + window.location.hash");
   });
 
   it("uses renderToDOM for a client-only entry", () => {

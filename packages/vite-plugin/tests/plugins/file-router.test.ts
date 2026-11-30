@@ -42,7 +42,7 @@ describe("Vynn App Router transform", () => {
     );
     writeAppFile(
       "src/app/about/page.tsx",
-      "export const beforeLoad = async () => undefined; export default function About() { return null; }",
+      "export const beforeLoad = async () => undefined; export const search = {}; export default function About() { return null; }",
     );
     writeAppFile(
       "src/app/users/[id]/page.tsx",
@@ -84,10 +84,10 @@ describe("Vynn App Router transform", () => {
       '"path":"/src/app/blog/not-found.tsx","kind":"not-found","beforeLoad":false',
     );
     expect(transformed).toContain(
-      '"path":"/src/app/about/page.tsx","kind":"page","beforeLoad":true',
+      '"path":"/src/app/about/page.tsx","kind":"page","beforeLoad":true,"search":true',
     );
     expect(transformed).toContain(
-      '"path":"/src/app/users/[id]/page.tsx","kind":"page","beforeLoad":true',
+      '"path":"/src/app/users/[id]/page.tsx","kind":"page","beforeLoad":true,"search":false',
     );
     expect(transformed).not.toContain("_private");
     expect(transformed).not.toContain("components/button");

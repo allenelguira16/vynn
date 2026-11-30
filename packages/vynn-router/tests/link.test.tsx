@@ -18,7 +18,7 @@ afterEach(() => {
 
 describe("isActiveRoute", () => {
   it("matches the route pathname while ignoring query strings and hashes", () => {
-    const location = { pathname: "/users", search: "?tab=profile" };
+    const location = { pathname: "/users", search: "?tab=profile", hash: "" };
 
     expect(isActiveRoute("/users?tab=settings", location)).toBe(true);
     expect(isActiveRoute("/users#details", location)).toBe(true);
@@ -27,7 +27,7 @@ describe("isActiveRoute", () => {
   });
 
   it("resolves relative targets and rejects external or malformed URLs", () => {
-    const location = { pathname: "/users/42", search: "?tab=posts" };
+    const location = { pathname: "/users/42", search: "?tab=posts", hash: "" };
 
     expect(isActiveRoute("../settings", location)).toBe(false);
     expect(isActiveRoute("/users/:id", location)).toBe(true);
@@ -86,7 +86,7 @@ describe("Link", () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(host.textContent).toBe("Users page");
-    expect(router.state.location).toEqual({ pathname: "/users", search: "?sort=name" });
+    expect(router.state.location).toEqual({ pathname: "/users", search: "?sort=name", hash: "" });
 
     router.dispose();
   });

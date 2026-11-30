@@ -118,6 +118,30 @@ export default function UserPage() {
       <a href="/docs/routing/guards-and-redirects">Route guards and redirects</a>.
     </p>
 
+    <h2>Validate query parameters</h2>
+    <p>
+      A page module can export a named <code>search</code> schema. The file router discovers that
+      export and loads it with the page module, without eagerly importing every route.
+    </p>
+    <CodeBlock
+      lang="ts"
+      code={`import { z } from "zod";
+import { $search } from "vynn-router";
+
+export const search = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  category: z.enum(["books", "games"]).optional(),
+});
+
+export default function ProductsPage() {
+  return <p>Page: {$search.page}</p>;
+}`}
+    />
+    <p>
+      The same Standard Schema contract is used by configuration routes and file routes. Zod and
+      Valibot are application dependencies; Vynn does not bundle either validation library.
+    </p>
+
     <h2>Keep route files focused</h2>
     <p>
       Put reusable components, utilities, and other non-route code in ordinary files. Only

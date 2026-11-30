@@ -15,6 +15,7 @@ type FileRouteMetadata = {
   path: string;
   kind: "page" | "layout" | "not-found";
   beforeLoad: boolean;
+  search: boolean;
 };
 
 type SourceEdit = {
@@ -128,11 +129,12 @@ function getSpecialFileKind(filePath: string): "page" | "layout" | "not-found" |
 function getSpecialFileExports(
   source: string,
   filePath: string,
-): { hasDefault: boolean; hasBeforeLoad: boolean } {
+): { hasDefault: boolean; hasBeforeLoad: boolean; hasSearch: boolean } {
   const program = parseModule(source, filePath);
   const body = asNodes(program.body);
   let hasDefault = false;
   let hasBeforeLoad = false;
+  let hasSearch = false;
 
   for (const statement of body) {
     if (statement.type === "ExportDefaultDeclaration") {
@@ -153,6 +155,9 @@ function getSpecialFileExports(
         if (getName(declarator.id) === "beforeLoad") {
           hasBeforeLoad = true;
         }
+        if (getName(declarator.id) === "search") {
+          hasSearch = true;
+        }
       }
     }
 
@@ -160,10 +165,11 @@ function getSpecialFileExports(
       const exportedName = getName(specifier.exported);
       if (exportedName === "default") hasDefault = true;
       if (exportedName === "beforeLoad") hasBeforeLoad = true;
+      if (exportedName === "search") hasSearch = true;
     }
   }
 
-  return { hasDefault, hasBeforeLoad };
+  return { hasDefault, hasBeforeLoad, hasSearch };
 }
 
 function isWithinDirectory(parent: string, child: string): boolean {
@@ -272,6 +278,7 @@ function discoverRouteModules(
         path: "/" + relative(root, absolutePath).replace(/\\/g, "/"),
         kind,
         beforeLoad: exports.hasBeforeLoad,
+        search: exports.hasSearch,
       });
     }
   };
@@ -288,9 +295,9 @@ function isNodePosition(value: unknown): value is number {
 /**
  * Rewrites toFileRouter("...") calls into static Vite glob imports for route special files.
  *
- * Export inspection is done at transform time so route special files with a
- * named beforeLoad export receive a route guard. The route module itself is
- * still loaded on demand through import.meta.glob().
+ * Export inspection is done at transform time so route special files with
+ * named beforeLoad or search exports can be connected to the route. The route
+ * module itself is still loaded on demand through import.meta.glob().
  */
 export function transformFileRouterCalls(
   source: string,

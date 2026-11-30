@@ -21,16 +21,16 @@ describe("router context", () => {
         path: "/users/:id",
         component: () => {
           const location = useRouterLocation();
-          return <p>{location.pathname + location.search}</p>;
+          return <p>{location.pathname + location.search + location.hash}</p>;
         },
       },
     ];
     const host = document.createElement("div");
     document.body.append(host);
 
-    unmount = renderToDOM(() => <Router url="/users/42?tab=posts" routes={routes} />, host);
+    unmount = renderToDOM(() => <Router url="/users/42?tab=posts#profile" routes={routes} />, host);
 
-    expect(host.textContent).toBe("/users/42?tab=posts");
+    expect(host.textContent).toBe("/users/42?tab=posts#profile");
   });
 
   it("provides the matched full path to the active route component", () => {

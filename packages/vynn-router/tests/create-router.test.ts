@@ -17,19 +17,31 @@ afterEach(() => {
 
 describe("createRouter", () => {
   it("creates an independent router with reactive location and navigation methods", () => {
-    const history = createMemoryHistory({ initialEntries: ["/users/1?tab=profile"] });
+    const history = createMemoryHistory({ initialEntries: ["/users/1?tab=profile#profile"] });
     const routes = [route("/users/:id")];
     const router = createRouter({ routes, history, context: { tenant: "north" } });
 
     expect(router.routes).toBe(routes);
     expect(router.context).toEqual({ tenant: "north" });
-    expect(router.state.location).toEqual({ pathname: "/users/1", search: "?tab=profile" });
+    expect(router.state.location).toEqual({
+      pathname: "/users/1",
+      search: "?tab=profile",
+      hash: "#profile",
+    });
 
-    router.navigate("/users/2?tab=activity");
-    expect(router.state.location).toEqual({ pathname: "/users/2", search: "?tab=activity" });
+    router.navigate("/users/2?tab=activity#activity");
+    expect(router.state.location).toEqual({
+      pathname: "/users/2",
+      search: "?tab=activity",
+      hash: "#activity",
+    });
 
     router.replace("/users/3?tab=settings");
-    expect(router.state.location).toEqual({ pathname: "/users/3", search: "?tab=settings" });
+    expect(router.state.location).toEqual({
+      pathname: "/users/3",
+      search: "?tab=settings",
+      hash: "",
+    });
 
     router.dispose();
   });
@@ -127,6 +139,7 @@ describe("createRouter", () => {
     expect(router.state.location).toEqual({
       pathname: "/users/2",
       search: "?tab=activity",
+      hash: "",
     });
     router.dispose();
   });

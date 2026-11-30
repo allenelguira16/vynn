@@ -149,16 +149,19 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
   };
 
   const onPopState = () => notify();
+  const onHashChange = () => notify();
 
   const attach = () => {
     if (listening || listeners.size === 0) return;
     window.addEventListener("popstate", onPopState);
+    window.addEventListener("hashchange", onHashChange);
     listening = true;
   };
 
   const detach = () => {
     if (!listening) return;
     window.removeEventListener("popstate", onPopState);
+    window.removeEventListener("hashchange", onHashChange);
     listening = false;
   };
 

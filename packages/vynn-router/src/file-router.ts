@@ -1,8 +1,13 @@
 import { lazy } from "vynn";
 
-import type { Route } from "./types";
+import type { Route, StandardSchemaV1 } from "./types";
 
-import { PATHLESS_ROUTE, REQUIRE_CHILD_MATCH, type InternalRoute } from "./route-meta";
+import {
+  PATHLESS_ROUTE,
+  REQUIRE_CHILD_MATCH,
+  ROUTE_SEARCH_LOADER,
+  type InternalRoute,
+} from "./route-meta";
 
 export type FileRouteModuleMetadata = {
   /** Vite's normalized module key, such as /src/app/blog/page.tsx. */
@@ -11,6 +16,8 @@ export type FileRouteModuleMetadata = {
   kind: "page" | "layout" | "not-found";
   /** Whether this route module has a named beforeLoad export. */
   beforeLoad: boolean;
+  /** Whether this route module has a named search schema export. */
+  search: boolean;
 };
 
 export type FileRouteModuleMap = Record<string, () => Promise<unknown>>;
@@ -18,6 +25,7 @@ export type FileRouteModuleMap = Record<string, () => Promise<unknown>>;
 type LoadedFileRouteModule<TContext> = Record<string, unknown> & {
   default: Route<TContext>["component"];
   beforeLoad?: Route<TContext>["beforeLoad"];
+  search?: StandardSchemaV1;
 };
 
 type RouteDirectory<TContext> = {
@@ -251,11 +259,39 @@ export function toFileRouter<TContext = undefined>(
     };
   };
 
-  const createPageRoute = (file: FileRouteModuleMetadata, path: string): Route<TContext> => ({
-    path,
-    component: createLazyComponent(file),
-    beforeLoad: createRouteGuard(file),
-  });
+  const attachSearchSchema = (
+    route: InternalRoute<TContext>,
+    file: FileRouteModuleMetadata,
+  ): InternalRoute<TContext> => {
+    if (!file.search) return route;
+
+    route[ROUTE_SEARCH_LOADER] = async () => {
+      const routeModule = await loadModule(file);
+      const schema = routeModule.search;
+
+      if (!schema || typeof schema !== "object" || !schema["~standard"]) {
+        throw new TypeError(
+          "[vynn-router] Route module " +
+            JSON.stringify(file.path) +
+            " exports search, but it is not a Standard Schema v1 object.",
+        );
+      }
+
+      return schema;
+    };
+
+    return route;
+  };
+
+  const createPageRoute = (file: FileRouteModuleMetadata, path: string): Route<TContext> =>
+    attachSearchSchema(
+      {
+        path,
+        component: createLazyComponent(file),
+        beforeLoad: createRouteGuard(file),
+      },
+      file,
+    );
 
   const buildDirectoryRoutes = (node: RouteDirectory<TContext>): Route<TContext>[] => {
     const children: Route<TContext>[] = [];
@@ -276,13 +312,16 @@ export function toFileRouter<TContext = undefined>(
 
     if (/^\([^/]+\)$/.test(node.name)) {
       if (node.layout) {
-        const route: InternalRoute<TContext> = {
-          path: "/",
-          [PATHLESS_ROUTE]: true,
-          component: createLazyComponent(node.layout),
-          beforeLoad: createRouteGuard(node.layout),
-          children,
-        };
+        const route: InternalRoute<TContext> = attachSearchSchema(
+          {
+            path: "/",
+            [PATHLESS_ROUTE]: true,
+            component: createLazyComponent(node.layout),
+            beforeLoad: createRouteGuard(node.layout),
+            children,
+          },
+          node.layout,
+        );
 
         return [route];
       }
@@ -294,13 +333,23 @@ export function toFileRouter<TContext = undefined>(
 
     if (!children.length) return [];
 
-    const route: InternalRoute<TContext> = {
-      path,
-      [REQUIRE_CHILD_MATCH]: !node.page ? true : undefined,
-      component: node.layout ? createLazyComponent(node.layout) : FileRouteOutlet,
-      beforeLoad: node.layout ? createRouteGuard(node.layout) : undefined,
-      children,
-    };
+    const route: InternalRoute<TContext> = node.layout
+      ? attachSearchSchema(
+          {
+            path,
+            [REQUIRE_CHILD_MATCH]: !node.page ? true : undefined,
+            component: createLazyComponent(node.layout),
+            beforeLoad: createRouteGuard(node.layout),
+            children,
+          },
+          node.layout,
+        )
+      : {
+          path,
+          [REQUIRE_CHILD_MATCH]: !node.page ? true : undefined,
+          component: FileRouteOutlet,
+          children,
+        };
 
     return [route];
   };
@@ -319,13 +368,23 @@ export function toFileRouter<TContext = undefined>(
     rootChildren.push(createPageRoute(root.notFound, "*"));
   }
 
-  const rootRoute: InternalRoute<TContext> = {
-    path: "/",
-    [REQUIRE_CHILD_MATCH]: !root.page ? true : undefined,
-    component: root.layout ? createLazyComponent(root.layout) : FileRouteOutlet,
-    beforeLoad: root.layout ? createRouteGuard(root.layout) : undefined,
-    children: rootChildren,
-  };
+  const rootRoute: InternalRoute<TContext> = root.layout
+    ? attachSearchSchema(
+        {
+          path: "/",
+          [REQUIRE_CHILD_MATCH]: !root.page ? true : undefined,
+          component: createLazyComponent(root.layout),
+          beforeLoad: createRouteGuard(root.layout),
+          children: rootChildren,
+        },
+        root.layout,
+      )
+    : {
+        path: "/",
+        [REQUIRE_CHILD_MATCH]: !root.page ? true : undefined,
+        component: FileRouteOutlet,
+        children: rootChildren,
+      };
 
   return [rootRoute];
 }

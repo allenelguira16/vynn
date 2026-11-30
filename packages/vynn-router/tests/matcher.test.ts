@@ -5,7 +5,7 @@ import type { Route } from "../src/types";
 import { compileRoutes, findCompiledMatch, findMatch, findRouteBranch } from "../src/matcher";
 import { PATHLESS_ROUTE, REQUIRE_CHILD_MATCH, type InternalRoute } from "../src/route-meta";
 
-const location = (pathname: string) => ({ pathname, search: "" });
+const location = (pathname: string) => ({ pathname, search: "", hash: "" });
 
 function route(path: string): Route {
   return { path, component: (() => null) as Route["component"] };
