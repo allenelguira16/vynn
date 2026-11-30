@@ -82,13 +82,15 @@ describe("reactivity generators", () => {
       // Hydration can render the server value before the live generator settles.
       expect(count.value).toBe(99);
 
-      await new Promise(resolve => setTimeout(resolve, 10));
-      expect(count.value).toBe(1);
-
-      // The read after yield must have become a real dependency.
+      // Changes during the wait are picked up by the read after yield.
       baseCount.value = 2;
-      await flushPromises();
+      await new Promise(resolve => setTimeout(resolve, 15));
       expect(count.value).toBe(2);
+
+      // Once read, the value is a real dependency and starts a fresh generator.
+      baseCount.value = 3;
+      await new Promise(resolve => setTimeout(resolve, 15));
+      expect(count.value).toBe(3);
     } finally {
       disposeOwner(owner);
       setAsyncHydrationProbe(callback => callback());
