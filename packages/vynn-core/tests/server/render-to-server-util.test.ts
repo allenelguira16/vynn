@@ -132,8 +132,7 @@ describe("server/render-to-server.util.ts", () => {
 
   it("uses a fallback only when the current sync boundary claims the error", () => {
     const failure = new Error("child failed");
-    let boundary!: ReturnType<typeof createSSRErrorBoundary>;
-    boundary = createSSRErrorBoundary(
+    const boundary: ReturnType<typeof createSSRErrorBoundary> = createSSRErrorBoundary(
       3,
       () => [createSSRText("recovered")],
       () => {
@@ -170,8 +169,7 @@ describe("server/render-to-server.util.ts", () => {
 
   it("uses the same fallback rules for asynchronous error boundaries", async () => {
     const failure = new Error("async child failed");
-    let boundary!: ReturnType<typeof createSSRErrorBoundary>;
-    boundary = createSSRErrorBoundary(
+    const boundary: ReturnType<typeof createSSRErrorBoundary> = createSSRErrorBoundary(
       6,
       () => [createSSRText("async recovered")],
       () => {

@@ -165,7 +165,6 @@ export function $state<T>(
   let updatePending = (_notifyObservers?: boolean) => {};
   let ownerCleanup: (() => void) | undefined;
   let resolveState = (_value: T) => {};
-  let state!: State<T>;
   let reactive = false;
   let generatorController: AbortController | undefined;
   let cancelGenerator: (() => void) | undefined;
@@ -267,7 +266,7 @@ export function $state<T>(
       }
     },
   );
-  state = cellValue.state;
+  const state = cellValue.state;
   const { fail, setPending, getPendingPromise, resolve } = cellValue;
   resolveState = resolve;
 

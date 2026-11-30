@@ -77,6 +77,10 @@ export function $computed<T>(
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
+  getter: () => T | PromiseLike<T>,
+  options?: ComputedOptions<T>,
+): Computed<T>;
+export function $computed<T>(
   getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
   options: ComputedOptions<T> = {},
 ): Computed<T> {
