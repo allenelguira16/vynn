@@ -1,8 +1,8 @@
-import { $computed, $state, disposeOwner, getOwner, onDestroy, runWithOwner, untrack } from "vynn";
+import { $computed, $state, $store, batch, disposeOwner, getOwner, onDestroy, runWithOwner, untrack } from "vynn";
 
 import type { RouterInstance } from "./types";
 
-import { RoutePathProvider } from "./context";
+import { RoutePathProvider, RouteSearchProvider } from "./context";
 import {
   getRouterMatchState,
   subscribeRouterMatchState,
@@ -10,6 +10,8 @@ import {
 import { getRouteParams } from "./path";
 import { commitClientRedirect, isClientRedirect } from "./redirect";
 import type { MatchedRoute } from "./matcher";
+import { hasRouteSearchSchema } from "./route-meta";
+import { resolveSearchValues } from "./search";
 
 export { findMatch } from "./matcher";
 
@@ -49,8 +51,31 @@ function RouteView<TContext>(props: {
     );
   };
 
-  const beforeLoad = props.match.route.beforeLoad;
-  if (!beforeLoad) return <RenderRoute />;
+  const route = props.match.route;
+  const beforeLoad = route.beforeLoad;
+  const hasSearchSchema = hasRouteSearchSchema(route);
+
+  if (!beforeLoad && !hasSearchSchema) return <RenderRoute />;
+
+  const searchState = hasSearchSchema
+    ? $store<Record<string, unknown>>(Object.create(null) as Record<string, unknown>)
+    : undefined;
+
+  let searchRevision = 0;
+  const parsedSearch = hasSearchSchema
+    ? $computed(async () => {
+        const revision = ++searchRevision;
+        const search = props.router.state.location.search;
+
+        try {
+          const values = await resolveSearchValues(route, search);
+          return revision === searchRevision ? { values } : null;
+        } catch (error) {
+          if (revision !== searchRevision) return null;
+          throw error;
+        }
+      })
+    : undefined;
 
   let guardRevision = 0;
   let activeController: AbortController | undefined;
@@ -58,54 +83,75 @@ function RouteView<TContext>(props: {
 
   onDestroy(() => activeController?.abort());
 
-  const allowed = $computed<RouteGuardResult>(async (): Promise<RouteGuardResult> => {
-    const revision = ++guardRevision;
-    activeController?.abort();
+  const allowed = beforeLoad
+    ? $computed<RouteGuardResult>(async (): Promise<RouteGuardResult> => {
+        const revision = ++guardRevision;
+        activeController?.abort();
 
-    const activeLocation = props.router.state.location;
-    const location = untrack(() => ({
-      pathname: activeLocation.pathname,
-      search: activeLocation.search,
-    }));
-    const controller = new AbortController();
-    activeController = controller;
+        const activeLocation = props.router.state.location;
+        const location = untrack(() => ({
+          pathname: activeLocation.pathname,
+          search: activeLocation.search,
+          hash: activeLocation.hash,
+        }));
+        const controller = new AbortController();
+        activeController = controller;
 
-    try {
-      // Guards run outside the resource's synchronous tracking pass. Reactive
-      // reads inside a guard do not become navigation dependencies.
-      await Promise.resolve();
+        try {
+          // Guards run outside the resource's synchronous tracking pass. Reactive
+          // reads inside a guard do not become navigation dependencies.
+          await Promise.resolve();
 
-      if (controller.signal.aborted) {
-        return { type: "allowed" };
+          if (controller.signal.aborted) {
+            return { type: "allowed" };
+          }
+
+          await untrack(() =>
+            beforeLoad({
+              context: props.router.context,
+              location,
+              params: getRouteParams(props.match.fullPath, location),
+              search: new URLSearchParams(location.search),
+              signal: controller.signal,
+            }),
+          );
+
+          return { type: "allowed" };
+        } catch (error) {
+          if (isClientRedirect(error)) {
+            return {
+              type: "redirect",
+              signal: error,
+              revision,
+            };
+          }
+
+          throw error;
+        }
+      })
+    : undefined;
+
+  const syncSearchState = (next: Record<string, unknown>) => {
+    if (!searchState) return;
+
+    batch(() => {
+      for (const key of Object.keys(searchState)) {
+        if (!Object.prototype.hasOwnProperty.call(next, key)) {
+          delete searchState[key];
+        }
       }
 
-      await untrack(() =>
-        beforeLoad({
-          context: props.router.context,
-          location,
-          params: getRouteParams(props.match.fullPath, location),
-          search: new URLSearchParams(location.search),
-          signal: controller.signal,
-        }),
-      );
-
-      return { type: "allowed" };
-    } catch (error) {
-      if (isClientRedirect(error)) {
-        return {
-          type: "redirect",
-          signal: error,
-          revision,
-        };
+      for (const [key, value] of Object.entries(next)) {
+        searchState[key] = value;
       }
-
-      throw error;
-    }
-  });
+    });
+  };
 
   const render = () => {
     // Keep the guard decision out of an enclosing page Await boundary.
-    const result = runWithOwner(null, () => allowed.value);
+    const result = allowed
+      ? runWithOwner(null, () => allowed.value)
+      : ({ type: "allowed" } as const);
 
     if (result.type === "redirect" && isClientRedirect(result.signal)) {
       if (scheduledRedirect !== result.signal) {
@@ -121,7 +167,20 @@ function RouteView<TContext>(props: {
     }
 
     scheduledRedirect = undefined;
-    return result.type === "allowed" ? <RenderRoute /> : null;
+    if (result.type !== "allowed") return null;
+
+    if (parsedSearch && searchState) {
+      const resolved = runWithOwner(null, () => parsedSearch.value);
+      if (!resolved) return null;
+      syncSearchState(resolved.values);
+      return (
+        <RouteSearchProvider value={searchState}>
+          <RenderRoute />
+        </RouteSearchProvider>
+      );
+    }
+
+    return <RenderRoute />;
   };
 
   return <>{render()}</>;

@@ -11,6 +11,7 @@ class ClientRedirectSignal extends Error {
   readonly target: URL;
   readonly sourcePathname: string;
   readonly sourceSearch: string;
+  readonly sourceHash: string;
 
   constructor(to: string, location: ReturnType<typeof currentLocation>) {
     super("Vynn client redirect");
@@ -18,7 +19,11 @@ class ClientRedirectSignal extends Error {
 
     this.sourcePathname = location.pathname;
     this.sourceSearch = location.search;
-    this.target = new URL(to, window.location.origin + location.pathname + location.search);
+    this.sourceHash = location.hash;
+    this.target = new URL(
+      to,
+      window.location.origin + location.pathname + location.search + location.hash,
+    );
   }
 }
 
@@ -50,7 +55,8 @@ export function commitClientRedirect(
 
     if (
       routeLocation.pathname !== error.sourcePathname ||
-      routeLocation.search !== error.sourceSearch
+      routeLocation.search !== error.sourceSearch ||
+      routeLocation.hash !== error.sourceHash
     ) {
       return;
     }

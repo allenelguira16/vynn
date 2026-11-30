@@ -102,6 +102,40 @@ export function App(props: { url: string }) {
       application owner is destroyed. Create a separate router instance for each server request.
     </p>
 
+    <h2>Validate query parameters with a schema</h2>
+    <p>
+      A route can declare a Standard Schema-compatible validator. Zod, Valibot, and other
+      compatible libraries can validate URL input, apply defaults, and transform values exposed
+      through <code>$search</code>.
+    </p>
+    <CodeBlock
+      lang="ts"
+      code={`import { z } from "zod";
+import { $search, type Route } from "vynn-router";
+
+const productSearch = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  category: z.enum(["books", "games"]).optional(),
+});
+
+const routes: Route[] = [
+  {
+    path: "/products",
+    component: ProductsPage,
+    search: productSearch,
+  },
+];
+
+function ProductsPage() {
+  return <p>Page: {$search.page}</p>;
+}`}
+    />
+    <p>
+      The schema validates URL string input and exposes its parsed output through
+      <code>$search</code>. Assign URL-compatible strings or string arrays to update query
+      parameters; schema transformations are one-way and are not automatically reversed.
+    </p>
+
     <h2>Provide custom history</h2>
     <p>
       By default, <code>createRouter()</code> uses browser history in the browser and an in-memory

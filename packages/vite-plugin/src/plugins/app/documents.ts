@@ -26,7 +26,7 @@ export function createClientEntry(appSpecifier: string, ssr: boolean): string {
     `import { ${renderer} } from "vynn/client";`,
     `const App = ${selected("appModule")};`,
     `if (typeof App !== "function") throw new Error("[Vynn App] The app module must export a component as default or App.");`,
-    `${renderer}(() => App({ url: window.location.pathname + window.location.search }), document);`,
+    `${renderer}(() => App({ url: window.location.pathname + window.location.search + window.location.hash }), document);`,
     "",
   ].join("\n");
 }

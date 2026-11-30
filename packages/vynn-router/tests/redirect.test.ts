@@ -5,14 +5,14 @@ import { updateDefaultLocation } from "../src/location";
 
 afterEach(() => {
   window.history.replaceState(null, "", "/");
-  updateDefaultLocation({ pathname: "/", search: "" });
+  updateDefaultLocation({ pathname: "/", search: "", hash: "" });
   vi.restoreAllMocks();
 });
 
 describe("client redirects", () => {
   it("throws an internal signal with a URL resolved from the current location", () => {
     window.history.replaceState(null, "", "/account?tab=profile");
-    updateDefaultLocation({ pathname: "/account", search: "?tab=profile" });
+    updateDefaultLocation({ pathname: "/account", search: "?tab=profile", hash: "#security" });
 
     let signal: unknown;
     try {
@@ -26,6 +26,7 @@ describe("client redirects", () => {
       name: "ClientRedirectSignal",
       sourcePathname: "/account",
       sourceSearch: "?tab=profile",
+      sourceHash: "#security",
     });
     expect((signal as Error & { target: URL }).target.pathname).toBe("/login");
   });
@@ -37,7 +38,7 @@ describe("client redirects", () => {
 
   it("commits a current internal redirect on the next animation frame", () => {
     window.history.replaceState(null, "", "/account");
-    updateDefaultLocation({ pathname: "/account", search: "" });
+    updateDefaultLocation({ pathname: "/account", search: "", hash: "" });
 
     let signal: unknown;
     try {
@@ -52,7 +53,7 @@ describe("client redirects", () => {
       return 1;
     });
 
-    commitClientRedirect(signal, () => true, { pathname: "/account", search: "" });
+    commitClientRedirect(signal, () => true, { pathname: "/account", search: "", hash: "" });
     expect(window.location.pathname).toBe("/account");
 
     frame?.(0);
@@ -62,7 +63,7 @@ describe("client redirects", () => {
 
   it("ignores redirects that are stale or belong to another route location", () => {
     window.history.replaceState(null, "", "/account");
-    updateDefaultLocation({ pathname: "/account", search: "" });
+    updateDefaultLocation({ pathname: "/account", search: "", hash: "" });
 
     let signal: unknown;
     try {
@@ -77,11 +78,11 @@ describe("client redirects", () => {
       return 1;
     });
 
-    commitClientRedirect(signal, () => false, { pathname: "/account", search: "" });
+    commitClientRedirect(signal, () => false, { pathname: "/account", search: "", hash: "" });
     frame?.(0);
     expect(window.location.pathname).toBe("/account");
 
-    commitClientRedirect(signal, () => true, { pathname: "/other", search: "" });
+    commitClientRedirect(signal, () => true, { pathname: "/other", search: "", hash: "" });
     frame?.(0);
     expect(window.location.pathname).toBe("/account");
   });

@@ -1,4 +1,4 @@
-import { $store, batch, Store } from "vynn";
+import { $store, batch } from "vynn";
 
 import type { Location, RouterInstance } from "./types";
 
@@ -49,6 +49,7 @@ export function registerLocationNavigation(
 const defaultLocation = $store<Location>({
   pathname: !isServer ? window.location.pathname : "/",
   search: !isServer ? window.location.search : "",
+  hash: !isServer ? window.location.hash : "",
 });
 
 /**
@@ -68,26 +69,30 @@ export const $location = new Proxy(defaultLocation, {
     return Reflect.get(location, property, location);
   },
 
-  set(target, property, value) {
-    let location: Location;
-
-    try {
-      location = useRouterLocation();
-    } catch {
-      location = target;
-    }
-
-    return Reflect.set(location, property, value, location);
+  set() {
+    throw new TypeError("Location is read-only. Use router navigation APIs to change the URL.");
   },
-}) as Store<Location>;
+
+  deleteProperty() {
+    throw new TypeError("Location is read-only. Use router navigation APIs to change the URL.");
+  },
+
+  defineProperty() {
+    throw new TypeError("Location is read-only. Use router navigation APIs to change the URL.");
+  },
+}) as Readonly<Location>;
 
 if (!isServer) {
-  window.addEventListener("popstate", () => {
+  const syncDefaultLocation = () => {
     updateDefaultLocation({
       pathname: window.location.pathname,
       search: window.location.search,
+      hash: window.location.hash,
     });
-  });
+  };
+
+  window.addEventListener("popstate", syncDefaultLocation);
+  window.addEventListener("hashchange", syncDefaultLocation);
 }
 
 /**
@@ -100,19 +105,22 @@ export function currentLocation(): Location {
   try {
     return useRouterLocation();
   } catch {
-    return $location;
+    return $location as Location;
   }
 }
 
 /** Parses a URL into the location shape used by the router. */
 export function parseLocation(url?: string): Location {
-  const fallback = !isServer ? window.location.pathname + window.location.search : "/";
+  const fallback = !isServer
+    ? window.location.pathname + window.location.search + window.location.hash
+    : "/";
   const base = !isServer ? window.location.origin : "http://vynn.local";
   const parsed = new URL(url || fallback, base);
 
   return {
     pathname: parsed.pathname,
     search: parsed.search,
+    hash: parsed.hash,
   };
 }
 
@@ -126,6 +134,10 @@ export function updateLocation(target: Location, next: Location): void {
     if (target.search !== next.search) {
       target.search = next.search;
     }
+
+    if (target.hash !== next.hash) {
+      target.hash = next.hash;
+    }
   });
 }
 
@@ -136,8 +148,8 @@ export function updateDefaultLocation(next: Location): void {
 
 function updateUrl(path: string, location: Location, historyAction: "push" | "replace"): void {
   const base = !isServer
-    ? window.location.origin + location.pathname + location.search
-    : "http://vynn.local" + location.pathname + location.search;
+    ? window.location.origin + location.pathname + location.search + location.hash
+    : "http://vynn.local" + location.pathname + location.search + location.hash;
   const target = new URL(path, base);
 
   if (!isServer && target.origin !== window.location.origin) {
@@ -148,13 +160,13 @@ function updateUrl(path: string, location: Location, historyAction: "push" | "re
   const next = {
     pathname: target.pathname,
     search: target.search,
+    hash: target.hash,
   };
 
-  const currentHash = isServer ? "" : window.location.hash;
   if (
     next.pathname === location.pathname &&
     next.search === location.search &&
-    target.hash === currentHash
+    next.hash === location.hash
   ) {
     return;
   }
@@ -168,13 +180,11 @@ function updateUrl(path: string, location: Location, historyAction: "push" | "re
       history.pushState(null, "", url);
     }
 
-    const current = {
-      pathname: window.location.pathname,
-      search: window.location.search,
-    };
+    const current = parseLocation(window.location.href);
 
     // Keep both the active Router and fallback location up to date.
-    updateLocation(location, current);
+    const mutableLocation = location === $location ? defaultLocation : location;
+    updateLocation(mutableLocation, current);
     updateDefaultLocation(current);
 
     // pushState/replaceState do not perform native fragment scrolling.

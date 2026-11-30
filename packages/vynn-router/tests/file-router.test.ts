@@ -5,7 +5,12 @@ import type { Route } from "../src/types";
 
 import { toFileRouter } from "../src/file-router";
 import { findMatch } from "../src/matcher";
-import { PATHLESS_ROUTE, REQUIRE_CHILD_MATCH, type InternalRoute } from "../src/route-meta";
+import {
+  PATHLESS_ROUTE,
+  REQUIRE_CHILD_MATCH,
+  ROUTE_SEARCH_LOADER,
+  type InternalRoute,
+} from "../src/route-meta";
 
 type Context = { tenant: string };
 
@@ -13,14 +18,15 @@ const metadata = (
   path: string,
   kind: FileRouteModuleMetadata["kind"] = "page",
   beforeLoad = false,
-): FileRouteModuleMetadata => ({ path, kind, beforeLoad });
+  search = false,
+): FileRouteModuleMetadata => ({ path, kind, beforeLoad, search });
 
 const modulesFor = (files: FileRouteModuleMetadata[]): FileRouteModuleMap =>
   Object.fromEntries(files.map((file) => [file.path, async () => ({ default: (() => null) as Route["component"] })]));
 
 const guardContext = (): Parameters<NonNullable<Route<Context>["beforeLoad"]>>[0] => ({
   context: { tenant: "north" },
-  location: { pathname: "/users/42", search: "?tab=profile" },
+  location: { pathname: "/users/42", search: "?tab=profile", hash: "" },
   params: { id: "42" },
   search: new URLSearchParams("tab=profile"),
   signal: new AbortController().signal,
@@ -192,6 +198,43 @@ describe("toFileRouter route generation", () => {
 });
 
 describe("toFileRouter module loading", () => {
+  it("loads a named search schema export through the cached route module", async () => {
+    const path = "/src/app/products/page.tsx";
+    const schema = {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate: (value: unknown) => ({ value }),
+      },
+    };
+    const files = [metadata(path, "page", false, true)];
+    const routes = toFileRouter(
+      "/src/app",
+      { [path]: async () => ({ default: () => null, search: schema }) },
+      files,
+    );
+    const products = routes[0]?.children?.[0]?.children?.[0] as InternalRoute | undefined;
+    const loadSearch = products?.[ROUTE_SEARCH_LOADER];
+
+    expect(loadSearch).toBeTypeOf("function");
+    await expect(loadSearch?.()).resolves.toBe(schema);
+  });
+
+  it("rejects a detected search export that is not a Standard Schema v1 object", async () => {
+    const path = "/src/app/products/page.tsx";
+    const files = [metadata(path, "page", false, true)];
+    const routes = toFileRouter(
+      "/src/app",
+      { [path]: async () => ({ default: () => null, search: {} }) },
+      files,
+    );
+    const products = routes[0]?.children?.[0]?.children?.[0] as InternalRoute | undefined;
+
+    await expect(products?.[ROUTE_SEARCH_LOADER]?.()).rejects.toThrow(
+      "not a Standard Schema v1 object",
+    );
+  });
+
   it("loads a named beforeLoad export and passes the guard context", async () => {
     const path = "/src/app/users/[id]/page.tsx";
     const beforeLoad = vi.fn(({ context, params }: ReturnType<typeof guardContext>) => ({

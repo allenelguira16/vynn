@@ -25,6 +25,7 @@ function snapshotLocation(location: Location): Location {
   return {
     pathname: location.pathname,
     search: location.search,
+    hash: location.hash,
   };
 }
 

@@ -178,7 +178,10 @@ const ApiReferencePage = () => (
             <td>
               <code>$location</code>, <code>$params</code>, <code>$search</code>
             </td>
-            <td>Read the reactive URL, path parameters, and query parameters.</td>
+            <td>
+              Read the reactive location and path parameters, and read or update query parameters
+              through the route-aware search proxy.
+            </td>
           </tr>
           <tr>
             <td>

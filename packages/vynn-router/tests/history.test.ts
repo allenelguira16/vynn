@@ -136,6 +136,20 @@ describe("browser history", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it("notifies listeners when the browser changes only the hash", () => {
+    const history = createBrowserHistory();
+    const listener = vi.fn();
+    history.listen(listener);
+    window.history.pushState(null, "", "/profile#bio");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledWith("/profile#bio");
+    history.dispose?.();
+    window.history.pushState(null, "", "/profile#next");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(listener).toHaveBeenCalledOnce();
+  });
+
   it("scrolls to an element addressed by a decoded hash", () => {
     const element = document.createElement("div");
     element.id = "account details";
