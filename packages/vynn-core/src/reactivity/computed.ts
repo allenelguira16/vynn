@@ -65,10 +65,6 @@ export function $computed<T>(
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
-  getter: () => PromiseLike<T>,
-  options?: ComputedOptions<T>,
-): Computed<T>;
-export function $computed<T>(
   getter: () => T,
   options?: ComputedOptions<T>,
 ): Computed<T>;
@@ -77,7 +73,7 @@ export function $computed<T>(
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
-  getter: () => T | PromiseLike<T>,
+  getter: () => PromiseLike<T>,
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
