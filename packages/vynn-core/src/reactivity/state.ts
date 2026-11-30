@@ -193,9 +193,9 @@ export function $state<T>(
 
     ownerCleanup = () => {
       version++;
+      controllerSlot.abort();
       cancelGenerator?.();
       cancelGenerator = undefined;
-      controllerSlot.abort();
       pending = false;
       updatePending(false);
       disposeComputation();
@@ -209,9 +209,9 @@ export function $state<T>(
     false,
     () => {
       version++;
+      controllerSlot.abort();
       cancelGenerator?.();
       cancelGenerator = undefined;
-      controllerSlot.abort();
       if (pending) {
         pending = false;
         updatePending();
@@ -367,10 +367,10 @@ export function $state<T>(
     const activeComputation = computation;
     if (!activeComputation || activeComputation.disposed) return;
 
-    cancelGenerator?.();
-    cancelGenerator = undefined;
     const current = ++version;
     const controller = controllerSlot.start(input.length > 0);
+    cancelGenerator?.();
+    cancelGenerator = undefined;
 
     let result: T | PromiseLike<T>;
     try {

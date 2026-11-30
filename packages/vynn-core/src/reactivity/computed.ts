@@ -104,11 +104,11 @@ export function $computed<T>(
   };
 
   const computation = createComputation(() => withAsyncResourceReadOwner(owner, () => {
-    cancelGenerator?.();
-    cancelGenerator = undefined;
     dirty = false;
     const current = ++version;
     const controller = controllerSlot.start(getter.length > 0);
+    cancelGenerator?.();
+    cancelGenerator = undefined;
 
     const executeGetter = (
       signal: AbortSignal,
@@ -465,9 +465,9 @@ export function $computed<T>(
 
   if (owner) getOwnerCleanups(owner).push(() => {
     version++;
+    controllerSlot.abort();
     cancelGenerator?.();
     cancelGenerator = undefined;
-    controllerSlot.abort();
     pending = false;
     pendingPromise = undefined;
     computation.dispose();

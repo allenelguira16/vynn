@@ -130,6 +130,27 @@ describe("reactivity generators", () => {
     expect(closed).toEqual([0, 1]);
   });
 
+  it("aborts the previous signal before closing a stale generator", () => {
+    const baseCount = $state(0);
+    const gates = [createGate(), createGate()];
+    const aborted: boolean[] = [];
+
+    const count = $computed(function* (signal) {
+      const current = baseCount.value;
+      try {
+        yield gates[current].promise;
+        return current;
+      } finally {
+        aborted.push(signal.aborted);
+      }
+    });
+
+    baseCount.value = 1;
+
+    expect(aborted).toEqual([true]);
+    expect(() => count.value).toThrow();
+  });
+
   it("throws rejected yielded promises back into the generator", async () => {
     const failure = new Error("request failed");
 
