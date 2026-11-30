@@ -56,8 +56,7 @@ describe("server async rendering edge cases", () => {
 
   it("catches an async child failure when the nearest boundary claims it", async () => {
     const failure = new Error("owned child failed");
-    let boundary!: ReturnType<typeof createSSRErrorBoundary>;
-    boundary = createSSRErrorBoundary(
+    const boundary: ReturnType<typeof createSSRErrorBoundary> = createSSRErrorBoundary(
       12,
       () => [createSSRText("nearest fallback")],
       () => {

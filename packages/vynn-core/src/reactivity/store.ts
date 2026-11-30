@@ -664,16 +664,20 @@ function createAsyncStore<T extends object>(initial: Computed<T>): Store<T> {
   return store;
 }
 
-export function $store<T extends object>(initializer: (signal: AbortSignal) => PromiseLike<T>): Store<T>;
-export function $store<T extends object>(initializer: (signal: AbortSignal) => T): Store<T>;
-export function $store<T extends object>(initializer: () => T): Store<T>;
-export function $store<T extends object>(initializer: () => T | PromiseLike<T>): Store<T>;
+type StoreInitializer<T extends object> = (
+  signal: AbortSignal,
+) => T | PromiseLike<T> | Generator<unknown, T, unknown>;
+
+export function $store<T extends object>(initializer: StoreInitializer<T>): Store<T>;
+export function $store<T extends object>(
+  initializer: () => T | PromiseLike<T> | Generator<unknown, T, unknown>,
+): Store<T>;
 export function $store<T extends object>(value: T): Store<T>;
-export function $store<T extends object>(source?: T | ((signal: AbortSignal) => T | PromiseLike<T>)): Store<T> {
+export function $store<T extends object>(source?: T | StoreInitializer<T>): Store<T> {
   assertNotInComputedGetter("$store");
 
   if (typeof source === "function") {
-    const initial = $computed<T>(source as (signal: AbortSignal) => T | PromiseLike<T>);
+    const initial = $computed<T>(source as StoreInitializer<T>);
     if (isPendingInternal(initial) || isAsyncComputed(initial)) {
       return createAsyncStore(initial);
     }

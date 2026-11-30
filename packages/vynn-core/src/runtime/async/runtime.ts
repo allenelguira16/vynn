@@ -203,6 +203,35 @@ export function withAsyncResourceScope<T>(
   }
 }
 
+/**
+ * Create one child-resource sequence for an async initializer run.
+ * Re-enter this scope for each generator step to preserve nested resource IDs.
+ */
+export function createAsyncResourceScopeRunner(
+  resourceID: string | undefined,
+  owner = getOwner(),
+): <T>(callback: () => T) => T {
+  const runtime = ensureRuntime(owner);
+  if (!runtime || resourceID === undefined) return callback => callback();
+
+  const scope: ResourceScope = {
+    runtime,
+    id: resourceID,
+    next: 0,
+  };
+
+  return callback => {
+    const previous = activeScope;
+    activeScope = scope;
+
+    try {
+      return callback();
+    } finally {
+      activeScope = previous;
+    }
+  };
+}
+
 export function hasAsyncResourceValue(resourceID: string | undefined, owner = getOwner()): boolean {
   if (import.meta.env.SSR || resourceID === undefined) return false;
   const runtime = ensureRuntime(owner);

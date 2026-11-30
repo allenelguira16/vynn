@@ -13,9 +13,16 @@ import {
   execute,
   runComputation,
   untrack,
+  isPromiseLike,
 } from "./graph";
+import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 
-type EffectCallback = () => void | (() => void);
+type EffectCleanup = () => void;
+type SyncEffectCallback = () => void | EffectCleanup;
+type EffectCallback = () =>
+  | void
+  | EffectCleanup
+  | Generator<unknown, void | EffectCleanup, unknown>;
 
 function reportError(error: unknown, owner: ReturnType<typeof getOwner>): void {
   if (error instanceof NotReadyError) return;
@@ -48,9 +55,15 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
       suppressHydration ? withHydrationClaimsDisabled(callback) : callback(),
     );
 
-  let cleanup: void | (() => void);
+  let cleanup: void | EffectCleanup;
+  let stopped = false;
+  let cancelGenerator: (() => void) | undefined;
+
   const computation = createComputation(() => {
     batch(() => {
+      cancelGenerator?.();
+      cancelGenerator = undefined;
+
       const previousCleanup = cleanup;
       cleanup = undefined;
 
@@ -62,9 +75,67 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
         }
       }
 
-      cleanup = execute(computation, () => {
+      cleanup = execute(computation, execution => {
         try {
-          return runInEffectContext(callback);
+          return runInEffectContext(() => {
+            const result = callback();
+            if (!isReactiveGenerator(result)) return result;
+
+            if (priority === 1) {
+              throw new TypeError(
+                "[vynn]: $renderEffect() must remain synchronous and cannot use a generator.",
+              );
+            }
+
+            const generatorRun = runReactiveGenerator(
+              result,
+              execution,
+              runInEffectContext,
+              () => !stopped &&
+                !computation.disposed &&
+                computation.runID === execution.runID,
+            );
+            cancelGenerator = generatorRun.cancel;
+
+            if (isPromiseLike(generatorRun.result)) {
+              void Promise.resolve(generatorRun.result).then(
+                nextCleanup => {
+                  if (
+                    stopped ||
+                    computation.disposed ||
+                    computation.runID !== execution.runID
+                  ) {
+                    return;
+                  }
+
+                  cleanup = typeof nextCleanup === "function"
+                    ? nextCleanup as EffectCleanup
+                    : undefined;
+                },
+                cause => {
+                  if (
+                    stopped ||
+                    computation.disposed ||
+                    computation.runID !== execution.runID
+                  ) {
+                    return;
+                  }
+
+                  runWithRuntimeContext(runtimeContext, () => reportError(cause, owner));
+                },
+              ).catch(cause => {
+                queueMicrotask(() => {
+                  throw cause;
+                });
+              });
+
+              return undefined;
+            }
+
+            return typeof generatorRun.result === "function"
+              ? generatorRun.result as EffectCleanup
+              : undefined;
+          });
         } catch (cause) {
           reportError(cause, owner);
           return undefined;
@@ -73,7 +144,6 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
     });
   }, priority);
 
-  let stopped = false;
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -88,6 +158,8 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
 
     const finalCleanup = cleanup;
     cleanup = undefined;
+    cancelGenerator?.();
+    cancelGenerator = undefined;
     computation.dispose();
 
     if (finalCleanup) {
@@ -113,8 +185,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
   return stop;
 }
 
-/** Runs synchronously after derived values and before normal effects. */
-export function $renderEffect(callback: EffectCallback): () => void {
+export function $renderEffect(callback: SyncEffectCallback): () => void {
   return createEffect(callback, 1);
 }
 

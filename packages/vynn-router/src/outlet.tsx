@@ -58,7 +58,7 @@ function RouteView<TContext>(props: {
 
   onDestroy(() => activeController?.abort());
 
-  const allowed = $computed<RouteGuardResult>(async () => {
+  const allowed = $computed<RouteGuardResult>(async (): Promise<RouteGuardResult> => {
     const revision = ++guardRevision;
     activeController?.abort();
 
