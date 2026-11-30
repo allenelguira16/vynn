@@ -146,6 +146,61 @@ describe("reactivity generators", () => {
     expect(store.count).toBe(2);
   });
 
+  it("tracks async state initializer dependencies after yield during hydration", async () => {
+    const originalSSR = import.meta.env.SSR;
+    vi.stubEnv("SSR", false);
+
+    const baseCount = $state(1);
+    const owner = createOwner(null);
+    const resourceID = peekAsyncResourceID(owner);
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        [ASYNC_DATA_SSR_KEY]: {
+          [resourceID as string]: 99,
+        },
+      },
+    });
+
+    try {
+      runWithOwner(owner, () => {
+        initializeAsyncRuntime();
+        setAsyncValueDeserializer(value => value);
+        setAsyncHydrationProbe(withFakeAsyncApis);
+      });
+
+      const count = runWithOwner(owner, () =>
+        $state(function* () {
+          yield new Promise<void>(resolve => setTimeout(resolve, 10));
+          return baseCount.value;
+        }),
+      );
+
+      expect(count.value).toBe(99);
+
+      baseCount.value = 2;
+      await new Promise(resolve => setTimeout(resolve, 15));
+      expect(count.value).toBe(2);
+
+      baseCount.value = 3;
+      await new Promise(resolve => setTimeout(resolve, 15));
+      expect(count.value).toBe(3);
+    } finally {
+      disposeOwner(owner);
+      vi.stubEnv("SSR", originalSSR);
+      setAsyncHydrationProbe(callback => callback());
+      setAsyncValueDeserializer(value => value);
+
+      if (originalWindow) {
+        Object.defineProperty(globalThis, "window", originalWindow);
+      } else {
+        Reflect.deleteProperty(globalThis, "window");
+      }
+    }
+  });
+
   it("tracks effect dependencies after a yield", async () => {
     const baseCount = $state(1);
     const gate = createGate();
