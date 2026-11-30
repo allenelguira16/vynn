@@ -30,6 +30,7 @@ import {
 import { bindRuntimeContext } from "../runtime/context";
 import { isAsyncGetterFromLazy, registerPromiseFromLazy } from "../runtime/lazy";
 import { createAbortControllerSlot, settleAsync } from "./async/resource";
+import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 import { registerPending } from "./async/pending";
 import { PendingReadError } from "./async/pending-error";
 import { markRef, type ReactiveRef } from "./ref";
@@ -48,6 +49,10 @@ export type ComputedOptions<T> = {
 };
 
 export function $computed<T>(
+  getter: (signal: AbortSignal) => Generator<unknown, T, unknown>,
+  options?: ComputedOptions<T>,
+): Computed<T>;
+export function $computed<T>(
   getter: (signal: AbortSignal) => PromiseLike<T>,
   options?: ComputedOptions<T>,
 ): Computed<T>;
@@ -60,7 +65,7 @@ export function $computed<T>(
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
-  getter: (signal: AbortSignal) => T | PromiseLike<T>,
+  getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
   options: ComputedOptions<T> = {},
 ): Computed<T> {
   assertNotInComputedGetter("$computed");
@@ -90,6 +95,7 @@ export function $computed<T>(
   let hydrationProbeComplete = false;
   let hydratedValue: { found: boolean; value: T | undefined } | undefined;
   const controllerSlot = createAbortControllerSlot();
+  let cancelGenerator: (() => void) | undefined;
   let updatePending = (_notifyObservers?: boolean) => {};
 
   const isEqual = (next: T): boolean => {
@@ -98,9 +104,39 @@ export function $computed<T>(
   };
 
   const computation = createComputation(() => withAsyncResourceReadOwner(owner, () => {
+    cancelGenerator?.();
+    cancelGenerator = undefined;
     dirty = false;
     const current = ++version;
     const controller = controllerSlot.start(getter.length > 0);
+
+    const executeGetter = (
+      signal: AbortSignal,
+      runVersion: number,
+      onCancel: (cancel: () => void) => void,
+      probe: boolean,
+    ): T | PromiseLike<T> => execute(computation, execution => {
+      const runInContext = <Value>(callback: () => Value): Value =>
+        runWithOwner(null, () =>
+          withAsyncResourceReadOwner(owner, () =>
+            probe ? withAsyncHydrationProbe(callback) : callback(),
+          ),
+        );
+
+      return runInContext(() => {
+        const result = getter(signal);
+        if (!isReactiveGenerator<T>(result)) return result;
+
+        const generatorRun = runReactiveGenerator(
+          result,
+          execution,
+          runInContext,
+          () => runVersion === version && !computation.disposed,
+        );
+        onCancel(generatorRun.cancel);
+        return generatorRun.result;
+      });
+    });
 
     let result!: T | PromiseLike<T>;
     try {
@@ -114,13 +150,17 @@ export function $computed<T>(
         hasAsyncResourceValue(hydrationResourceID, owner)
       ) {
         const probeController = new AbortController();
+        let probeCancel: (() => void) | undefined;
         let probeResult: T | PromiseLike<T>;
 
         try {
-          probeResult = execute(computation, () =>
-            runWithOwner(null, () =>
-              withAsyncHydrationProbe(() => getter(probeController.signal)),
-            ),
+          probeResult = executeGetter(
+            probeController.signal,
+            current,
+            cancel => {
+              probeCancel = cancel;
+            },
+            true,
           );
         } catch (cause) {
           probeController.abort();
@@ -147,6 +187,7 @@ export function $computed<T>(
           // computation, whether or not a matching SSR value was available.
           void Promise.resolve(probeResult).catch(() => {});
           probeController.abort();
+          probeCancel?.();
 
           if (hydrated.found) {
             hydratedValue = hydrated;
@@ -171,8 +212,13 @@ export function $computed<T>(
       }
 
       if (!usedProbeResult) {
-        result = execute(computation, () =>
-          runWithOwner(null, () => getter(controller?.signal as AbortSignal)),
+        result = executeGetter(
+          controller?.signal as AbortSignal,
+          current,
+          cancel => {
+            cancelGenerator = cancel;
+          },
+          false,
         );
       }
     } catch (cause) {
@@ -418,6 +464,8 @@ export function $computed<T>(
 
   if (owner) getOwnerCleanups(owner).push(() => {
     version++;
+    cancelGenerator?.();
+    cancelGenerator = undefined;
     controllerSlot.abort();
     pending = false;
     pendingPromise = undefined;

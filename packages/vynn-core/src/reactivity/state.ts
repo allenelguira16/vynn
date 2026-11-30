@@ -5,7 +5,7 @@ import {
   allocateAsyncResourceIDFor,
   hasAsyncResourceValue,
   readAsyncResourceValue,
-  withAsyncResourceScope,
+  createAsyncResourceScopeRunner,
   writeAsyncResourceValue,
   getAsyncResourceReadOwner,
 } from "../runtime/async/runtime";
@@ -23,12 +23,15 @@ import {
   assertNotInComputedGetter,
 } from "./graph";
 import { createAbortControllerSlot, settleAsync } from "./async/resource";
+import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 import { PendingReadError } from "./async/pending-error";
 import { registerPending } from "./async/pending";
 import { markRef, type WritableReactiveRef } from "./ref";
 
 export type State<T> = WritableReactiveRef<T>;
-type StateInitializer<T> = (signal: AbortSignal) => T | PromiseLike<T>;
+type StateInitializer<T> = (
+  signal: AbortSignal,
+) => T | PromiseLike<T> | Generator<unknown, T, unknown>;
 
 function cell<T>(
   initial: T,
@@ -164,9 +167,12 @@ export function $state<T>(
   let resolveState = (_value: T) => {};
   let state!: State<T>;
   let reactive = false;
+  let cancelGenerator: (() => void) | undefined;
   let computation: ReturnType<typeof createComputation> | undefined;
 
   const disposeComputation = () => {
+    cancelGenerator?.();
+    cancelGenerator = undefined;
     if (!computation) return;
     computation.dispose();
     computation = undefined;
@@ -187,6 +193,8 @@ export function $state<T>(
 
     ownerCleanup = () => {
       version++;
+      cancelGenerator?.();
+      cancelGenerator = undefined;
       controllerSlot.abort();
       pending = false;
       updatePending(false);
@@ -201,6 +209,8 @@ export function $state<T>(
     false,
     () => {
       version++;
+      cancelGenerator?.();
+      cancelGenerator = undefined;
       controllerSlot.abort();
       if (pending) {
         pending = false;
@@ -275,29 +285,42 @@ export function $state<T>(
     releaseOwnerCleanup();
   };
 
-  const executeInitializer = (signal: AbortSignal): T | PromiseLike<T> => {
+  const executeInitializer = (
+    signal: AbortSignal,
+    current: number,
+  ): T | PromiseLike<T> => {
     const activeComputation = computation;
     if (!activeComputation) {
       throw new Error("[vynn]: Cannot execute a disposed async state initializer.");
     }
 
-    // State initializers may create nested resources. Keep the computation's
-    // scheduling priority derived, but temporarily allow those creations
-    // while the initializer itself is executing.
-    const previousPriority = activeComputation.priority;
-    activeComputation.priority = 1;
+    const runResourceScope = createAsyncResourceScopeRunner(resourceID, owner);
+    const runInInitializerContext = <Value>(callback: () => Value): Value => {
+      const previousPriority = activeComputation.priority;
+      activeComputation.priority = 1;
 
-    try {
-      return execute(activeComputation, () =>
-        runWithOwner(owner, () =>
-          withAsyncResourceScope(resourceID, () =>
-            (input as StateInitializer<T>)(signal),
-          ),
-        ),
-      );
-    } finally {
-      activeComputation.priority = previousPriority;
-    }
+      try {
+        return runWithOwner(owner, () => runResourceScope(callback));
+      } finally {
+        activeComputation.priority = previousPriority;
+      }
+    };
+
+    return execute(activeComputation, execution =>
+      runInInitializerContext(() => {
+        const result = (input as StateInitializer<T>)(signal);
+        if (!isReactiveGenerator<T>(result)) return result;
+
+        const generatorRun = runReactiveGenerator(
+          result,
+          execution,
+          runInInitializerContext,
+          () => current === version && !activeComputation.disposed,
+        );
+        cancelGenerator = generatorRun.cancel;
+        return generatorRun.result;
+      }),
+    );
   };
 
   const waitFor = (promise: Promise<unknown>): void => {
@@ -344,12 +367,14 @@ export function $state<T>(
     const activeComputation = computation;
     if (!activeComputation || activeComputation.disposed) return;
 
+    cancelGenerator?.();
+    cancelGenerator = undefined;
     const current = ++version;
     const controller = controllerSlot.start(input.length > 0);
 
     let result: T | PromiseLike<T>;
     try {
-      result = executeInitializer(controller?.signal as AbortSignal);
+      result = executeInitializer(controller?.signal as AbortSignal, current);
     } catch (cause) {
       controllerSlot.abortRun(controller);
 
@@ -485,7 +510,7 @@ export function $state<T>(
       const probeController = new AbortController();
 
       try {
-        const probeResult = executeInitializer(probeController.signal);
+        const probeResult = executeInitializer(probeController.signal, version);
         if (isPromiseLike<T>(probeResult)) {
           void Promise.resolve(probeResult).catch(() => {});
         }
@@ -493,6 +518,8 @@ export function $state<T>(
         // The serialized result remains authoritative if probing suspends.
       } finally {
         probeController.abort();
+        cancelGenerator?.();
+        cancelGenerator = undefined;
       }
 
       if (computation) computation.priority = 0;

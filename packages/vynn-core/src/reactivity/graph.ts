@@ -21,7 +21,7 @@ export type Computation = {
   priority: 0 | 1 | 2;
 };
 
-type ExecutionContext = {
+export type ExecutionContext = {
   computation: Computation;
   runID: number;
 };
@@ -391,7 +391,35 @@ export function cleanup(computation: Computation, deferStoreSources = false): vo
   computation.dependencies = undefined;
 }
 
-export function execute<T>(computation: Computation, fn: () => T): T {
+function runInExecutionContext<T>(
+  execution: ExecutionContext,
+  callback: () => T,
+): T {
+  const { computation } = execution;
+  const previous = active;
+  const previousRunning = computation.running;
+  active = execution;
+  computation.running = true;
+  executionDepth++;
+
+  try {
+    return runWithRuntimeContext(computation.runtimeContext, () =>
+      asyncExecutionContext
+        ? asyncExecutionContext.run(execution, callback)
+        : callback(),
+    );
+  } finally {
+    active = previous;
+    computation.running = previousRunning;
+    executionDepth--;
+    if (executionDepth === 0) flushUnobservedStoreSources();
+  }
+}
+
+export function execute<T>(
+  computation: Computation,
+  callback: (execution: ExecutionContext) => T,
+): T {
   if (computation.disposed) {
     throw new Error("Cannot execute a disposed reactive computation.");
   }
@@ -399,28 +427,25 @@ export function execute<T>(computation: Computation, fn: () => T): T {
     throw new Error("Reactive cycle detected while executing a computation.");
   }
 
-  // Delay source eviction until this computation has finished collecting
-  // its new dependencies. A source that is immediately re-read stays cached.
   cleanup(computation, true);
 
-  const previous = active;
-  const execution = {
+  const execution: ExecutionContext = {
     computation,
     runID: ++computation.runID,
   };
-  active = execution;
-  computation.running = true;
-  executionDepth++;
 
+  return runInExecutionContext(execution, () => callback(execution));
+}
+
+/** Resume one generator step without clearing dependencies or changing runID. */
+export function resumeExecution<T>(
+  execution: ExecutionContext,
+  callback: () => T,
+): T {
   try {
-    return asyncExecutionContext
-      ? asyncExecutionContext.run(execution, fn)
-      : fn();
+    return runInExecutionContext(execution, callback);
   } finally {
-    active = previous;
-    computation.running = false;
-    executionDepth--;
-    if (executionDepth === 0) flushUnobservedStoreSources();
+    flush();
   }
 }
 

@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+
+import { $computed } from "../../src/reactivity/computed";
+import { $effect } from "../../src/reactivity/effect";
+import { $state } from "../../src/reactivity/state";
+import { $store } from "../../src/reactivity/store";
+
+function createGate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => {
+    resolve = done;
+  });
+
+  return { promise, resolve };
+}
+
+async function flushPromises(): Promise<void> {
+  for (let index = 0; index < 8; index++) {
+    await Promise.resolve();
+  }
+}
+
+describe("reactivity generators", () => {
+  it("tracks computed dependencies after multiple yields", async () => {
+    const baseCount = $state(1);
+    const gate = createGate();
+
+    const count = $computed(function* () {
+      yield gate.promise;
+      yield Promise.resolve();
+      return baseCount.value;
+    });
+
+    expect(() => count.value).toThrow();
+    gate.resolve();
+    await flushPromises();
+
+    expect(count.value).toBe(1);
+    baseCount.value = 2;
+    await flushPromises();
+    expect(count.value).toBe(2);
+  });
+
+  it("tracks async state initializer dependencies after a yield", async () => {
+    const baseCount = $state(1);
+    const gate = createGate();
+
+    const count = $state(function* () {
+      yield gate.promise;
+      return baseCount.value;
+    });
+
+    expect(() => count.value).toThrow();
+    gate.resolve();
+    await flushPromises();
+
+    expect(count.value).toBe(1);
+    baseCount.value = 2;
+    await flushPromises();
+    expect(count.value).toBe(2);
+  });
+
+  it("supports generator-based async store initializers", async () => {
+    const baseCount = $state(1);
+    const gate = createGate();
+
+    const store = $store(function* () {
+      yield gate.promise;
+      return { count: baseCount.value };
+    });
+
+    expect(() => store.count).toThrow();
+    gate.resolve();
+    await flushPromises();
+
+    expect(store.count).toBe(1);
+    baseCount.value = 2;
+    await flushPromises();
+    expect(store.count).toBe(2);
+  });
+
+  it("tracks effect dependencies after a yield", async () => {
+    const baseCount = $state(1);
+    const gate = createGate();
+    const values: number[] = [];
+
+    const stop = $effect(function* () {
+      yield gate.promise;
+      values.push(baseCount.value);
+    });
+
+    await flushPromises();
+    expect(values).toEqual([]);
+    gate.resolve();
+    await flushPromises();
+
+    expect(values).toEqual([1]);
+    baseCount.value = 2;
+    await flushPromises();
+    expect(values).toEqual([1, 2]);
+    stop();
+  });
+
+  it("closes stale generators and ignores their eventual results", async () => {
+    const baseCount = $state(0);
+    const gates = [createGate(), createGate()];
+    const closed: number[] = [];
+
+    const count = $computed(function* () {
+      const current = baseCount.value;
+      try {
+        yield gates[current].promise;
+        return current;
+      } finally {
+        closed.push(current);
+      }
+    });
+
+    baseCount.value = 1;
+    expect(closed).toEqual([0]);
+    expect(() => count.value).toThrow();
+
+    gates[0].resolve();
+    await flushPromises();
+    expect(() => count.value).toThrow();
+
+    gates[1].resolve();
+    await flushPromises();
+    expect(count.value).toBe(1);
+    expect(closed).toEqual([0, 1]);
+  });
+
+  it("throws rejected yielded promises back into the generator", async () => {
+    const failure = new Error("request failed");
+
+    const value = $computed(function* () {
+      try {
+        yield Promise.reject(failure);
+      } catch (cause) {
+        expect(cause).toBe(failure);
+      }
+      yield Promise.resolve();
+      return 42;
+    });
+
+    await flushPromises();
+    expect(value.value).toBe(42);
+  });
+
+  it("closes an effect generator when its dependencies change", async () => {
+    const baseCount = $state(0);
+    const gates = [createGate(), createGate()];
+    const values: number[] = [];
+    const closed: number[] = [];
+
+    const stop = $effect(function* () {
+      const current = baseCount.value;
+      try {
+        yield gates[current].promise;
+        values.push(current);
+      } finally {
+        closed.push(current);
+      }
+    });
+
+    baseCount.value = 1;
+    await flushPromises();
+    expect(closed).toEqual([0]);
+
+    gates[0].resolve();
+    await flushPromises();
+    expect(values).toEqual([]);
+
+    gates[1].resolve();
+    await flushPromises();
+    expect(values).toEqual([1]);
+    expect(closed).toEqual([0, 1]);
+    stop();
+  });
+
+  it("runs generator effect finally blocks when an effect is stopped", () => {
+    const gate = createGate();
+    const closed: string[] = [];
+
+    const stop = $effect(function* () {
+      try {
+        yield gate.promise;
+      } finally {
+        closed.push("closed");
+      }
+    });
+
+    stop();
+    expect(closed).toEqual(["closed"]);
+  });
+});
