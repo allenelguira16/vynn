@@ -84,7 +84,7 @@ export function runReactiveGenerator<T>(
     resolveCancellation(cancelledToken);
 
     try {
-      finishClose(invoke(() => iterator.return(), false));
+      finishClose(invoke(() => iterator.return(undefined as T), false));
     } catch {
       completed = true;
       closing = false;

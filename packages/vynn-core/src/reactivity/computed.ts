@@ -61,7 +61,7 @@ export function $computed<T>(
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
-  getter: (signal: AbortSignal) => T | PromiseLike<T>,
+  getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
@@ -134,6 +134,7 @@ export function $computed<T>(
           () => runVersion === version && !computation.disposed,
         );
         onCancel(generatorRun.cancel);
+        if (probe) generatorRun.cancel();
         return generatorRun.result;
       });
     });
