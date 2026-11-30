@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { $computed } from "../../src/reactivity/computed";
 import { $effect } from "../../src/reactivity/effect";
@@ -51,6 +51,9 @@ describe("reactivity generators", () => {
   });
 
   it("tracks post-yield dependencies while hydrating a server-rendered generator value", async () => {
+    const originalSSR = import.meta.env.SSR;
+    vi.stubEnv("SSR", false);
+
     const baseCount = $state(1);
     const owner = createOwner(null);
     const resourceID = peekAsyncResourceID(owner);
@@ -93,6 +96,7 @@ describe("reactivity generators", () => {
       expect(count.value).toBe(3);
     } finally {
       disposeOwner(owner);
+      vi.stubEnv("SSR", originalSSR);
       setAsyncHydrationProbe(callback => callback());
       setAsyncValueDeserializer(value => value);
 
