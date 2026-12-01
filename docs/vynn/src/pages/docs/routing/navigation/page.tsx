@@ -25,6 +25,9 @@ export function Navigation() {
       <Link href="/" activeClass="font-semibold text-primary">
         Home
       </Link>
+      <Link href="/users" exact={false} activeClass="font-semibold text-primary">
+        Users
+      </Link>
       <Link href="/about" activeClass="font-semibold text-primary">
         About
       </Link>
@@ -32,6 +35,12 @@ export function Navigation() {
   );
 }`}
     />
+    <p>
+      Links match the current pathname exactly by default. Set <code>exact=false</code> to keep a
+      section link active on nested routes, such as <code>/users/42</code>. The root link still only
+      matches <code>/</code>. Active links receive <code>aria-current="page"</code> for an exact
+      match or <code>aria-current="location"</code> for a partial match.
+    </p>
 
     <h2>Navigate from code</h2>
     <p>
