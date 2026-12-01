@@ -1,3 +1,4 @@
+import { generatedPositionFor, originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { describe, expect, it } from "vitest";
 
 import { transformVynnOxc, transformVynnOxcWithMap } from "../src/index.ts";
@@ -400,16 +401,44 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("_$staticTemplate");
   });
 
-  it("returns a source map for transformed JSX modules", () => {
-    const result = transformVynnOxcWithMap(
-      "function Page() { return <main>Page</main>; }",
-      "mapped-page.tsx",
-    );
+  it("returns source maps that trace generated code back to the original source", () => {
+    const source = [
+      "function renderPage() {",
+      '  const title = "Page";',
+      "  return <main>{title}</main>;",
+      "}",
+    ].join("\n");
+    const result = transformVynnOxcWithMap(source, "mapped-page.tsx");
 
-    expect(result.code).toContain("_$staticTemplate");
+    expect(result.code).toContain("_$template");
     expect(result.map).not.toBeNull();
     expect(result.map).toMatchObject({ version: 3 });
     expect(result.map?.sources).toContain("mapped-page.tsx");
+    expect(result.map?.sourcesContent).toEqual([source]);
+
+    if (!result.map) throw new Error("Expected the compiler to return a source map.");
+
+    const map = new TraceMap({ ...result.map, version: 3 });
+    const generated = generatedPositionFor(map, {
+      source: "mapped-page.tsx",
+      line: 2,
+      column: 8,
+    });
+
+    if (generated.line === null || generated.column === null) {
+      throw new Error("Expected the original title declaration to have a generated mapping.");
+    }
+
+    expect(
+      originalPositionFor(map, {
+        line: generated.line,
+        column: generated.column,
+      }),
+    ).toMatchObject({
+      source: "mapped-page.tsx",
+      line: 2,
+      column: 8,
+    });
   });
 
 

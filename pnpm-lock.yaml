@@ -394,6 +394,9 @@ importers:
         specifier: ^0.155.0
         version: 0.155.0
     devDependencies:
+      '@jridgewell/trace-mapping':
+        specifier: ^0.3.31
+        version: 0.3.31
       '@types/node':
         specifier: ^26.6.3
         version: 26.6.6
