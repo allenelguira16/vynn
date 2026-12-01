@@ -29,7 +29,7 @@ import {
   functionExpression,
   generatedNode,
   getJSXAttributeName,
-  getJSXIdentifierName,
+  getJSXIdentifierName as getJSXIdentifierNameFromAST,
   getNodeProperty,
   getVisitorKeys,
   identifier,
@@ -302,6 +302,17 @@ class TransformState {
       ? `${this.filename}:${position.line}:${position.column + 1}`
       : this.filename;
     throw new Error(`[Vynn compiler] ${location}: ${message}`);
+  }
+
+  private getJSXIdentifierName(name: Node): string {
+    try {
+      return getJSXIdentifierNameFromAST(name);
+    } catch (error) {
+      this.throwLocatedError(
+        name,
+        error instanceof Error ? error.message : "Unsupported JSX tag name.",
+      );
+    }
   }
 
   private collectJSXKeyAttributes(node: Node): void {
@@ -3053,7 +3064,7 @@ class TransformState {
     if (isJSXElement(expression)) {
       if (isComponentElement(expression)) return this.createComponentCall(expression, allocator);
 
-      const tagName = getJSXIdentifierName(expression.openingElement.name);
+      const tagName = this.getJSXIdentifierName(expression.openingElement.name);
       const hoistedHead = this.isHoistableHeadElement(expression, tagName);
 
       if (!hoistedHead) {
@@ -3673,7 +3684,7 @@ class TransformState {
     ]);
 
     const isDocumentRoot =
-      getJSXIdentifierName(node.openingElement.name).toLowerCase() === "html";
+      this.getJSXIdentifierName(node.openingElement.name).toLowerCase() === "html";
     const tableSections = new Set(["thead", "tbody", "tfoot"]);
     const isValidTableContext = (tag: string, parentTag: string | null): boolean => {
       if (tag === "table") {
@@ -3864,7 +3875,7 @@ class TransformState {
         };
       }
 
-      const tagName = getJSXIdentifierName(current.openingElement.name);
+      const tagName = this.getJSXIdentifierName(current.openingElement.name);
       const lowerTagName = tagName.toLowerCase();
 
       const isDocumentContextElement =
@@ -4002,7 +4013,7 @@ class TransformState {
           if (
             lowerTagName === "table" &&
             isJSXElement(child) &&
-            getJSXIdentifierName(child.openingElement.name).toLowerCase() === "tr"
+            this.getJSXIdentifierName(child.openingElement.name).toLowerCase() === "tr"
           ) {
             const tbodyChildren: TemplateNodeShape[] = [];
             const tbodyPath = [...path, children.length];
@@ -4018,7 +4029,7 @@ class TransformState {
 
               if (
                 !isJSXElement(row) ||
-                getJSXIdentifierName(row.openingElement.name).toLowerCase() !== "tr"
+                this.getJSXIdentifierName(row.openingElement.name).toLowerCase() !== "tr"
               ) {
                 break;
               }
@@ -4147,7 +4158,7 @@ class TransformState {
     }
 
     const statements = outerStatements ?? [];
-    const tagName = getJSXIdentifierName(node.openingElement.name);
+    const tagName = this.getJSXIdentifierName(node.openingElement.name);
     const hoistedHead = this.isHoistableHeadElement(node, tagName);
     const elementId = this.createElementStatements(node, statements, allocator);
 
@@ -4189,7 +4200,7 @@ class TransformState {
         return;
       }
 
-      const tagName = getJSXIdentifierName(child.openingElement.name);
+      const tagName = this.getJSXIdentifierName(child.openingElement.name);
       if (this.isHoistableHeadElement(child, tagName)) {
         entries.push(
           callExpression(this.getRuntimeHelper("$registerHead"), [
@@ -4348,7 +4359,7 @@ class TransformState {
     statements: Node[],
     allocator: IdentifierAllocator,
   ): NodeOfType<"Identifier"> {
-    const tagName = getJSXIdentifierName(node.openingElement.name);
+    const tagName = this.getJSXIdentifierName(node.openingElement.name);
     const hoistToHead = this.isHoistableHeadElement(node, tagName);
     const elementId = allocator.nextElement();
 
