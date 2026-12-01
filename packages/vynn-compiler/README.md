@@ -27,5 +27,9 @@ the helper's `$` prefix while adding a leading underscore, for example
 hiding which Vynn runtime helper it refers to. Numeric suffixes are added only
 when needed to avoid a name collision.
 
+The transform also visits JSX nested inside otherwise ordinary JavaScript
+expressions, including constructor arguments, tagged-template substitutions,
+and class field initializers.
+
 Run this transform before any other JSX transform; do not run a second JSX
 lowering pass on the same source.
