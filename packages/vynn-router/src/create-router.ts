@@ -29,6 +29,10 @@ function snapshotLocation(location: Location): Location {
   };
 }
 
+function serializeLocation(location: Location): string {
+  return location.pathname + location.search + location.hash;
+}
+
 function sameBranch<TContext>(
   current: readonly MatchedRoute<TContext>[],
   next: readonly MatchedRoute<TContext>[],
@@ -139,6 +143,7 @@ export function createRouter<TContext = undefined>(
    */
   const resolveNavigation = (nextLocation: Location, syncLocation: boolean) => {
     const revision = ++navigationRevision;
+    const previousLocation = snapshotLocation(location);
     const nextBranch = findRouteBranch<TContext>(compiledRoutes, nextLocation);
     const branchChanged = !sameBranch(
       getRouterMatchState<TContext>(router).value,
@@ -147,6 +152,17 @@ export function createRouter<TContext = undefined>(
 
     const commit = () => {
       if (disposed || revision !== navigationRevision) return;
+
+      if (syncLocation) {
+        // Mark the history transition committed before publishing the branch.
+        // Outlet rendering can be synchronous, and its render notification must
+        // observe the pending scroll instruction as committed.
+        history.onNavigationCommit?.(
+          serializeLocation(previousLocation),
+          serializeLocation(nextLocation),
+          branchChanged,
+        );
+      }
 
       batch(() => {
         if (branchChanged) {

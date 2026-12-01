@@ -103,6 +103,29 @@ describe("browser history", () => {
     history.dispose?.();
   });
 
+  it("preserves application history state and restores the browser setting on disposal", () => {
+    const appState = { selectedTab: "activity", nested: { page: 2 } };
+    window.history.replaceState(appState, "", "/");
+    const previousRestoration = window.history.scrollRestoration ?? "auto";
+
+    const history = createBrowserHistory();
+    const unsubscribe = history.listen(() => {});
+
+    expect(window.history.scrollRestoration).toBe("manual");
+    expect(window.history.state).toMatchObject(appState);
+    expect(window.history.state.__vynn_router_scroll_v1__).toMatchObject({
+      x: expect.any(Number),
+      y: expect.any(Number),
+    });
+
+    history.replace("/settings");
+    expect(window.history.state).toMatchObject(appState);
+
+    unsubscribe();
+    expect(window.history.scrollRestoration).toBe(previousRestoration);
+    history.dispose?.();
+  });
+
   it("pushes, replaces, and notifies listeners", () => {
     const history = createBrowserHistory();
     const listener = vi.fn();
@@ -150,7 +173,7 @@ describe("browser history", () => {
     expect(listener).toHaveBeenCalledOnce();
   });
 
-  it("scrolls to an element addressed by a decoded hash", () => {
+  it("scrolls to a decoded hash after the route reports that it rendered", async () => {
     const element = document.createElement("div");
     element.id = "account details";
     element.scrollIntoView = vi.fn();
@@ -159,8 +182,108 @@ describe("browser history", () => {
     const history = createBrowserHistory();
     history.push("/profile#account%20details");
 
-    expect(element.scrollIntoView).toHaveBeenCalledOnce();
+    expect(element.scrollIntoView).not.toHaveBeenCalled();
+
+    history.onNavigationCommit?.("/", history.location, true);
+    expect(element.scrollIntoView).not.toHaveBeenCalled();
+
+    history.onRouteRendered?.();
+    await vi.waitFor(() => expect(element.scrollIntoView).toHaveBeenCalledOnce());
+
     history.dispose?.();
+  });
+
+  it("restores the saved scroll position when popstate returns to an entry", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      value: 345,
+    });
+
+    const history = createBrowserHistory();
+    const unsubscribe = history.listen(() => {});
+
+    history.push("/first");
+    history.onNavigationCommit?.("/", "/first", false);
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+
+    window.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() =>
+      expect(window.history.state.__vynn_router_scroll_v1__.y).toBe(345),
+    );
+    const firstEntryState = window.history.state;
+
+    history.push("/second");
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      value: 80,
+    });
+    window.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() =>
+      expect(window.history.state.__vynn_router_scroll_v1__.y).toBe(80),
+    );
+
+    window.history.replaceState(firstEntryState, "", "/first");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    history.onNavigationCommit?.("/second", "/first", false);
+
+    await vi.waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith(0, 345));
+
+    unsubscribe();
+    history.dispose?.();
+    scrollTo.mockRestore();
+
+    if (originalScrollY) {
+      Object.defineProperty(window, "scrollY", originalScrollY);
+    } else {
+      Reflect.deleteProperty(window, "scrollY");
+    }
+  });
+
+  it("restores registered scroll containers after a browser reload", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const createContainer = () => {
+      const element = document.createElement("div");
+      element.setAttribute("data-vynn-scroll-restoration", "main-content");
+      Object.defineProperties(element, {
+        clientHeight: { configurable: true, value: 600 },
+        scrollHeight: { configurable: true, value: 1400 },
+        clientWidth: { configurable: true, value: 800 },
+        scrollWidth: { configurable: true, value: 800 },
+      });
+      document.body.append(element);
+      return element;
+    };
+
+    const firstContainer = createContainer();
+    const firstHistory = createBrowserHistory();
+    const unsubscribeFirst = firstHistory.listen(() => {});
+
+    firstContainer.scrollTop = 420;
+    firstContainer.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() =>
+      expect(
+        window.history.state.__vynn_router_scroll_v1__.containers["main-content"].y,
+      ).toBe(420),
+    );
+
+    unsubscribeFirst();
+    firstHistory.dispose?.();
+
+    document.body.replaceChildren();
+    const reloadedContainer = createContainer();
+    const reloadedHistory = createBrowserHistory();
+    const unsubscribeReloaded = reloadedHistory.listen(() => {});
+
+    // The router calls this after its initial route has rendered.
+    reloadedHistory.onRouteRendered?.();
+
+    await vi.waitFor(() => expect(reloadedContainer.scrollTop).toBe(420));
+
+    unsubscribeReloaded();
+    reloadedHistory.dispose?.();
+    scrollTo.mockRestore();
   });
 
   it("does not notify or create entries for the current URL", () => {

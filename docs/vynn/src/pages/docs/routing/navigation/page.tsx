@@ -70,6 +70,56 @@ function Actions() {
       one router.
     </p>
 
+    <h2>Scroll restoration</h2>
+    <p>
+      The built-in browser history manages the window scroll position automatically. Navigating
+      to a different pathname scrolls to the top, while query-only changes preserve the current
+      position. A new hash scrolls to its matching element after the destination route has
+      rendered, including destinations that wait for lazy modules or asynchronous route guards.
+    </p>
+    <CodeBlock
+      lang="ts"
+      code={`import { Link, navigate } from "vynn-router";
+
+export function ArticleNavigation() {
+  return (
+    <nav>
+      <Link href="/articles">All articles</Link>
+      <Link href="/articles#comments">Jump to comments</Link>
+      <button onClick={() => navigate("/articles?page=2")}>
+        Next page
+      </button>
+    </nav>
+  );
+}`}
+    />
+    <p>
+      Browser Back and Forward restore saved positions for each history entry, including the
+      window and any registered scroll containers. Mark a scrollable element with a unique,
+      stable <code>data-vynn-scroll-restoration</code> value to persist its position across
+      navigation and reloads.
+    </p>
+    <CodeBlock
+      lang="tsx"
+      code={`export function AppLayout(props: PropsWithChildren) {
+  return (
+    <main
+      class="h-screen overflow-auto"
+      data-vynn-scroll-restoration="main-content"
+    >
+      {props.children}
+    </main>
+  );
+}`}
+    />
+    <p>
+      Keep the attribute value unique within the document and unchanged across reloads. New
+      pathname navigation resets registered containers to the top; query-only navigation
+      preserves their positions. Vynn temporarily sets <code>history.scrollRestoration</code>
+      to <code>"manual"</code> while its browser history is active, then restores the previous
+      setting when the router is disposed. Unmarked nested scrollable elements are left alone.
+    </p>
+
     <h2>Read the current URL</h2>
     <p>
       <code>$location</code> exposes the current pathname, search string, and hash (including the
