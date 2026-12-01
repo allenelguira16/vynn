@@ -214,5 +214,8 @@ jobs:
       - name: Type-check framework packages
         run: pnpm typecheck
 
-      - name: Build the Vynn SSR sandbox
-        run: pnpm build
+      - name: Verify the production Vite preview
+        run: node scripts/production-preview-smoke.mjs
+
+      - name: Build the documentation site
+        run: pnpm --filter docs-vynn build
