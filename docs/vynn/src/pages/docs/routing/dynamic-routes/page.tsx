@@ -50,6 +50,19 @@ const routes: Route[] = [
 ];`}
     />
 
+    <h2>Matching priority</h2>
+    <p>
+      When more than one route can match a URL, Vynn chooses the most specific pattern: static
+      segments before dynamic segments, and dynamic segments before catch-all segments. Nested
+      child routes contribute to this decision, so a nested <code>/users/settings</code> route
+      takes precedence over an overlapping <code>/users/:id</code> route regardless of declaration
+      order.
+    </p>
+    <p>
+      Static segments are compared after decoding URL percent-escapes, so readable route paths such
+      as <code>/café</code> and <code>/hello world</code> also match their encoded URL forms.
+    </p>
+
     <h2>Catch-all segments</h2>
     <p>
       A required catch-all captures one or more remaining path segments. An optional catch-all also

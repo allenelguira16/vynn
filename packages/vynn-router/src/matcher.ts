@@ -1,7 +1,7 @@
 import type { Location, Route } from "./types";
 
-import { joinPaths, normalizePath, toSegments } from "./path";
-import { PATHLESS_ROUTE, REQUIRE_CHILD_MATCH, type InternalRoute } from "./route-meta";
+import { joinPaths, matchesStaticSegment, normalizePath, toSegments } from "./path";
+import { isNotFoundRoute, PATHLESS_ROUTE, REQUIRE_CHILD_MATCH, type InternalRoute } from "./route-meta";
 
 type SegmentKind = "static" | "parameter" | "required-wildcard" | "optional-wildcard";
 
@@ -98,7 +98,10 @@ function matchesPath(
   }
 
   for (let index = 0; index < matchedSegmentCount; index++) {
-    if (kinds[index] === "static" && pattern[index] !== pathnameSegments[index]) {
+    if (
+      kinds[index] === "static" &&
+      !matchesStaticSegment(pattern[index]!, pathnameSegments[index]!)
+    ) {
       return false;
     }
   }
@@ -147,7 +150,19 @@ function isBetterCandidate(
   const previousEmpty = isEmptyOptionalCatchAll(previous.scoreNode, pathnameSegments);
 
   if (nextEmpty !== previousEmpty) return !nextEmpty;
-  return compareSpecificity(next.scoreNode, previous.scoreNode) > 0;
+
+  const specificity = compareSpecificity(next.scoreNode, previous.scoreNode);
+  if (specificity !== 0) return specificity > 0;
+
+  // Explicit routes always take precedence over generated not-found fallbacks.
+  const nextIsNotFound = isNotFoundRoute(next.node.route);
+  const previousIsNotFound = isNotFoundRoute(previous.node.route);
+  if (nextIsNotFound !== previousIsNotFound) return !nextIsNotFound;
+
+  // Keep standalone routes ahead of nested branches when their full patterns tie.
+  const nextIsDirectMatch = next.node === next.scoreNode;
+  const previousIsDirectMatch = previous.node === previous.scoreNode;
+  return nextIsDirectMatch && !previousIsDirectMatch;
 }
 
 function findBestDescendant(
@@ -217,9 +232,15 @@ function findCompiledMatchSegments<TContext = undefined>(
     const hasChildren = node.children.length > 0;
     if (!matchesPath(node, pathnameSegments, !hasChildren)) continue;
 
+    // Rank the complete matching branch, not only its shallow parent path.
+    // This lets a nested static route outrank an overlapping dynamic sibling.
+    const descendant = hasChildren
+      ? findBestDescendant(node.children, pathnameSegments)
+      : undefined;
+
     const candidate = {
       node,
-      scoreNode: node,
+      scoreNode: descendant?.scoreNode ?? node,
     };
 
     if (isBetterCandidate(candidate, best, pathnameSegments)) {

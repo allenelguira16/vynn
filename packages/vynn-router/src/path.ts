@@ -30,6 +30,11 @@ function decodePathSegment(segment: string): string {
   }
 }
 
+/** Compares static path segments after safely decoding percent-encoded characters. */
+export function matchesStaticSegment(patternSegment: string, pathnameSegment: string): boolean {
+  return decodePathSegment(patternSegment) === decodePathSegment(pathnameSegment);
+}
+
 /** Reads one parameter from a route pattern. */
 export function getRouteParam(path: string, name: string, location: Location): string | undefined {
   const routeSegments = toSegments(path);
@@ -55,7 +60,7 @@ export function getRouteParam(path: string, name: string, location: Location): s
       if (routeSegment.slice(1) === name) {
         value = decodePathSegment(pathnameSegment);
       }
-    } else if (routeSegment !== pathnameSegment) {
+    } else if (!matchesStaticSegment(routeSegment, pathnameSegment)) {
       return undefined;
     }
   }
@@ -89,7 +94,7 @@ export function getRouteParams(path: string, location: Location): RouteParams {
 
     if (routeSegment.startsWith(":")) {
       params[routeSegment.slice(1)] = decodePathSegment(pathnameSegment);
-    } else if (routeSegment !== pathnameSegment) {
+    } else if (!matchesStaticSegment(routeSegment, pathnameSegment)) {
       // Do not expose partial params from a route that did not match its
       // static prefix. A child route may have dynamic segments before a
       // later static segment that fails to match.
@@ -126,7 +131,10 @@ export function matchRoute(targetPath: string, exact: boolean, location: Locatio
 
   return targetSegments
     .slice(0, matchedSegmentCount)
-    .every((segment, index) => segment.startsWith(":") || segment === pathnameSegments[index]);
+    .every(
+      (segment, index) =>
+        segment.startsWith(":") || matchesStaticSegment(segment, pathnameSegments[index]),
+    );
 }
 
 /** Combines a parent route path with a child route path. */

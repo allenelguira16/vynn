@@ -60,6 +60,14 @@ describe("path utilities", () => {
     });
   });
 
+  it("matches percent-encoded static segments consistently", () => {
+    const current = location("/caf%C3%A9/hello%20world/42");
+
+    expect(matchRoute("/café/hello world/:id", true, current)).toBe(true);
+    expect(getRouteParam("/café/hello world/:id", "id", current)).toBe("42");
+    expect(getRouteParams("/café/hello world/:id", current)).toEqual({ id: "42" });
+  });
+
   it("preserves malformed percent escapes instead of throwing", () => {
     const current = location("/users/%E0%A4%A");
 
