@@ -274,10 +274,9 @@ describe("server-function plugin options and configuration", () => {
     );
   });
 
-  it("does not redirect an integrated SSR app or a standalone SSR build", () => {
+  it("distinguishes standalone server functions from integrated SSR preview", () => {
     const root = createServerFunctionsProject();
-    const plugin = serverFunctionsPlugin();
-    const config = plugin.config as {
+    type ConfigHook = {
       handler(
         config: {
           environments?: {
@@ -289,8 +288,23 @@ describe("server-function plugin options and configuration", () => {
       ): unknown;
     };
 
+    // An unrelated custom SSR environment must not disable standalone RPC preview.
+    const standalonePreviewPlugin = serverFunctionsPlugin();
+    const standalonePreviewConfig = standalonePreviewPlugin.config as ConfigHook;
     expect(
-      config.handler(
+      standalonePreviewConfig.handler(
+        { environments: { ssr: { build: {} } } },
+        { isPreview: true, isSsrBuild: false },
+      ),
+    ).toEqual({
+      build: { outDir: join(process.cwd(), "dist", "client"), manifest: true },
+    });
+
+    // An integrated Vynn handler still owns server-function preview dispatch.
+    const integratedEntryPlugin = serverFunctionsPlugin();
+    const integratedEntryConfig = integratedEntryPlugin.config as ConfigHook;
+    expect(
+      integratedEntryConfig.handler(
         {
           environments: {
             ssr: {
@@ -302,17 +316,23 @@ describe("server-function plugin options and configuration", () => {
       ),
     ).toBeNull();
 
+    const integratedPlugin = serverFunctionsPlugin({}, { integratedSsrApp: true });
+    const integratedConfig = integratedPlugin.config as ConfigHook;
     expect(
-      config.handler(
+      integratedConfig.handler(
         { environments: { ssr: { build: {} } } },
         { isPreview: true, isSsrBuild: false },
       ),
     ).toBeNull();
 
-    expect(config.handler({}, { isPreview: false, isSsrBuild: true })).toBeNull();
+    const standaloneSsrBuildPlugin = serverFunctionsPlugin();
+    const standaloneSsrBuildConfig = standaloneSsrBuildPlugin.config as ConfigHook;
+    expect(
+      standaloneSsrBuildConfig.handler({}, { isPreview: false, isSsrBuild: true }),
+    ).toBeNull();
 
     expect(
-      config.handler(
+      standalonePreviewConfig.handler(
         { build: { outDir: "dist/client" } },
         { isPreview: false, isSsrBuild: false },
       ),
@@ -917,6 +937,27 @@ describe("server-function Vite lifecycle hooks", () => {
   it("passes unrelated preview requests through and reports a missing standalone bundle", async () => {
     const root = createServerFunctionsProject();
     const plugin = serverFunctionsPlugin({ endpoint: "/rpc" });
+    const configHook = plugin.config as {
+      handler(
+        config: {
+          build?: { outDir?: string };
+          environments?: { ssr?: { build?: { outDir?: string } } };
+        },
+        env: { isPreview: boolean; isSsrBuild: boolean },
+      ): unknown;
+    };
+    expect(
+      configHook.handler(
+        {
+          build: { outDir: "dist" },
+          environments: { ssr: { build: { outDir: "dist/server" } } },
+        },
+        { isPreview: true, isSsrBuild: false },
+      ),
+    ).toEqual({
+      build: { outDir: join(process.cwd(), "dist", "client"), manifest: true },
+    });
+
     resolveServerFunctionsConfig(plugin, root, {
       environments: {
         client: { build: { outDir: "dist/client" } },
