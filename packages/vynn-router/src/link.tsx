@@ -6,8 +6,12 @@ import { isServer } from "./environment";
 import { currentLocation, navigate } from "./location";
 import { matchRoute } from "./path";
 
-/** Checks whether a path matches the current pathname. */
-export function isActiveRoute(targetPath: string, location = currentLocation()): boolean {
+/** Checks whether a path matches the current pathname. Exact matching is the default. */
+export function isActiveRoute(
+  targetPath: string,
+  location = currentLocation(),
+  exact = true,
+): boolean {
   if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(targetPath)) {
     return false;
   }
@@ -15,12 +19,19 @@ export function isActiveRoute(targetPath: string, location = currentLocation()):
   // Active state describes the route, not a particular query or fragment.
   // Resolve relative URLs the same way the click handler does, then pass only
   // the pathname to the route matcher.
-  const base = `http://vynn.local${location.pathname}${location.search}${location.hash}`;
+  const base = "http://vynn.local" + location.pathname + location.search + location.hash;
 
   try {
     const target = new URL(targetPath, base);
     if (target.origin !== "http://vynn.local") return false;
-    return matchRoute(target.pathname, true, location);
+
+    // The root link should not become active on every route when partial
+    // matching is enabled.
+    if (target.pathname === "/") {
+      return location.pathname === "/";
+    }
+
+    return matchRoute(target.pathname, exact, location);
   } catch {
     return false;
   }
@@ -32,20 +43,29 @@ export function Link(
     href: string;
     activeClass?: string;
     class?: string;
+    /** Match only this route, or also its nested routes. Defaults to true. */
+    exact?: boolean;
     target?: string;
     download?: boolean | string;
   }>,
 ) {
   props.class ??= "";
   const location: Location = currentLocation();
+  const exact = props.exact ?? true;
 
   return (
     <a
       href={props.href}
       target={props.target}
       download={props.download}
+      aria-current={
+        isActiveRoute(props.href, location, exact)
+          ? (isActiveRoute(props.href, location, true) ? "page" : "location")
+          : undefined
+      }
       class={(
-        props.class + (isActiveRoute(props.href, location) ? " " + (props.activeClass ?? "") : "")
+        props.class +
+        (isActiveRoute(props.href, location, exact) ? " " + (props.activeClass ?? "") : "")
       ).trim()}
       onClick={(event) => {
         if (isServer || event.defaultPrevented) return;

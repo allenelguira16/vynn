@@ -26,6 +26,16 @@ describe("isActiveRoute", () => {
     expect(isActiveRoute("/teams", location)).toBe(false);
   });
 
+  it("supports opt-in partial matches without treating the root as every route", () => {
+    const nestedLocation = { pathname: "/users/42/settings", search: "", hash: "" };
+
+    expect(isActiveRoute("/users", nestedLocation)).toBe(false);
+    expect(isActiveRoute("/users", nestedLocation, false)).toBe(true);
+    expect(isActiveRoute("/user", nestedLocation, false)).toBe(false);
+    expect(isActiveRoute("/", nestedLocation, false)).toBe(false);
+    expect(isActiveRoute("/", { pathname: "/", search: "", hash: "" }, false)).toBe(true);
+  });
+
   it("resolves relative targets and rejects external or malformed URLs", () => {
     const location = { pathname: "/users/42", search: "?tab=posts", hash: "" };
 
@@ -62,6 +72,53 @@ describe("Link", () => {
     expect(link?.textContent).toBe("Users");
     expect(link?.getAttribute("href")).toBe("/users?tab=settings");
     expect(link?.className).toBe("nav-link selected");
+    expect(link?.getAttribute("aria-current")).toBe("page");
+
+    router.dispose();
+  });
+
+  it("updates exact and partial active states as a nested route changes", () => {
+    const routes: Route[] = [
+      {
+        path: "/users",
+        component: (props) => (
+          <nav>
+            <Link href="/users" class="exact-link" activeClass="selected">
+              Users
+            </Link>
+            <Link href="/users" exact={false} class="section-link" activeClass="selected">
+              User section
+            </Link>
+            {props.children}
+          </nav>
+        ),
+        children: [{ path: ":id", component: () => <p>User detail</p> }],
+      },
+    ];
+    const router = createRouter({
+      routes,
+      history: createMemoryHistory({ initialEntries: ["/users"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    const exactLink = host.querySelector(".exact-link")!;
+    const sectionLink = host.querySelector(".section-link")!;
+
+    expect(exactLink.className).toBe("exact-link selected");
+    expect(exactLink.getAttribute("aria-current")).toBe("page");
+    expect(sectionLink.className).toBe("section-link selected");
+    expect(sectionLink.getAttribute("aria-current")).toBe("page");
+
+    router.navigate("/users/42");
+
+    expect(host.textContent).toContain("User detail");
+    expect(exactLink.className).toBe("exact-link");
+    expect(exactLink.hasAttribute("aria-current")).toBe(false);
+    expect(sectionLink.className).toBe("section-link selected");
+    expect(sectionLink.getAttribute("aria-current")).toBe("location");
 
     router.dispose();
   });
