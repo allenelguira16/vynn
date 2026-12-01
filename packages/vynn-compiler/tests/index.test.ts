@@ -360,10 +360,16 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("compiler-only note");
   });
 
-  it("rejects namespaced JSX tag names with a useful diagnostic", () => {
-    expect(() =>
-      transformVynnOxc("function Page() { return <svg:path />; }", "namespaced.tsx"),
-    ).toThrow("Vynn does not support namespaced JSX tag names");
+  it("reports the source location for unsupported namespaced JSX tag names", () => {
+    const source = [
+      "function Page() {",
+      "  return <svg:path />;",
+      "}",
+    ].join("\n");
+
+    expect(() => transformVynnOxc(source, "namespaced.tsx")).toThrow(
+      /namespaced\.tsx:2:\d+: .*Vynn does not support namespaced JSX tag names/,
+    );
   });
 
   it("rejects eager module-level JSX but allows JSX inside a function initializer", () => {
