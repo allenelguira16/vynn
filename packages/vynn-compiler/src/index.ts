@@ -4862,7 +4862,46 @@ class TransformState {
       );
       return expression;
     }
-    return expression;
+    return this.transformNestedExpressionChildren(expression, allocator);
+  }
+
+  /**
+   * Recursively transforms JSX nested in expression containers that do not
+   * need a dedicated lowering strategy (for example, new expressions,
+   * tagged templates, and class expressions).
+   */
+  private transformNestedExpressionChildren<T extends Node>(
+    node: T,
+    allocator: IdentifierAllocator,
+  ): T {
+    for (const key of getVisitorKeys(node)) {
+      if (this.isTypeOnlyPropRewriteKey(key)) continue;
+
+      const value = getNodeProperty(node, key);
+
+      if (isNodeArray(value)) {
+        setNodeProperty(
+          node,
+          key,
+          value.map((child) =>
+            child ? this.transformNestedExpressionNode(child, allocator) : child,
+          ),
+        );
+      } else if (isNode(value)) {
+        setNodeProperty(node, key, this.transformNestedExpressionNode(value, allocator));
+      }
+    }
+
+    return node;
+  }
+
+  private transformNestedExpressionNode(
+    node: Node,
+    allocator: IdentifierAllocator,
+  ): Node {
+    return isExpression(node)
+      ? this.transformEmbeddedExpression(node, allocator)
+      : this.transformNestedExpressionChildren(node, allocator);
   }
 
   private transformBlockStatement(

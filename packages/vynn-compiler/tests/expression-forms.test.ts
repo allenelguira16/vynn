@@ -3,6 +3,42 @@ import { describe, expect, it } from "vitest";
 import { transformVynnOxc } from "../src/index.ts";
 
 describe("JSX embedded expression transforms", () => {
+  it("transforms JSX nested in constructor arguments", () => {
+    const code = transformVynnOxc(
+      "function Page() { return <main>{new Widget(<span>Constructed</span>)}</main>; }",
+      "new-expression.tsx",
+    );
+
+    expect(code).toContain("new Widget(");
+    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("Constructed");
+    expect(code).not.toContain("new Widget(<span>");
+  });
+
+  it("transforms JSX inside tagged-template substitutions", () => {
+    const code = transformVynnOxc(
+      "function Page() { return <main>{tag`prefix ${<span>Tagged</span>}`}</main>; }",
+      "tagged-template.tsx",
+    );
+
+    expect(code).toContain("tag`prefix ${");
+    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("Tagged");
+    expect(code).not.toContain("${<span>");
+  });
+
+  it("transforms JSX in class-expression field initializers", () => {
+    const code = transformVynnOxc(
+      "function Page() { const Holder = class { child = <span>Class field</span>; }; return <main />; }",
+      "class-expression.tsx",
+    );
+
+    expect(code).toContain("class {");
+    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("Class field");
+    expect(code).not.toContain("child = <span>");
+  });
+
   it("preserves template literals while transforming their expressions", () => {
     const code = transformVynnOxc(
       `function Greeting(props: { name: string }) {
