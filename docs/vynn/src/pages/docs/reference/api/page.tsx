@@ -246,7 +246,9 @@ const ApiReferencePage = () => (
             </td>
             <td>
               <code>renderToServer()</code>, <code>SsrRenderResult</code>,{" "}
-              <code>SsrHeadManager</code>,<code>getRequestContext()</code>,{" "}
+              <code>createMiddlewareHandler()</code>, <code>VynnMiddleware</code>,{" "}
+              <code>VynnRequestHandler</code>, <code>SsrHeadManager</code>,{" "}
+              <code>getRequestContext()</code>,{" "}
               <code>RequestContext</code>,<code>RequestContextLocals</code>,{" "}
               <code>ServerFunctionCookieOptions</code>,<code>injectSsrPreloadLinks()</code>,{" "}
               <code>renderSsrPreloadLinks()</code>,<code>SsrClientManifest</code>,{" "}
@@ -259,7 +261,10 @@ const ApiReferencePage = () => (
               <code>ServerFunctionResolver</code>,<code>ServerFunctionErrorData</code>,{" "}
               <code>ServerFunctionErrorOptions</code>
             </td>
-            <td>SSR, head and asset preloading, request context, and server-function hosting.</td>
+            <td>
+              SSR rendering, Fetch request middleware composition, head and asset preloading,
+              request context, and server-function hosting.
+            </td>
           </tr>
           <tr>
             <td>
@@ -353,6 +358,18 @@ const ApiReferencePage = () => (
       The package also exports <code>serverFunctions(options?)</code> for standalone server-function
       integration. See the <a href="/docs/guides/server-functions">Server functions guide</a> for
       configuration and security guidance.
+    </p>
+    <p>
+      Advanced Vite hosts can also use <code>handleVynnDevRequest()</code> and
+      <code>loadVynnSsrHandler()</code> to forward development requests to Vynn's SSR environment,
+      and <code>isRunnableViteEnvironment()</code> to detect a runnable environment. The package
+      exports <code>VYNN_SSR_ENVIRONMENT</code>, <code>VYNN_SSR_HANDLER_ID</code>,
+      <code>VynnSsrHandler</code>, and <code>VynnSsrService</code> for integrations that need the
+      environment identifiers and handler types. See the
+      <a href="https://github.com/allenelguira16/vynn/blob/master/packages/vite-plugin/HOST_INTEGRATION.md">
+        Vite host integration reference
+      </a>
+      for the advanced integration contract.
     </p>
 
     <h2>Build tooling</h2>
