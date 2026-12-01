@@ -65,12 +65,13 @@ function runConfig(
     isSsrBuild: boolean;
     isPreview: boolean;
   },
+  userConfig: Omit<UserConfig, "root" | "plugins"> = {},
 ): Omit<UserConfig, "plugins"> | null {
   const hook = plugin.config as (
-    userConfig: { root: string },
+    userConfig: UserConfig,
     env: typeof env,
   ) => Omit<UserConfig, "plugins"> | null;
-  return hook.call(plugin, { root }, env);
+  return hook.call(plugin, { ...userConfig, root }, env);
 }
 
 function resolvePluginConfig(plugin: Plugin, config: ResolvedConfig): void {
@@ -233,6 +234,41 @@ describe("Vynn app configuration", () => {
 
     expect(buildConfig?.build?.manifest).toBe(true);
     expect(buildConfig?.optimizeDeps).toBeUndefined();
+  });
+
+  it("preserves user-defined dependency optimization entries for CSR and SSR", () => {
+    const root = createProject();
+    const serve = {
+      command: "serve" as const,
+      isSsrBuild: false,
+      isPreview: false,
+    };
+
+    const clientPlugin = vynnAppPlugin({ ssr: false, ssrMode: "stream" });
+    const clientConfig = runConfig(clientPlugin, root, serve, {
+      optimizeDeps: {
+        entries: ["src/admin.ts", "src/App.tsx"],
+        include: ["linked-package"],
+      },
+    });
+
+    expect(clientConfig?.optimizeDeps?.entries).toEqual([
+      "src/admin.ts",
+      "src/App.tsx",
+    ]);
+
+    const serverPlugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
+    const serverConfig = runConfig(serverPlugin, root, serve, {
+      optimizeDeps: {
+        entries: "src/worker.ts",
+        exclude: ["legacy-package"],
+      },
+    });
+
+    expect(serverConfig?.optimizeDeps?.entries).toEqual([
+      "src/worker.ts",
+      "src/App.tsx",
+    ]);
   });
 
   it("returns early for the standalone CSR SSR build", () => {
