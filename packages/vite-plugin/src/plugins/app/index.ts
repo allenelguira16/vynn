@@ -54,6 +54,18 @@ function normalizeFilePath(file: string): string {
   return process.platform === "win32" ? path.toLowerCase() : path;
 }
 
+function mergeOptimizeDepsEntries(
+  configuredEntries: string | string[] | undefined,
+  vynnEntries: string[],
+): string[] | undefined {
+  const configured =
+    typeof configuredEntries === "string"
+      ? [configuredEntries]
+      : configuredEntries ?? [];
+  const entries = [...new Set([...configured, ...vynnEntries])];
+  return entries.length > 0 ? entries : undefined;
+}
+
 type PluginOptions = {
   ssr: boolean;
   ssrMode: RenderMode;
@@ -128,6 +140,10 @@ export function vynnAppPlugin({
       const optimizeEntries = [entries.clientFile, entries.appSpecifier]
         .filter((entry): entry is string => !!entry && isAbsolute(entry) && existsSync(entry))
         .map((entry) => relative(projectRoot, entry).replace(/\\/g, "/"));
+      const optimizeDepsEntries = mergeOptimizeDepsEntries(
+        userConfig.optimizeDeps?.entries,
+        optimizeEntries,
+      );
 
       if (ssr) {
         const ssrConfig: Omit<UserConfig, "plugins"> = {
@@ -168,9 +184,9 @@ export function vynnAppPlugin({
           },
         };
 
-        if (env.command === "serve" && optimizeEntries.length > 0) {
+        if (env.command === "serve" && optimizeDepsEntries) {
           ssrConfig.optimizeDeps = {
-            entries: optimizeEntries,
+            entries: optimizeDepsEntries,
           };
         }
 
@@ -196,9 +212,9 @@ export function vynnAppPlugin({
         },
       };
 
-      if (env.command === "serve") {
+      if (env.command === "serve" && optimizeDepsEntries) {
         clientConfig.optimizeDeps = {
-          entries: optimizeEntries,
+          entries: optimizeDepsEntries,
         };
       }
 
