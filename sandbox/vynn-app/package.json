@@ -7,7 +7,11 @@
     "start": "vite",
     "dev": "vite dev",
     "build": "tsc && vite build",
-    "preview": "pnpm build && vite preview"
+    "preview": "pnpm build && vite preview",
+    "build:e2e": "vite build --config e2e/fixture/vite.config.ts",
+    "build:e2e:base": "cross-env VYNN_E2E_BASE=/e2e/ vite build --config e2e/fixture/vite.config.ts",
+    "typecheck:e2e": "tsc --noEmit -p e2e/tsconfig.json",
+    "test:e2e": "pnpm typecheck:e2e && pnpm build:e2e && playwright test --config e2e/playwright.config.ts && pnpm build:e2e:base && playwright test --config e2e/base.config.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -21,6 +25,7 @@
     "vynn-router": "workspace:*"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@types/compression": "^1.8.1",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.3",
