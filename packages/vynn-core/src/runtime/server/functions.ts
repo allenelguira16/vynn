@@ -243,6 +243,104 @@ function createErrorResponse(
   );
 }
 
+function appendVaryHeader(headers: Headers, value: string): void {
+  const current = headers.get("vary");
+  if (current?.trim() === "*") return;
+
+  const values = (current ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (!values.some((entry) => entry.toLowerCase() === value.toLowerCase())) {
+    headers.set("vary", [...values, value].join(", "));
+  }
+}
+
+function applyServerFunctionOriginVary(response: Response): Response {
+  const headers = new Headers(response.headers);
+  appendVaryHeader(headers, "Origin");
+  headers.set("cache-control", "no-store");
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function applyServerFunctionCorsHeaders(response: Response, origin: string): Response {
+  const headers = new Headers();
+  const getSetCookie = (response.headers as Headers & { getSetCookie?: () => string[] })
+    .getSetCookie;
+  const cookies = typeof getSetCookie === "function" ? getSetCookie.call(response.headers) : [];
+
+  response.headers.forEach((value, name) => {
+    if (name.toLowerCase() !== "set-cookie") headers.set(name, value);
+  });
+
+  for (const cookie of cookies) headers.append("set-cookie", cookie);
+  if (cookies.length === 0 && response.headers.has("set-cookie")) {
+    headers.append("set-cookie", response.headers.get("set-cookie") ?? "");
+  }
+
+  headers.set("access-control-allow-origin", origin);
+  headers.set("access-control-allow-credentials", "true");
+  appendVaryHeader(headers, "Origin");
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function createServerFunctionPreflightResponse(request: Request, origin: string): Response {
+  const requestedMethod = request.headers.get("access-control-request-method")?.toUpperCase();
+  if (requestedMethod !== "POST") {
+    return applyServerFunctionCorsHeaders(
+      createServerFunctionResponse(
+        405,
+        { ok: false, error: "Only POST requests are allowed." },
+        { allow: "POST, OPTIONS", "cache-control": "no-store" },
+      ),
+      origin,
+    );
+  }
+
+  const requestedHeaders = (request.headers.get("access-control-request-headers") ?? "")
+    .split(",")
+    .map((header) => header.trim().toLowerCase())
+    .filter(Boolean);
+  if (requestedHeaders.some((header) => header !== "content-type")) {
+    return applyServerFunctionCorsHeaders(
+      createServerFunctionResponse(
+        403,
+        {
+          ok: false,
+          error: "The requested CORS headers are not allowed.",
+        },
+        { "cache-control": "no-store" },
+      ),
+      origin,
+    );
+  }
+
+  return applyServerFunctionCorsHeaders(
+    new Response(null, {
+      status: 204,
+      headers: {
+        allow: "POST, OPTIONS",
+        "access-control-allow-methods": "POST",
+        "access-control-allow-headers": "content-type",
+        "access-control-max-age": "600",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    }),
+    origin,
+  );
+}
+
 /**
  * Creates a Fetch-compatible request handler for server-function RPC calls.
  *
@@ -275,36 +373,7 @@ export function createServerFunctionHandler(
   const allowedOrigins = new Set((options.allowedOrigins ?? []).map(normalizeServerFunctionOrigin));
   const exposeErrors = options.exposeErrors ?? options.development ?? false;
 
-  return async (request: Request): Promise<Response | null> => {
-    let url: URL;
-    try {
-      url = new URL(request.url);
-    } catch {
-      return null;
-    }
-
-    if (url.pathname !== endpoint) return null;
-
-    if (request.method !== "POST") {
-      return createServerFunctionResponse(
-        405,
-        {
-          ok: false,
-          error: "Method Not Allowed",
-        },
-        { allow: "POST" },
-      );
-    }
-
-    if (
-      !isAllowedServerFunctionOrigin(request.headers.get("origin"), request.url, allowedOrigins)
-    ) {
-      return createServerFunctionResponse(403, {
-        ok: false,
-        error: "Cross-origin request rejected.",
-      });
-    }
-
+  const handlePostRequest = async (request: Request): Promise<Response> => {
     const contentType = (request.headers.get("content-type") ?? "")
       .split(";", 1)[0]
       .trim()
@@ -484,6 +553,57 @@ export function createServerFunctionHandler(
     } catch (error) {
       return createErrorResponse(error, version, exposeErrors);
     }
+  };
+
+  return async (request: Request): Promise<Response | null> => {
+    let url: URL;
+    try {
+      url = new URL(request.url);
+    } catch {
+      return null;
+    }
+
+    if (url.pathname !== endpoint) return null;
+
+    const origin = request.headers.get("origin");
+    const originAllowed = isAllowedServerFunctionOrigin(origin, request.url, allowedOrigins);
+
+    if (request.method === "OPTIONS") {
+      if (!originAllowed || !origin) {
+        return applyServerFunctionOriginVary(
+          createServerFunctionResponse(403, {
+            ok: false,
+            error: "Cross-origin request rejected.",
+          }),
+        );
+      }
+      return createServerFunctionPreflightResponse(request, origin);
+    }
+
+    if (request.method !== "POST") {
+      const response = createServerFunctionResponse(
+        405,
+        {
+          ok: false,
+          error: "Method Not Allowed",
+        },
+        { allow: "POST, OPTIONS" },
+      );
+      return originAllowed && origin
+        ? applyServerFunctionCorsHeaders(response, origin)
+        : applyServerFunctionOriginVary(response);
+    }
+
+    if (!originAllowed || !origin) {
+      return applyServerFunctionOriginVary(
+        createServerFunctionResponse(403, {
+          ok: false,
+          error: "Cross-origin request rejected.",
+        }),
+      );
+    }
+
+    return applyServerFunctionCorsHeaders(await handlePostRequest(request), origin);
   };
 }
 

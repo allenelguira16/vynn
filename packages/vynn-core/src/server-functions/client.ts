@@ -4,7 +4,7 @@ import { SERVER_FUNCTION_INVOKE, type ServerFunctionInvocationOptions } from "./
 import { deserializeServerFunctionValue, serializeServerFunctionValue } from "./serialization.ts";
 
 export type ClientServerFunctionOptions = {
-  /** Absolute pathname for the server-function RPC endpoint. */
+  /** Absolute pathname or URL for the server-function RPC endpoint. */
   endpoint?: string;
   /** Reads lexical captures immediately before each RPC invocation. */
   getCaptures?: () => unknown[];
@@ -100,7 +100,7 @@ export function createServerReference<T extends ServerFunction>(
 
     const response = await fetch(endpoint, {
       method: "POST",
-      credentials: "same-origin",
+      credentials: "include",
       headers: {
         "content-type": "application/json",
         accept: "application/json",

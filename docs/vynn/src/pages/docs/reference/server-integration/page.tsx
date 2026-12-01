@@ -64,9 +64,9 @@ const ServerIntegrationPage = () => (
     <p>
       Pass the incoming request when the render needs request-scoped data or when server functions
       invoked during rendering may update response metadata. In that case, the result can also
-      contain <code>response</code>, with the final status and headers recorded in the active
-      request context. That status is limited to body-bearing 2xx responses; use an HTTP
-      <code>Response</code> or a server-function error for redirect and failure responses.
+      contain <code>response</code>, with the final status, headers, and optional CSP nonce recorded
+      in the active request context. That status is limited to body-bearing 2xx responses; use an
+      HTTP <code>Response</code> or a server-function error for redirect and failure responses.
     </p>
 
     <h2>Manage document head output</h2>
@@ -219,6 +219,16 @@ const ServerIntegrationPage = () => (
           </tr>
           <tr>
             <td>
+              <code>response.nonce</code>
+            </td>
+            <td>
+              Optional per-request CSP nonce applied to framework-generated SSR scripts and the
+              Vite-injected client scripts. The same value must be included in the response's CSP
+              header.
+            </td>
+          </tr>
+          <tr>
+            <td>
               <code>cookies</code>
             </td>
             <td>Helpers to read incoming cookies and append outgoing cookie writes.</td>
@@ -253,7 +263,34 @@ const ServerIntegrationPage = () => (
     </p>
     <p>
       Calling <code>getRequestContext()</code> outside an active server request throws. Keep this
-      import in server-only modules.
+      import in server-only modules. For a nonce-based Content Security Policy, generate a fresh
+      unpredictable nonce for each request, assign it to <code>response.nonce</code>, and use that
+      exact value in the <code>Content-Security-Policy</code> header before the document starts
+      streaming.
+    </p>
+    <CodeBlock
+      lang="ts"
+      code={`import { randomBytes } from "node:crypto";
+import { getRequestContext, renderToServer } from "vynn/server";
+
+export function render(request: Request) {
+  return renderToServer(() => {
+    const nonce = randomBytes(16).toString("base64");
+    const context = getRequestContext();
+    context.response.nonce = nonce;
+    context.response.headers.set(
+      "content-security-policy",
+      "script-src 'self' 'nonce-" + nonce + "'",
+    );
+    return App();
+  }, "stream", request);
+}`}
+    />
+    <p>
+      Vynn applies this nonce to async hydration, streaming patch, head-update, and preload scripts.
+      The Vite SSR document wrapper also applies it to the injected Vite client and application
+      entry scripts. Scripts authored by your application outside these generated paths remain your
+      responsibility.
     </p>
 
     <h2>Adapt a Fetch handler to Node HTTP</h2>
@@ -283,7 +320,7 @@ const ServerIntegrationPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { createServer } from "node:http";\nimport { toWebRequest, writeResponse } from "vynn/server/node";\n\nconst server = createServer(async (incoming, outgoing) => {\n  try {\n    const request = toWebRequest(incoming, { origin: "https://app.example.com" });\n    const response = await handleWebRequest(request);\n    await writeResponse(outgoing, response, incoming.method ?? "GET");\n  } catch (error) {\n    logger.error(error);\n    if (outgoing.headersSent) {\n      outgoing.destroy(error instanceof Error ? error : undefined);\n      return;\n    }\n    outgoing.statusCode = 500;\n    outgoing.end("Internal Server Error");\n  }\n});\n\nserver.listen(3000);'
+        'import { createServer } from "node:http";\nimport { toWebRequest, writeResponse } from "vynn/server/node";\n\nconst server = createServer(async (incoming, outgoing) => {\n  try {\n    const request = toWebRequest(incoming, {\n      origin: "https://app.example.com",\n      response: outgoing,\n    });\n    const response = await handleWebRequest(request);\n    await writeResponse(outgoing, response, incoming.method ?? "GET");\n  } catch (error) {\n    logger.error(error);\n    if (outgoing.headersSent) {\n      outgoing.destroy(error instanceof Error ? error : undefined);\n      return;\n    }\n    outgoing.statusCode = 500;\n    outgoing.end("Internal Server Error");\n  }\n});\n\nserver.listen(3000);'
       }
     />
     <div class="not-prose my-5 overflow-x-auto">
@@ -300,8 +337,9 @@ const ServerIntegrationPage = () => (
               <code>toWebRequest(request, options?)</code>
             </td>
             <td>
-              Converts a Node request to a Web <code>Request</code>, preserving headers and
-              streaming request bodies.
+              Converts a Node request to a Web <code>Request</code>, preserving headers, streaming
+              request bodies, and an abort signal linked to the incoming request and optional
+              outgoing response.
             </td>
           </tr>
           <tr>
@@ -336,6 +374,21 @@ const ServerIntegrationPage = () => (
               Sets the public origin used to resolve relative URLs, including when running behind a
               reverse proxy.
             </td>
+          </tr>
+          <tr>
+            <td>
+              <code>response</code>
+            </td>
+            <td>
+              Associates the outgoing Node response so a disconnect after request-body completion
+              also aborts the Web request signal.
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <code>signal</code>
+            </td>
+            <td>An optional external signal combined with the Node connection lifecycle.</td>
           </tr>
           <tr>
             <td>

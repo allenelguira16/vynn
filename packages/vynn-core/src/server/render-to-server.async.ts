@@ -21,7 +21,11 @@ import {
   renderText,
 } from "./render-to-server.util";
 
-export async function resolveAsync(App: () => JSX.Element, owner: Owner): Promise<string> {
+export async function resolveAsync(
+  App: () => JSX.Element,
+  owner: Owner,
+  getNonce: () => string | undefined = () => undefined,
+): Promise<string> {
   async function resolveAsyncBoundary(node: SSR_ASYNC | SSR_DEFERRED): Promise<string> {
     if (node instanceof SSR_DEFERRED && node.blocking) {
       await Promise.all(node.promises);
@@ -66,7 +70,7 @@ export async function resolveAsync(App: () => JSX.Element, owner: Owner): Promis
 
   const app = runWithOwner(owner, () => resolveNode(App)) as unknown as SSR_NODE[];
   const html = await resolve(app);
-  const utilities = runWithOwner(owner, renderAsyncUtilities);
+  const utilities = runWithOwner(owner, () => renderAsyncUtilities(getNonce()));
 
   return html + utilities;
 }

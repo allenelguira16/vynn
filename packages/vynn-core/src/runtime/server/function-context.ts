@@ -55,6 +55,8 @@ export type RequestContext = {
   readonly response: {
     status: number;
     headers: Headers;
+    /** Optional nonce applied to framework-generated scripts during SSR. */
+    nonce?: string;
   };
   /** Helpers for reading incoming cookies and writing outgoing cookies. */
   readonly cookies: RequestContextCookies;
@@ -70,6 +72,7 @@ type ServerFunctionContextInput = {
   response?: {
     status?: number;
     headers?: HeadersInit;
+    nonce?: string;
   };
   locals?: Map<unknown, unknown>;
 };
@@ -184,6 +187,7 @@ export function createServerFunctionContext(input: ServerFunctionContextInput): 
       responseStatusOverrides.add(response);
     },
     headers: new Headers(input.response?.headers),
+    nonce: input.response?.nonce,
   };
 
   responseStatusSetters.set(response, (value) => {

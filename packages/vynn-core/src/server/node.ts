@@ -14,6 +14,10 @@ export type ToWebRequestOptions = {
    * Set this when running behind a reverse proxy.
    */
   origin?: string | ((request: IncomingMessage) => string);
+  /** Optional signal supplied by the hosting server. */
+  signal?: AbortSignal;
+  /** Outgoing response used to detect disconnects after the request body completes. */
+  response?: ServerResponse;
 };
 
 export type FetchRequestHandler = (request: Request) => Response | Promise<Response>;
@@ -64,6 +68,70 @@ function resolveRequestOption(
   return value ?? fallback;
 }
 
+function createRequestAbortSignal(
+  request: IncomingMessage,
+  response?: ServerResponse,
+  externalSignal?: AbortSignal,
+): AbortSignal {
+  const controller = new AbortController();
+  const canListenToRequest =
+    typeof request.once === "function" && typeof request.off === "function";
+  const canListenToResponse =
+    response !== undefined &&
+    typeof response.once === "function" &&
+    typeof response.off === "function";
+
+  const cleanup = () => {
+    if (canListenToRequest) {
+      request.off("aborted", onRequestAborted);
+      request.off("error", onRequestError);
+    }
+    if (canListenToResponse) {
+      response.off("close", onResponseClose);
+      response.off("finish", cleanup);
+    }
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+  };
+
+  const abort = (reason?: unknown) => {
+    if (controller.signal.aborted) return;
+    controller.abort(reason);
+    cleanup();
+  };
+
+  const onRequestAborted = () => abort();
+  const onRequestError = (error: Error) => abort(error);
+  const onResponseClose = () => {
+    // ServerResponse also emits close after a normal finish. Only an
+    // unfinished response indicates that the peer disconnected early.
+    if (response && !response.writableFinished) abort();
+    else cleanup();
+  };
+  const onExternalAbort = () => abort(externalSignal?.reason);
+
+  if (canListenToRequest) {
+    request.once("aborted", onRequestAborted);
+    request.once("error", onRequestError);
+  }
+
+  if (externalSignal?.aborted) {
+    onExternalAbort();
+  } else {
+    externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+  }
+
+  if (!controller.signal.aborted && canListenToResponse) {
+    response?.once("close", onResponseClose);
+    response?.once("finish", cleanup);
+    if (response?.destroyed && !response.writableFinished) abort();
+  }
+
+  // An IncomingMessage can already be aborted before the adapter is called.
+  if (!controller.signal.aborted && request.aborted) onRequestAborted();
+
+  return controller.signal;
+}
+
 /**
  * Converts a Node.js IncomingMessage into a Web-standard Request.
  *
@@ -105,7 +173,11 @@ export function toWebRequest(request: IncomingMessage, options: ToWebRequestOpti
   }
 
   const method = request.method ?? "GET";
-  const init: RequestInit & { duplex?: "half" } = { method, headers };
+  const init: RequestInit & { duplex?: "half" } = {
+    method,
+    headers,
+    signal: createRequestAbortSignal(request, options.response, options.signal),
+  };
 
   if (method !== "GET" && method !== "HEAD") {
     init.body = Readable.toWeb(request) as ReadableStream<Uint8Array>;
@@ -242,7 +314,7 @@ export function createListener(
 ): NodeListener {
   return (request, response, next) => {
     void (async () => {
-      const webRequest = toWebRequest(request, options);
+      const webRequest = toWebRequest(request, { ...options, response });
       const webResponse = await handler(webRequest);
 
       if (!(webResponse instanceof Response)) {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Catch } from "../../src/components/catch";
 import { $registerHead } from "../../src/render/head-runtime";
 import { renderToServer } from "../../src/server/render-to-server";
+import { getRequestContext } from "../../src/runtime/server/function-context";
 import {
   createSSRAsync,
   createSSRDeferred,
@@ -73,6 +74,76 @@ describe("server streaming SSR boundaries", () => {
     first.resolve();
     const firstPatch = await readChunk(reader);
     expect(firstPatch).toContain('<template id="0">First ready</template>');
+
+    await readUntilClosed(reader);
+  });
+
+  it("applies the request CSP nonce to streamed runtime, boundary, and head scripts", async () => {
+    const pending = createDeferred();
+
+    const result = renderToServer(
+      () => {
+        getRequestContext().response.nonce = "stream-nonce";
+        return createSSRAsync(
+          () => [createSSRText("Nonce loading")],
+          () => {
+            $registerHead("title", { children: "Nonce title" });
+            return [createSSRText("Nonce ready")];
+          },
+          [pending.promise],
+        ) as unknown as JSX.Element;
+      },
+      "stream",
+      new Request("https://app.test/"),
+    );
+
+    const reader = result.body.getReader();
+    const initial = await readChunk(reader);
+    expect(initial).toContain('<script nonce="stream-nonce">');
+    expect(initial).toContain("Nonce loading");
+
+    pending.resolve();
+    const contentPatch = await readChunk(reader);
+    expect(contentPatch).toContain('<template id="0">Nonce ready</template>');
+    expect(contentPatch).toContain('<script nonce="stream-nonce">');
+
+    const headPatch = await readChunk(reader);
+    expect(headPatch).toContain("Nonce title");
+    expect(headPatch).toContain('<script nonce="stream-nonce">');
+
+    await readUntilClosed(reader);
+  });
+
+  it("adds a nonce to streamed Catch recovery scripts", async () => {
+    const rejected = createDeferred();
+    const result = renderToServer(
+      () => {
+        getRequestContext().response.nonce = "catch-nonce";
+        return Catch({
+          children: (() =>
+            createSSRAsync(
+              () => [createSSRText("Catch loading")],
+              () => {
+                throw new Error("child failed");
+              },
+              [rejected.promise],
+            )) as unknown as JSX.Element,
+          fallback: (error) =>
+            createSSRText("Recovered: " + error.message) as unknown as JSX.Element,
+        }) as unknown as JSX.Element;
+      },
+      "stream",
+      new Request("https://app.test/"),
+    );
+
+    const reader = result.body.getReader();
+    const initial = await readChunk(reader);
+    expect(initial).toContain('<script nonce="catch-nonce">');
+
+    rejected.reject(new Error("child failed"));
+    const patch = await readChunk(reader);
+    expect(patch).toContain("Recovered: child failed");
+    expect(patch).toContain('<script nonce="catch-nonce">');
 
     await readUntilClosed(reader);
   });

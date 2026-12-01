@@ -576,7 +576,7 @@ export function serverFunctionsPlugin(
               pathToFileURL(handlerPath).href
             );
             const handler = await handlerPromise;
-            const request = createWebRequest(req, req.url ?? "/");
+            const request = createWebRequest(req, req.url ?? "/", res);
             const response = await handler.handleServerFunctionRequest(request);
             if (!response) {
               next();

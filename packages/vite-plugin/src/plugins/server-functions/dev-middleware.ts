@@ -155,7 +155,7 @@ export function registerServerFunctionDevMiddleware(
     }
 
     void (async () => {
-      const request = createWebRequest(incoming, requestUrl);
+      const request = createWebRequest(incoming, requestUrl, outgoing);
       const handler = await getHandler();
       const response = await handler(request);
       if (!response) {

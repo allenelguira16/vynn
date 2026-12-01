@@ -33,6 +33,15 @@ describe("runtime/server/function-context.ts", () => {
     expect(context.locals.get<number>("userId")).toBe(42);
   });
 
+  it("stores a request-scoped CSP nonce with response metadata", () => {
+    const context = createServerFunctionContext({
+      request: new Request("https://app.test/"),
+      response: { nonce: "nonce-value" },
+    });
+
+    expect(context.response.nonce).toBe("nonce-value");
+  });
+
   it("reads incoming cookies and writes encoded, configurable response cookies", () => {
     const request = new Request("https://app.test/", {
       headers: { cookie: "session=hello%20world; theme=dark; malformed=%E0%A4%A" },

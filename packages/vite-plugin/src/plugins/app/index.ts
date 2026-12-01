@@ -430,7 +430,7 @@ export function vynnAppPlugin({
 
           void (async () => {
             const requestUrl = addBaseToRequestUrl(base, req.url ?? "/");
-            const request = createWebRequest(req, requestUrl);
+            const request = createWebRequest(req, requestUrl, res);
             const response = await handleVynnDevRequest(server, request);
             await writeResponse(res, response, {
               headers: server.config.server.headers,
@@ -487,7 +487,7 @@ export function vynnAppPlugin({
             );
             const handler = await handlerPromise;
             const requestUrl = addBaseToRequestUrl(base, req.url ?? "/");
-            const response = await handler.handleRequest(createWebRequest(req, requestUrl));
+            const response = await handler.handleRequest(createWebRequest(req, requestUrl, res));
             await writeResponse(res, response, {
               acceptEncoding: req.headers["accept-encoding"],
               headers: server.config.preview.headers,

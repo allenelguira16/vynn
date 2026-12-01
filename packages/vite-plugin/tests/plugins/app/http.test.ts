@@ -122,10 +122,12 @@ describe("HTTP URL helpers", () => {
 
 
 describe("Vite request adapter", () => {
-  it("uses the shared Node adapter with the Vite-resolved URL", async () => {
+  it("uses the shared Node adapter with the Vite-resolved URL and response lifecycle", async () => {
+    let requestSignal: AbortSignal | undefined;
     const server = createServer((incoming, outgoing) => {
       void (async () => {
-        const request = createWebRequest(incoming, "/rewritten?from=vite");
+        const request = createWebRequest(incoming, "/rewritten?from=vite", outgoing);
+        requestSignal = request.signal;
         const body = await request.text();
 
         outgoing.setHeader("content-type", "application/json");
@@ -194,6 +196,7 @@ describe("Vite request adapter", () => {
         nominatedHeader: false,
         contentType: "text/plain",
       });
+      expect(requestSignal?.aborted).toBe(false);
     } finally {
       await new Promise<void>((resolveClose, rejectClose) => {
         server.close((error) => (error ? rejectClose(error) : resolveClose()));

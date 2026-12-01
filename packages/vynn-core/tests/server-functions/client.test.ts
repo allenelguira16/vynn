@@ -54,7 +54,7 @@ describe("server-functions/client.ts", () => {
 
     expect(url).toBe("/rpc");
     expect(init.method).toBe("POST");
-    expect(init.credentials).toBe("same-origin");
+    expect(init.credentials).toBe("include");
     expect(init.headers).toEqual({
       "content-type": "application/json",
       accept: "application/json",

@@ -7,6 +7,7 @@ import {
 } from "../context/head-context";
 import { assertSafeAttributeName } from "../render/attribute-name";
 import { escapeHtml } from "../utils/escape-html";
+import { renderNonceAttribute } from "./render-script";
 
 const voidElements = new Set(["meta", "link"]);
 
@@ -61,7 +62,7 @@ export function createSsrHeadManager(context: HeadContext): SsrHeadManager {
 }
 
 /** Encodes a complete head snapshot as a browser-side patch. */
-export function renderHeadPatch(html: string): string {
+export function renderHeadPatch(html: string, nonce?: string): string {
   const serialized = JSON.stringify(html).replace(/</g, "\\u003c");
-  return `<script>${APPLY_HEAD_PATCH_SSR_KEY}(${serialized});document.currentScript.remove();</script>`;
+  return `<script${renderNonceAttribute(nonce)}>${APPLY_HEAD_PATCH_SSR_KEY}(${serialized});document.currentScript.remove();</script>`;
 }
