@@ -70,6 +70,32 @@ function Actions() {
       one router.
     </p>
 
+    <h2>Pending navigation</h2>
+    <p>
+      Read <code>router.state.navigation</code> to show a loading indicator while the router
+      resolves lazy route modules, runs route guards, or validates route search parameters. The
+      state is reactive and exposes the destination while pending.
+    </p>
+    <CodeBlock
+      lang="tsx"
+      code={`import type { RouterInstance } from "vynn-router";
+
+export function NavigationStatus(props: { router: RouterInstance }) {
+  const navigation = props.router.state.navigation;
+
+  return navigation.status === "pending" ? (
+    <div role="status" aria-live="polite">
+      Loading {navigation.location?.pathname}...
+    </div>
+  ) : null;
+}`}
+    />
+    <p>
+      The status returns to <code>"idle"</code> after the deepest route is ready to render. A
+      newer navigation replaces the pending destination, and cancelled or superseded work cannot
+      clear the newer navigation's status.
+    </p>
+
     <h2>Scroll restoration</h2>
     <p>
       The built-in browser history manages the window scroll position automatically. Navigating

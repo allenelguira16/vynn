@@ -8,6 +8,8 @@ export type {
   StandardSchemaV1,
   RouterInstance,
   RouterOptions,
+  RouterNavigationState,
+  RouterNavigationStatus,
   RouterState,
 } from "./types";
 

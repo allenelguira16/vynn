@@ -28,6 +28,10 @@ describe("createRouter", () => {
       search: "?tab=profile",
       hash: "#profile",
     });
+    expect(router.state.navigation).toEqual({
+      status: "idle",
+      location: null,
+    });
 
     router.navigate("/users/2?tab=activity#activity");
     expect(router.state.location).toEqual({
@@ -95,11 +99,19 @@ describe("createRouter", () => {
 
     expect(preload).toHaveBeenCalledOnce();
     expect(getRouterMatchState(router).value[0]?.route).toBe(home);
+    expect(router.state.navigation.status).toBe("pending");
+    expect(router.state.navigation.location).toEqual({
+      pathname: "/lazy",
+      search: "",
+      hash: "",
+    });
 
     finishLoading();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     expect(getRouterMatchState(router).value[0]?.route).toBe(destination);
+    expect(router.state.navigation.status).toBe("idle");
+    expect(router.state.navigation.location).toBeNull();
     router.dispose();
   });
 
@@ -174,12 +186,15 @@ describe("createRouter", () => {
     router.navigate("/second");
 
     expect(getRouterMatchState(router).value[0]?.route).toBe(home);
+    expect(router.state.navigation.status).toBe("pending");
+    expect(router.state.navigation.location?.pathname).toBe("/second");
 
     finishSecond();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     expect(getRouterMatchState(router).value[0]?.route).toBe(second);
     expect(history.location).toBe("/second");
+    expect(router.state.navigation.status).toBe("idle");
 
     finishFirst();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));

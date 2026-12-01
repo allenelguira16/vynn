@@ -1,4 +1,5 @@
 import type { MatchedRoute } from "./matcher";
+import type { Location, RouterNavigationState } from "./types";
 
 export type RouterMatchState<TContext = undefined> = {
   value: readonly MatchedRoute<TContext>[];
@@ -11,6 +12,7 @@ type RouterMatchListener<TContext> = (
 type RouterMatchEntry<TContext> = {
   state: RouterMatchState<TContext>;
   listeners: Set<RouterMatchListener<TContext>>;
+  navigation?: RouterNavigationState;
 };
 
 const routerMatchStates = new WeakMap<object, RouterMatchEntry<unknown>>();
@@ -81,4 +83,55 @@ export function publishRouterMatchState<TContext>(
   for (const listener of Array.from(listeners)) {
     listener(branch);
   }
+}
+
+
+/** Associates the reactive navigation state with its router instance. */
+export function setRouterNavigationState(
+  router: object,
+  navigation: RouterNavigationState,
+): void {
+  const entry = routerMatchStates.get(router);
+  if (!entry) {
+    throw new Error("[vynn-router]: Router state is not initialized.");
+  }
+
+  entry.navigation = navigation;
+}
+
+/** Marks the latest navigation as pending at the supplied destination. */
+export function beginRouterNavigation(router: object, location: Location): void {
+  const entry = routerMatchStates.get(router);
+  if (!entry?.navigation) return;
+
+  entry.navigation.status = "pending";
+  entry.navigation.location = {
+    pathname: location.pathname,
+    search: location.search,
+    hash: location.hash,
+  };
+}
+
+/** Marks the current navigation as settled. Stale route views cannot settle a newer one. */
+export function finishRouterNavigation(
+  router: object,
+  routeNode?: object,
+  depth?: number,
+): void {
+  const entry = routerMatchStates.get(router);
+  const navigation = entry?.navigation;
+  if (!navigation) return;
+
+  // A disposed route view may finish an asynchronous task after a newer
+  // branch has committed. It must not clear that newer branch's pending state.
+  if (
+    routeNode &&
+    depth !== undefined &&
+    entry?.state.value[depth]?.node !== routeNode
+  ) {
+    return;
+  }
+
+  navigation.status = "idle";
+  navigation.location = null;
 }

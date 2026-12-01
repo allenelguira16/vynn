@@ -1,6 +1,13 @@
-import { $renderEffect, $store, batch } from "vynn";
+import { $renderEffect, $store, batch, untrack } from "vynn";
 
-import type { Location, Route, RouterInstance, RouterOptions, RouterState } from "./types";
+import type {
+  Location,
+  Route,
+  RouterInstance,
+  RouterNavigationState,
+  RouterOptions,
+  RouterState,
+} from "./types";
 
 import { isServer } from "./environment";
 import { createBrowserHistory, createMemoryHistory } from "./history";
@@ -12,10 +19,14 @@ import {
   updateLocation,
 } from "./location";
 import {
+  beginRouterNavigation,
+  finishRouterNavigation,
   getRouterMatchState,
   publishRouterMatchState,
   setRouterMatchState,
+  setRouterNavigationState,
 } from "./router-state";
+import { hasRouteSearchSchema } from "./route-meta";
 
 type PreloadableComponent = Route["component"] & {
   preload?: () => Promise<unknown> | undefined;
@@ -87,7 +98,11 @@ export function createRouter<TContext = undefined>(
       : createBrowserHistory(options.url));
 
   const location = $store<Location>(parseLocation(history.location));
-  const state: RouterState = { location };
+  const navigation = $store<RouterNavigationState>({
+    status: "idle",
+    location: null,
+  });
+  const state: RouterState = { location, navigation };
   const matchState = {
     value: findRouteBranch<TContext>(compiledRoutes, snapshotLocation(location)),
   };
@@ -118,6 +133,7 @@ export function createRouter<TContext = undefined>(
 
       disposed = true;
       navigationRevision++;
+      finishRouterNavigation(router);
       stopNavigationEffect();
       stopListening();
       unregisterLocationNavigation();
@@ -129,6 +145,7 @@ export function createRouter<TContext = undefined>(
   };
 
   setRouterMatchState(router, matchState);
+  setRouterNavigationState(router, navigation);
   unregisterLocationNavigation = registerLocationNavigation(location, router);
 
   /**
@@ -149,6 +166,24 @@ export function createRouter<TContext = undefined>(
       getRouterMatchState<TContext>(router).value,
       nextBranch,
     );
+    const hasSearchValidation = nextBranch.some((match) =>
+      hasRouteSearchSchema(match.route),
+    );
+    const hasRouteGuard = nextBranch.some((match) => Boolean(match.route.beforeLoad));
+    const hasPendingNavigation = untrack(() => navigation.status === "pending");
+    const waitsForRoute =
+      hasSearchValidation ||
+      (hasRouteGuard && (branchChanged || hasPendingNavigation));
+    const preload =
+      branchChanged && !isServer && nextBranch.length > 0
+        ? preloadBranch(nextBranch)
+        : undefined;
+
+    // Start before publishing the destination so consumers see pending while
+    // a lazy module loads or a new route guard/search schema is evaluated.
+    if (preload || waitsForRoute) {
+      beginRouterNavigation(router, nextLocation);
+    }
 
     const commit = () => {
       if (disposed || revision !== navigationRevision) return;
@@ -176,6 +211,13 @@ export function createRouter<TContext = undefined>(
           }
         }
       });
+
+      // Preloads alone are complete once the destination branch is published.
+      // Guards and search validation remain pending until the deepest RouteView
+      // reports that it can render.
+      if (!waitsForRoute) {
+        finishRouterNavigation(router);
+      }
     };
 
     // Same-branch updates only change params/search and do not need module
@@ -185,14 +227,12 @@ export function createRouter<TContext = undefined>(
       return;
     }
 
-    const preload = preloadBranch(nextBranch);
     if (preload) {
       void preload.then(commit);
     } else {
       commit();
     }
   };
-
   // Keep direct reactive writes to router.state.location supported. Normal
   // history navigation is resolved synchronously in syncLocation below, ahead
   // of location notifications, to avoid an extra render of the outgoing page.
