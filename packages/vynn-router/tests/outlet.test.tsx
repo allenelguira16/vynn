@@ -103,6 +103,8 @@ describe("route outlet reconciliation", () => {
     unmount = renderToDOM(() => <Router router={router} />, host);
 
     await vi.waitFor(() => expect(events).toContain("parent:guard:start"));
+    expect(router.state.navigation.status).toBe("pending");
+    expect(router.state.navigation.location?.pathname).toBe("/account/settings");
     expect(events).toEqual(["parent:guard:start"]);
     expect(host.textContent).not.toContain("Settings");
 
@@ -116,6 +118,60 @@ describe("route outlet reconciliation", () => {
       "child:guard",
       "child:render",
     ]);
+    expect(router.state.navigation.status).toBe("idle");
+    expect(router.state.navigation.location).toBeNull();
+
+    router.dispose();
+  });
+
+  it("stays pending across a lazy preload and the destination route guard", async () => {
+    let finishPreload!: () => void;
+    let finishGuard!: () => void;
+    let guardStarted = false;
+
+    const lazyDashboard = (() => <p>Dashboard</p>) as Route["component"] & {
+      preload?: () => Promise<void>;
+    };
+    lazyDashboard.preload = () =>
+      new Promise<void>((resolve) => {
+        finishPreload = resolve;
+      });
+
+    const router = createRouter({
+      routes: [
+        { path: "/", component: () => <p>Home</p> },
+        {
+          path: "/dashboard",
+          beforeLoad: async () => {
+            guardStarted = true;
+            await new Promise<void>((resolve) => {
+              finishGuard = resolve;
+            });
+          },
+          component: lazyDashboard,
+        },
+      ],
+      history: createMemoryHistory(),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+    router.navigate("/dashboard");
+
+    expect(router.state.navigation.status).toBe("pending");
+    expect(router.state.navigation.location?.pathname).toBe("/dashboard");
+    expect(host.textContent).toBe("Home");
+
+    finishPreload();
+    await vi.waitFor(() => expect(guardStarted).toBe(true));
+    expect(router.state.navigation.status).toBe("pending");
+    expect(router.state.navigation.location?.pathname).toBe("/dashboard");
+
+    finishGuard();
+    await vi.waitFor(() => expect(host.textContent).toBe("Dashboard"));
+    expect(router.state.navigation.status).toBe("idle");
+    expect(router.state.navigation.location).toBeNull();
 
     router.dispose();
   });
@@ -151,12 +207,14 @@ describe("route outlet reconciliation", () => {
 
     await vi.waitFor(() => expect(guardSignal).toBeDefined());
     expect(guardSignal?.aborted).toBe(false);
+    expect(router.state.navigation.status).toBe("pending");
     expect(host.textContent).not.toContain("Protected");
 
     router.navigate("/public");
 
     expect(guardSignal?.aborted).toBe(true);
     expect(host.textContent).toBe("Public");
+    expect(router.state.navigation.status).toBe("idle");
 
     finishGuard();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));

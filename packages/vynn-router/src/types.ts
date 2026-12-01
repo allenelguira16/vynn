@@ -58,8 +58,19 @@ export type Route<TContext = undefined> = {
   children?: Route<TContext>[];
 };
 
+export type RouterNavigationStatus = "idle" | "pending";
+
+export type RouterNavigationState = {
+  /** Whether the latest route transition is waiting for asynchronous work. */
+  status: RouterNavigationStatus;
+  /** Destination being resolved, or null while navigation is idle. */
+  location: Location | null;
+};
+
 export type RouterState = {
   location: Location;
+  /** Reactive status for lazy preloads, route guards, and search validation. */
+  navigation: RouterNavigationState;
 };
 
 export type RouterOptions<TContext = undefined> = {

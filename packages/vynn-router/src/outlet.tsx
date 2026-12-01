@@ -6,6 +6,8 @@ import type { RouterInstance } from "./types";
 import { RoutePathProvider, RouteSearchProvider } from "./context";
 import { isServer } from "./environment";
 import {
+  beginRouterNavigation,
+  finishRouterNavigation,
   getRouterMatchState,
   subscribeRouterMatchState,
 } from "./router-state";
@@ -31,9 +33,15 @@ type RouteOwner = NonNullable<ReturnType<typeof getOwner>>;
 function notifyRouteRendered<TContext>(
   router: RouterInstance<TContext>,
   depth: number,
+  routeNode: MatchedRoute<TContext>["node"],
 ): void {
   const branch = getRouterMatchState<TContext>(router).value;
-  if (branch.length > 0 && depth === branch.length - 1) {
+  if (
+    branch.length > 0 &&
+    depth === branch.length - 1 &&
+    branch[depth]?.node === routeNode
+  ) {
+    finishRouterNavigation(router, routeNode, depth);
     router.history.onRouteRendered?.();
   }
 }
@@ -67,11 +75,20 @@ function RouteView<TContext>(props: {
   const beforeLoad = route.beforeLoad;
   const hasSearchSchema = hasRouteSearchSchema(route);
 
+  // Initial URLs can enter the outlet without passing through history
+  // navigation, so a route guard/schema must be able to start pending state.
+  const navigationIsIdle = untrack(
+    () => props.router.state.navigation.status === "idle",
+  );
+  if ((beforeLoad || hasSearchSchema) && navigationIsIdle) {
+    beginRouterNavigation(props.router, props.router.state.location);
+  }
+
   if (!beforeLoad && !hasSearchSchema) {
     if (isServer && isNotFoundRoute(route)) {
       setServerResponseStatus(404);
     }
-    notifyRouteRendered(props.router, props.depth);
+    notifyRouteRendered(props.router, props.depth, props.match.node);
     return <RenderRoute />;
   }
 
@@ -104,6 +121,7 @@ function RouteView<TContext>(props: {
           return revision === searchRevision ? { values: resolved as Record<string, unknown> } : null;
         } catch (error) {
           if (revision !== searchRevision) return null;
+          finishRouterNavigation(props.router, props.match.node, props.depth);
           throw error;
         }
       })
@@ -150,6 +168,10 @@ function RouteView<TContext>(props: {
 
           return { type: "allowed" };
         } catch (error) {
+          if (controller.signal.aborted) {
+            return { type: "allowed" };
+          }
+
           if (isClientRedirect(error)) {
             return {
               type: "redirect",
@@ -158,6 +180,7 @@ function RouteView<TContext>(props: {
             };
           }
 
+          finishRouterNavigation(props.router);
           throw error;
         }
       })
@@ -207,6 +230,7 @@ function RouteView<TContext>(props: {
       try {
         resolved = runWithOwner(null, () => parsedSearch.value);
       } catch (error) {
+        finishRouterNavigation(props.router, props.match.node, props.depth);
         if (isServer && error instanceof SearchValidationError) {
           setServerResponseStatus(400);
         }
@@ -215,7 +239,7 @@ function RouteView<TContext>(props: {
 
       if (!resolved) return null;
       syncSearchState(resolved.values);
-      notifyRouteRendered(props.router, props.depth);
+      notifyRouteRendered(props.router, props.depth, props.match.node);
 
       if (isServer && isNotFoundRoute(route)) {
         setServerResponseStatus(404);
@@ -232,7 +256,7 @@ function RouteView<TContext>(props: {
       setServerResponseStatus(404);
     }
 
-    notifyRouteRendered(props.router, props.depth);
+    notifyRouteRendered(props.router, props.depth, props.match.node);
     return <RenderRoute />;
   };
 
@@ -300,6 +324,7 @@ export function RouteOutlet<TContext = undefined>(props: {
             }
 
             const NotFound = props.router.notFound;
+            finishRouterNavigation(props.router);
             props.router.history.onRouteRendered?.();
             return NotFound ? <NotFound /> : null;
           };
