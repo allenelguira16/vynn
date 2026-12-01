@@ -183,6 +183,11 @@ const RenderingPage = () => (
       functions are for custom integrations; the Vite app plugin normally performs this work for
       you.
     </p>
+    <p>
+      If component initialization throws during hydration, Vynn disposes the partially created
+      owner and rethrows the original error. The failed attempt is not treated as a mounted tree,
+      so no unmount function is returned.
+    </p>
 
     <h2>Deploy behind a custom Node server</h2>
     <p>

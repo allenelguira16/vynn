@@ -117,20 +117,33 @@ export function hydrateToDOM(
   if (node instanceof Document || node instanceof Element || node instanceof DocumentFragment) {
     const owner = createOwner();
 
-    runWithRuntimeContextRoot(() => runWithOwner(owner, () => {
-      initializeAsyncHydrationRuntime();
+    try {
+      runWithRuntimeContextRoot(() => runWithOwner(owner, () => {
+        initializeAsyncHydrationRuntime();
 
-      withHydration(() => {
-        mountedNodes = withDOMNamespace(
-          node instanceof Element
-            ? getChildDOMNamespace(node.namespaceURI, node.localName)
-            : HTML_NAMESPACE,
-          () => resolveNode(App),
-        );
-      }, node);
+        withHydration(() => {
+          mountedNodes = withDOMNamespace(
+            node instanceof Element
+              ? getChildDOMNamespace(node.namespaceURI, node.localName)
+              : HTML_NAMESPACE,
+            () => resolveNode(App),
+          );
+        }, node);
 
-      releaseUnmountListener = addUnmountListener();
-    }));
+        releaseUnmountListener = addUnmountListener();
+      }));
+    } catch (error) {
+      // A failed initial hydration is not a mounted tree. Dispose the partial
+      // owner before rethrowing so registered lifecycle cleanup still runs.
+      try {
+        disposeOwner(owner);
+      } finally {
+        releaseUnmountListener?.();
+        releaseUnmountListener = undefined;
+      }
+
+      throw error;
+    }
 
     cleanup = () => {
       try {
