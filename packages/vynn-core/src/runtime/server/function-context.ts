@@ -9,6 +9,7 @@ import {
   runWithRuntimeContextScope,
   setContext,
 } from "../context";
+import { setServerResponseStatusWriter } from "../server-response";
 
 export type ServerFunctionCookieOptions = {
   domain?: string;
@@ -76,6 +77,7 @@ type ServerFunctionContextInput = {
 const REQUEST_CONTEXT = Symbol.for("vynn.server-function-context");
 const createdContexts = new WeakSet<object>();
 const responseStatusOverrides = new WeakSet<object>();
+const responseStatusSetters = new WeakMap<object, (status: number) => void>();
 
 function validateServerFunctionResponseStatus(status: number): void {
   if (
@@ -184,6 +186,16 @@ export function createServerFunctionContext(input: ServerFunctionContextInput): 
     headers: new Headers(input.response?.headers),
   };
 
+  responseStatusSetters.set(response, (value) => {
+    if (!Number.isInteger(value) || value < 200 || value > 599) {
+      throw new RangeError(
+        "[Vynn] Server response status must be an integer between 200 and 599.",
+      );
+    }
+    status = value;
+    responseStatusOverrides.add(response);
+  });
+
   const locals =
     input.locals instanceof RequestContextLocals
       ? input.locals
@@ -229,6 +241,12 @@ export function runWithServerFunctionContext<T>(
 
   return runWithRuntimeContext(createRuntimeContext(parent), () => {
     setContext(REQUEST_CONTEXT, normalized);
+
+    const setResponseStatus = responseStatusSetters.get(normalized.response);
+    if (setResponseStatus) {
+      setServerResponseStatusWriter(setResponseStatus);
+    }
+
     return callback();
   });
 }

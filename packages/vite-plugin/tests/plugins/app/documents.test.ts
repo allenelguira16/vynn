@@ -215,6 +215,24 @@ describe("SSR handler module source", () => {
     expect(code).toContain("export default { fetch(request)");
   });
 
+  it("reads the SSR response status after the initial stream chunk is ready", () => {
+    const code = createSsrHandlerCode({
+      clientEntryUrl: "/client.js",
+      css: [],
+      base: "/",
+      dev: false,
+      serverFunctions: false,
+      ssrManifest: null,
+    });
+
+    const initialChunk = code.indexOf("body = await peekStream(asReadableStream(rendered.body))");
+    const responseHeaders = code.indexOf("const responseHeaders = new Headers(headers)");
+    const responseStatus = code.indexOf("const responseStatus = rendered.response?.status ?? 200");
+
+    expect(initialChunk).toBeLessThan(responseHeaders);
+    expect(responseHeaders).toBeLessThan(responseStatus);
+  });
+
   it("composes middleware and server functions when enabled", () => {
     const code = createSsrHandlerCode({
       clientEntryUrl: "/client.js",

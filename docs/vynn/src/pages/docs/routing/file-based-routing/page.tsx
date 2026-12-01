@@ -64,7 +64,10 @@ export function App(props: { url: string }) {
             <td>
               <code>not-found.tsx</code>
             </td>
-            <td>Defines fallback UI for unmatched routes in its scope.</td>
+            <td>
+              Defines fallback UI for unmatched routes in its scope and returns HTTP
+              <code>404</code> during server rendering.
+            </td>
           </tr>
         </tbody>
       </table>
@@ -89,6 +92,12 @@ export function App(props: { url: string }) {
       The files above define <code>/</code>, <code>/about</code>, <code>/blog</code>, and
       <code>/blog/:slug</code>. The root layout wraps the application, while the blog layout wraps
       only routes inside the blog folder.
+    </p>
+
+    <p>
+      A matched <code>not-found.tsx</code> file is treated as a not-found response on the server,
+      including nested not-found files. You can still use the router-wide <code>notFound</code>
+      component as a final fallback when no file-based not-found route matches.
     </p>
 
     <h2>Run a guard from a route module</h2>
@@ -140,6 +149,10 @@ export default function ProductsPage() {
     <p>
       The same Standard Schema contract is used by configuration routes and file routes. Zod and
       Valibot are application dependencies; Vynn does not bundle either validation library.
+      Invalid input raises a <code>SearchValidationError</code>. A <code>Catch</code> boundary can
+      render a custom fallback; synchronous validation failures set HTTP <code>400</code> before
+      streaming begins. Asynchronous validation errors use the same error boundary, but a response
+      status cannot be changed after streaming has started.
     </p>
 
     <h2>Keep route files focused</h2>

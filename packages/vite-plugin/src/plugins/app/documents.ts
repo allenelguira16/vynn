@@ -474,6 +474,11 @@ export function createSsrHandlerCode(options: {
     `  if (!rendered || typeof rendered !== "object" || !("body" in rendered) || !("head" in rendered) || !("modules" in rendered) || typeof rendered.head?.render !== "function") {`,
     `    throw new TypeError("[Vynn App] The server entry render() must return a Vynn SSR render result or Response.");`,
     `  }`,
+    `  let body;`,
+    `  try { body = await peekStream(asReadableStream(rendered.body)); }`,
+    `  catch (error) { if (isWebResponse(error)) return error; throw error; }`,
+    `  // Streaming SSR may resolve request-local response metadata while producing its first HTML chunk.`,
+    `  // Read status and headers only after that initial render commits.`,
     `  const responseHeaders = new Headers(headers);
     const renderHeaders = rendered.response?.headers;
     if (renderHeaders) {
@@ -489,10 +494,7 @@ export function createSsrHandlerCode(options: {
         responseHeaders.append("set-cookie", renderHeaders.get("set-cookie"));
       }
     }
-    const responseStatus = rendered.response?.status ?? 200;
-    let body;`,
-    `  try { body = await peekStream(asReadableStream(rendered.body)); }`,
-    `  catch (error) { if (isWebResponse(error)) return error; throw error; }`,
+    const responseStatus = rendered.response?.status ?? 200;`,
     `  if (request.method === "HEAD") { await body.cancel(); return new Response(null, { status: responseStatus, headers: responseHeaders }); }`,
     `  const headHtml = rendered.head.render();`,
     `  return new Response(withDocument(body, devCssLinks, rendered.modules, headHtml), { status: responseStatus, headers: responseHeaders });`,

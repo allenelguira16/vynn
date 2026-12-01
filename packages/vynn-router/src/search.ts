@@ -1,8 +1,9 @@
-import type { Route, StandardSchemaIssue } from "./types";
+import type { Route, StandardSchemaIssue, StandardSchemaResult, StandardSchemaV1 } from "./types";
 
 import { getRouteSearchSchema } from "./route-meta";
 
 export type SearchValues = Record<string, unknown>;
+export type SearchResolution = SearchValues | Promise<SearchValues>;
 
 /** Parses each query key as a string, or a string array when it repeats. */
 export function parseSearchValues(search: string): SearchValues {
@@ -35,36 +36,66 @@ export class SearchValidationError extends Error {
   }
 }
 
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Resolves a route schema and returns its validated, transformed query output. */
-export async function resolveSearchValues<TContext = undefined>(
-  route: Route<TContext>,
-  search: string,
-): Promise<SearchValues> {
-  const input = parseSearchValues(search);
-  const schema = await getRouteSearchSchema(route);
-  if (!schema) return input;
-
-  const standard = schema["~standard"];
-  if (!standard || standard.version !== 1 || typeof standard.validate !== "function") {
-    throw new TypeError(
-      `[vynn-router] The search schema for route ${JSON.stringify(route.path)} does not implement Standard Schema v1.`,
-    );
-  }
-
-  const result = await standard.validate(input);
+function finishValidation(
+  routePath: string,
+  result: StandardSchemaResult<unknown>,
+): SearchValues {
   if ("issues" in result && result.issues) {
-    throw new SearchValidationError(route.path, result.issues);
+    throw new SearchValidationError(routePath, result.issues);
   }
 
   if (!isRecord(result.value)) {
     throw new TypeError(
-      `[vynn-router] The search schema for route ${JSON.stringify(route.path)} must output an object.`,
+      `[vynn-router] The search schema for route ${JSON.stringify(routePath)} must output an object.`,
     );
   }
 
   return result.value;
+}
+
+function validateSearchValues(
+  schema: StandardSchemaV1,
+  input: SearchValues,
+  routePath: string,
+): SearchResolution {
+  const standard = schema["~standard"];
+  if (!standard || standard.version !== 1 || typeof standard.validate !== "function") {
+    throw new TypeError(
+      `[vynn-router] The search schema for route ${JSON.stringify(routePath)} does not implement Standard Schema v1.`,
+    );
+  }
+
+  const result = standard.validate(input);
+  return isPromiseLike(result)
+    ? Promise.resolve(result).then((validated) => finishValidation(routePath, validated))
+    : finishValidation(routePath, result);
+}
+
+/** Resolves parsed query values without making synchronous schemas asynchronous. */
+export function resolveSearchValues<TContext = undefined>(
+  route: Route<TContext>,
+  search: string,
+): SearchResolution {
+  const input = parseSearchValues(search);
+  const schema = getRouteSearchSchema(route);
+
+  if (isPromiseLike(schema)) {
+    return Promise.resolve(schema).then((resolved) =>
+      resolved ? validateSearchValues(resolved, input, route.path) : input,
+    );
+  }
+
+  return schema ? validateSearchValues(schema, input, route.path) : input;
 }

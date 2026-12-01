@@ -9,6 +9,7 @@ import {
   runWithServerFunctionContext,
   runWithServerFunctionInvocation,
 } from "../../../src/runtime/server/function-context";
+import { setServerResponseStatus } from "../../../src/runtime/server-response";
 
 describe("runtime/server/function-context.ts", () => {
   it("throws when request context is read outside a server request", () => {
@@ -122,6 +123,30 @@ describe("runtime/server/function-context.ts", () => {
     });
 
     expect(firstContext).toBeDefined();
+  });
+
+  it("allows server integrations to set HTTP error statuses without widening the public response setter", async () => {
+    const context = createServerFunctionContext({
+      request: new Request("https://app.test/not-found"),
+    });
+
+    const response = runWithServerFunctionContext(context, () => {
+      expect(setServerResponseStatus(404)).toBe(true);
+      expect(context.response.status).toBe(404);
+
+      expect(() => {
+        context.response.status = 404;
+      }).toThrow("body-bearing 2xx status");
+
+      return applyRequestContextResponse(new Response("not found"), context);
+    });
+
+    expect(response.status).toBe(404);
+    await expect(response.text()).resolves.toBe("not found");
+  });
+
+  it("does not set a response status outside a server request", () => {
+    expect(setServerResponseStatus(404)).toBe(false);
   });
 
   it("applies response status, headers, and cookies to the returned response", async () => {

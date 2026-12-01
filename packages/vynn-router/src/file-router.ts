@@ -3,6 +3,7 @@ import { lazy } from "vynn";
 import type { Route, StandardSchemaV1 } from "./types";
 
 import {
+  NOT_FOUND_ROUTE,
   PATHLESS_ROUTE,
   REQUIRE_CHILD_MATCH,
   ROUTE_SEARCH_LOADER,
@@ -283,15 +284,19 @@ export function toFileRouter<TContext = undefined>(
     return route;
   };
 
-  const createPageRoute = (file: FileRouteModuleMetadata, path: string): Route<TContext> =>
-    attachSearchSchema(
-      {
-        path,
-        component: createLazyComponent(file),
-        beforeLoad: createRouteGuard(file),
-      },
-      file,
-    );
+  const createPageRoute = (file: FileRouteModuleMetadata, path: string): Route<TContext> => {
+    const route: InternalRoute<TContext> = {
+      path,
+      component: createLazyComponent(file),
+      beforeLoad: createRouteGuard(file),
+    };
+
+    if (file.kind === "not-found") {
+      route[NOT_FOUND_ROUTE] = true;
+    }
+
+    return attachSearchSchema(route, file);
+  };
 
   const buildDirectoryRoutes = (node: RouteDirectory<TContext>): Route<TContext>[] => {
     const children: Route<TContext>[] = [];
