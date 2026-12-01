@@ -30,9 +30,11 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("_$staticTemplate");
   });
 
-  it("reports parser errors with the source filename", () => {
-    expect(() => transformVynnOxc("function broken( {", "broken.tsx")).toThrow(
-      /Oxc failed to parse broken\.tsx/,
+  it("reports parser errors with the source filename and line/column", () => {
+    const source = "function broken() {\n  const = 1;\n}";
+
+    expect(() => transformVynnOxc(source, "broken.tsx")).toThrow(
+      /Oxc failed to parse broken\.tsx:\n2:\d+:/,
     );
   });
 

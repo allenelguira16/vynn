@@ -213,7 +213,18 @@ function compileVynnOxc(
 
   const fatal = parsed.errors.filter((error) => error.severity === "Error");
   if (fatal.length > 0) {
-    const messages = fatal.map((error) => error.message).join("\n");
+    const positionAt = createPositionLookup(source);
+    const messages = fatal
+      .map((error) => {
+        const label = error.labels[0];
+        if (!label) return error.message;
+
+        const position = positionAt(label.start);
+        const labelMessage = label.message ? ` (${label.message})` : "";
+        return `${position.line}:${position.column + 1}: ${error.message}${labelMessage}`;
+      })
+      .join("\n");
+
     throw new Error(`Oxc failed to parse ${filename}:\n${messages}`);
   }
 
