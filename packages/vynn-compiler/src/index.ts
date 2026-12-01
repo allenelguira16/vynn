@@ -296,6 +296,14 @@ class TransformState {
     this.collectJSXKeyAttributes(program);
   }
 
+  private throwLocatedError(node: Node | null | undefined, message: string): never {
+    const position = node?.loc?.start;
+    const location = position
+      ? `${this.filename}:${position.line}:${position.column + 1}`
+      : this.filename;
+    throw new Error(`[Vynn compiler] ${location}: ${message}`);
+  }
+
   private collectJSXKeyAttributes(node: Node): void {
     if (isJSXElement(node)) {
       for (const attribute of node.openingElement.attributes) {
@@ -882,8 +890,9 @@ class TransformState {
       if (listKey) {
         const itemParameter = binding.callback.params[0];
         if (!this.isSupportedForItemParameter(itemParameter)) {
-          throw new Error(
-            "[Vynn compiler] Keyed named callbacks support identifier and object-pattern item parameters.",
+          this.throwLocatedError(
+            itemParameter ?? binding.callback,
+            "Keyed named callbacks support identifier and object-pattern item parameters.",
           );
         }
 
@@ -2517,7 +2526,7 @@ class TransformState {
 
   private createMapKeySelector(callback: Node, expression: ExpressionNode): Node {
     if (!isFunctionLike(callback) || !callback.params[0]) {
-      throw new Error("[Vynn compiler] A keyed list callback must declare an item parameter.");
+      this.throwLocatedError(callback, "A keyed list callback must declare an item parameter.");
     }
 
     const parameters: Node[] = [cloneNode(callback.params[0])];
@@ -2550,8 +2559,9 @@ class TransformState {
     if (!isObjectPattern(pattern)) return body;
 
     if (!this.isSupportedComponentPropPattern(pattern)) {
-      throw new Error(
-        "[Vynn compiler] Keyed list callbacks support identifier and object-pattern item parameters.",
+      this.throwLocatedError(
+        pattern,
+        "Keyed list callbacks support identifier and object-pattern item parameters.",
       );
     }
 
@@ -2628,7 +2638,7 @@ class TransformState {
         continue;
       }
       if (keyAttribute) {
-        throw new Error("[Vynn compiler] A list row can only declare one key attribute.");
+        this.throwLocatedError(attribute, "A list row can only declare one key attribute.");
       }
       keyAttribute = attribute;
     }
@@ -2638,7 +2648,7 @@ class TransformState {
     const value = keyAttribute.value;
     if (isJSXExpressionContainer(value)) {
       if (isJSXEmptyExpression(value.expression) || !isExpression(value.expression)) {
-        throw new Error("[Vynn compiler] A list row key must contain an expression.");
+        this.throwLocatedError(value, "A list row key must contain an expression.");
       }
       return {
         expression: cloneNode(value.expression) as ExpressionNode,
@@ -2650,8 +2660,9 @@ class TransformState {
       return { expression: stringLiteral(value.value), attribute: keyAttribute };
     }
 
-    throw new Error(
-      "[Vynn compiler] A list row key must be a string literal or a JSX expression.",
+    this.throwLocatedError(
+      keyAttribute,
+      "A list row key must be a string literal or a JSX expression.",
     );
   }
 
@@ -2872,11 +2883,17 @@ class TransformState {
     allocator: IdentifierAllocator,
   ): ExpressionNode {
     const callee = expression.callee;
-    if (!isMemberExpression(callee)) throw new Error("Vynn `$for` requires a `.map()` call.");
+    if (!isMemberExpression(callee)) {
+      this.throwLocatedError(expression, "Vynn `$for` requires a `.map()` call.");
+    }
     const source = callee.object;
     const callback = expression.arguments[0];
-    if (!isExpression(source)) throw new Error("Vynn `$for` map source must be an expression.");
-    if (!isExpression(callback)) throw new Error("Vynn `$for` requires a map callback expression.");
+    if (!isExpression(source)) {
+      this.throwLocatedError(source, "Vynn `$for` map source must be an expression.");
+    }
+    if (!isExpression(callback)) {
+      this.throwLocatedError(expression, "Vynn `$for` requires a map callback expression.");
+    }
 
     const transformedSource = this.transformEmbeddedExpression(source, allocator);
 
@@ -2899,8 +2916,9 @@ class TransformState {
       isIdentifier(callbackSource.params[0])
     );
     if (!listKey && isFunctionLike(callbackSource) && this.containsJSXKey(callbackSource)) {
-      throw new Error(
-        "[Vynn compiler] A list key must be placed on the single JSX element directly returned by the .map() callback. Conditional and multiple roots are not supported yet.",
+      this.throwLocatedError(
+        callbackSource,
+        "A list key must be placed on the single JSX element directly returned by the .map() callback. Conditional and multiple roots are not supported yet.",
       );
     }
     const importedKeySelector = this.namedMapCallbackKeys.get(expression);
@@ -2913,8 +2931,9 @@ class TransformState {
         !isFunctionLike(callbackSource) ||
         !this.isSupportedForItemParameter(callbackSource.params[0])
       ) {
-        throw new Error(
-          "[Vynn compiler] Keyed list callbacks support identifier and object-pattern item parameters.",
+        this.throwLocatedError(
+          callbackSource,
+          "Keyed list callbacks support identifier and object-pattern item parameters.",
         );
       }
 
@@ -2959,7 +2978,7 @@ class TransformState {
       transformedCallback = cloneNode(namedCallback);
     } else {
       if (!isArrowFunctionExpression(callback) && !isFunctionExpression(callback)) {
-        throw new Error("Vynn `$for` requires a function callback.");
+        this.throwLocatedError(callback, "Vynn `$for` requires a function callback.");
       }
 
       transformedCallback = this.withForCallback(callback.params, () => {
@@ -4074,8 +4093,9 @@ class TransformState {
       const bodies = children.filter((child) => child.tag.toLowerCase() === "body");
 
       if (heads.length !== 1 || bodies.length !== 1) {
-        throw new Error(
-          "[Vynn compiler] A complete <html> document must contain exactly one direct <head> and one direct <body>.",
+        this.throwLocatedError(
+          node,
+          "A complete <html> document must contain exactly one direct <head> and one direct <body>.",
         );
       }
     }
@@ -4180,8 +4200,9 @@ class TransformState {
         return;
       }
 
-      throw new Error(
-        `[Vynn] A nested <head> group only accepts <title>, <meta>, <link>, fragments, and components. Received <${tagName}>.`,
+      this.throwLocatedError(
+        child,
+        `A nested <head> group only accepts <title>, <meta>, <link>, fragments, and components. Received <${tagName}>.`,
       );
     };
 
@@ -5047,9 +5068,7 @@ class TransformState {
     const message =
       `Module-level JSX initializer for ${variableName} must be wrapped in a function ` +
       "because it has no component Owner for hydration identity allocation.";
-    const location = declaration.loc?.start;
-    const suffix = location ? ` (line ${location.line}, column ${location.column + 1})` : "";
-    throw new Error(`${message}${suffix} in ${this.filename}`);
+    this.throwLocatedError(declaration, message);
   }
 
   private createComponentCall(
@@ -5069,7 +5088,10 @@ class TransformState {
         identifier(name.property.name),
       );
     }
-    throw new Error("Vynn currently only supports simple or member-expression components.");
+    this.throwLocatedError(
+      name,
+      "Vynn currently only supports simple or member-expression components.",
+    );
   }
 
   private createComponentProps(
