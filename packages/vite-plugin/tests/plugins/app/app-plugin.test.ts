@@ -774,7 +774,8 @@ describe("Vynn app preview request handling", () => {
     const asset = await callMiddleware(middleware!, "/@vite/client", "text/html");
     expect(asset.kind).toBe("next");
 
-    const rpc = await callMiddleware(middleware!, "/base/rpc", "application/json");
+    // Vite strips "/base/" before preview post-hook middleware runs.
+    const rpc = await callMiddleware(middleware!, "/rpc", "application/json");
     expect(rpc.kind).toBe("response");
     if (rpc.kind === "response") {
       expect(rpc.response.body).toBe("/base/rpc");

@@ -468,7 +468,11 @@ export function vynnAppPlugin({
           | undefined;
 
         server.middlewares.use((req, res, next) => {
-          const pathname = new URL(req.url ?? "/", "http://vynn.local").pathname;
+          // Vite's preview base middleware strips the configured base before
+          // post-hook middleware runs. Reconstruct the public URL for both
+          // endpoint matching and the Fetch Request passed to the SSR handler.
+          const requestUrl = addBaseToRequestUrl(base, req.url ?? "/");
+          const pathname = new URL(requestUrl, "http://vynn.local").pathname;
           const isServerFunctionRequest =
             serverFunctions !== undefined && pathname === serverFunctionEndpoint;
           if (
@@ -486,7 +490,6 @@ export function vynnAppPlugin({
               pathToFileURL(handlerPath).href
             );
             const handler = await handlerPromise;
-            const requestUrl = addBaseToRequestUrl(base, req.url ?? "/");
             const response = await handler.handleRequest(createWebRequest(req, requestUrl, res));
             await writeResponse(res, response, {
               acceptEncoding: req.headers["accept-encoding"],

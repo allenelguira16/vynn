@@ -3,6 +3,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
+import { pathToFileURL } from "node:url";
 import type { ViteDevServer } from "vite";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +25,8 @@ import {
   RESOLVED_SERVER_RUNTIME_ID,
   SERVER_FUNCTIONS_MANIFEST_FILE,
 } from "../../../src/plugins/server-functions/shared.ts";
+
+
 
 describe("standalone server-function Vite integration", () => {
   it("keeps the Vite endpoint default aligned with the core runtime", () => {
@@ -985,6 +989,69 @@ describe("server-function Vite lifecycle hooks", () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it("restores the configured base for standalone RPC preview requests", async () => {
+    const root = createServerFunctionsProject();
+    const serverOutput = join(root, "dist", "server");
+    mkdirSync(serverOutput, { recursive: true });
+    writeFileSync(join(serverOutput, "package.json"), JSON.stringify({ type: "module" }), "utf8");
+    writeFileSync(
+      join(serverOutput, "server.js"),
+      `export let requestedUrl = "";
+      export async function handleServerFunctionRequest(request) {
+        requestedUrl = request.url;
+        return null;
+      }`,
+      "utf8",
+    );
+
+    const plugin = serverFunctionsPlugin({ endpoint: "/rpc" });
+    resolveServerFunctionsConfig(plugin, root, {
+      base: "/base/",
+      environments: {
+        client: { build: { outDir: "dist/client" } },
+        ssr: { build: { outDir: "dist/server" } },
+      },
+    });
+
+    type PreviewMiddleware = (
+      request: IncomingMessage,
+      response: ServerResponse,
+      next: (error?: Error) => void,
+    ) => void;
+    let middleware: PreviewMiddleware | undefined;
+    const hook = plugin.configurePreviewServer as (server: unknown) => (() => void) | undefined;
+    hook.call(plugin, {
+      config: { preview: { headers: {} } },
+      middlewares: {
+        use(callback: PreviewMiddleware) {
+          middleware = callback;
+        },
+      },
+    })?.();
+
+    const request = Object.assign(Readable.from([]), {
+      // Vite's preview base middleware strips /base/ before post-hooks.
+      url: "/rpc",
+      method: "POST",
+      headers: { host: "app.test" },
+      socket: { encrypted: false },
+    }) as unknown as IncomingMessage;
+    const response = { destroyed: false, writableEnded: false } as ServerResponse;
+    let nextError: Error | undefined;
+    await new Promise<void>((resolve) => {
+      middleware?.(request, response, (error) => {
+        nextError = error;
+        resolve();
+      });
+    });
+
+    expect(nextError).toBeUndefined();
+    const handler = await import(pathToFileURL(join(serverOutput, "server.js")).href) as {
+      requestedUrl: string;
+    };
+    expect(new URL(handler.requestedUrl).pathname).toBe("/base/rpc");
+  });
+
   it("passes unrelated preview requests through and reports a missing standalone bundle", async () => {
     const root = createServerFunctionsProject();
     const plugin = serverFunctionsPlugin({ endpoint: "/rpc" });
@@ -1056,8 +1123,9 @@ describe("server-function Vite lifecycle hooks", () => {
     expect(passedThrough).toBe(true);
 
     let nextError: Error | undefined;
+    // Vite preview strips the public base before its post-hook middleware.
     const receivedError = new Promise<void>((resolve) => {
-      middleware?.(createRequest("/base/rpc"), response, (error) => {
+      middleware?.(createRequest("/rpc"), response, (error) => {
         nextError = error;
         resolve();
       });
