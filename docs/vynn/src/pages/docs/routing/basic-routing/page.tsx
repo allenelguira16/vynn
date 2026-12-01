@@ -75,6 +75,26 @@ export function App(props: { url: string }) {
       page.
     </p>
 
+    <h2>Handle unmatched URLs</h2>
+    <p>
+      Pass a <code>notFound</code> component to <code>Router</code> for a router-wide fallback.
+      When no route matches, Vynn renders that component and returns HTTP <code>404</code> during
+      server rendering. Client-side navigation renders the same fallback without a full-page
+      reload.
+    </p>
+    <CodeBlock
+      lang="tsx"
+      code={`import { Router } from "vynn-router";
+
+function NotFoundPage() {
+  return <h1>Page not found</h1>;
+}
+
+export function App(props: { url: string }) {
+  return <Router routes={routes} url={props.url} notFound={NotFoundPage} />;
+}`}
+    />
+
     <h2>Use a router instance when you need it</h2>
     <p>
       The direct <code>Router</code> form is enough when the component only needs to render routes.
@@ -133,7 +153,11 @@ function ProductsPage() {
     <p>
       The schema validates URL string input and exposes its parsed output through
       <code>$search</code>. Assign URL-compatible strings or string arrays to update query
-      parameters; schema transformations are one-way and are not automatically reversed.
+      parameters; schema transformations are one-way and are not automatically reversed. Invalid input
+      raises a <code>SearchValidationError</code>. A <code>Catch</code> boundary can render a custom
+      fallback, and synchronous validation failures set the HTTP response status to
+      <code>400</code> before streaming begins. Asynchronous validation errors use the same error
+      boundary, but a response status cannot be changed after streaming has started.
     </p>
 
     <h2>Provide custom history</h2>

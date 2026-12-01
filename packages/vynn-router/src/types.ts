@@ -70,7 +70,7 @@ export type RouterOptions<TContext = undefined> = {
   context?: TContext;
   /** Custom history. When supplied, its current location takes precedence over url. */
   history?: RouterHistory;
-  /** Component rendered when no route matches the current URL. */
+  /** Component rendered when no route matches; SSR responses use status 404. */
   notFound?: FC<PropsWithChildren>;
 };
 

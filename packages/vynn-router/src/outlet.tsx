@@ -1,8 +1,10 @@
 import { $computed, $state, $store, batch, disposeOwner, getOwner, onDestroy, runWithOwner, untrack } from "vynn";
+import { setServerResponseStatus } from "vynn/internal/server-response";
 
 import type { RouterInstance } from "./types";
 
 import { RoutePathProvider, RouteSearchProvider } from "./context";
+import { isServer } from "./environment";
 import {
   getRouterMatchState,
   subscribeRouterMatchState,
@@ -10,8 +12,8 @@ import {
 import { getRouteParams } from "./path";
 import { commitClientRedirect, isClientRedirect } from "./redirect";
 import type { MatchedRoute } from "./matcher";
-import { hasRouteSearchSchema } from "./route-meta";
-import { resolveSearchValues } from "./search";
+import { hasRouteSearchSchema, isNotFoundRoute } from "./route-meta";
+import { resolveSearchValues, SearchValidationError } from "./search";
 
 export { findMatch } from "./matcher";
 
@@ -55,7 +57,12 @@ function RouteView<TContext>(props: {
   const beforeLoad = route.beforeLoad;
   const hasSearchSchema = hasRouteSearchSchema(route);
 
-  if (!beforeLoad && !hasSearchSchema) return <RenderRoute />;
+  if (!beforeLoad && !hasSearchSchema) {
+    if (isServer && isNotFoundRoute(route)) {
+      setServerResponseStatus(404);
+    }
+    return <RenderRoute />;
+  }
 
   const searchState = hasSearchSchema
     ? $store<Record<string, unknown>>(Object.create(null) as Record<string, unknown>)
@@ -63,13 +70,27 @@ function RouteView<TContext>(props: {
 
   let searchRevision = 0;
   const parsedSearch = hasSearchSchema
-    ? $computed(async () => {
+    ? $computed<{ values: Record<string, unknown> } | null>(() => {
         const revision = ++searchRevision;
         const search = props.router.state.location.search;
 
         try {
-          const values = await resolveSearchValues(route, search);
-          return revision === searchRevision ? { values } : null;
+          const resolved = resolveSearchValues(route, search);
+          if (
+            resolved !== null &&
+            (typeof resolved === "object" || typeof resolved === "function") &&
+            typeof (resolved as PromiseLike<unknown>).then === "function"
+          ) {
+            return Promise.resolve(resolved).then(
+              (values) => revision === searchRevision ? { values } : null,
+              (error: unknown) => {
+                if (revision !== searchRevision) return null;
+                throw error;
+              },
+            );
+          }
+
+          return revision === searchRevision ? { values: resolved as Record<string, unknown> } : null;
         } catch (error) {
           if (revision !== searchRevision) return null;
           throw error;
@@ -170,14 +191,33 @@ function RouteView<TContext>(props: {
     if (result.type !== "allowed") return null;
 
     if (parsedSearch && searchState) {
-      const resolved = runWithOwner(null, () => parsedSearch.value);
+      let resolved: { values: Record<string, unknown> } | null;
+
+      try {
+        resolved = runWithOwner(null, () => parsedSearch.value);
+      } catch (error) {
+        if (isServer && error instanceof SearchValidationError) {
+          setServerResponseStatus(400);
+        }
+        throw error;
+      }
+
       if (!resolved) return null;
       syncSearchState(resolved.values);
+
+      if (isServer && isNotFoundRoute(route)) {
+        setServerResponseStatus(404);
+      }
+
       return (
         <RouteSearchProvider value={searchState}>
           <RenderRoute />
         </RouteSearchProvider>
       );
+    }
+
+    if (isServer && isNotFoundRoute(route)) {
+      setServerResponseStatus(404);
     }
 
     return <RenderRoute />;
@@ -241,12 +281,14 @@ export function RouteOutlet<TContext = undefined>(props: {
               />
             </RoutePathProvider>
           )
-        : props.router.notFound
-          ? () => {
-              const NotFound = props.router.notFound!;
-              return <NotFound />;
+        : () => {
+            if (isServer) {
+              setServerResponseStatus(404);
             }
-          : null;
+
+            const NotFound = props.router.notFound;
+            return NotFound ? <NotFound /> : null;
+          };
 
       previousNode = next?.node;
       hasCommitted = true;

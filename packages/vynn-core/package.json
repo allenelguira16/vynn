@@ -27,6 +27,9 @@
     "./server/node": {
       "import": "./src/server/node.ts"
     },
+    "./internal/server-response": {
+      "import": "./src/runtime/server-response.ts"
+    },
     "./server-functions/client": {
       "types": "./src/server-functions/client.ts",
       "import": "./src/server-functions/client.ts"
