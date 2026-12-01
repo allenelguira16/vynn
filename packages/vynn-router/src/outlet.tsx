@@ -28,6 +28,16 @@ type RouteGuardResult =
  */
 type RouteOwner = NonNullable<ReturnType<typeof getOwner>>;
 
+function notifyRouteRendered<TContext>(
+  router: RouterInstance<TContext>,
+  depth: number,
+): void {
+  const branch = getRouterMatchState<TContext>(router).value;
+  if (branch.length > 0 && depth === branch.length - 1) {
+    router.history.onRouteRendered?.();
+  }
+}
+
 function RouteView<TContext>(props: {
   router: RouterInstance<TContext>;
   match: MatchedRoute<TContext>;
@@ -61,6 +71,7 @@ function RouteView<TContext>(props: {
     if (isServer && isNotFoundRoute(route)) {
       setServerResponseStatus(404);
     }
+    notifyRouteRendered(props.router, props.depth);
     return <RenderRoute />;
   }
 
@@ -204,6 +215,7 @@ function RouteView<TContext>(props: {
 
       if (!resolved) return null;
       syncSearchState(resolved.values);
+      notifyRouteRendered(props.router, props.depth);
 
       if (isServer && isNotFoundRoute(route)) {
         setServerResponseStatus(404);
@@ -220,6 +232,7 @@ function RouteView<TContext>(props: {
       setServerResponseStatus(404);
     }
 
+    notifyRouteRendered(props.router, props.depth);
     return <RenderRoute />;
   };
 
@@ -287,6 +300,7 @@ export function RouteOutlet<TContext = undefined>(props: {
             }
 
             const NotFound = props.router.notFound;
+            props.router.history.onRouteRendered?.();
             return NotFound ? <NotFound /> : null;
           };
 

@@ -49,7 +49,7 @@ export type BeforeLoadContext<TContext = undefined> = {
 };
 
 export type Route<TContext = undefined> = {
-  /** A terminal `*` captures one or more segments; `*?` captures zero or more. */
+  /** A terminal * captures one or more segments; *? captures zero or more. */
   path: string;
   component: FC<PropsWithChildren>;
   beforeLoad?: (context: BeforeLoadContext<TContext>) => unknown;

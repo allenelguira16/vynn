@@ -165,6 +165,83 @@ describe("route outlet reconciliation", () => {
     router.dispose();
   });
 
+  it("resets scroll for pathname navigation but preserves it for query-only updates", async () => {
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const router = createRouter({
+      routes: [
+        { path: "/first", component: () => <p>First</p> },
+        { path: "/second", component: () => <p>Second</p> },
+      ],
+      url: "/first",
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+    router.navigate("/second");
+
+    await vi.waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith(0, 0));
+    expect(host.textContent).toBe("Second");
+
+    const callsAfterPathChange = scrollTo.mock.calls.length;
+    router.navigate("/second?filter=active");
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+
+    expect(scrollTo).toHaveBeenCalledTimes(callsAfterPathChange);
+    router.dispose();
+    scrollTo.mockRestore();
+  });
+
+  it("waits for an asynchronous route guard before scrolling to a hash target", async () => {
+    let finishGuard!: () => void;
+    let guardStarted = false;
+    const scrollIntoView = vi.fn();
+    const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoView,
+    });
+
+    const router = createRouter({
+      routes: [
+        { path: "/source", component: () => <p>Source</p> },
+        {
+          path: "/destination",
+          beforeLoad: async () => {
+            guardStarted = true;
+            await new Promise<void>((resolve) => {
+              finishGuard = resolve;
+            });
+          },
+          component: () => <section id="delayed-target">Destination</section>,
+        },
+      ],
+      url: "/source",
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+    router.navigate("/destination#delayed-target");
+
+    await vi.waitFor(() => expect(guardStarted).toBe(true));
+    expect(host.querySelector("#delayed-target")).toBeNull();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    finishGuard();
+
+    await vi.waitFor(() => expect(host.querySelector("#delayed-target")).not.toBeNull());
+    await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledOnce());
+
+    router.dispose();
+    if (descriptor) {
+      Object.defineProperty(Element.prototype, "scrollIntoView", descriptor);
+    } else {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
   it("renders the configured not-found component when no route matches", () => {
     const routes: Route[] = [{ path: "/", component: () => <p>Home</p> }];
     const router = createRouter({
