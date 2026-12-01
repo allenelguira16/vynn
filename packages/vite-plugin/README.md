@@ -182,7 +182,9 @@ export default defineConfig({
 
 Functions marked with a function-level `"use server"` directive are
 transformed into RPC references in browser code. During `vite dev`, the plugin
-registers the RPC endpoint as Vite middleware.
+registers the RPC endpoint as Vite middleware. The configured Vite `base`
+is applied automatically, so server functions work when the app is mounted
+below a path prefix.
 
 A regular `vite build` emits `dist/client` plus
 `dist/server/server.js` for the server-function handler. Vite preview mounts

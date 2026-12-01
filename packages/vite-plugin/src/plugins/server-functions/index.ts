@@ -10,7 +10,7 @@ import {
 
 import { isRunnableViteEnvironment } from "../../host.ts";
 
-import { createWebRequest, writeResponse } from "../app/http.ts";
+import { addBaseToRequestUrl, createWebRequest, writeResponse } from "../app/http.ts";
 import { SSR_HANDLER_ID } from "../app/shared.ts";
 import { registerServerFunctionDevMiddleware } from "./dev-middleware.ts";
 import { makeClientRuntime, makeServerRuntime } from "./runtime.ts";
@@ -170,6 +170,7 @@ export function serverFunctionsPlugin(
   let isBuild = false;
   let projectRoot = process.cwd();
   let middlewareFile: string | null = null;
+  let base = "/";
   let resolvedEndpoint = endpoint;
   let resolvedConfig: ResolvedConfig | undefined;
   let isSsrBuild = false;
@@ -265,7 +266,8 @@ export function serverFunctionsPlugin(
       } else if (config.build.ssr === true) {
         registerSsrEntries(config.build.rolldownOptions.input);
       }
-      resolvedEndpoint = applyBaseToEndpoint(config.base || "/", endpoint);
+      base = config.base || "/";
+      resolvedEndpoint = applyBaseToEndpoint(base, endpoint);
 
       const environments = (
         config as ResolvedConfig & {
@@ -557,7 +559,11 @@ export function serverFunctionsPlugin(
       // handled by preview, and unmatched paths can fall through normally.
       return () => {
         server.middlewares.use((req, res, next) => {
-          const pathname = new URL(req.url ?? "/", "http://vynn.local").pathname;
+          // Vite strips the configured base before invoking preview post-hooks.
+          // Restore it so this endpoint and the server runtime see the same URL
+          // that the browser used for the RPC request.
+          const requestUrl = addBaseToRequestUrl(base, req.url ?? "/");
+          const pathname = new URL(requestUrl, "http://vynn.local").pathname;
           if (pathname !== resolvedEndpoint) {
             next();
             return;
@@ -576,7 +582,7 @@ export function serverFunctionsPlugin(
               pathToFileURL(handlerPath).href
             );
             const handler = await handlerPromise;
-            const request = createWebRequest(req, req.url ?? "/", res);
+            const request = createWebRequest(req, requestUrl, res);
             const response = await handler.handleServerFunctionRequest(request);
             if (!response) {
               next();
