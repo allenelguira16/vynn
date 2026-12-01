@@ -107,6 +107,28 @@ describe("route matcher", () => {
     expect(branch.map((match) => match.fullPath)).toEqual(["/", "/users", "/users/:id"]);
   });
 
+  it("uses the most specific matching descendant when ranking route branches", () => {
+    const nestedSettings = route("settings");
+    const nestedUsers = { ...route("/users"), children: [nestedSettings] };
+    const dynamicUser = route("/users/:id");
+    const current = location("/users/settings");
+
+    for (const routes of [
+      [dynamicUser, nestedUsers],
+      [nestedUsers, dynamicUser],
+    ]) {
+      const branch = findRouteBranch(compileRoutes(routes), current);
+
+      expect(branch.map((match) => match.route)).toEqual([nestedUsers, nestedSettings]);
+    }
+  });
+
+  it("matches percent-encoded static route segments", () => {
+    const localizedRoute = route("/café/:id");
+
+    expect(findMatch([localizedRoute], location("/caf%C3%A9/42"))?.route).toBe(localizedRoute);
+  });
+
   it("prefers a full nested pattern over its shorter parent route", () => {
     const parent = { ...route("/users"), children: [route(":id")] };
     const standalone = route("/users/:id");
