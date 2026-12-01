@@ -21,7 +21,11 @@ import {
   renderText,
 } from "./render-to-server.util";
 
-export function resolveSync(App: () => JSX.Element, owner: Owner) {
+export function resolveSync(
+  App: () => JSX.Element,
+  owner: Owner,
+  getNonce: () => string | undefined = () => undefined,
+) {
   function resolve(nodes: SSR_NODE[]) {
     const html: string[] = [];
 
@@ -61,7 +65,7 @@ export function resolveSync(App: () => JSX.Element, owner: Owner) {
 
   const app = resolveNode(App) as unknown as SSR_NODE[];
   const html = resolve(app);
-  const utilities = runWithOwner(owner, renderAsyncUtilities);
+  const utilities = runWithOwner(owner, () => renderAsyncUtilities(getNonce()));
 
   return html + utilities;
 }

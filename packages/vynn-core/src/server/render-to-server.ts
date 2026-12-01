@@ -19,6 +19,7 @@ import { resolveAsync } from "./render-to-server.async";
 import { resolveStream } from "./render-to-server.stream";
 import { resolveSync } from "./render-to-server.sync";
 import {
+  getCurrentRequestContext,
   runWithRequestContext,
   type RequestContext,
 } from "../runtime/server/function-context";
@@ -82,21 +83,23 @@ export function renderToServer(App: () => JSX.Element, mode: RenderMode, request
               ...(requestContext ? { response: requestContext.response } : {}),
             });
 
+            const getNonce = () => requestContext?.response.nonce;
+
             switch (mode) {
               case "sync": {
-                const body = resolveSync(App, owner);
+                const body = resolveSync(App, owner, getNonce);
                 return createResult(body);
               }
 
               case "async": {
-                const body = resolveAsync(App, owner);
+                const body = resolveAsync(App, owner, getNonce);
                 disposeOnExit = false;
 
                 return body.then((html) => createResult(html)).finally(() => disposeOwner(owner));
               }
 
               case "stream": {
-                const body = resolveStream(App, head, () => disposeOwner(owner));
+                const body = resolveStream(App, head, () => disposeOwner(owner), getNonce);
                 disposeOnExit = false;
 
                 return createResult(body);
@@ -114,5 +117,7 @@ export function renderToServer(App: () => JSX.Element, mode: RenderMode, request
         }),
     );
 
-  return request ? runWithRequestContext(request, render) : render();
+  return request
+    ? runWithRequestContext(request, render)
+    : render(getCurrentRequestContext());
 }

@@ -173,6 +173,7 @@ export function createSsrHandlerCode(options: {
     `const IS_DEV = ${JSON.stringify(dev)};`,
     `const SSR_MANIFEST = ${JSON.stringify(ssrManifest)};`,
     `function escapeAttribute(value) { return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }`,
+    `function nonceAttribute(nonce) { return nonce ? ' nonce="' + escapeAttribute(nonce) + '"' : ""; }`,
     String.raw`function reconcileHeadMarkup(existing, incoming) {
   function scan(source) {
     const result = [];
@@ -322,12 +323,12 @@ export function createSsrHandlerCode(options: {
     `function renderDevCssLinks(links) {`,
     `  return links.map(({ url, id }) => '<link rel="stylesheet" data-vite-dev-id="' + escapeAttribute(id) + '" href="' + escapeAttribute(assetUrl(url + "?direct")) + '">' ).join("");`,
     `}`,
-    `function createHeadAssets(devCssLinks, preloadLinks, headHtml, patchRuntime) {`,
+    `function createHeadAssets(devCssLinks, preloadLinks, headHtml, patchRuntime, nonce) {`,
     `  const collectedDevCss = renderDevCssLinks(DEV_CSS_LINKS);`,
     `  const css = wrapInternalRange(IS_DEV`,
     `    ? collectedDevCss || renderDevCssLinks(devCssLinks)`,
     `    : CSS_ASSETS.map((file) => '<link rel="stylesheet" href="' + escapeAttribute(assetUrl(file)) + '">' ).join(""));`,
-    `  const viteClient = wrapInternalRange(IS_DEV ? '<script type="module" src="' + escapeAttribute(assetUrl("/@vite/client")) + '"></script>' : "");`,
+    `  const viteClient = wrapInternalRange(IS_DEV ? '<script' + nonceAttribute(nonce) + ' type="module" src="' + escapeAttribute(assetUrl("/@vite/client")) + '"></script>' : "");`,
     `  return headHtml + css + wrapInternalRange(preloadLinks) + viteClient + wrapInternalRange(patchRuntime);`,
     `}`,
     `function asReadableStream(value) {`,
@@ -355,13 +356,13 @@ export function createSsrHandlerCode(options: {
     `    async cancel(reason) { try { await reader.cancel(reason); } finally { release(); } },`,
     `  });`,
     `}`,
-    `function withDocument(body, devCssLinks, moduleIds, headHtml) {`,
+    `function withDocument(body, devCssLinks, moduleIds, headHtml, nonce) {`,
     `  const reader = body.getReader();`,
     `  const decoder = new TextDecoder();`,
     `  const encoder = new TextEncoder();`,
     `  const seenPreloads = new Set(CSS_ASSETS);`,
     `  const preloadLinks = () => renderSsrPreloadLinks(moduleIds, SSR_MANIFEST, { base: BASE, dev: IS_DEV, exclude: seenPreloads });`,
-    `  const clientEntry = '<script type="module" src="' + escapeAttribute(CLIENT_ENTRY_URL) + '"></script>';`,
+    `  const clientEntry = '<script' + nonceAttribute(nonce) + ' type="module" src="' + escapeAttribute(CLIENT_ENTRY_URL) + '"></script>';`,
     `  let buffer = "";`,
     `  let foundHtml = false;`,
     `  let injectedHead = false;`,
@@ -413,7 +414,7 @@ export function createSsrHandlerCode(options: {
     `          emit(doctype ? doctype[0] : "<!doctype html>");`,
     `          if (doctype) prefix = prefix.replace(doctype[0], "");`,
     `          const patchRuntime = prefix.trim();`,
-    `          headAssets = createHeadAssets(devCssLinks, preloadLinks(), headHtml, patchRuntime);`,
+    `          headAssets = createHeadAssets(devCssLinks, preloadLinks(), headHtml, patchRuntime, nonce);`,
     `          buffer = buffer.slice(match.index);`,
     `          foundHtml = true;`,
     `        }`,
@@ -440,7 +441,7 @@ export function createSsrHandlerCode(options: {
     `          const result = await reader.read();`,
     `          if (result.done) break;`,
     `          const links = injectedHead ? preloadLinks() : "";`,
-    `          if (links) emit(injectSsrPreloadLinks(links));`,
+    `          if (links) emit(injectSsrPreloadLinks(links, nonce));`,
     `          transform(decoder.decode(result.value, { stream: true }));`,
     `        }`,
     `        transform(decoder.decode(), true);`,
@@ -494,10 +495,11 @@ export function createSsrHandlerCode(options: {
         responseHeaders.append("set-cookie", renderHeaders.get("set-cookie"));
       }
     }
-    const responseStatus = rendered.response?.status ?? 200;`,
+    const responseStatus = rendered.response?.status ?? 200;
+    const nonce = rendered.response?.nonce;`,
     `  if (request.method === "HEAD") { await body.cancel(); return new Response(null, { status: responseStatus, headers: responseHeaders }); }`,
     `  const headHtml = rendered.head.render();`,
-    `  return new Response(withDocument(body, devCssLinks, rendered.modules, headHtml), { status: responseStatus, headers: responseHeaders });`,
+    `  return new Response(withDocument(body, devCssLinks, rendered.modules, headHtml, nonce), { status: responseStatus, headers: responseHeaders });`,
     `}`,
     ...(middlewareSpecifier
       ? [

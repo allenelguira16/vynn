@@ -72,7 +72,9 @@ const ServerFunctionsReferencePage = () => (
     />
     <p>
       <code>ClientServerFunctionOptions</code> supports <code>endpoint</code> and
-      <code>getCaptures</code>. The latter returns values to send alongside the call; a
+      <code>getCaptures</code>. The <code>endpoint</code> may be an absolute pathname for same-origin
+      calls or an absolute URL for a cross-origin server. The <code>getCaptures</code> callback
+      returns values to send alongside the call; a
       <code>ClientServerFunctionCaptureProvider</code> is the equivalent provider function type.
       <code>ServerFunction</code> is the function constraint used by the generic API.
     </p>
@@ -144,7 +146,10 @@ const ServerFunctionsReferencePage = () => (
             <td>
               <code>allowedOrigins</code>
             </td>
-            <td>Additional exact HTTP or HTTPS origins allowed to call the endpoint.</td>
+            <td>
+              Additional exact HTTP or HTTPS browser origins allowed by the endpoint's credentialed
+              CORS policy. Same-origin requests are allowed automatically.
+            </td>
           </tr>
           <tr>
             <td>
@@ -187,9 +192,18 @@ const ServerFunctionsReferencePage = () => (
     </div>
     <p>
       The handler accepts POST requests with JSON bodies, checks the request origin and content
-      type, enforces the request size limit, and rejects unknown IDs. Treat the endpoint as an
-      untrusted HTTP boundary. Your implementation must still validate arguments, authenticate the
-      caller, and authorize every operation.
+      type, enforces the request size limit, and rejects unknown IDs. For an explicitly allowed
+      cross-origin browser request, it also handles an <code>OPTIONS</code> preflight for
+      <code>POST</code> with the <code>Content-Type</code> header and returns the exact allowed
+      origin, <code>Access-Control-Allow-Credentials: true</code>, and <code>Vary: Origin</code>.
+      The client sends credentials for same-origin and allowlisted cross-origin calls; browser cookie
+      policy still applies.
+    </p>
+    <p>
+      Treat the endpoint as an untrusted HTTP boundary. CORS is not authentication: non-browser
+      clients can forge an <code>Origin</code> header, and an allowed web origin is not proof of user
+      identity. Your implementation must still validate arguments, authenticate the caller, and
+      authorize every operation.
     </p>
 
     <h2>Register a server implementation manually</h2>

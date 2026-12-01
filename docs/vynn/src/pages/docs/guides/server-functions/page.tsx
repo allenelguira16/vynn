@@ -34,8 +34,11 @@ const ServerFunctionsPage = () => (
       }
     />
     <p>
-      Additional origins must be exact HTTP or HTTPS origins. Configure them only when your
-      deployment genuinely needs browser calls from another trusted origin.
+      Additional origins must be exact HTTP or HTTPS origins. For an allowlisted origin, Vynn
+      handles the browser's <code>OPTIONS</code> preflight and returns credentialed CORS headers for
+      the RPC response. Set the client reference's <code>endpoint</code> to an absolute URL when
+      calling a different origin. Configure this only when your deployment genuinely needs that
+      arrangement.
     </p>
 
     <h2>Mark a function as server-only</h2>
@@ -78,7 +81,9 @@ const ServerFunctionsPage = () => (
     <p>
       Captures are invocation data, not a trusted source of identity or authorization. Validate
       captured values on the server and authenticate the caller independently, for example through
-      <code>getRequestContext()</code> and a server-side session. Captured values must be supported
+      <code>getRequestContext()</code> and a server-side session. CORS only controls which browser
+      origins may read a response; it is not authentication or authorization. Captured values must be
+      supported
       by Vynn's server-function serializer; see the
       <a href="/docs/reference/server-functions">Server functions API</a> for supported value types
       and custom codecs.

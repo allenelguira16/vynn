@@ -35,6 +35,10 @@ describe("SSR request context integration", () => {
     expect(handler).toContain("handleServerFunctionRequest(request)");
     expect(handler).toContain("rendered.response?.headers");
     expect(handler).toContain("rendered.response?.status ?? 200");
+    expect(handler).toContain("rendered.response?.nonce");
+    expect(handler).toContain("withDocument(body, devCssLinks, rendered.modules, headHtml, nonce)");
+    expect(handler).toContain("nonceAttribute(nonce)");
+    expect(handler).toContain("injectSsrPreloadLinks(links, nonce)");
     expect(handler).toContain("headers: responseHeaders");
   });
 

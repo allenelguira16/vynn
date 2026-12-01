@@ -110,8 +110,12 @@ export function isWebResponse(value: unknown): value is Response {
   );
 }
 
-export function createWebRequest(req: IncomingMessage, requestUrl: string): Request {
-  return toWebRequest(req, { url: requestUrl });
+export function createWebRequest(
+  req: IncomingMessage,
+  requestUrl: string,
+  response?: ServerResponse,
+): Request {
+  return toWebRequest(req, { url: requestUrl, response });
 }
 
 export type ResponseCompressionEncoding = "br" | "gzip";

@@ -18,6 +18,7 @@ import {
   SSR_TEXT,
 } from "../render/resolve-node";
 import { serializeAsyncHydrationValue } from "../runtime/async/serialization";
+import { renderNonceAttribute } from "./render-script";
 import { escapeHtml } from "../utils/escape-html";
 
 const voidElements = new Set([
@@ -154,7 +155,7 @@ export function hasNoHTMLTags(str: string) {
   return !htmlTagRegex.test(str);
 }
 
-export function renderAsyncUtilities() {
+export function renderAsyncUtilities(nonce?: string) {
   const asyncValues = getAsyncResourceValues();
   const errorValues = getErrorBoundaryValues();
 
@@ -179,7 +180,7 @@ export function renderAsyncUtilities() {
     async: serializeForInlineScript(encodedAsyncValues),
     error: serializeForInlineScript(errorValues),
   };
-  return `<script>${ASYNC_DATA_SSR_KEY}=${values.async};${ERROR_BOUNDARY_DATA_SSR_KEY}=${values.error};document.currentScript.remove();</script>`.replaceAll(
+  return `<script${renderNonceAttribute(nonce)}>${ASYNC_DATA_SSR_KEY}=${values.async};${ERROR_BOUNDARY_DATA_SSR_KEY}=${values.error};document.currentScript.remove();</script>`.replaceAll(
     "\n",
     "",
   );

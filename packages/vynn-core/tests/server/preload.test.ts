@@ -63,6 +63,12 @@ describe("server preload links", () => {
     expect(renderSsrPreloadLinks(["src/App.tsx"], null)).toBe("");
   });
 
+  it("applies an optional CSP nonce to the streamed preload script", () => {
+    const script = injectSsrPreloadLinks('<link rel="modulepreload" href="/app.js">', "preload-nonce");
+
+    expect(script).toContain('<script nonce="preload-nonce">');
+  });
+
   it("injects streamed links into the document head and escapes script markup", () => {
     expect(injectSsrPreloadLinks("")).toBe("");
 

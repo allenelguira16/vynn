@@ -113,9 +113,11 @@ describe("server/node.ts", () => {
     });
   });
 
-  it("writes a Fetch Response through the Node listener", async () => {
+  it("writes a Fetch Response through the Node listener without aborting on normal completion", async () => {
+    let requestSignal: AbortSignal | undefined;
     await withHttpServer(
       createListener(async (request) => {
+        requestSignal = request.signal;
         const body = await request.text();
 
         return new Response(`${request.method} ${new URL(request.url).pathname}: ${body}`, {
@@ -137,6 +139,50 @@ describe("server/node.ts", () => {
         expect(response.headers.get("x-vynn-response")).toBe("written");
         expect(response.headers.get("connection")).toBe("keep-alive");
         expect(await response.text()).toBe("POST /api/items: hello");
+      },
+    );
+
+    expect(requestSignal?.aborted).toBe(false);
+  });
+
+  it("aborts the Fetch request signal when the client disconnects during handler work", async () => {
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let markAborted!: () => void;
+    const aborted = new Promise<void>((resolve) => {
+      markAborted = resolve;
+    });
+
+    await withHttpServer(
+      createListener(async (request) => {
+        await request.text();
+        const waitForAbort = new Promise<void>((resolve) => {
+          if (request.signal.aborted) {
+            resolve();
+            return;
+          }
+          request.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+
+        markStarted();
+        await waitForAbort;
+        markAborted();
+        return new Response("the peer has disconnected");
+      }),
+      async (origin) => {
+        await new Promise<void>((resolve, reject) => {
+          const outgoing = sendHttpRequest(origin, { method: "POST" }, () => undefined);
+          outgoing.once("error", () => undefined);
+          outgoing.end("request body");
+          void started.then(() => {
+            outgoing.destroy();
+            resolve();
+          }, reject);
+        });
+
+        await aborted;
       },
     );
   });
@@ -187,6 +233,7 @@ class TestServerResponse extends EventEmitter {
   statusCode = 200;
   destroyed = false;
   writableEnded = false;
+  writableFinished = false;
   headersSent = false;
   headers = new Map<string, string | number | readonly string[]>();
   chunks: string[] = [];
@@ -211,6 +258,7 @@ class TestServerResponse extends EventEmitter {
       this.chunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString());
     }
     this.writableEnded = true;
+    this.writableFinished = true;
     return this;
   }
 
@@ -242,6 +290,7 @@ function createIncomingRequest(
     method: "GET",
     url: "/",
     headers: { host: "app.test" },
+    aborted: false,
     socket: { encrypted: false },
     ...overrides,
   }) as unknown as IncomingMessage;
@@ -252,6 +301,48 @@ async function flushListener(): Promise<void> {
 }
 
 describe("server/node.ts edge cases", () => {
+  it("aborts the Web request when the incoming request is aborted", () => {
+    const incoming = createIncomingRequest();
+    const request = toWebRequest(incoming);
+
+    incoming.emit("aborted");
+
+    expect(request.signal.aborted).toBe(true);
+  });
+
+  it("aborts on an unfinished response close but ignores a normal finish", () => {
+    const disconnectedIncoming = createIncomingRequest();
+    const disconnectedResponse = new TestServerResponse();
+    const disconnectedRequest = toWebRequest(disconnectedIncoming, {
+      response: disconnectedResponse as unknown as ServerResponse,
+    });
+
+    disconnectedResponse.emit("close");
+    expect(disconnectedRequest.signal.aborted).toBe(true);
+
+    const finishedIncoming = createIncomingRequest();
+    const finishedResponse = new TestServerResponse();
+    const finishedRequest = toWebRequest(finishedIncoming, {
+      response: finishedResponse as unknown as ServerResponse,
+    });
+
+    finishedResponse.writableFinished = true;
+    finishedResponse.emit("finish");
+    finishedResponse.emit("close");
+    expect(finishedRequest.signal.aborted).toBe(false);
+  });
+
+  it("combines an external AbortSignal with Node connection cancellation", () => {
+    const controller = new AbortController();
+    const incoming = createIncomingRequest();
+    const request = toWebRequest(incoming, { signal: controller.signal });
+
+    controller.abort("cancelled by host");
+
+    expect(request.signal.aborted).toBe(true);
+    expect(request.signal.reason).toBe("cancelled by host");
+  });
+
   it("uses request option callbacks and filters connection-nominated headers", () => {
     const incoming = createIncomingRequest({
       method: "HEAD",

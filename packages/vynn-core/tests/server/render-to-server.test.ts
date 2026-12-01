@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { renderToServer } from "../../src/server/render-to-server";
 import {
+  createServerFunctionContext,
+  getRequestContext,
+  runWithServerFunctionContext,
+} from "../../src/runtime/server/function-context";
+import {
+  allocateAsyncResourceID,
+  writeAsyncResourceValue,
+} from "../../src/runtime/async/runtime";
+import {
   createSSRAsync,
   createSSRNode,
   createSSRText,
@@ -20,6 +29,98 @@ describe("server/render-to-server.ts", () => {
     expect(result.body).toBe(
       '<div title="Vynn &amp; &quot;friends&quot;">Hello &amp; &lt;Vynn&gt;</div>',
     );
+  });
+
+  it("inherits an active request context when no Request argument is supplied", () => {
+    const request = new Request("https://app.test/");
+    const context = createServerFunctionContext({
+      request,
+      response: { nonce: "inherited-nonce" },
+    });
+
+    const result = runWithServerFunctionContext(context, () =>
+      renderToServer(
+        () => {
+          const id = allocateAsyncResourceID();
+          writeAsyncResourceValue(id, "inherited hydration value");
+          return createSSRText("inherited content") as unknown as JSX.Element;
+        },
+        "sync",
+      ),
+    );
+
+    expect(result.response).toBe(context.response);
+    expect(result.body).toContain("inherited hydration value");
+    expect(result.body).toContain('<script nonce="inherited-nonce">');
+  });
+
+  it("isolates overlapping SSR request context and response nonces", async () => {
+    const render = (value: string) =>
+      renderToServer(
+        () => {
+          const context = getRequestContext();
+          context.locals.set("render-value", value);
+          context.response.nonce = value + "-nonce";
+          const hydrationId = allocateAsyncResourceID();
+          writeAsyncResourceValue(hydrationId, value + " hydration value");
+
+          return createSSRAsync(
+            () => [createSSRText("Loading " + value)],
+            () => [
+              createSSRText(
+                getRequestContext().locals.get<string>("render-value") ?? "missing",
+              ),
+            ],
+            [Promise.resolve()],
+          ) as unknown as JSX.Element;
+        },
+        "async",
+        new Request("https://app.test/" + value),
+      );
+
+    const [first, second] = await Promise.all([render("first"), render("second")]);
+
+    expect(first.body).toContain("first");
+    expect(first.body).not.toContain("second");
+    expect(first.body).toContain('<script nonce="first-nonce">');
+    expect(first.response?.nonce).toBe("first-nonce");
+
+    expect(second.body).toContain("second");
+    expect(second.body).not.toContain("first");
+    expect(second.body).toContain('<script nonce="second-nonce">');
+    expect(second.response?.nonce).toBe("second-nonce");
+  });
+
+  it("applies a request CSP nonce to synchronous async-hydration data", () => {
+    const result = renderToServer(
+      () => {
+        getRequestContext().response.nonce = "sync-nonce";
+        const id = allocateAsyncResourceID();
+        writeAsyncResourceValue(id, "sync hydration value");
+        return createSSRText("sync content") as unknown as JSX.Element;
+      },
+      "sync",
+      new Request("https://app.test/"),
+    );
+
+    expect(result.body).toContain("sync hydration value");
+    expect(result.body).toContain('<script nonce="sync-nonce">');
+  });
+
+  it("applies a request CSP nonce to async-rendered hydration data", async () => {
+    const result = await renderToServer(
+      () => {
+        getRequestContext().response.nonce = "async-nonce";
+        const id = allocateAsyncResourceID();
+        writeAsyncResourceValue(id, "async hydration value");
+        return createSSRText("async content") as unknown as JSX.Element;
+      },
+      "async",
+      new Request("https://app.test/"),
+    );
+
+    expect(result.body).toContain("async hydration value");
+    expect(result.body).toContain('<script nonce="async-nonce">');
   });
 
   it("renders the fallback for async content in sync mode", () => {

@@ -21,6 +21,7 @@ import {
   SSR_TEXT as ReturnTypeText,
   type SSR_NODE,
 } from "../../src/render/resolve-node";
+import { renderNonceAttribute } from "../../src/server/render-script";
 
 function renderNodes(nodes: SSR_NODE[]): string {
   return nodes.map(node => {
@@ -31,6 +32,12 @@ function renderNodes(nodes: SSR_NODE[]): string {
 }
 
 describe("server/render-to-server.util.ts", () => {
+  it("escapes optional CSP nonce attributes", () => {
+    expect(renderNonceAttribute()).toBe("");
+    expect(renderNonceAttribute("per-request-nonce")).toBe(' nonce="per-request-nonce"');
+    expect(renderNonceAttribute('nonce"<value')).toBe(' nonce="nonce&quot;&lt;value"');
+  });
+
   it("renders escaped and empty text and comment nodes", () => {
     expect(renderText(createSSRText("Hello & <Vynn>"))).toBe("Hello &amp; &lt;Vynn&gt;");
     expect(renderText(createSSRText(""))).toBe("<!--$0-->");

@@ -29,6 +29,7 @@ function createRequest(
     raw?: boolean;
   } = {},
 ): Request {
+  const method = options.method ?? "POST";
   const headers = new Headers(options.headers);
 
   if (options.origin === null) {
@@ -39,7 +40,7 @@ function createRequest(
 
   if (options.contentType === "") {
     headers.delete("content-type");
-  } else {
+  } else if (method !== "OPTIONS") {
     headers.set(
       "content-type",
       options.contentType ?? headers.get("content-type") ?? "application/json",
@@ -53,9 +54,9 @@ function createRequest(
       : JSON.stringify(payload);
 
   return new Request(options.url ?? ENDPOINT, {
-    method: options.method ?? "POST",
+    method,
     headers,
-    ...(options.method === "GET" ? {} : { body }),
+    ...(method === "GET" || method === "HEAD" || method === "OPTIONS" ? {} : { body }),
   });
 }
 
@@ -82,7 +83,8 @@ describe("runtime/server/functions.ts", () => {
 
     const methodResponse = await handler(createRequest({}, { method: "GET" }));
     expect(methodResponse?.status).toBe(405);
-    expect(methodResponse?.headers.get("allow")).toBe("POST");
+    expect(methodResponse?.headers.get("allow")).toBe("POST, OPTIONS");
+    expect(methodResponse?.headers.get("access-control-allow-origin")).toBe("https://app.test");
 
     const originResponse = await handler(createRequest(createPayload(), {
       origin: "https://attacker.test",
@@ -103,9 +105,68 @@ describe("runtime/server/functions.ts", () => {
       origin: "https://trusted.test",
     }));
     expect(allowed?.status).toBe(200);
+    expect(allowed?.headers.get("access-control-allow-origin")).toBe("https://trusted.test");
+    expect(allowed?.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(allowed?.headers.get("vary")).toContain("Origin");
 
     const missing = await handler(createRequest(createPayload(), { origin: null }));
     expect(missing?.status).toBe(403);
+  });
+
+  it("handles exact-origin credentialed CORS preflights for POST JSON", async () => {
+    const handler = createServerFunctionHandler({
+      allowedOrigins: ["https://trusted.test"],
+      resolve: () => (value: unknown) => value,
+    });
+
+    const preflight = await handler(createRequest(undefined, {
+      method: "OPTIONS",
+      origin: "https://trusted.test",
+      headers: {
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type",
+      },
+    }));
+
+    expect(preflight?.status).toBe(204);
+    expect(preflight?.headers.get("access-control-allow-origin")).toBe("https://trusted.test");
+    expect(preflight?.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(preflight?.headers.get("access-control-allow-methods")).toBe("POST");
+    expect(preflight?.headers.get("access-control-allow-headers")).toBe("content-type");
+    expect(preflight?.headers.get("access-control-max-age")).toBe("600");
+    expect(preflight?.headers.get("vary")).toContain("Origin");
+  });
+
+  it("rejects unapproved preflight methods and headers", async () => {
+    const handler = createServerFunctionHandler({ allowedOrigins: ["https://trusted.test"] });
+    const method = await handler(createRequest(undefined, {
+      method: "OPTIONS",
+      origin: "https://trusted.test",
+      headers: { "access-control-request-method": "DELETE" },
+    }));
+    expect(method?.status).toBe(405);
+
+    const headers = await handler(createRequest(undefined, {
+      method: "OPTIONS",
+      origin: "https://trusted.test",
+      headers: {
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type, x-admin-token",
+      },
+    }));
+    expect(headers?.status).toBe(403);
+  });
+
+  it("does not return CORS permission for an untrusted preflight origin", async () => {
+    const handler = createServerFunctionHandler({ allowedOrigins: ["https://trusted.test"] });
+    const response = await handler(createRequest(undefined, {
+      method: "OPTIONS",
+      origin: "https://attacker.test",
+      headers: { "access-control-request-method": "POST" },
+    }));
+
+    expect(response?.status).toBe(403);
+    expect(response?.headers.get("access-control-allow-origin")).toBeNull();
   });
 
   it("validates JSON content type and malformed request bodies", async () => {
@@ -242,7 +303,9 @@ describe("runtime/server/functions.ts", () => {
         expect(context.functionId).toBe(FUNCTION_ID);
         context.response.status = 201;
         context.response.headers.set("x-function", "created");
+        context.response.headers.set("vary", "Accept-Encoding");
         context.cookies.set("session", "active", { httpOnly: true });
+        context.cookies.set("theme", "dark", { sameSite: "Lax" });
         await Promise.resolve();
         expect(getRequestContext().request).toBe(context.request);
 
@@ -253,7 +316,18 @@ describe("runtime/server/functions.ts", () => {
     const response = await handler(createRequest(createPayload(["record"])));
     expect(response?.status).toBe(201);
     expect(response?.headers.get("x-function")).toBe("created");
+    expect(response?.headers.get("vary")).toContain("Accept-Encoding");
+    expect(response?.headers.get("vary")).toContain("Origin");
     expect(response?.headers.get("set-cookie")).toContain("session=active");
+    expect(response?.headers.get("set-cookie")).toContain("theme=dark");
+    const getSetCookie = (response?.headers as Headers & { getSetCookie?: () => string[] } | undefined)
+      ?.getSetCookie;
+    if (typeof getSetCookie === "function" && response) {
+      expect(getSetCookie.call(response.headers)).toEqual([
+        "session=active; HttpOnly",
+        "theme=dark; SameSite=Lax",
+      ]);
+    }
 
     const payload = (await response?.json()) as { value: unknown };
     expect(payload.value).toEqual(serializeServerFunctionValue({ value: "record" }));
@@ -552,6 +626,40 @@ describe("runtime/server/functions.ts", () => {
     expect(observedContext.current?.functionId).toBe(FUNCTION_ID);
     await expect(response?.json()).resolves.toMatchObject({
       value: serializeServerFunctionValue(FUNCTION_ID),
+    });
+  });
+
+  it("isolates overlapping server-function invocations and response metadata", async () => {
+    const handler = createServerFunctionHandler({
+      resolve: () => async (...args: unknown[]) => {
+        const value = args[0];
+        if (typeof value !== "string") throw new TypeError("Expected a string argument.");
+
+        const context = getRequestContext();
+        context.locals.set("request-value", value);
+        context.response.headers.set("x-request-value", value);
+
+        await new Promise<void>((resolve) => setImmediate(resolve));
+
+        return {
+          requested: value,
+          isolated: getRequestContext().locals.get<string>("request-value"),
+        };
+      },
+    });
+
+    const [first, second] = await Promise.all([
+      handler(createRequest(createPayload(["first"]))),
+      handler(createRequest(createPayload(["second"]))),
+    ]);
+
+    expect(first?.headers.get("x-request-value")).toBe("first");
+    expect(second?.headers.get("x-request-value")).toBe("second");
+    await expect(first?.json()).resolves.toMatchObject({
+      value: serializeServerFunctionValue({ requested: "first", isolated: "first" }),
+    });
+    await expect(second?.json()).resolves.toMatchObject({
+      value: serializeServerFunctionValue({ requested: "second", isolated: "second" }),
     });
   });
 
