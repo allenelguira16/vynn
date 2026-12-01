@@ -586,6 +586,7 @@ export function serverFunctionsPlugin(
               headers: server.config.preview.headers,
             });
           })().catch((error: unknown) => {
+            if (res.destroyed || res.writableEnded) return;
             if (res.headersSent) {
               res.destroy(error instanceof Error ? error : undefined);
               return;

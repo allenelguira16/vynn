@@ -934,6 +934,57 @@ describe("server-function Vite lifecycle hooks", () => {
     expect(use).not.toHaveBeenCalled();
   });
 
+  it("does not forward preview errors after the client disconnects", async () => {
+    const root = createServerFunctionsProject();
+    const plugin = serverFunctionsPlugin({ endpoint: "/rpc" });
+    resolveServerFunctionsConfig(plugin, root, {
+      base: "/",
+      environments: {
+        client: { build: { outDir: "dist/client" } },
+        ssr: { build: { outDir: "dist/server" } },
+      },
+    });
+
+    type PreviewMiddleware = (
+      request: IncomingMessage,
+      response: ServerResponse,
+      next: (error?: Error) => void,
+    ) => void;
+
+    let middleware: PreviewMiddleware | undefined;
+    const hook = plugin.configurePreviewServer as (
+      server: unknown,
+    ) => (() => void) | undefined;
+    hook.call(plugin, {
+      config: { preview: { headers: {} } },
+      middlewares: {
+        use(callback: PreviewMiddleware) {
+          middleware = callback;
+        },
+      },
+    })?.();
+
+    const request = {
+      url: "/rpc",
+      method: "POST",
+      headers: { host: "app.test" },
+      socket: { encrypted: false },
+    } as unknown as IncomingMessage;
+    const response = {
+      headersSent: false,
+      destroyed: false,
+      writableEnded: false,
+      destroy: vi.fn(),
+    };
+    const next = vi.fn();
+
+    middleware?.(request, response as unknown as ServerResponse, next);
+    response.destroyed = true;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it("passes unrelated preview requests through and reports a missing standalone bundle", async () => {
     const root = createServerFunctionsProject();
     const plugin = serverFunctionsPlugin({ endpoint: "/rpc" });

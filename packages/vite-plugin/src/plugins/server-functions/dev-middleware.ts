@@ -167,6 +167,7 @@ export function registerServerFunctionDevMiddleware(
         headers: server.config.server.headers,
       });
     })().catch((error: unknown) => {
+      if (outgoing.destroyed || outgoing.writableEnded) return;
       if (outgoing.headersSent) {
         outgoing.destroy(error instanceof Error ? error : undefined);
         return;

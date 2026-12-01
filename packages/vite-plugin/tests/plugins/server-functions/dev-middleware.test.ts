@@ -228,6 +228,32 @@ describe("server-function development middleware", () => {
     expect(imports).toEqual(["vynn/server-functions/server", reference.moduleId]);
   });
 
+  it("does not forward handler errors after the client disconnects", async () => {
+    let rejectRuntime!: (reason?: unknown) => void;
+    const pendingImport = new Promise<Record<string, unknown>>((_resolve, reject) => {
+      rejectRuntime = reject;
+    });
+    const runner = { import: vi.fn(() => pendingImport) };
+    const { server, getMiddleware } = createServer(runner);
+
+    registerServerFunctionDevMiddleware(server, {
+      endpoint: "/rpc",
+      allowedOrigins: [],
+      isDevelopment: true,
+      refsById: new Map(),
+    });
+
+    const response = createResponse();
+    const next = vi.fn();
+    getMiddleware()!(createRequest("/rpc"), response, next);
+
+    (response as unknown as { destroyed: boolean }).destroyed = true;
+    rejectRuntime(new Error("request aborted"));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it("passes unknown references to the framework resolver as undefined", async () => {
     let resolved: unknown = "not-called";
     const runner = {
