@@ -143,6 +143,7 @@ function cleanModuleId(id: string): string {
  */
 export function serverFunctionsPlugin(
   options: VynnServerFunctionsOptions = {},
+  integration: { integratedSsrApp?: boolean } = {},
 ): VynnServerFunctionsPlugin {
   const endpoint = options.endpoint ?? DEFAULT_ENDPOINT;
   if (
@@ -172,7 +173,7 @@ export function serverFunctionsPlugin(
   let resolvedEndpoint = endpoint;
   let resolvedConfig: ResolvedConfig | undefined;
   let isSsrBuild = false;
-  let hasIntegratedSsrApp = false;
+  let hasIntegratedSsrApp = integration.integratedSsrApp === true;
   let clientOutDir = resolve(projectRoot, "dist", "client");
   let serverFunctionsOutDir = resolve(projectRoot, "dist", "server");
   const ssrEntryIds = new Set<string>();
@@ -228,8 +229,7 @@ export function serverFunctionsPlugin(
       order: "post",
       handler(config, env) {
         const integratedSsrApp =
-          isIntegratedSsrAppConfig(config) ||
-          (env.isPreview && getSsrEnvironment(config) !== undefined);
+          hasIntegratedSsrApp || isIntegratedSsrAppConfig(config);
         if (integratedSsrApp) hasIntegratedSsrApp = true;
         if (integratedSsrApp || env.isSsrBuild) return null;
 

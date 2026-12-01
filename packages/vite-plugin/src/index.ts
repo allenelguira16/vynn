@@ -45,7 +45,11 @@ export default function vynn(options: VynnPluginOptions = {}) {
     options.serverFunctions === true ? {} : options.serverFunctions || undefined;
 
   if (options.serverFunctions) {
-    plugins.push(serverFunctionsPlugin(serverFunctionsOptions));
+    plugins.push(
+      serverFunctionsPlugin(serverFunctionsOptions, {
+        integratedSsrApp: options.ssr === true,
+      }),
+    );
   }
 
   if (ssrCss) {
