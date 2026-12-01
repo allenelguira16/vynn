@@ -15,6 +15,23 @@ const NavigationPage = () => (
       application URLs. It keeps normal browser behavior for modified clicks and links that open
       another browsing context.
     </p>
+    <p>
+      A relative <code>href</code> is resolved against the matched route that renders the link.
+      Dynamic route parameters are taken from the current URL, so links work with both nested
+      routes and custom or memory history. Prefix a path with <code>/</code> to resolve it from
+      the router root.
+    </p>
+    <CodeBlock
+      lang="tsx"
+      code={`// Inside the /users/:id route at /users/42
+<Link href="settings">Profile settings</Link> // /users/42/settings
+
+// Inside the parent /users route
+<Link href="settings">User settings</Link> // /users/settings
+
+// Always resolve from the router root
+<Link href="/settings">App settings</Link> // /settings`}
+    />
     <CodeBlock
       lang="ts"
       code={`import { Link } from "vynn-router";
