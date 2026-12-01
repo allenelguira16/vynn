@@ -123,6 +123,116 @@ describe("Link", () => {
     router.dispose();
   });
 
+  it("resolves relative links against the concrete active route path", () => {
+    const history = createMemoryHistory({
+      initialEntries: ["/users/profile"],
+    });
+    const router = createRouter({
+      routes: [{
+        path: "/users/:id",
+        component: () => <Link href="settings">Settings</Link>,
+      }],
+      history,
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    // The memory router is deliberately independent of the browser URL.
+    window.history.replaceState(null, "", "/browser/location");
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+    const link = host.querySelector("a")!;
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+
+    expect(link.getAttribute("href")).toBe("/users/profile/settings");
+    link.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(router.state.location).toEqual({
+      pathname: "/users/profile/settings",
+      search: "",
+      hash: "",
+    });
+    expect(history.location).toBe("/users/profile/settings");
+
+    router.dispose();
+  });
+
+  it("resolves links from nested route contexts and keeps root paths absolute", () => {
+    const router = createRouter({
+      routes: [{
+        path: "/users",
+        component: (props) => (
+          <>
+            <Link href="settings" class="parent-link">Parent settings</Link>
+            {props.children}
+          </>
+        ),
+        children: [
+          {
+            path: "settings",
+            component: () => <p>Parent settings page</p>,
+          },
+          {
+            path: ":id",
+            component: (props) => (
+              <>
+                <Link href="settings" class="child-link">Profile settings</Link>
+                <Link href="/settings" class="root-link">App settings</Link>
+                {props.children}
+              </>
+            ),
+            children: [{
+              path: "settings",
+              component: () => <p>Profile settings page</p>,
+            }],
+          },
+        ],
+      }],
+      history: createMemoryHistory({ initialEntries: ["/users/42"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    const parentLink = host.querySelector<HTMLAnchorElement>(".parent-link")!;
+    const childLink = host.querySelector<HTMLAnchorElement>(".child-link")!;
+    const rootLink = host.querySelector<HTMLAnchorElement>(".root-link")!;
+
+    expect(parentLink.getAttribute("href")).toBe("/users/settings");
+    expect(childLink.getAttribute("href")).toBe("/users/42/settings");
+    expect(rootLink.getAttribute("href")).toBe("/settings");
+
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    childLink.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(router.state.location.pathname).toBe("/users/42/settings");
+    expect(host.textContent).toContain("Profile settings page");
+
+    router.dispose();
+  });
+
+  it("leaves malformed hrefs to native browser behavior", () => {
+    const router = createRouter({
+      routes: [{ path: "/", component: () => <Link href="http://[invalid">Invalid</Link> }],
+      history: createMemoryHistory(),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+    const link = host.querySelector("a")!;
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+
+    expect(() => link.dispatchEvent(event)).not.toThrow();
+    expect(event.defaultPrevented).toBe(false);
+    expect(router.state.location.pathname).toBe("/");
+
+    router.dispose();
+  });
+
   it("intercepts an ordinary same-origin primary click", () => {
     const routes: Route[] = [
       {
