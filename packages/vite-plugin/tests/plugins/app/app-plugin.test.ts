@@ -271,6 +271,87 @@ describe("Vynn app configuration", () => {
     ]);
   });
 
+  it("preserves custom client build inputs for CSR and SSR", () => {
+    const root = createProject();
+    const serve = {
+      command: "serve" as const,
+      isSsrBuild: false,
+      isPreview: false,
+    };
+
+    const clientPlugin = vynnAppPlugin({ ssr: false, ssrMode: "stream" });
+    const clientConfig = runConfig(clientPlugin, root, serve, {
+      build: {
+        rolldownOptions: {
+          input: ["src/admin.html", "src/reports.html"],
+        },
+      },
+    });
+
+    expect(clientConfig?.build?.rolldownOptions?.input).toEqual([
+      CLIENT_ENTRY_ID,
+      "src/admin.html",
+      "src/reports.html",
+    ]);
+
+    const objectConfig = runConfig(clientPlugin, root, serve, {
+      build: {
+        rolldownOptions: {
+          input: {
+            dashboard: "src/dashboard.html",
+            reports: "src/reports.html",
+          },
+        },
+      },
+    });
+
+    expect(objectConfig?.build?.rolldownOptions?.input).toEqual({
+      dashboard: "src/dashboard.html",
+      reports: "src/reports.html",
+      client: CLIENT_ENTRY_ID,
+    });
+
+    const topLevelInputConfig = runConfig(clientPlugin, root, serve, {
+      input: "src/static.html",
+    });
+
+    expect(topLevelInputConfig?.build?.rolldownOptions?.input).toEqual([
+      CLIENT_ENTRY_ID,
+      "src/static.html",
+    ]);
+
+    const serverPlugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
+    const serverConfig = runConfig(serverPlugin, root, serve, {
+      environments: {
+        client: {
+          build: {
+            rollupOptions: {
+              input: "src/admin.html",
+            },
+          },
+        },
+      },
+    });
+
+    expect(serverConfig?.environments?.client?.build?.rolldownOptions?.input).toEqual([
+      CLIENT_ENTRY_ID,
+      "src/admin.html",
+    ]);
+
+    const environmentInputConfig = runConfig(serverPlugin, root, serve, {
+      environments: {
+        client: {
+          input: "src/landing.html",
+        },
+      },
+    });
+
+    expect(environmentInputConfig?.environments?.client?.build?.rolldownOptions?.input).toEqual([
+      CLIENT_ENTRY_ID,
+      "src/landing.html",
+    ]);
+  });
+
   it("returns early for the standalone CSR SSR build", () => {
     const plugin = vynnAppPlugin({ ssr: false, ssrMode: "stream" });
 

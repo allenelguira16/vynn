@@ -54,6 +54,36 @@ function normalizeFilePath(file: string): string {
   return process.platform === "win32" ? path.toLowerCase() : path;
 }
 
+type ViteBuildInput = NonNullable<
+  NonNullable<NonNullable<UserConfig["build"]>["rolldownOptions"]>["input"]
+>;
+
+type BuildInputConfig = Pick<
+  NonNullable<UserConfig["build"]>,
+  "rolldownOptions" | "rollupOptions"
+>;
+
+function getBuildInput(build: BuildInputConfig | undefined): ViteBuildInput | undefined {
+  return build?.rolldownOptions?.input ?? build?.rollupOptions?.input;
+}
+
+function mergeClientBuildInput(
+  configuredInput: ViteBuildInput | undefined,
+  clientInput: string,
+): ViteBuildInput {
+  if (configuredInput === undefined) return { client: clientInput };
+  if (typeof configuredInput === "string") {
+    return configuredInput === clientInput ? [clientInput] : [clientInput, configuredInput];
+  }
+
+  if (Array.isArray(configuredInput)) {
+    return [...new Set([clientInput, ...configuredInput])];
+  }
+
+  // The "client" key is reserved for Vynn's generated/authored application entry.
+  return { ...configuredInput, client: clientInput };
+}
+
 function mergeOptimizeDepsEntries(
   configuredEntries: string | string[] | undefined,
   vynnEntries: string[],
@@ -146,6 +176,13 @@ export function vynnAppPlugin({
       );
 
       if (ssr) {
+        const clientBuildInput = mergeClientBuildInput(
+          getBuildInput(userConfig.environments?.client?.build) ??
+            getBuildInput(userConfig.build) ??
+            userConfig.environments?.client?.input ??
+            userConfig.input,
+          entries.clientInput,
+        );
         const ssrConfig: Omit<UserConfig, "plugins"> = {
           appType: "custom",
           environments: {
@@ -155,9 +192,7 @@ export function vynnAppPlugin({
                 manifest: true,
                 ssrManifest: true,
                 rolldownOptions: {
-                  input: {
-                    client: entries.clientInput,
-                  },
+                  input: clientBuildInput,
                 },
               },
             },
@@ -205,9 +240,10 @@ export function vynnAppPlugin({
           outDir: "dist/client",
           manifest: true,
           rolldownOptions: {
-            input: {
-              client: entries.clientInput,
-            },
+            input: mergeClientBuildInput(
+              getBuildInput(userConfig.build) ?? userConfig.input,
+              entries.clientInput,
+            ),
           },
         },
       };
