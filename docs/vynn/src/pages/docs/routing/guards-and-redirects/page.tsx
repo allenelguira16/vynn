@@ -81,9 +81,15 @@ beforeLoad: ({ context }) => {
       reactive value in the page when the UI needs to respond to those changes.
     </p>
     <p>
-      An asynchronous guard must settle before its route component renders. If it is abandoned
-      because navigation changes, its signal is aborted. Keep guards focused on route-entry checks;
-      fetch and display page data with Vynn's normal async UI primitives.
+      Nested guards run from the outer layout toward the matched page. Each guard must settle before
+      its route component and descendant outlet render. If navigation leaves a guarded route while
+      its guard is pending, Vynn aborts that guard's signal; pass it to cancellable work such as
+      <code>fetch()</code> and stop processing when it is aborted.
+    </p>
+    <p>
+      Keep guards focused on route-entry checks. Fetch and display page data with Vynn's normal async
+      UI primitives. A pending destination preload also cannot overwrite a newer navigation when it
+      eventually completes.
     </p>
   </article>
 );
