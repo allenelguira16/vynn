@@ -225,7 +225,19 @@ describe("Vynn JSX compiler", () => {
         "function List() { return users.map((user) => user.active ? <li key={user.id} /> : <li key={user.id} />); }",
         "conditional-key.tsx",
       ),
-    ).toThrow("single JSX element directly returned");
+    ).toThrow(/conditional-key\.tsx:\d+:\d+: .*single JSX element directly returned/);
+  });
+
+  it("reports the source location for a list key without a value", () => {
+    const source = [
+      "function List() {",
+      "  return users.map((user) => <li key />);",
+      "}",
+    ].join("\n");
+
+    expect(() => transformVynnOxc(source, "empty-key.tsx")).toThrow(
+      /empty-key\.tsx:2:\d+: .*A list row key must be a string literal or a JSX expression/,
+    );
   });
 
   it("supports named callbacks and creates list companions for exported functions", () => {
@@ -355,7 +367,7 @@ describe("Vynn JSX compiler", () => {
 
   it("rejects eager module-level JSX but allows JSX inside a function initializer", () => {
     expect(() => transformVynnOxc("const view = <main />;", "module-view.tsx")).toThrow(
-      /Module-level JSX initializer.*module-view\.tsx/,
+      /module-view\.tsx:1:\d+: .*Module-level JSX initializer/,
     );
 
     expect(() =>
@@ -618,7 +630,9 @@ describe("Vynn JSX compiler", () => {
         }`,
         "unsupported-named-callback-parameter.tsx",
       ),
-    ).toThrow(/Keyed named callbacks support identifier and object-pattern item parameters/);
+    ).toThrow(
+      /unsupported-named-callback-parameter\.tsx:1:\d+: .*Keyed named callbacks support identifier and object-pattern item parameters/,
+    );
   });
 
 
