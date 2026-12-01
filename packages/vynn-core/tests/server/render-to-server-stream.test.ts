@@ -1,6 +1,13 @@
+// @ts-expect-error jsdom is a test-only dependency without bundled TypeScript declarations.
+import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 
 import { Catch } from "../../src/components/catch";
+import {
+  APPLY_PATCH_SSR_KEY,
+  FALLBACK_END_SSR_MARKER,
+  FALLBACK_START_SSR_MARKER,
+} from "../../src/const";
 import { $registerHead } from "../../src/render/head-runtime";
 import { renderToServer } from "../../src/server/render-to-server";
 import { getRequestContext } from "../../src/runtime/server/function-context";
@@ -69,11 +76,11 @@ describe("server streaming SSR boundaries", () => {
 
     second.resolve();
     const secondPatch = await readChunk(reader);
-    expect(secondPatch).toContain('<template id="1">Second ready</template>');
+    expect(secondPatch).toContain('<template data-patch="1">Second ready</template>');
 
     first.resolve();
     const firstPatch = await readChunk(reader);
-    expect(firstPatch).toContain('<template id="0">First ready</template>');
+    expect(firstPatch).toContain('<template data-patch="0">First ready</template>');
 
     await readUntilClosed(reader);
   });
@@ -104,7 +111,7 @@ describe("server streaming SSR boundaries", () => {
 
     pending.resolve();
     const contentPatch = await readChunk(reader);
-    expect(contentPatch).toContain('<template id="0">Nonce ready</template>');
+    expect(contentPatch).toContain('<template data-patch="0">Nonce ready</template>');
     expect(contentPatch).toContain('<script nonce="stream-nonce">');
 
     const headPatch = await readChunk(reader);
@@ -177,13 +184,13 @@ describe("server streaming SSR boundaries", () => {
     outer.resolve();
     const outerPatch = await readChunk(reader);
 
-    expect(outerPatch).toContain('<template id="0">');
+    expect(outerPatch).toContain('<template data-patch="0">');
     expect(outerPatch).toContain("Inner loading");
 
     inner.resolve();
     const innerPatch = await readChunk(reader);
 
-    expect(innerPatch).toContain('<template id="1">Inner ready</template>');
+    expect(innerPatch).toContain('<template data-patch="1">Inner ready</template>');
 
     await readUntilClosed(reader);
   });
@@ -218,7 +225,7 @@ describe("server streaming SSR boundaries", () => {
     rejected.reject(failure);
     const fallbackPatch = await readChunk(reader);
 
-    expect(fallbackPatch).toContain('<template id="vynn-eb-0">');
+    expect(fallbackPatch).toContain('<template data-patch="eb-0">');
     expect(fallbackPatch).toContain("Recovered: async child failed");
 
     await readUntilClosed(reader);
@@ -260,7 +267,7 @@ describe("server streaming SSR boundaries", () => {
     rejected.reject(failure);
     const fallbackPatch = await readChunk(reader);
 
-    expect(fallbackPatch).toContain('<template id="vynn-eb-1">');
+    expect(fallbackPatch).toContain('<template data-patch="eb-1">');
     expect(fallbackPatch).toContain("Inner recovery: inner boundary failed");
     expect(fallbackPatch).not.toContain("Outer recovery:");
 
@@ -292,7 +299,7 @@ describe("server streaming SSR boundaries", () => {
     pending.resolve();
     const contentPatch = await readChunk(reader);
 
-    expect(contentPatch).toContain('<template id="0">Loaded content</template>');
+    expect(contentPatch).toContain('<template data-patch="0">Loaded content</template>');
 
     const headPatch = await readChunk(reader);
 
@@ -383,17 +390,75 @@ describe("server streaming SSR boundaries", () => {
     childFailure.reject(new Error("child failed"));
     const innerFallback = await readChunk(reader);
 
-    expect(innerFallback).toContain('<template id="vynn-eb-1">');
+    expect(innerFallback).toContain('<template data-patch="eb-1">');
     expect(innerFallback).toContain("Inner fallback loading");
     expect(innerFallback).not.toContain("Inner fallback ready");
 
     fallbackWork.resolve();
     const resolvedFallback = await readChunk(reader);
 
-    expect(resolvedFallback).toContain('<template id="1">Inner fallback ready</template>');
+    expect(resolvedFallback).toContain('<template data-patch="1">Inner fallback ready</template>');
     expect(resolvedFallback).not.toContain("Outer recovery:");
 
     await readUntilClosed(reader);
+  });
+
+
+  it("does not confuse application templates with streamed patch templates", async () => {
+    const pending = createDeferred();
+    const result = renderToServer(
+      () =>
+        createSSRAsync(
+          () => [createSSRText("Collision loading")],
+          () => [createSSRText("Collision ready")],
+          [pending.promise],
+        ) as unknown as JSX.Element,
+      "stream",
+    );
+
+    const reader = result.body.getReader();
+    const initial = await readChunk(reader);
+    const runtime = initial.match(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/)?.[1];
+    expect(runtime).toBeDefined();
+
+    const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+      runScripts: "dangerously",
+    });
+    const document = dom.window.document;
+    const userTemplate = document.createElement("template");
+    userTemplate.id = "0";
+    userTemplate.innerHTML = "Application-owned template";
+    document.body.append(userTemplate);
+
+    const start = document.createComment(`${FALLBACK_START_SSR_MARKER}:0`);
+    const fallback = document.createTextNode("Collision loading");
+    const end = document.createComment(`${FALLBACK_END_SSR_MARKER}:0`);
+    document.body.append(start, fallback, end);
+
+    const runtimeScript = document.createElement("script");
+    runtimeScript.textContent = runtime!;
+    document.head.append(runtimeScript);
+
+    pending.resolve();
+    const patch = await readChunk(reader);
+    const stagedPatch = document.createElement("template");
+    stagedPatch.innerHTML = patch;
+    const patchTemplate = stagedPatch.content.querySelector(
+      'template[data-patch="0"]',
+    );
+    expect(patchTemplate).not.toBeNull();
+    document.body.append(patchTemplate!);
+
+    const applyPatch = Reflect.get(dom.window, APPLY_PATCH_SSR_KEY) as (id: number) => void;
+    applyPatch(0);
+
+    expect(document.body.textContent).toContain("Collision ready");
+    expect(userTemplate.isConnected).toBe(true);
+    expect(userTemplate.id).toBe("0");
+    expect(userTemplate.innerHTML).toBe("Application-owned template");
+
+    await readUntilClosed(reader);
+    dom.window.close();
   });
 
   it("routes a rejected async fallback to its parent Catch boundary", async () => {
@@ -436,13 +501,13 @@ describe("server streaming SSR boundaries", () => {
     childFailure.reject(new Error("child failed"));
     const innerFallback = await readChunk(reader);
 
-    expect(innerFallback).toContain('<template id="vynn-eb-1">');
+    expect(innerFallback).toContain('<template data-patch="eb-1">');
     expect(innerFallback).toContain("Inner fallback loading");
 
     fallbackFailure.reject(new Error("fallback failed"));
     const outerFallback = await readChunk(reader);
 
-    expect(outerFallback).toContain('<template id="vynn-eb-0">');
+    expect(outerFallback).toContain('<template data-patch="eb-0">');
     expect(outerFallback).toContain("Outer recovery: fallback failed");
 
     await readUntilClosed(reader);

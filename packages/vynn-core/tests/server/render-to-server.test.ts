@@ -164,7 +164,7 @@ describe("server/render-to-server.ts", () => {
     const html = await readStream(result.body);
 
     expect(html).toContain("Loading");
-    expect(html).toContain('<template id="0">Ready</template>');
+    expect(html).toContain('<template data-patch="0">Ready</template>');
   });
 
   it("errors the stream when an async boundary fails without an error boundary", async () => {
