@@ -144,6 +144,51 @@ describe("createRouter", () => {
     router.dispose();
   });
 
+  it("does not commit a superseded destination after a newer navigation resolves", async () => {
+    let finishFirst!: () => void;
+    let finishSecond!: () => void;
+
+    const firstComponent = (() => null) as Route["component"] & {
+      preload?: () => Promise<void>;
+    };
+    firstComponent.preload = () =>
+      new Promise<void>((resolve) => {
+        finishFirst = resolve;
+      });
+
+    const secondComponent = (() => null) as Route["component"] & {
+      preload?: () => Promise<void>;
+    };
+    secondComponent.preload = () =>
+      new Promise<void>((resolve) => {
+        finishSecond = resolve;
+      });
+
+    const home = route("/");
+    const first = route("/first", firstComponent);
+    const second = route("/second", secondComponent);
+    const history = createMemoryHistory();
+    const router = createRouter({ routes: [home, first, second], history });
+
+    router.navigate("/first");
+    router.navigate("/second");
+
+    expect(getRouterMatchState(router).value[0]?.route).toBe(home);
+
+    finishSecond();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(getRouterMatchState(router).value[0]?.route).toBe(second);
+    expect(history.location).toBe("/second");
+
+    finishFirst();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(getRouterMatchState(router).value[0]?.route).toBe(second);
+    expect(history.location).toBe("/second");
+    router.dispose();
+  });
+
   it("ignores a pending preload after the router is disposed", async () => {
     let finishLoading!: () => void;
     const lazyComponent = (() => null) as Route["component"] & {

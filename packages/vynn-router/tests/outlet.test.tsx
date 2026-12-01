@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { onDestroy } from "vynn";
 import { renderToDOM } from "vynn/client";
 
@@ -58,6 +58,110 @@ describe("route outlet reconciliation", () => {
     expect(host.textContent).not.toContain("Profile");
     expect(layoutRenders).toBe(1);
 
+    router.dispose();
+  });
+
+  it("runs nested route guards from parent to child before rendering each route", async () => {
+    const events: string[] = [];
+    let finishParentGuard!: () => void;
+
+    const routes: Route[] = [
+      {
+        path: "/account",
+        beforeLoad: async () => {
+          events.push("parent:guard:start");
+          await new Promise<void>((resolve) => {
+            finishParentGuard = resolve;
+          });
+          events.push("parent:guard:complete");
+        },
+        component: (props) => {
+          events.push("parent:render");
+          return <main>{props.children}</main>;
+        },
+        children: [
+          {
+            path: "settings",
+            beforeLoad: () => {
+              events.push("child:guard");
+            },
+            component: () => {
+              events.push("child:render");
+              return <p>Settings</p>;
+            },
+          },
+        ],
+      },
+    ];
+    const router = createRouter({
+      routes,
+      history: createMemoryHistory({ initialEntries: ["/account/settings"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    await vi.waitFor(() => expect(events).toContain("parent:guard:start"));
+    expect(events).toEqual(["parent:guard:start"]);
+    expect(host.textContent).not.toContain("Settings");
+
+    finishParentGuard();
+
+    await vi.waitFor(() => expect(host.textContent).toContain("Settings"));
+    expect(events).toEqual([
+      "parent:guard:start",
+      "parent:guard:complete",
+      "parent:render",
+      "child:guard",
+      "child:render",
+    ]);
+
+    router.dispose();
+  });
+
+  it("aborts a pending route guard when navigation leaves its route", async () => {
+    let guardSignal: AbortSignal | undefined;
+    let finishGuard!: () => void;
+
+    const routes: Route[] = [
+      {
+        path: "/protected",
+        beforeLoad: ({ signal }) => {
+          guardSignal = signal;
+          return new Promise<void>((resolve) => {
+            finishGuard = resolve;
+          });
+        },
+        component: () => <p>Protected</p>,
+      },
+      {
+        path: "/public",
+        component: () => <p>Public</p>,
+      },
+    ];
+    const router = createRouter({
+      routes,
+      history: createMemoryHistory({ initialEntries: ["/protected"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    await vi.waitFor(() => expect(guardSignal).toBeDefined());
+    expect(guardSignal?.aborted).toBe(false);
+    expect(host.textContent).not.toContain("Protected");
+
+    router.navigate("/public");
+
+    expect(guardSignal?.aborted).toBe(true);
+    expect(host.textContent).toBe("Public");
+
+    finishGuard();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(host.textContent).toBe("Public");
     router.dispose();
   });
 
