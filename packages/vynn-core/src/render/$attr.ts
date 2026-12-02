@@ -46,15 +46,24 @@ const propertiesWithoutAttributes = new Set(["indeterminate"]);
 
 const booleanAttributes = new Set([
   "allowfullscreen",
+  "alpha",
   "async",
   "autofocus",
   "autoplay",
   "checked",
   "controls",
+  "capture",
+  "credentialless",
+  "disablepictureinpicture",
+  "disableremoteplayback",
+  "download",
+  "containertimingignore",
+  "customelementregistry",
   "default",
   "defer",
   "disabled",
   "formnovalidate",
+  "headingreset",
   "hidden",
   "inert",
   "ismap",
@@ -70,6 +79,10 @@ const booleanAttributes = new Set([
   "required",
   "reversed",
   "selected",
+  "shadowrootclonable",
+  "shadowrootcustomelementregistry",
+  "shadowrootdelegatesfocus",
+  "shadowrootserializable",
 ]);
 
 // SVG uses kebab-case for most presentation attributes, but a small set of
@@ -250,7 +263,11 @@ export function setDOMAttributeValue<E extends Element>(
       delete node.attributes[key];
     } else if (key === "style") {
       node.attributes[key] = serializeStyleValue(next);
-    } else if (node.namespaceURI === HTML_NAMESPACE && booleanAttributes.has(key.toLowerCase())) {
+    } else if (
+      node.namespaceURI === HTML_NAMESPACE &&
+      booleanAttributes.has(key.toLowerCase()) &&
+      typeof next === "boolean"
+    ) {
       if (next) {
         node.attributes[key] = "";
       } else {

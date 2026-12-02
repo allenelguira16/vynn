@@ -53,4 +53,28 @@ describe("server form-control attribute serialization", () => {
 
     expect(result.body).toBe("<main><input><select></select><video></video></main>");
   });
+  it("preserves string values for boolean-capable HTML attributes during SSR", () => {
+    const result = renderToServer(() => {
+      const root = createSSRNode("main");
+      const anchor = createSSRNode("a");
+      const input = createSSRNode("input");
+      const div = createSSRNode("div");
+
+      $attr(anchor, "download", "report.pdf");
+      $attr(input, "capture", "environment");
+      $attr(div, "hidden", "until-found");
+      $attr(input, "alpha", false);
+
+      root.appendChild(anchor);
+      root.appendChild(input);
+      root.appendChild(div);
+
+      return root as unknown as JSX.Element;
+    }, "sync");
+
+    expect(result.body).toBe(
+      '<main><a download="report.pdf"></a><input capture="environment"><div hidden="until-found"></div></main>',
+    );
+  });
+
 });

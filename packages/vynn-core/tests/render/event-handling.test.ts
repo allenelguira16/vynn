@@ -49,6 +49,22 @@ describe("render/$on.ts event handling", () => {
     expect(cleanup).toHaveBeenCalledOnce();
   });
 
+
+  it("ignores null event handlers", () => {
+    const container = document.createElement("div");
+    let button!: HTMLButtonElement;
+
+    const unmount = renderToDOM(() => {
+      button = document.createElement("button");
+      $on(button, "click", null);
+      return button;
+    }, container);
+
+    expect(() => button.click()).not.toThrow();
+
+    unmount();
+  });
+
   it("rejects event listeners created without an owner", () => {
     const button = document.createElement("button");
 
