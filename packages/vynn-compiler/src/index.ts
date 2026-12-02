@@ -3547,15 +3547,24 @@ class TransformState {
     | undefined {
     const booleanAttributes = new Set([
       "allowfullscreen",
+      "alpha",
       "async",
       "autofocus",
       "autoplay",
+      "capture",
       "checked",
       "controls",
+      "containertimingignore",
+      "credentialless",
+      "customelementregistry",
       "default",
       "defer",
       "disabled",
+      "disablepictureinpicture",
+      "disableremoteplayback",
+      "download",
       "formnovalidate",
+      "headingreset",
       "hidden",
       "inert",
       "ismap",
@@ -3571,6 +3580,10 @@ class TransformState {
       "required",
       "reversed",
       "selected",
+      "shadowrootclonable",
+      "shadowrootcustomelementregistry",
+      "shadowrootdelegatesfocus",
+      "shadowrootserializable",
     ]);
 
     const attributeAliases: Record<string, string> = {
@@ -3982,7 +3995,7 @@ class TransformState {
           continue;
         }
 
-        if (booleanAttributes.has(lowerName)) {
+        if (booleanAttributes.has(lowerName) && typeof rawValue === "boolean") {
           if (!rawValue) continue;
           rawValue = "";
         }

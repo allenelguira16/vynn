@@ -1,11 +1,18 @@
 import {
   HTMLAnchorAttributes,
+  HTMLAreaAttributes,
   HTMLAttributes,
   HTMLAudioAttributes,
+  HTMLBaseAttributes,
+  HTMLBlockquoteAttributes,
   HTMLButtonAttributes,
+  HTMLCanvasAttributes,
+  HTMLColAttributes,
+  HTMLColgroupAttributes,
   HTMLDataAttributes,
   HTMLDelAttributes,
   HTMLDetailsAttributes,
+  HTMLDialogAttributes,
   HTMLEmbedAttributes,
   HTMLFieldsetAttributes,
   HTMLFormAttributes,
@@ -16,9 +23,12 @@ import {
   HTMLLabelAttributes,
   HTMLLegendAttributes,
   HTMLLinkAttributes,
+  HTMLListItemAttributes,
+  HTMLMapAttributes,
   HTMLMetaAttributes,
   HTMLMeterAttributes,
   HTMLObjectAttributes,
+  HTMLOListAttributes,
   HTMLOptgroupAttributes,
   HTMLOptionAttributes,
   HTMLOutputAttributes,
@@ -26,10 +36,14 @@ import {
   HTMLProgressAttributes,
   HTMLScriptAttributes,
   HTMLSelectAttributes,
+  HTMLSelectedContentAttributes,
+  HTMLSlotAttributes,
   HTMLSourceAttributes,
+  HTMLStyleAttributes,
   HTMLSummaryAttributes,
   HTMLTableAttributes,
   HTMLTdAttributes,
+  HTMLTemplateAttributes,
   HTMLTextAreaAttributes,
   HTMLThAttributes,
   HTMLTimeAttributes,
@@ -43,31 +57,32 @@ export interface JSXIntrinsicElements {
   a: HTMLAnchorAttributes<HTMLAnchorElement>;
   abbr: HTMLAttributes<HTMLElement>;
   address: HTMLAttributes<HTMLElement>;
-  area: HTMLVoidAttributes<HTMLAreaElement>;
+  area: HTMLAreaAttributes<HTMLAreaElement>;
   article: HTMLAttributes<HTMLElement>;
   aside: HTMLAttributes<HTMLElement>;
   audio: HTMLAudioAttributes<HTMLAudioElement>;
   b: HTMLAttributes<HTMLElement>;
-  base: HTMLVoidAttributes<HTMLBaseElement>;
+  base: HTMLBaseAttributes<HTMLBaseElement>;
   bdi: HTMLAttributes<HTMLElement>;
   bdo: HTMLAttributes<HTMLElement>;
   big: HTMLAttributes<HTMLElement>;
-  blockquote: HTMLAttributes<HTMLQuoteElement>;
+  blockquote: HTMLBlockquoteAttributes<HTMLQuoteElement>;
   body: HTMLAttributes<HTMLBodyElement>;
   br: HTMLVoidAttributes<HTMLBRElement>;
   button: HTMLButtonAttributes<HTMLButtonElement>;
-  canvas: HTMLAttributes<HTMLCanvasElement>;
+  canvas: HTMLCanvasAttributes<HTMLCanvasElement>;
   caption: HTMLAttributes<HTMLElement>;
+  cite: HTMLAttributes<HTMLElement>;
   code: HTMLAttributes<HTMLElement>;
-  col: HTMLVoidAttributes<HTMLTableColElement>;
-  colgroup: HTMLAttributes<HTMLTableColElement>;
+  col: HTMLColAttributes<HTMLTableColElement>;
+  colgroup: HTMLColgroupAttributes<HTMLTableColElement>;
   data: HTMLDataAttributes<HTMLDataElement>;
   datalist: HTMLAttributes<HTMLDataListElement>;
   dd: HTMLAttributes<HTMLElement>;
   del: HTMLDelAttributes<HTMLModElement>;
   details: HTMLDetailsAttributes<HTMLDetailsElement>;
   dfn: HTMLAttributes<HTMLElement>;
-  dialog: HTMLAttributes<HTMLDialogElement>;
+  dialog: HTMLDialogAttributes<HTMLDialogElement>;
   div: HTMLAttributes<HTMLDivElement>;
   dl: HTMLAttributes<HTMLDListElement>;
   dt: HTMLAttributes<HTMLElement>;
@@ -98,19 +113,19 @@ export interface JSXIntrinsicElements {
   // keygen: HTMLAttributes<HTMLElement>;
   label: HTMLLabelAttributes<HTMLLabelElement>;
   legend: HTMLLegendAttributes<HTMLLegendElement>;
-  li: HTMLAttributes<HTMLLIElement>;
+  li: HTMLListItemAttributes<HTMLLIElement>;
   link: HTMLLinkAttributes<HTMLLinkElement>;
   main: HTMLAttributes<HTMLElement>;
-  map: HTMLAttributes<HTMLMapElement>;
+  nav: HTMLAttributes<HTMLElement>;
+  map: HTMLMapAttributes<HTMLMapElement>;
   mark: HTMLAttributes<HTMLElement>;
   menu: HTMLAttributes<HTMLElement>;
   // menuitem: HTMLAttributes<HTMLElement>;
   meta: HTMLMetaAttributes<HTMLMetaElement>;
   meter: HTMLMeterAttributes<HTMLMeterElement>;
-  noindex: HTMLAttributes<HTMLElement>;
   noscript: HTMLAttributes<HTMLElement>;
   object: HTMLObjectAttributes<HTMLObjectElement>;
-  ol: HTMLAttributes<HTMLOListElement>;
+  ol: HTMLOListAttributes<HTMLOListElement>;
   optgroup: HTMLOptgroupAttributes<HTMLOptGroupElement>;
   option: HTMLOptionAttributes<HTMLOptionElement>;
   output: HTMLOutputAttributes<HTMLOutputElement>;
@@ -119,27 +134,28 @@ export interface JSXIntrinsicElements {
   picture: HTMLAttributes<HTMLElement>;
   pre: HTMLAttributes<HTMLPreElement>;
   progress: HTMLProgressAttributes<HTMLProgressElement>;
-  q: HTMLAttributes<HTMLQuoteElement>;
+  q: HTMLBlockquoteAttributes<HTMLQuoteElement>;
   rp: HTMLAttributes<HTMLElement>;
   rt: HTMLAttributes<HTMLElement>;
   ruby: HTMLAttributes<HTMLElement>;
   s: HTMLAttributes<HTMLElement>;
   samp: HTMLAttributes<HTMLElement>;
   search: HTMLAttributes<HTMLElement>;
-  slot: HTMLAttributes<HTMLSlotElement>;
+  slot: HTMLSlotAttributes<HTMLSlotElement>;
   script: HTMLScriptAttributes<HTMLScriptElement>;
   section: HTMLAttributes<HTMLElement>;
   select: HTMLSelectAttributes<HTMLSelectElement>;
+  selectedcontent: HTMLSelectedContentAttributes<HTMLElement>;
   small: HTMLAttributes<HTMLElement>;
   source: HTMLSourceAttributes<HTMLSourceElement>;
   span: HTMLAttributes<HTMLSpanElement>;
   strong: HTMLAttributes<HTMLElement>;
-  style: HTMLAttributes<HTMLStyleElement>;
+  style: HTMLStyleAttributes<HTMLStyleElement>;
   sub: HTMLAttributes<HTMLElement>;
   summary: HTMLSummaryAttributes<HTMLElement>;
   sup: HTMLAttributes<HTMLElement>;
   table: HTMLTableAttributes<HTMLTableElement>;
-  template: HTMLAttributes<HTMLTemplateElement>;
+  template: HTMLTemplateAttributes<HTMLTemplateElement>;
   tbody: HTMLAttributes<HTMLTableSectionElement>;
   td: HTMLTdAttributes<HTMLTableDataCellElement>;
   textarea: HTMLTextAreaAttributes<HTMLTextAreaElement>;

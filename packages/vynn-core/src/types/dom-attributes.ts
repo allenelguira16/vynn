@@ -1,45 +1,115 @@
-import { AriaAttributes, CoreAttributes, EventAttributes } from "./common-attributes";
+import {
+  AriaAttributes,
+  CoreAttributes,
+  EventAttributes,
+  HTMLGlobalAttributes,
+  NullableProps,
+} from "./common-attributes";
 import { JSX } from "./jsx";
 
-export type HTMLAttributes<T extends Element = Element> = CoreAttributes &
-  EventAttributes<T> &
-  AriaAttributes & {
-    children?: JSX.Element;
-    ref?: ((element: T) => void) | T;
-    /** Injects raw HTML without escaping. Sanitize untrusted input and do not combine this with children. */
-    html?: string;
-  };
+export type HTMLCrossOrigin = "" | "anonymous" | "use-credentials";
+
+export type HTMLReferrerPolicy =
+  | "no-referrer"
+  | "no-referrer-when-downgrade"
+  | "origin"
+  | "origin-when-cross-origin"
+  | "same-origin"
+  | "strict-origin"
+  | "strict-origin-when-cross-origin"
+  | "unsafe-url";
+
+export type HTMLFetchPriority = "auto" | "high" | "low";
+export type HTMLLoading = "eager" | "lazy";
+export type HTMLFormMethod = "dialog" | "get" | "post";
+export type HTMLFormEncType =
+  | "application/x-www-form-urlencoded"
+  | "multipart/form-data"
+  | "text/plain";
+
+export type HTMLAttributes<T extends Element = Element> = NullableProps<
+  CoreAttributes &
+    HTMLGlobalAttributes &
+    EventAttributes<T> &
+    AriaAttributes & {
+      children?: JSX.Element;
+      ref?: ((element: T) => void) | T;
+      /** Injects raw HTML without escaping. Sanitize untrusted input and do not combine this with children. */
+      html?: string;
+    }
+>;
 
 export type HTMLVoidAttributes<T extends Element = Element> = Omit<
   HTMLAttributes<T>,
   "children" | "html"
 >;
 
-export type HTMLAnchorAttributes<T extends Element = HTMLAnchorElement> = HTMLAttributes<T> & {
-  download?: any;
+export type HTMLAreaAttributes<T extends Element = HTMLAreaElement> = HTMLVoidAttributes<T> & {
+  alt?: string;
+  coords?: string;
+  download?: boolean | string;
   href?: string;
-  hrefLang?: string;
+  hreflang?: string;
+  media?: string;
+  ping?: string;
+  referrerpolicy?: HTMLReferrerPolicy;
+  rel?: string;
+  shape?: "circle" | "default" | "poly" | "rect";
+  target?: string;
+};
+
+export type HTMLAnchorAttributes<T extends Element = HTMLAnchorElement> = HTMLAttributes<T> & {
+  download?: boolean | string;
+  href?: string;
+  hreflang?: string;
   media?: string;
   ping?: string;
   rel?: string;
   target?: string;
   type?: string;
-  referrerPolicy?: string;
+  referrerpolicy?: HTMLReferrerPolicy;
+};
+
+export type HTMLBaseAttributes<T extends Element = HTMLBaseElement> = HTMLVoidAttributes<T> & {
+  href?: string;
+  target?: string;
+};
+
+export type HTMLBlockquoteAttributes<T extends Element = HTMLQuoteElement> = HTMLAttributes<T> & {
+  cite?: string;
+};
+
+export type HTMLCanvasAttributes<T extends Element = HTMLCanvasElement> = HTMLAttributes<T> & {
+  height?: number | string;
+  width?: number | string;
+};
+
+export type HTMLColAttributes<T extends Element = HTMLTableColElement> = HTMLVoidAttributes<T> & {
+  span?: number;
+  /** @deprecated Use CSS width instead. */
+  width?: number | string;
+};
+
+export type HTMLColgroupAttributes<T extends Element = HTMLTableColElement> = HTMLAttributes<T> & {
+  span?: number;
+  /** @deprecated Use CSS width instead. */
+  width?: number | string;
 };
 
 export type HTMLImgAttributes<T extends Element = HTMLImageElement> = HTMLVoidAttributes<T> & {
   alt?: string;
-  crossOrigin?: "anonymous" | "use-credentials" | "";
+  crossorigin?: HTMLCrossOrigin;
   decoding?: "async" | "auto" | "sync";
+  fetchpriority?: HTMLFetchPriority;
   height?: number | string;
-  loading?: "eager" | "lazy";
-  referrerPolicy?: string;
+  ismap?: boolean;
+  loading?: HTMLLoading;
+  referrerpolicy?: HTMLReferrerPolicy;
   sizes?: string;
   src?: string;
-  srcSet?: string;
-  useMap?: string;
+  srcset?: string;
+  usemap?: string;
   width?: number | string;
-  fetchPriority?: "auto" | "high" | "low";
 };
 
 export type HTMLLabelAttributes<T extends Element = HTMLLabelElement> = HTMLAttributes<T> & {
@@ -51,18 +121,19 @@ export type HTMLAudioAttributes<T extends Element = HTMLAudioElement> = HTMLMedi
 
 export type HTMLVideoAttributes<T extends Element = HTMLVideoElement> = HTMLMediaAttributes<T> & {
   height?: number | string;
-  playsInline?: boolean;
+  playsinline?: boolean;
   poster?: string;
   width?: number | string;
+  disablepictureinpicture?: boolean;
 };
 
 export type HTMLMediaAttributes<T extends Element = HTMLMediaElement> = HTMLAttributes<T> & {
-  autoPlay?: boolean;
+  autoplay?: boolean;
   controls?: boolean;
-  controlsList?: string;
-  crossOrigin?: "anonymous" | "use-credentials" | "";
+  controlslist?: string;
+  crossorigin?: HTMLCrossOrigin;
+  disableremoteplayback?: boolean;
   loop?: boolean;
-  mediaGroup?: string;
   muted?: boolean;
   preload?: "none" | "metadata" | "auto" | "";
   src?: string;
@@ -70,16 +141,17 @@ export type HTMLMediaAttributes<T extends Element = HTMLMediaElement> = HTMLAttr
 
 export type HTMLIframeAttributes<T extends Element = HTMLIFrameElement> = HTMLAttributes<T> & {
   allow?: string;
-  allowFullScreen?: boolean;
+  allowfullscreen?: boolean;
+  credentialless?: boolean;
+  fetchpriority?: HTMLFetchPriority;
   height?: number | string;
-  loading?: "eager" | "lazy";
+  loading?: HTMLLoading;
   name?: string;
-  referrerPolicy?: string;
+  referrerpolicy?: HTMLReferrerPolicy;
   sandbox?: string;
   src?: string;
-  srcDoc?: string;
+  srcdoc?: string;
   width?: number | string;
-  fetchPriority?: "auto" | "high" | "low";
 };
 
 export type HTMLEmbedAttributes<T extends Element = HTMLEmbedElement> = HTMLVoidAttributes<T> & {
@@ -90,81 +162,95 @@ export type HTMLEmbedAttributes<T extends Element = HTMLEmbedElement> = HTMLVoid
 };
 
 export type HTMLObjectAttributes<T extends Element = HTMLObjectElement> = HTMLAttributes<T> & {
-  classID?: string;
   data?: string;
   form?: string;
   height?: number | string;
   name?: string;
   type?: string;
-  useMap?: string;
+  usemap?: string;
   width?: number | string;
 };
 
 export type HTMLLinkAttributes<T extends Element = HTMLLinkElement> = HTMLVoidAttributes<T> & {
   as?: string;
-  crossOrigin?: string;
+  blocking?: "render";
+  crossorigin?: HTMLCrossOrigin;
+  disabled?: boolean;
+  fetchpriority?: HTMLFetchPriority;
   href?: string;
-  hrefLang?: string;
+  hreflang?: string;
+  imagesizes?: string;
+  imagesrcset?: string;
   integrity?: string;
   media?: string;
-  referrerPolicy?: string;
+  referrerpolicy?: HTMLReferrerPolicy;
   rel?: string;
   sizes?: string;
   type?: string;
-  charSet?: string;
-  fetchPriority?: "auto" | "high" | "low";
 };
 
 export type HTMLMetaAttributes<T extends Element = HTMLMetaElement> = HTMLVoidAttributes<T> & {
-  charSet?: string;
+  charset?: string;
   content?: string;
-  httpEquiv?: string;
+  media?: string;
+  "http-equiv"?: string;
   name?: string;
   property?: string;
 };
 
 export type HTMLScriptAttributes<T extends Element = HTMLScriptElement> = HTMLAttributes<T> & {
   async?: boolean;
-  charSet?: string;
-  crossOrigin?: string;
+  blocking?: "render";
+  /** @deprecated HTML documents and scripts are required to use UTF-8. */
+  charset?: string;
+  crossorigin?: HTMLCrossOrigin;
   defer?: boolean;
+  fetchpriority?: HTMLFetchPriority;
   integrity?: string;
-  noModule?: boolean;
-  nonce?: string;
-  referrerPolicy?: string;
+  nomodule?: boolean;
+  referrerpolicy?: HTMLReferrerPolicy;
   src?: string;
   type?: string;
-  fetchPriority?: "auto" | "high" | "low";
+};
+
+export type HTMLStyleAttributes<T extends Element = HTMLStyleElement> = HTMLAttributes<T> & {
+  blocking?: "render";
+  media?: string;
+  /** @deprecated CSS style elements do not need a type attribute. */
+  type?: string;
 };
 
 export type HTMLInputAttributes<T extends Element = HTMLInputElement> = HTMLVoidAttributes<T> & {
   accept?: string;
+  alpha?: boolean;
   alt?: string;
-  autoComplete?: string;
-  autoFocus?: boolean;
+  autocomplete?: string;
   capture?: boolean | "user" | "environment";
   checked?: boolean;
+  colorspace?: "limited-srgb" | "display-p3";
   indeterminate?: boolean;
-  crossOrigin?: "anonymous" | "use-credentials" | "";
+  crossorigin?: HTMLCrossOrigin;
   disabled?: boolean;
-  enterKeyHint?: "enter" | "done" | "go" | "next" | "previous" | "search" | "send";
+  dirname?: string;
   form?: string;
-  formAction?: string;
-  formEncType?: string;
-  formMethod?: string;
-  formNoValidate?: boolean;
-  formTarget?: string;
+  formaction?: string;
+  formenctype?: HTMLFormEncType;
+  formmethod?: HTMLFormMethod;
+  formnovalidate?: boolean;
+  formtarget?: string;
   height?: number | string;
   list?: string;
   max?: number | string;
-  maxLength?: number;
+  maxlength?: number;
   min?: number | string;
-  minLength?: number;
+  minlength?: number;
   multiple?: boolean;
   name?: string;
   pattern?: string;
   placeholder?: string;
-  readOnly?: boolean;
+  popovertarget?: string;
+  popovertargetaction?: "toggle" | "show" | "hide";
+  readonly?: boolean;
   required?: boolean;
   size?: number;
   src?: string;
@@ -175,40 +261,48 @@ export type HTMLInputAttributes<T extends Element = HTMLInputElement> = HTMLVoid
 };
 
 export type HTMLTextAreaAttributes<T extends Element = HTMLTextAreaElement> = HTMLAttributes<T> & {
-  autoComplete?: string;
-  autoFocus?: boolean;
+  autocomplete?: string;
   cols?: number;
-  dirName?: string;
+  dirname?: string;
   disabled?: boolean;
   form?: string;
-  maxLength?: number;
-  minLength?: number;
+  maxlength?: number;
+  minlength?: number;
   name?: string;
   placeholder?: string;
-  readOnly?: boolean;
+  readonly?: boolean;
   required?: boolean;
   rows?: number;
   wrap?: "hard" | "soft" | "off";
-  value?: string | number | readonly string[];
+  value?: string | number;
 };
 
 export type HTMLButtonAttributes<T extends Element = HTMLButtonElement> = HTMLAttributes<T> & {
-  autoFocus?: boolean;
+  command?:
+    | "show-modal"
+    | "close"
+    | "request-close"
+    | "show-popover"
+    | "hide-popover"
+    | "toggle-popover"
+    | (string & {});
+  commandfor?: string;
   disabled?: boolean;
   form?: string;
-  formAction?: string;
-  formEncType?: string;
-  formMethod?: string;
-  formNoValidate?: boolean;
-  formTarget?: string;
+  formaction?: string;
+  formenctype?: HTMLFormEncType;
+  formmethod?: HTMLFormMethod;
+  formnovalidate?: boolean;
+  formtarget?: string;
   name?: string;
+  popovertarget?: string;
+  popovertargetaction?: "toggle" | "show" | "hide";
   type?: "submit" | "reset" | "button";
   value?: string | readonly string[] | number;
 };
 
 export type HTMLSelectAttributes<T extends Element = HTMLSelectElement> = HTMLAttributes<T> & {
-  autoComplete?: string;
-  autoFocus?: boolean;
+  autocomplete?: string;
   disabled?: boolean;
   form?: string;
   multiple?: boolean;
@@ -222,17 +316,18 @@ export type HTMLOptionAttributes<T extends Element = HTMLOptionElement> = HTMLAt
   disabled?: boolean;
   label?: string;
   selected?: boolean;
-  value?: string | number | string[];
+  value?: string | number;
 };
 
 export type HTMLFormAttributes<T extends Element = HTMLFormElement> = HTMLAttributes<T> & {
-  acceptCharset?: string;
+  "accept-charset"?: string;
   action?: string;
-  autoComplete?: string;
-  encType?: string;
-  method?: string;
+  autocomplete?: string;
+  enctype?: HTMLFormEncType;
+  method?: HTMLFormMethod;
   name?: string;
-  noValidate?: boolean;
+  novalidate?: boolean;
+  rel?: string;
   target?: string;
 };
 
@@ -242,7 +337,7 @@ export type HTMLFieldsetAttributes<T extends Element = HTMLFieldSetElement> = HT
   name?: string;
 };
 
-export type HTMLLegendAttributes<T extends Element = HTMLLegendElement> = HTMLAttributes<T> & {};
+export type HTMLLegendAttributes<T extends Element = HTMLLegendElement> = HTMLAttributes<T>;
 
 export type HTMLOptgroupAttributes<T extends Element = HTMLOptGroupElement> = HTMLAttributes<T> & {
   disabled?: boolean;
@@ -272,57 +367,68 @@ export type HTMLMeterAttributes<T extends Element = HTMLMeterElement> = HTMLAttr
   max?: number;
   min?: number;
   optimum?: number;
-  value?: string | number;
+  value?: number;
 };
 
 export type HTMLDetailsAttributes<T extends Element = HTMLDetailsElement> = HTMLAttributes<T> & {
+  name?: string;
+  open?: boolean;
+};
+
+export type HTMLDialogAttributes<T extends Element = HTMLDialogElement> = HTMLAttributes<T> & {
+  closedby?: "any" | "closerequest" | "none";
   open?: boolean;
 };
 
 export type HTMLSummaryAttributes<T extends Element = HTMLElement> = HTMLAttributes<T>;
 
 export type HTMLTableAttributes<T extends Element = HTMLTableElement> = HTMLAttributes<T> & {
-  cellPadding?: number | string;
-  cellSpacing?: number | string;
+  /** @deprecated Use CSS padding on table cells instead. */
+  cellpadding?: number | string;
+  /** @deprecated Use CSS border-spacing instead. */
+  cellspacing?: number | string;
+  /** @deprecated Describe tables using captions or other accessible text. */
   summary?: string;
 };
 
 export type HTMLTdAttributes<T extends Element = HTMLTableDataCellElement> = HTMLAttributes<T> & {
-  colSpan?: number;
+  colspan?: number;
   headers?: string;
-  rowSpan?: number;
-  scope?: string;
-  abbr?: string;
+  rowspan?: number;
+  /** @deprecated Use CSS text-align instead. */
   align?: string;
 };
 
 export type HTMLThAttributes<T extends Element = HTMLTableHeaderCellElement> = HTMLAttributes<T> & {
-  colSpan?: number;
+  colspan?: number;
   headers?: string;
-  rowSpan?: number;
-  scope?: string;
+  rowspan?: number;
+  scope?: "col" | "colgroup" | "row" | "rowgroup";
   abbr?: string;
+  /** @deprecated Use CSS text-align instead. */
   align?: string;
 };
 
 export type HTMLTimeAttributes<T extends Element = HTMLTimeElement> = HTMLAttributes<T> & {
-  dateTime?: string;
+  datetime?: string;
 };
 
 export type HTMLTrackAttributes<T extends Element = HTMLTrackElement> = HTMLVoidAttributes<T> & {
   default?: boolean;
-  kind?: string;
+  kind?: "subtitles" | "captions" | "descriptions" | "chapters" | "metadata";
   label?: string;
   src?: string;
-  srcLang?: string;
+  srclang?: string;
 };
 
 export type HTMLSourceAttributes<T extends Element = HTMLSourceElement> = HTMLVoidAttributes<T> & {
+  height?: number;
   media?: string;
   sizes?: string;
   src?: string;
-  srcSet?: string;
+  srcset?: string;
   type?: string;
+  width?: number;
 };
 
 export type HTMLDataAttributes<T extends Element = HTMLDataElement> = HTMLAttributes<T> & {
@@ -331,10 +437,39 @@ export type HTMLDataAttributes<T extends Element = HTMLDataElement> = HTMLAttrib
 
 export type HTMLDelAttributes<T extends Element = HTMLModElement> = HTMLAttributes<T> & {
   cite?: string;
-  dateTime?: string;
+  datetime?: string;
 };
 
 export type HTMLInsAttributes<T extends Element = HTMLModElement> = HTMLAttributes<T> & {
   cite?: string;
-  dateTime?: string;
+  datetime?: string;
 };
+
+export type HTMLMapAttributes<T extends Element = HTMLMapElement> = HTMLAttributes<T> & {
+  name?: string;
+};
+
+export type HTMLOListAttributes<T extends Element = HTMLOListElement> = HTMLAttributes<T> & {
+  reversed?: boolean;
+  start?: number;
+  type?: "1" | "a" | "A" | "i" | "I";
+};
+
+export type HTMLListItemAttributes<T extends Element = HTMLLIElement> = HTMLAttributes<T> & {
+  value?: number;
+};
+
+export type HTMLTemplateAttributes<T extends Element = HTMLTemplateElement> = HTMLAttributes<T> & {
+  shadowrootclonable?: boolean;
+  shadowrootdelegatesfocus?: boolean;
+  shadowrootmode?: "open" | "closed";
+  shadowrootcustomelementregistry?: boolean;
+  shadowrootslotassignment?: "named" | "manual";
+  shadowrootserializable?: boolean;
+};
+
+export type HTMLSlotAttributes<T extends Element = HTMLSlotElement> = HTMLAttributes<T> & {
+  name?: string;
+};
+
+export type HTMLSelectedContentAttributes<T extends Element = HTMLElement> = HTMLVoidAttributes<T>;

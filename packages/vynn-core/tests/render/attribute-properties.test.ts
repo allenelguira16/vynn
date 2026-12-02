@@ -228,6 +228,64 @@ describe("render/$attr.ts form controls and raw HTML", () => {
     expect(svg.hasAttribute("disabled")).toBe(false);
   });
 
+
+  it("serializes HTML boolean attributes without mangling enumerated and string-valued forms", () => {
+    const anchor = document.createElement("a");
+    const input = document.createElement("input");
+    const iframe = document.createElement("iframe");
+    const video = document.createElement("video");
+    const template = document.createElement("template");
+    const region = document.createElement("div");
+
+    setDOMAttributeValue(anchor, "download", true);
+    expect(anchor.hasAttribute("download")).toBe(true);
+    expect(anchor.getAttribute("download")).toBe("");
+
+    setDOMAttributeValue(anchor, "download", false);
+    expect(anchor.hasAttribute("download")).toBe(false);
+
+    setDOMAttributeValue(anchor, "download", "report.csv");
+    expect(anchor.getAttribute("download")).toBe("report.csv");
+
+    setDOMAttributeValue(input, "alpha", true);
+    expect(input.hasAttribute("alpha")).toBe(true);
+
+    setDOMAttributeValue(input, "capture", true);
+    expect(input.getAttribute("capture")).toBe("");
+
+    setDOMAttributeValue(input, "capture", "environment");
+    expect(input.getAttribute("capture")).toBe("environment");
+
+    setDOMAttributeValue(iframe, "credentialless", true);
+    expect(iframe.hasAttribute("credentialless")).toBe(true);
+    setDOMAttributeValue(iframe, "credentialless", false);
+    expect(iframe.hasAttribute("credentialless")).toBe(false);
+
+    setDOMAttributeValue(video, "disablepictureinpicture", true);
+    setDOMAttributeValue(video, "disableremoteplayback", true);
+    expect(video.hasAttribute("disablepictureinpicture")).toBe(true);
+    expect(video.hasAttribute("disableremoteplayback")).toBe(true);
+
+    setDOMAttributeValue(template, "shadowrootclonable", true);
+    setDOMAttributeValue(template, "shadowrootcustomelementregistry", true);
+    setDOMAttributeValue(template, "shadowrootdelegatesfocus", true);
+    setDOMAttributeValue(template, "shadowrootserializable", true);
+    expect(template.getAttribute("shadowrootclonable")).toBe("");
+    expect(template.getAttribute("shadowrootcustomelementregistry")).toBe("");
+    expect(template.getAttribute("shadowrootdelegatesfocus")).toBe("");
+    expect(template.getAttribute("shadowrootserializable")).toBe("");
+
+    setDOMAttributeValue(region, "containertimingignore", true);
+    setDOMAttributeValue(region, "customelementregistry", true);
+    setDOMAttributeValue(region, "headingreset", true);
+    expect(region.hasAttribute("containertimingignore")).toBe(true);
+    expect(region.hasAttribute("customelementregistry")).toBe(true);
+    expect(region.hasAttribute("headingreset")).toBe(true);
+
+    setDOMAttributeValue(region, "writingsuggestions", "false");
+    expect(region.getAttribute("writingsuggestions")).toBe("false");
+  });
+
   it("does not rewrite raw HTML when the same value is assigned again", () => {
     const element = document.createElement("div");
 

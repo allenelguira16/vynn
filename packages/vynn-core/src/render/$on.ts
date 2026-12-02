@@ -2,9 +2,22 @@ import { bindRuntimeContext } from "../runtime/context";
 
 import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
 
-type VynnEvent<E extends Element, K extends keyof HTMLElementEventMap> = HTMLElementEventMap[K] & {
-  readonly currentTarget: E;
+type VynnHTMLElementEventMap = Omit<
+  HTMLElementEventMap,
+  "contentvisibilityautostatechange" | "pointerrawupdate" | "scrollend" | "scrollsnapchange" | "scrollsnapchanging" | "encrypted"
+> & {
+  contentvisibilityautostatechange: Event;
+  encrypted: MediaEncryptedEvent;
+  pointerrawupdate: PointerEvent;
+  scrollend: Event;
+  scrollsnapchange: Event;
+  scrollsnapchanging: Event;
 };
+
+type VynnEvent<E extends Element, K extends keyof VynnHTMLElementEventMap> =
+  VynnHTMLElementEventMap[K] & {
+    readonly currentTarget: E;
+  };
 
 /**
  * Registers an event listener on a DOM node.
@@ -20,14 +33,13 @@ type VynnEvent<E extends Element, K extends keyof HTMLElementEventMap> = HTMLEle
  * @param event The name of the event to listen for.
  * @param handler The function to call when the event is dispatched.
  */
-export function $on<E extends Element, K extends keyof HTMLElementEventMap>(
+export function $on<E extends Element, K extends keyof VynnHTMLElementEventMap>(
   element: E,
   event: K,
-  handler: (event: VynnEvent<E, K>) => void,
+  handler: ((event: VynnEvent<E, K>) => void) | null | undefined,
   capture = false,
 ): void {
-  if (import.meta.env.SSR) return;
-
+  if (import.meta.env.SSR || handler == null) return;
 
   const owner = getOwner();
 
