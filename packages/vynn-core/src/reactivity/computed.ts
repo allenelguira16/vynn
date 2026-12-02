@@ -11,6 +11,7 @@ import {
   assertNotInComputedGetter,
   type Source,
 } from "./graph";
+import { runWithOwnerContext } from "../context/owner-context";
 import {
   getOwner,
   getOwnerCleanups,
@@ -133,7 +134,9 @@ export function $computed<T>(
       onGenerator?: () => void,
     ): T | PromiseLike<T> => execute(computation, execution => {
       const runInContext = <Value>(callback: () => Value): Value =>
-        runWithOwner(null, () => withAsyncResourceReadOwner(owner, callback));
+        runWithOwner(null, () =>
+          runWithOwnerContext(owner, () => withAsyncResourceReadOwner(owner, callback)),
+        );
 
       const result = runInContext(() =>
         probe

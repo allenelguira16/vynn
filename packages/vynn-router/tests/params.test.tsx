@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { $computed } from "vynn";
 import { renderToDOM } from "vynn/client";
 
 import { createMemoryHistory } from "../src/history";
@@ -37,6 +38,30 @@ describe("reactive route params and search", () => {
     );
 
     expect(host.textContent).toBe("Allen Elguira:posts:solid,vue");
+  });
+
+
+  it("reads and tracks path params inside computed getters", () => {
+    const router = createRouter({
+      routes: [{
+        path: "/users/:id",
+        component: () => {
+          const id = $computed(() => $params.id);
+          return <p>{String(id.value)}</p>;
+        },
+      }],
+      history: createMemoryHistory({ initialEntries: ["/users/42"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    expect(host.textContent).toBe("42");
+
+    router.navigate("/users/43");
+
+    expect(host.textContent).toBe("43");
+    router.dispose();
   });
 
   it("updates query keys declaratively and batches synchronous writes into one history entry", async () => {
