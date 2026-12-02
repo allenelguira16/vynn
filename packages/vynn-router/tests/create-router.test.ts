@@ -50,11 +50,30 @@ describe("createRouter", () => {
     router.dispose();
   });
 
-  it("uses browser history by default in the browser", () => {
+  it("uses browser history and enables scroll restoration by default in the browser", () => {
+    const previousRestoration = window.history.scrollRestoration ?? "auto";
     const router = createRouter({ routes: [route("/")], url: "/starting-point" });
 
     expect(router.history.location).toBe("/starting-point");
     expect(window.location.pathname).toBe("/starting-point");
+    expect(window.history.scrollRestoration).toBe("manual");
+
+    router.dispose();
+    expect(window.history.scrollRestoration).toBe(previousRestoration);
+  });
+
+  it("disables built-in browser scroll restoration when configured", () => {
+    const previousRestoration = window.history.scrollRestoration;
+    const router = createRouter({
+      routes: [route("/")],
+      scrollRestoration: false,
+    });
+
+    expect(window.history.scrollRestoration).toBe(previousRestoration);
+    expect(window.history.state).toBeNull();
+
+    router.navigate("/next");
+    expect(window.history.state).toBeNull();
 
     router.dispose();
   });

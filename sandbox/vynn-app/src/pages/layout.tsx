@@ -9,14 +9,11 @@ export default function LayoutPage(props: PropsWithChildren) {
 
   return (
     <>
-      <div class="flex">
-        <nav class="flex h-screen w-1/8">
+      <div class="flex min-h-screen">
+        <nav class="sticky top-0 flex h-screen w-1/8 shrink-0">
           <ButtonPageList />
         </nav>
-        <div
-          class="flex-1 overflow-auto h-screen p-4"
-          data-vynn-scroll-restoration="main-content"
-        >
+        <div class="min-w-0 flex-1 p-4">
           <div class="container mx-auto">
             <div class="flex flex-col gap-8" ref={el}>
               {props.children}

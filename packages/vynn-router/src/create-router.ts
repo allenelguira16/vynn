@@ -95,7 +95,9 @@ export function createRouter<TContext = undefined>(
     options.history ??
     (isServer
       ? createMemoryHistory({ initialEntries: [options.url ?? "/"] })
-      : createBrowserHistory(options.url));
+      : createBrowserHistory(options.url, {
+          scrollRestoration: options.scrollRestoration,
+        }));
 
   const location = $store<Location>(parseLocation(history.location));
   const navigation = $store<RouterNavigationState>({

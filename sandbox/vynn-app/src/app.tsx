@@ -7,6 +7,7 @@ export default function App(props: { url: string }) {
   const router = createRouter({
     routes: toFileRouter("/src/pages"),
     url: props.url,
+    scrollRestoration: true,
   });
 
   onDestroy(() => router.dispose());
@@ -27,7 +28,7 @@ export default function App(props: { url: string }) {
         <meta property="og:description" content="A server-rendered application built with Vynn." />
         <meta property="og:type" content="website" />
       </head>
-      <body class="overflow-hidden">
+      <body>
         <Router router={router} />
       </body>
     </html>
