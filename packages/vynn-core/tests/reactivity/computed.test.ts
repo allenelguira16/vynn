@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { createContext } from "../../src/components/provider-context";
 import { $computed, isAsyncComputed } from "../../src/reactivity/computed";
 import { isPendingInternal } from "../../src/reactivity/async/pending";
 import { $effect } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
-import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
+import { createOwner, disposeOwner, getOwner, runWithOwner } from "../../src/life-cycle/owner";
 
 async function flushEffects(): Promise<void> {
   await Promise.resolve();
@@ -26,6 +27,33 @@ describe("reactivity/computed.ts", () => {
     count.value = 3;
 
     expect(doubled.value).toBe(6);
+  });
+
+
+  it("reads inherited context without activating its Owner", () => {
+    const count = $state(2);
+    const [CountProvider, useCount] = createContext<typeof count>();
+    const owner = createOwner(null);
+
+    runWithOwner(owner, () => {
+      CountProvider({ value: count, children: null });
+    });
+
+    let getterOwner: ReturnType<typeof getOwner> = owner;
+    const doubled = runWithOwner(owner, () =>
+      $computed(() => {
+        getterOwner = getOwner();
+        return useCount().value * 2;
+      }),
+    );
+
+    expect(getterOwner).toBeNull();
+    expect(doubled.value).toBe(4);
+
+    count.value = 3;
+    expect(doubled.value).toBe(6);
+
+    disposeOwner(owner);
   });
 
   it("only reruns consumers when the derived value changes", async () => {
