@@ -129,10 +129,14 @@ export function createMemoryHistory(options: MemoryHistoryOptions = {}): MemoryH
 
 type ScrollMetadata = ScrollPosition & {
   key: string;
-  containers: Record<string, ScrollPosition>;
 };
 
-type ScrollSnapshot = Pick<ScrollMetadata, "x" | "y" | "containers">;
+type ScrollSnapshot = ScrollPosition;
+
+export type BrowserHistoryOptions = {
+  /** Enables Vynn-managed window scroll restoration. Enabled by default. */
+  scrollRestoration?: boolean;
+};
 
 type PendingScroll =
   | {
@@ -150,7 +154,6 @@ type PendingScroll =
       location: string;
       position: ScrollPosition;
       fallbackToHash: boolean;
-      containers: Record<string, ScrollPosition>;
       committed: boolean;
     };
 
@@ -173,24 +176,10 @@ function readScrollMetadata(state: unknown): ScrollMetadata | undefined {
     return undefined;
   }
 
-  const containers =
-    metadata.containers && typeof metadata.containers === "object"
-      ? Object.fromEntries(
-          Object.entries(metadata.containers).filter(
-            ([, position]) =>
-              position !== null &&
-              typeof position === "object" &&
-              Number.isFinite((position as ScrollPosition).x) &&
-              Number.isFinite((position as ScrollPosition).y),
-          ),
-        ) as Record<string, ScrollPosition>
-      : {};
-
   return {
     key: metadata.key,
     x: metadata.x as number,
     y: metadata.y as number,
-    containers,
   };
 }
 
@@ -236,46 +225,8 @@ function currentScrollPosition(): ScrollPosition {
   };
 }
 
-/**
- * Returns explicitly registered scroll containers. The attribute value is a
- * stable key stored in history.state, so it must be unique within the page.
- */
-function getScrollContainerElements(): Map<string, HTMLElement> {
-  const elements = new Map<string, HTMLElement>();
-  const duplicates = new Set<string>();
-
-  for (const element of document.querySelectorAll<HTMLElement>(
-    "[data-vynn-scroll-restoration]",
-  )) {
-    const key = element.getAttribute("data-vynn-scroll-restoration")?.trim();
-    if (!key || duplicates.has(key)) continue;
-
-    if (elements.has(key)) {
-      elements.delete(key);
-      duplicates.add(key);
-      continue;
-    }
-
-    elements.set(key, element);
-  }
-
-  return elements;
-}
-
 function currentScrollSnapshot(): ScrollSnapshot {
-  const containers: Record<string, ScrollPosition> = {};
-
-  for (const [key, element] of getScrollContainerElements()) {
-    containers[key] = {
-      x: element.scrollLeft,
-      y: element.scrollTop,
-    };
-  }
-
-  return {
-    ...currentScrollPosition(),
-    containers,
-  };
+  return currentScrollPosition();
 }
 
 function getHashTarget(location: string): Element | null {
@@ -308,7 +259,11 @@ function scheduleFrame(callback: () => void): () => void {
  * Router instances create this automatically in the browser. The optional
  * initial URL is useful when hydrating an application from its server URL.
  */
-export function createBrowserHistory(initialUrl?: string): RouterHistory {
+export function createBrowserHistory(
+  initialUrl?: string,
+  options: BrowserHistoryOptions = {},
+): RouterHistory {
+  const shouldRestoreScroll = options.scrollRestoration !== false;
   const listeners = new Set<HistoryListener>();
   const scrollPositions = new Map<string, ScrollSnapshot>();
 
@@ -317,7 +272,6 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
   let lastNotifiedLocation = "";
   let pendingScroll: PendingScroll | undefined;
   let hashObserver: MutationObserver | undefined;
-  let containerObserver: MutationObserver | undefined;
   let scrollRevision = 0;
   let cancelScrollSave: (() => void) | undefined;
   let queuedScrollSave: { key: string; position: ScrollSnapshot } | undefined;
@@ -338,7 +292,6 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
       key: createEntryKey(),
       x: defaultPosition.x,
       y: defaultPosition.y,
-      containers: defaultPosition.containers,
     };
 
     window.history.replaceState(
@@ -358,7 +311,6 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
       ...entry.metadata,
       x: position.x,
       y: position.y,
-      containers: position.containers,
     };
 
     scrollPositions.set(metadata.key, position);
@@ -387,7 +339,6 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
       ...currentMetadata,
       x: queued.position.x,
       y: queued.position.y,
-      containers: queued.position.containers,
     };
 
     window.history.replaceState(
@@ -420,8 +371,6 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
     pendingScroll = undefined;
     hashObserver?.disconnect();
     hashObserver = undefined;
-    containerObserver?.disconnect();
-    containerObserver = undefined;
   };
 
   const queuePendingScroll = (pending: PendingScroll) => {
@@ -484,89 +433,6 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
     });
   };
 
-  const applyScrollContainers = (
-    pending: PendingScroll,
-    revision: number,
-    positions: Record<string, ScrollPosition>,
-    reset: boolean,
-  ) => {
-    let observer: MutationObserver | undefined;
-
-    const clearObserver = () => {
-      observer?.disconnect();
-      if (containerObserver === observer) containerObserver = undefined;
-    };
-
-    const attempt = () => {
-      if (
-        revision !== scrollRevision ||
-        pendingScroll !== pending ||
-        getLocation() !== pending.location
-      ) {
-        clearObserver();
-        if (pendingScroll === pending) pendingScroll = undefined;
-        return true;
-      }
-
-      const elements = getScrollContainerElements();
-      const requested = reset
-        ? [...elements.entries()].map(([key]) => [key, { x: 0, y: 0 }] as const)
-        : Object.entries(positions);
-      let complete = true;
-
-      for (const [key, position] of requested) {
-        const element = elements.get(key);
-        if (!element) {
-          complete = false;
-          continue;
-        }
-
-        // Avoid clamping a saved offset while lazy content is still expanding.
-        const maxX = Math.max(0, element.scrollWidth - element.clientWidth);
-        const maxY = Math.max(0, element.scrollHeight - element.clientHeight);
-        if (position.x > maxX || position.y > maxY) {
-          complete = false;
-          continue;
-        }
-
-        element.scrollLeft = position.x;
-        element.scrollTop = position.y;
-
-        if (
-          Math.abs(element.scrollLeft - position.x) > 1 ||
-          Math.abs(element.scrollTop - position.y) > 1
-        ) {
-          complete = false;
-        }
-      }
-
-      if (complete) {
-        clearObserver();
-        if (pendingScroll === pending) pendingScroll = undefined;
-        return true;
-      }
-
-      return false;
-    };
-
-    scheduleFrame(() => {
-      if (attempt()) return;
-      if (typeof MutationObserver !== "function") return;
-
-      observer = new MutationObserver(() => {
-        if (attempt()) clearObserver();
-      });
-      containerObserver?.disconnect();
-      containerObserver = observer;
-      observer.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-      });
-
-      if (attempt()) clearObserver();
-    });
-  };
-
   const applyPendingScroll = () => {
     const pending = pendingScroll;
     if (!pending?.committed) return;
@@ -594,20 +460,11 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
 
       if (pending.behavior === "top") {
         window.scrollTo(0, 0);
-        applyScrollContainers(pending, revision, {}, true);
       } else {
         window.scrollTo(pending.position.x, pending.position.y);
-        applyScrollContainers(
-          pending,
-          revision,
-          pending.behavior === "restore" ? pending.containers : {},
-          false,
-        );
       }
 
-      if (pending.behavior === "restore" && Object.keys(pending.containers).length === 0) {
-        pendingScroll = undefined;
-      }
+      pendingScroll = undefined;
     });
   };
 
@@ -656,31 +513,31 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
   };
 
   const onPopState = () => {
-    if (activeEntryKey) {
-      scrollPositions.set(activeEntryKey, currentScrollSnapshot());
+    if (shouldRestoreScroll) {
+      if (activeEntryKey) {
+        scrollPositions.set(activeEntryKey, currentScrollSnapshot());
+      }
+
+      const entry = createOrReadCurrentEntry({ x: 0, y: 0 });
+      activeEntryKey = entry.metadata.key;
+
+      const position =
+        scrollPositions.get(entry.metadata.key) ??
+        {
+          x: entry.metadata.x,
+          y: entry.metadata.y,
+        };
+      scrollPositions.set(entry.metadata.key, position);
+
+      const location = getLocation();
+      queuePendingScroll({
+        behavior: "restore",
+        location,
+        position,
+        fallbackToHash: entry.created && Boolean(new URL(location, window.location.origin).hash),
+        committed: false,
+      });
     }
-
-    const entry = createOrReadCurrentEntry({ x: 0, y: 0, containers: {} });
-    activeEntryKey = entry.metadata.key;
-
-    const position =
-      scrollPositions.get(entry.metadata.key) ??
-      {
-        x: entry.metadata.x,
-        y: entry.metadata.y,
-        containers: entry.metadata.containers,
-      };
-    scrollPositions.set(entry.metadata.key, position);
-
-    const location = getLocation();
-    queuePendingScroll({
-      behavior: "restore",
-      location,
-      position: { x: position.x, y: position.y },
-      fallbackToHash: entry.created && Boolean(new URL(location, window.location.origin).hash),
-      containers: position.containers,
-      committed: false,
-    });
 
     notify();
   };
@@ -688,6 +545,11 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
   const onHashChange = () => {
     const location = getLocation();
     if (location === lastNotifiedLocation) return;
+
+    if (!shouldRestoreScroll) {
+      notify();
+      return;
+    }
 
     const previous = lastNotifiedLocation || location;
     const previousUrl = new URL(previous, window.location.origin);
@@ -713,45 +575,44 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
   const attach = () => {
     if (listening || listeners.size === 0) return;
 
-    previousScrollRestoration = window.history.scrollRestoration ?? "auto";
-    window.history.scrollRestoration = "manual";
+    if (shouldRestoreScroll) {
+      previousScrollRestoration = window.history.scrollRestoration ?? "auto";
+      window.history.scrollRestoration = "manual";
 
-    const initialPosition = currentScrollSnapshot();
-    const entry = createOrReadCurrentEntry(initialPosition);
-    activeEntryKey = entry.metadata.key;
+      const initialPosition = currentScrollSnapshot();
+      const entry = createOrReadCurrentEntry(initialPosition);
+      activeEntryKey = entry.metadata.key;
 
-    const savedPosition: ScrollSnapshot = {
-      x: entry.metadata.x,
-      y: entry.metadata.y,
-      containers: entry.metadata.containers,
-    };
-    scrollPositions.set(entry.metadata.key, savedPosition);
-
-    if (entry.created) {
-      persistCurrentPosition(initialPosition);
-    } else {
-      // Keep the previous document's saved values. Writing the new document's
-      // initial zero offsets here would erase the position we need on reload.
-      pendingScroll = {
-        behavior: "restore",
-        location: getLocation(),
-        position: { x: savedPosition.x, y: savedPosition.y },
-        containers: savedPosition.containers,
-        fallbackToHash: false,
-        committed: true,
+      const savedPosition: ScrollSnapshot = {
+        x: entry.metadata.x,
+        y: entry.metadata.y,
       };
+      scrollPositions.set(entry.metadata.key, savedPosition);
+
+      if (entry.created) {
+        persistCurrentPosition(initialPosition);
+      } else {
+        // Preserve the previous document's saved position for reloads.
+        pendingScroll = {
+          behavior: "restore",
+          location: getLocation(),
+          position: savedPosition,
+          fallbackToHash: false,
+          committed: true,
+        };
+      }
     }
 
     lastNotifiedLocation = getLocation();
 
     window.addEventListener("popstate", onPopState);
     window.addEventListener("hashchange", onHashChange);
-    window.addEventListener("scroll", saveScrollOnNextFrame, { passive: true });
-    document.addEventListener("scroll", saveScrollOnNextFrame, {
-      passive: true,
-      capture: true,
-    });
-    window.addEventListener("pagehide", onPageHide);
+
+    if (shouldRestoreScroll) {
+      window.addEventListener("scroll", saveScrollOnNextFrame, { passive: true });
+      window.addEventListener("pagehide", onPageHide);
+    }
+
     listening = true;
   };
 
@@ -760,22 +621,25 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
 
     window.removeEventListener("popstate", onPopState);
     window.removeEventListener("hashchange", onHashChange);
-    window.removeEventListener("scroll", saveScrollOnNextFrame);
-    document.removeEventListener("scroll", saveScrollOnNextFrame, true);
-    window.removeEventListener("pagehide", onPageHide);
 
-    flushQueuedScrollSave();
-    persistCurrentPosition(currentScrollSnapshot());
-    cancelPendingScroll();
+    if (shouldRestoreScroll) {
+      window.removeEventListener("scroll", saveScrollOnNextFrame);
+      window.removeEventListener("pagehide", onPageHide);
 
-    if (
-      previousScrollRestoration !== undefined &&
-      window.history.scrollRestoration === "manual"
-    ) {
-      window.history.scrollRestoration = previousScrollRestoration;
+      flushQueuedScrollSave();
+      persistCurrentPosition(currentScrollSnapshot());
+      cancelPendingScroll();
+
+      if (
+        previousScrollRestoration !== undefined &&
+        window.history.scrollRestoration === "manual"
+      ) {
+        window.history.scrollRestoration = previousScrollRestoration;
+      }
+
+      previousScrollRestoration = undefined;
     }
 
-    previousScrollRestoration = undefined;
     listening = false;
   };
 
@@ -800,6 +664,17 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
     const next = target.pathname + target.search + target.hash;
     if (next === current) return;
 
+    if (!shouldRestoreScroll) {
+      if (action === "replace") {
+        window.history.replaceState(window.history.state, "", next);
+      } else {
+        window.history.pushState(null, "", next);
+      }
+
+      notify();
+      return;
+    }
+
     const currentPosition = currentScrollSnapshot();
     persistCurrentPosition(currentPosition);
     updatePendingScroll(current, next);
@@ -817,15 +692,10 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
             pendingScroll?.behavior === "top" || pendingScroll?.behavior === "hash"
               ? 0
               : currentPosition.y,
-          containers:
-            pendingScroll?.behavior === "top" || pendingScroll?.behavior === "hash"
-              ? {}
-              : currentPosition.containers,
         };
         scrollPositions.set(nextMetadata.key, {
           x: nextMetadata.x,
           y: nextMetadata.y,
-          containers: nextMetadata.containers,
         });
         window.history.replaceState(
           withScrollMetadata(window.history.state, nextMetadata),
@@ -843,14 +713,12 @@ export function createBrowserHistory(initialUrl?: string): RouterHistory {
         key: createEntryKey(),
         x: preservePosition ? currentPosition.x : 0,
         y: preservePosition ? currentPosition.y : 0,
-        containers: preservePosition ? currentPosition.containers : {},
       };
 
       activeEntryKey = metadata.key;
       scrollPositions.set(metadata.key, {
         x: metadata.x,
         y: metadata.y,
-        containers: metadata.containers,
       });
       window.history.pushState(withScrollMetadata(null, metadata), "", next);
     }

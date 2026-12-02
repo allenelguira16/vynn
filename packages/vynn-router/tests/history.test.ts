@@ -117,6 +117,7 @@ describe("browser history", () => {
       x: expect.any(Number),
       y: expect.any(Number),
     });
+    expect(window.history.state.__vynn_router_scroll_v1__).not.toHaveProperty("containers");
 
     history.replace("/settings");
     expect(window.history.state).toMatchObject(appState);
@@ -241,48 +242,69 @@ describe("browser history", () => {
     }
   });
 
-  it("restores registered scroll containers after a browser reload", async () => {
+  it("restores the window scroll position after a browser reload", async () => {
     const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-    const createContainer = () => {
-      const element = document.createElement("div");
-      element.setAttribute("data-vynn-scroll-restoration", "main-content");
-      Object.defineProperties(element, {
-        clientHeight: { configurable: true, value: 600 },
-        scrollHeight: { configurable: true, value: 1400 },
-        clientWidth: { configurable: true, value: 800 },
-        scrollWidth: { configurable: true, value: 800 },
-      });
-      document.body.append(element);
-      return element;
-    };
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, "scrollY");
 
-    const firstContainer = createContainer();
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      value: 420,
+    });
+
     const firstHistory = createBrowserHistory();
     const unsubscribeFirst = firstHistory.listen(() => {});
 
-    firstContainer.scrollTop = 420;
-    firstContainer.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new Event("scroll"));
     await vi.waitFor(() =>
-      expect(
-        window.history.state.__vynn_router_scroll_v1__.containers["main-content"].y,
-      ).toBe(420),
+      expect(window.history.state.__vynn_router_scroll_v1__.y).toBe(420),
     );
 
     unsubscribeFirst();
     firstHistory.dispose?.();
 
-    document.body.replaceChildren();
-    const reloadedContainer = createContainer();
+    Object.defineProperty(window, "scrollY", {
+      configurable: true,
+      value: 0,
+    });
+
     const reloadedHistory = createBrowserHistory();
     const unsubscribeReloaded = reloadedHistory.listen(() => {});
 
     // The router calls this after its initial route has rendered.
     reloadedHistory.onRouteRendered?.();
 
-    await vi.waitFor(() => expect(reloadedContainer.scrollTop).toBe(420));
+    await vi.waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith(0, 420));
 
     unsubscribeReloaded();
     reloadedHistory.dispose?.();
+    scrollTo.mockRestore();
+
+    if (originalScrollY) {
+      Object.defineProperty(window, "scrollY", originalScrollY);
+    } else {
+      Reflect.deleteProperty(window, "scrollY");
+    }
+  });
+
+  it("leaves native browser scroll restoration untouched when disabled", async () => {
+    const previousRestoration = window.history.scrollRestoration;
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const history = createBrowserHistory(undefined, { scrollRestoration: false });
+    const unsubscribe = history.listen(() => {});
+
+    expect(window.history.scrollRestoration).toBe(previousRestoration);
+    expect(window.history.state).toBeNull();
+
+    history.push("/next");
+    history.onNavigationCommit?.("/", "/next", false);
+    history.onRouteRendered?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(window.history.state).toBeNull();
+
+    unsubscribe();
+    history.dispose?.();
     scrollTo.mockRestore();
   });
 

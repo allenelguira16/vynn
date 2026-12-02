@@ -79,6 +79,8 @@ export type RouterOptions<TContext = undefined> = {
   url?: string;
   /** Values made available to each route's beforeLoad context. */
   context?: TContext;
+  /** Enables window scroll restoration for the built-in browser history. Defaults to true. */
+  scrollRestoration?: boolean;
   /** Custom history. When supplied, its current location takes precedence over url. */
   history?: RouterHistory;
   /** Component rendered when no route matches; SSR responses use status 404. */
