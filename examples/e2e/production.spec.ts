@@ -209,6 +209,7 @@ test.describe("Pokédex production build", () => {
         return;
       }
 
+      await new Promise((resolve) => setTimeout(resolve, 350));
       await route.fulfill({ json: fixture.details["1"] });
     });
 
@@ -227,6 +228,9 @@ test.describe("Pokédex production build", () => {
     ).toBeVisible();
 
     await errorFallback.getByRole("button", { name: "Try again" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Loading Pokémon details" }),
+    ).toBeVisible();
 
     const portal = page.locator("#pokedex-portal-root");
     const detailsDialog = portal.getByRole("dialog", {
