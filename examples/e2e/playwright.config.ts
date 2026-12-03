@@ -9,7 +9,7 @@ const isCI = Boolean(process.env.CI);
 const server = (
   name: string,
   port: number,
-  extraEnv: Record<string, string> = {},
+  extraEnv: Record<string, string | undefined> = {},
 ) => ({
   command:
     "pnpm exec vite preview --host 127.0.0.1 --port " +
@@ -19,7 +19,7 @@ const server = (
   url: "http://127.0.0.1:" + port + "/",
   reuseExistingServer: !isCI,
   timeout: 120_000,
-  env: extraEnv,
+  env: { ...process.env, ...extraEnv },
 });
 
 const mockModule = resolve(e2eDirectory, "mock-pokeapi.mjs");
