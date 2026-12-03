@@ -1,0 +1,54 @@
+import { defineConfig } from "@playwright/test";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const e2eDirectory = dirname(fileURLToPath(import.meta.url));
+const examplesDirectory = resolve(e2eDirectory, "..");
+const isCI = Boolean(process.env.CI);
+
+const server = (
+  name: string,
+  port: number,
+  extraEnv: Record<string, string> = {},
+) => ({
+  command:
+    "pnpm exec vite preview --host 127.0.0.1 --port " +
+    port +
+    " --strictPort",
+  cwd: resolve(examplesDirectory, name),
+  url: "http://127.0.0.1:" + port + "/",
+  reuseExistingServer: !isCI,
+  timeout: 120_000,
+  env: extraEnv,
+});
+
+const mockModule = resolve(e2eDirectory, "mock-pokeapi.mjs");
+const nodeOptions = [
+  process.env.NODE_OPTIONS,
+  "--import=" + JSON.stringify(mockModule),
+]
+  .filter(Boolean)
+  .join(" ");
+
+export default defineConfig({
+  testDir: ".",
+  testMatch: "*.spec.ts",
+  fullyParallel: false,
+  forbidOnly: isCI,
+  retries: isCI ? 1 : 0,
+  workers: 1,
+  reporter: [
+    ["list"],
+    ["html", { outputFolder: "playwright-report", open: "never" }],
+  ],
+  outputDir: "test-results",
+  use: {
+    headless: true,
+    trace: "retain-on-failure",
+  },
+  webServer: [
+    server("todo", 4173),
+    server("notes", 4174),
+    server("pokedex", 4175, { NODE_OPTIONS: nodeOptions }),
+  ],
+});
