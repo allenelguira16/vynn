@@ -38,6 +38,45 @@ const voidElements = new Set([
   "wbr",
 ]);
 
+export function requestAbortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
+
+export function waitForRequest<T>(
+  promise: PromiseLike<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return Promise.resolve(promise);
+
+  if (signal.aborted) {
+    // The aggregate may still reject after the request is gone. Keep it handled.
+    void Promise.resolve(promise).catch(() => undefined);
+    return Promise.reject(requestAbortReason(signal));
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(requestAbortReason(signal));
+    };
+
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    Promise.resolve(promise).then(
+      value => {
+        cleanup();
+        if (signal.aborted) reject(requestAbortReason(signal));
+        else resolve(value);
+      },
+      error => {
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}
+
 export function renderText(node: SSR_TEXT) {
   return node.value === "" ? `<!--${EMPTY_TEXT_SSR_MARKER}-->` : escapeHtml(node.value);
 }
@@ -85,6 +124,7 @@ export function renderErrorBoundarySync(
 export async function renderErrorBoundaryAsync(
   node: SSR_ERROR_BOUNDARY,
   resolve: (nodes: SSR_NODE[]) => Promise<string>,
+  shouldPropagateError?: (error: unknown) => boolean,
 ): Promise<string> {
   if (node.error) {
     return renderErrorBoundaryRange(node.id, await resolve(node.fallback()));
@@ -93,7 +133,11 @@ export async function renderErrorBoundaryAsync(
   try {
     return renderErrorBoundaryRange(node.id, await resolve(node.children()));
   } catch (error) {
-    if (!(error instanceof Error) || node.errorBoundary?.(error) !== node) {
+    if (
+      shouldPropagateError?.(error) ||
+      !(error instanceof Error) ||
+      node.errorBoundary?.(error) !== node
+    ) {
       throw error;
     }
 

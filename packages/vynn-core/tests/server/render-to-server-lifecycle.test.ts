@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { Catch } from "../../src/components/catch";
 
 import { getOwner } from "../../src/life-cycle/owner";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
+import { $state } from "../../src/reactivity/state";
 import { renderToServer } from "../../src/server/render-to-server";
 import {
   createSSRAsync,
@@ -241,6 +243,121 @@ describe("server rendering lifecycle", () => {
 
     expect(firstDeferredChildren).not.toHaveBeenCalled();
     expect(secondDeferredChildren).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledOnce();
+  });
+
+  it("aborts async SSR and disposes request-owned resources when the request is cancelled", async () => {
+    const pending = createDeferred();
+    const controller = new AbortController();
+    const abortReason = new Error("request disconnected");
+    const cleanup = vi.fn();
+    let resourceSignal!: AbortSignal;
+
+    const render = renderToServer(() => {
+      onDestroy(cleanup);
+      $state((signal: AbortSignal) => {
+        resourceSignal = signal;
+        return pending.promise;
+      });
+
+      return Catch({
+        children: (() =>
+          createSSRAsync(
+            () => [createSSRText("Loading")],
+            () => [createSSRText("Ready")],
+            [pending.promise],
+          )) as unknown as JSX.Element,
+        fallback: vi.fn(() => createSSRText("The request abort must not become a Catch fallback") as unknown as JSX.Element),
+      }) as unknown as JSX.Element;
+    }, "async", new Request("https://app.test/", { signal: controller.signal }));
+
+    controller.abort(abortReason);
+
+    await expect(render).rejects.toBe(abortReason);
+    expect(resourceSignal.aborted).toBe(true);
+    expect(cleanup).toHaveBeenCalledOnce();
+
+    // A promise implementation may settle after cancellation despite its signal.
+    pending.resolve();
+    await pending.promise;
+    await Promise.resolve();
+
+    expect(cleanup).toHaveBeenCalledOnce();
+  });
+
+  it("fails an initial streaming render and disposes resources when the request is cancelled", async () => {
+    const pending = createDeferred();
+    const controller = new AbortController();
+    const abortReason = new Error("client disconnected before first chunk");
+    const cleanup = vi.fn();
+    const renderChildren = vi.fn(() => [createSSRText("Should not render")]);
+    let resourceSignal!: AbortSignal;
+
+    const result = renderToServer(() => {
+      onDestroy(cleanup);
+      $state((signal: AbortSignal) => {
+        resourceSignal = signal;
+        return pending.promise;
+      });
+
+      return createSSRDeferred(renderChildren, [pending.promise], true) as unknown as JSX.Element;
+    }, "stream", new Request("https://app.test/", { signal: controller.signal }));
+
+    const reader = result.body.getReader();
+    const firstChunk = reader.read();
+
+    controller.abort(abortReason);
+
+    await expect(firstChunk).rejects.toBe(abortReason);
+    expect(resourceSignal.aborted).toBe(true);
+    expect(cleanup).toHaveBeenCalledOnce();
+
+    // A late settlement must not resume the abandoned SSR tree.
+    pending.resolve();
+    await pending.promise;
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+
+    expect(renderChildren).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledOnce();
+  });
+
+  it("interrupts pending stream patches when the request is cancelled after the first chunk", async () => {
+    const pending = createDeferred();
+    const controller = new AbortController();
+    const abortReason = new Error("client disconnected after initial HTML");
+    const cleanup = vi.fn();
+    let resourceSignal!: AbortSignal;
+
+    const result = renderToServer(() => {
+      onDestroy(cleanup);
+      $state((signal: AbortSignal) => {
+        resourceSignal = signal;
+        return pending.promise;
+      });
+
+      return createSSRAsync(
+        () => [createSSRText("Loading")],
+        () => [createSSRText("Should not render after disconnect")],
+        [pending.promise],
+      ) as unknown as JSX.Element;
+    }, "stream", new Request("https://app.test/", { signal: controller.signal }));
+
+    const reader = result.body.getReader();
+    const initial = await reader.read();
+    expect(initial.done).toBe(false);
+    expect(new TextDecoder().decode(initial.value)).toContain("Loading");
+
+    controller.abort(abortReason);
+
+    await expect(reader.read()).rejects.toBe(abortReason);
+    expect(resourceSignal.aborted).toBe(true);
+    expect(cleanup).toHaveBeenCalledOnce();
+
+    // Even a late completion must not emit a patch into the cancelled stream.
+    pending.resolve();
+    await pending.promise;
+    await Promise.resolve();
+
     expect(cleanup).toHaveBeenCalledOnce();
   });
 

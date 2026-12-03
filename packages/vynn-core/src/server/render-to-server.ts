@@ -87,19 +87,28 @@ export function renderToServer(App: () => JSX.Element, mode: RenderMode, request
 
             switch (mode) {
               case "sync": {
+                if (requestContext?.signal.aborted) {
+                  throw requestContext.signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+                }
                 const body = resolveSync(App, owner, getNonce);
                 return createResult(body);
               }
 
               case "async": {
-                const body = resolveAsync(App, owner, getNonce);
+                const body = resolveAsync(App, owner, getNonce, requestContext?.signal);
                 disposeOnExit = false;
 
                 return body.then((html) => createResult(html)).finally(() => disposeOwner(owner));
               }
 
               case "stream": {
-                const body = resolveStream(App, head, () => disposeOwner(owner), getNonce);
+                const body = resolveStream(
+                  App,
+                  head,
+                  () => disposeOwner(owner),
+                  getNonce,
+                  requestContext?.signal,
+                );
                 disposeOnExit = false;
 
                 return createResult(body);
