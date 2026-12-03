@@ -14,12 +14,14 @@
     "check": "pnpm lint && pnpm --filter vynn test && pnpm bench:all && pnpm typecheck && pnpm build",
     "bench:runtime": "pnpm --filter vynn bench:runtime",
     "bench:compiler": "pnpm --filter vynn exec vite build --config vite.compiler-bench.config.ts && pnpm --filter vynn-compiler bench",
-    "bench:all": "pnpm bench:runtime && pnpm bench:compiler"
+    "bench:all": "pnpm bench:runtime && pnpm bench:compiler",
+    "test:e2e": "playwright test --config examples/e2e/playwright.config.ts"
   },
   "devDependencies": {
     "oxfmt": "^0.75.0",
     "oxlint": "^1.90.0",
-    "oxlint-tsgolint": "^7.0.2005"
+    "oxlint-tsgolint": "^7.0.2005",
+    "@playwright/test": "1.65.1"
   },
   "devEngines": {
     "packageManager": {
