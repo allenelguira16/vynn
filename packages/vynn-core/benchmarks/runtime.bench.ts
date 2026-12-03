@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { existsSync, mkdirSync } from "node:fs";
 import { test } from "vitest";
 import * as runtime from "../node_modules/.cache/vynn-runtime-bench/runtime.js";
 
@@ -23,27 +24,40 @@ function assertBenchmarkSink(): void {
 }
 
 test("store dependency churn and cleanup", async ({ bench }) => {
-  benchmarkSink = undefined;
-
-  await bench("64 dynamic keys × 256 updates", () => {
+  const baselinePath = "benchmarks/.baselines/store-dependency-churn.json";
+  const operation = () => {
     const owner = createOwner(null);
 
-    runWithOwner(owner, () => {
-      const record: Record<string, number> = {};
-      for (let index = 0; index < 64; index++) record[`value${index}`] = index;
+    try {
+      runWithOwner(owner, () => {
+        const record: Record<string, number> = {};
+        for (let index = 0; index < 64; index++) record[`value${index}`] = index;
 
-      const state = $store(record);
-      const selectedKey = $state("value0");
-      const selectedValue = $computed(() => state[selectedKey.value]);
+        const state = $store(record);
+        const selectedKey = $state("value0");
+        const selectedValue = $computed(() => state[selectedKey.value]);
 
-      for (let index = 0; index < 256; index++) {
-        selectedKey.value = `value${index % 64}`;
-        benchmarkSink = selectedValue.value;
-      }
-    });
+        for (let index = 0; index < 256; index++) {
+          selectedKey.value = `value${index % 64}`;
+          benchmarkSink = selectedValue.value;
+        }
+      });
+    } finally {
+      disposeOwner(owner);
+    }
+  };
 
-    disposeOwner(owner);
-  }).run();
+  if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
+    mkdirSync("benchmarks/.baselines", { recursive: true });
+    await bench("64 dynamic keys × 256 updates", { writeResult: baselinePath }, operation).run();
+  } else if (existsSync(baselinePath)) {
+    await bench.compare(
+      bench("64 dynamic keys × 256 updates", operation),
+      bench.from("baseline: 64 dynamic keys × 256 updates", baselinePath),
+    );
+  } else {
+    await bench("64 dynamic keys × 256 updates", operation).run();
+  }
 
   assertBenchmarkSink();
 });
@@ -75,13 +89,30 @@ test("nested store reads across 1k items", async ({ bench }) => {
     return recompute;
   });
 
-  benchmarkSink = undefined;
+  const baselinePath = "benchmarks/.baselines/store-nested-reads-1000.json";
 
   try {
-    await bench(
-      "recompute a derived total from 1,000 nested records",
-      recomputeNestedRecords,
-    ).run();
+    if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
+      mkdirSync("benchmarks/.baselines", { recursive: true });
+      await bench(
+        "recompute a derived total from 1,000 nested records",
+        { writeResult: baselinePath },
+        recomputeNestedRecords,
+      ).run();
+    } else if (existsSync(baselinePath)) {
+      await bench.compare(
+        bench(
+          "recompute a derived total from 1,000 nested records",
+          recomputeNestedRecords,
+        ),
+        bench.from("baseline: nested 1,000-record total", baselinePath),
+      );
+    } else {
+      await bench(
+        "recompute a derived total from 1,000 nested records",
+        recomputeNestedRecords,
+      ).run();
+    }
 
     assertBenchmarkSink();
   } finally {
@@ -96,16 +127,27 @@ test("hydration scanning and reference release", async ({ bench }) => {
     (_, index) => `<section><span>${index}</span></section>`,
   ).join("");
 
-  benchmarkSink = undefined;
-
-  await bench("scan and release a 200-node root", () => {
+  const baselinePath = "benchmarks/.baselines/hydration-scan-200.json";
+  const operation = () => {
     withHydration(() => {
       for (let index = 0; index < 400; index++) claimHydrationElement();
       for (let index = 0; index < 200; index++) claimHydrationText();
     }, root);
 
     benchmarkSink = root.childElementCount;
-  }).run();
+  };
+
+  if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
+    mkdirSync("benchmarks/.baselines", { recursive: true });
+    await bench("scan and release a 200-node root", { writeResult: baselinePath }, operation).run();
+  } else if (existsSync(baselinePath)) {
+    await bench.compare(
+      bench("scan and release a 200-node root", operation),
+      bench.from("baseline: scan and release a 200-node root", baselinePath),
+    );
+  } else {
+    await bench("scan and release a 200-node root", operation).run();
+  }
 
   assertBenchmarkSink();
 });

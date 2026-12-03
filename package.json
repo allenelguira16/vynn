@@ -11,9 +11,10 @@
     "typecheck": "pnpm --filter \"./packages/**\" exec tsc --noEmit",
     "build": "pnpm --filter \"./examples/*\" --fail-if-no-match build",
     "smoke:examples": "node examples/smoke-test.mjs",
-    "check": "pnpm lint && pnpm --filter vynn test && pnpm bench:runtime && pnpm typecheck && pnpm build",
-    "bench:size": "node benchmarks/scripts/size.mjs",
-    "bench:runtime": "pnpm --filter vynn bench:runtime"
+    "check": "pnpm lint && pnpm --filter vynn test && pnpm bench:all && pnpm typecheck && pnpm build",
+    "bench:runtime": "pnpm --filter vynn bench:runtime",
+    "bench:compiler": "pnpm --filter vynn exec vite build --config vite.compiler-bench.config.ts && pnpm --filter vynn-compiler bench",
+    "bench:all": "pnpm bench:runtime && pnpm bench:compiler"
   },
   "devDependencies": {
     "oxfmt": "^0.75.0",
