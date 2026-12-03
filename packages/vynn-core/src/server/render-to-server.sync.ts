@@ -37,7 +37,10 @@ export function resolveSync(
       }
 
       if (node instanceof SSR_DEFERRED) {
-        continue;
+        throw new Error(
+          "[vynn]: Synchronous SSR encountered deferred async content. " +
+            'Wrap the suspending content in <Await> or use the "async" or "stream" render mode.',
+        );
       }
 
       if (node instanceof SSR_ERROR_BOUNDARY) {

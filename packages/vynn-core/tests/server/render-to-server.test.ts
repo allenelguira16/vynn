@@ -10,10 +10,13 @@ import {
   allocateAsyncResourceID,
   writeAsyncResourceValue,
 } from "../../src/runtime/async/runtime";
+import { NotReadyError } from "../../src/reactivity/async/not-ready-error";
 import {
   createSSRAsync,
+  createSSRDeferred,
   createSSRNode,
   createSSRText,
+  resolveSSRChild,
 } from "../../src/render/resolve-node";
 import type { JSX } from "../../src/types/jsx";
 
@@ -123,18 +126,56 @@ describe("server/render-to-server.ts", () => {
     expect(result.body).toContain('<script nonce="async-nonce">');
   });
 
-  it("renders the fallback for async content in sync mode", () => {
+  it("renders the fallback without traversing deferred descendants in sync mode", () => {
+    const pending = Promise.resolve();
     const result = renderToServer(
       () => createSSRAsync(
         () => [createSSRText("Loading")],
-        () => [createSSRText("Ready")],
-        [Promise.resolve()],
+        () => {
+          const content = createSSRNode("section");
+          content.appendChild(
+            createSSRDeferred(
+              () => [createSSRText("Ready")],
+              [pending],
+            ),
+          );
+          return [content];
+        },
+        [pending],
       ) as unknown as JSX.Element,
       "sync",
     );
 
     expect(result.body).toContain("Loading");
     expect(result.body).not.toContain("Ready");
+    expect(result.body).not.toContain("<section>");
+  });
+
+  it("throws instead of silently omitting a suspended child from sync HTML", () => {
+    const pending = Promise.resolve();
+    const root = createSSRNode("main");
+    const section = createSSRNode("section");
+    let deferredChildRendered = false;
+
+    const deferredNodes = resolveSSRChild(() => {
+      deferredChildRendered = true;
+      throw new NotReadyError(pending);
+    });
+
+    for (const node of deferredNodes) {
+      section.appendChild(node);
+    }
+    root.appendChild(section);
+
+    expect(() =>
+      renderToServer(
+        () => root as unknown as JSX.Element,
+        "sync",
+      ),
+    ).toThrow(
+      '[vynn]: Synchronous SSR encountered deferred async content. Wrap the suspending content in <Await> or use the "async" or "stream" render mode.',
+    );
+    expect(deferredChildRendered).toBe(false);
   });
 
   it("waits for async content in async mode", async () => {
