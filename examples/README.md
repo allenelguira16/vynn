@@ -56,8 +56,17 @@ pnpm smoke:examples
 ```
 
 The smoke test checks successful HTML responses from all three built apps and requests the Notes
-detail route directly. It verifies server rendering and route handling; it is not a substitute for
-browser-driven tests of hydration, interactions, or navigation.
+detail route directly. It verifies server rendering and route handling. For real browser verification,
+run the production Playwright suite after building the applications:
+
+```sh
+pnpm exec playwright install chromium
+pnpm test:e2e
+```
+
+The browser suite covers hydration, reactive interactions, navigation and history, asynchronous
+resources, lazy components, and Portal mounting against the actual production preview servers.
+PokéAPI is replaced with deterministic fixtures, so the tests do not depend on external services.
 
 ## Shared setup
 
