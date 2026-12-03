@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import fixture from "./fixtures/pokemon-data.json";
+import fixture from "./fixtures/pokemon-data.json" with { type: "json" };
 
 const pageErrors = new WeakMap<Page, string[]>();
 
