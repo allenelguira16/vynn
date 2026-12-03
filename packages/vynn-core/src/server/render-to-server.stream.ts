@@ -30,6 +30,7 @@ import {
   renderElement,
   renderErrorBoundaryAsync,
   renderText,
+  waitForRequest,
 } from "./render-to-server.util";
 
 export function resolveStream(
@@ -37,6 +38,7 @@ export function resolveStream(
   head: SsrHeadManager,
   disposeRenderOwner: () => void,
   getNonce: () => string | undefined = () => undefined,
+  requestSignal?: AbortSignal,
 ): ReadableStream<Uint8Array> {
   const owner = getOwner();
 
@@ -53,6 +55,7 @@ export function resolveStream(
   let streamClosed = false;
   let renderOwnerReleased = false;
   let previousHead = "";
+  let removeRequestAbortListener = () => {};
 
   const queuedPatches: string[] = [];
 
@@ -60,6 +63,8 @@ export function resolveStream(
     if (renderOwnerReleased) return;
 
     renderOwnerReleased = true;
+    removeRequestAbortListener();
+    removeRequestAbortListener = () => {};
     disposeRenderOwner();
   }
 
@@ -150,7 +155,7 @@ export function resolveStream(
     try {
       // Rejections become render errors only when the retry still reads the
       // failed resource. The resource stores its rejection before this retry.
-      await Promise.allSettled(node.promises);
+      await waitForRequest(Promise.allSettled(node.promises), requestSignal);
 
       // A different async boundary may have already failed the stream and
       // disposed the render owner while this boundary was waiting.
@@ -160,6 +165,8 @@ export function resolveStream(
       enqueuePatch(renderPatch(boundaryId, html, getNonce()));
       enqueueHeadPatch();
     } catch (error) {
+      if (streamClosed) return;
+
       try {
         const boundary = error instanceof Error ? node.errorBoundary?.(error) : undefined;
 
@@ -183,9 +190,9 @@ export function resolveStream(
     // Preserve control-flow failures such as redirects for blocking work.
     // Otherwise retry after settlement so stale rejected resources are ignored.
     if (node.blocking) {
-      await Promise.all(node.promises);
+      await waitForRequest(Promise.all(node.promises), requestSignal);
     } else {
-      await Promise.allSettled(node.promises);
+      await waitForRequest(Promise.allSettled(node.promises), requestSignal);
     }
 
     // Another pending boundary can fail the stream while this deferred
@@ -213,7 +220,13 @@ export function resolveStream(
       }
 
       if (node instanceof SSR_ERROR_BOUNDARY) {
-        html.push(await renderErrorBoundaryAsync(node, resolve));
+        html.push(
+          await renderErrorBoundaryAsync(
+            node,
+            resolve,
+            () => requestSignal?.aborted ?? false,
+          ),
+        );
         continue;
       }
 
@@ -255,6 +268,24 @@ export function resolveStream(
   return new ReadableStream<Uint8Array>({
     start(streamController) {
       controller = streamController;
+
+      if (requestSignal) {
+        if (requestSignal.aborted) {
+          failStream(
+            requestSignal.reason ?? new DOMException("The operation was aborted.", "AbortError"),
+          );
+          return;
+        }
+
+        const onRequestAbort = () => {
+          failStream(
+            requestSignal.reason ?? new DOMException("The operation was aborted.", "AbortError"),
+          );
+        };
+        requestSignal.addEventListener("abort", onRequestAbort, { once: true });
+        removeRequestAbortListener = () =>
+          requestSignal.removeEventListener("abort", onRequestAbort);
+      }
 
       // Hold the stream open until the initial HTML has been rendered.
       pendingTasks++;

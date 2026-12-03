@@ -19,18 +19,29 @@ import {
   renderElement,
   renderErrorBoundaryAsync,
   renderText,
+  requestAbortReason,
+  waitForRequest,
 } from "./render-to-server.util";
 
 export async function resolveAsync(
   App: () => JSX.Element,
   owner: Owner,
   getNonce: () => string | undefined = () => undefined,
+  requestSignal?: AbortSignal,
 ): Promise<string> {
+  if (requestSignal?.aborted) {
+    throw requestAbortReason(requestSignal);
+  }
+
   async function resolveAsyncBoundary(node: SSR_ASYNC | SSR_DEFERRED): Promise<string> {
     if (node instanceof SSR_DEFERRED && node.blocking) {
-      await Promise.all(node.promises);
+      await waitForRequest(Promise.all(node.promises), requestSignal);
     } else {
-      await Promise.allSettled(node.promises);
+      await waitForRequest(Promise.allSettled(node.promises), requestSignal);
+    }
+
+    if (requestSignal?.aborted) {
+      throw requestAbortReason(requestSignal);
     }
 
     return await resolve(node.children());
@@ -46,7 +57,13 @@ export async function resolveAsync(
       }
 
       if (node instanceof SSR_ERROR_BOUNDARY) {
-        html.push(await renderErrorBoundaryAsync(node, resolve));
+        html.push(
+          await renderErrorBoundaryAsync(
+            node,
+            resolve,
+            () => requestSignal?.aborted ?? false,
+          ),
+        );
         continue;
       }
 
