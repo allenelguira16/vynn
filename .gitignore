@@ -6,6 +6,6 @@ coverage
 /packages/vynn-core/benchmarks/.baselines/
 /packages/vynn-compiler/benchmarks/.baselines/
 
-# Production browser E2E output
-/examples/e2e/playwright-report/
-/examples/e2e/test-results/
+# Dedicated production browser integration fixture output
+/packages/vite-plugin/tests/browser/.playwright/
+/packages/vite-plugin/tests/browser/fixture/dist/

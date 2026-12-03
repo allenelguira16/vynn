@@ -49,17 +49,15 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Run production browser E2E tests
-        run: pnpm test:e2e
+      - name: Run focused production browser integration tests
+        run: pnpm test:browser
 
-      - name: Upload browser test report on failure
+      - name: Upload browser test artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: production-browser-e2e
-          path: |
-            examples/e2e/playwright-report/
-            examples/e2e/test-results/
+          name: production-browser-integration
+          path: packages/vite-plugin/tests/browser/.playwright/
           if-no-files-found: ignore
           retention-days: 7
 

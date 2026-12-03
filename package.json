@@ -15,7 +15,7 @@
     "bench:runtime": "pnpm --filter vynn bench:runtime",
     "bench:compiler": "pnpm --filter vynn exec vite build --config vite.compiler-bench.config.ts && pnpm --filter vynn-compiler bench",
     "bench:all": "pnpm bench:runtime && pnpm bench:compiler",
-    "test:e2e": "playwright test --config examples/e2e/playwright.config.ts"
+    "test:browser": "pnpm --filter vite-plugin-vynn exec vite build --config tests/browser/fixture/vite.config.ts && playwright test --config packages/vite-plugin/tests/browser/playwright.config.ts"
   },
   "devDependencies": {
     "oxfmt": "^0.75.0",
