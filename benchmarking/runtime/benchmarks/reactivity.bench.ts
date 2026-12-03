@@ -1,8 +1,7 @@
-// @vitest-environment jsdom
 import { existsSync, mkdirSync } from "node:fs";
 import { test } from "vitest";
 
-import * as runtime from "../node_modules/.cache/vynn-runtime-bench/runtime.js";
+import * as runtime from "../.cache/vynn-runtime-bench/runtime.js";
 
 const {
   $computed,
@@ -28,10 +27,10 @@ test("reactivity graph propagation", async ({ bench }) => {
     operation: () => void,
     options: { time?: number; warmupTime?: number } = {},
   ): Promise<void> => {
-    const baselinePath = `benchmarks/.baselines/reactivity-${baselineName}.json`;
+    const baselinePath = `.baselines/reactivity-${baselineName}.json`;
 
     if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
-      mkdirSync("benchmarks/.baselines", { recursive: true });
+      mkdirSync(".baselines", { recursive: true });
       await bench(label, { writeResult: baselinePath }, operation).run(options);
       return;
     }
@@ -104,10 +103,10 @@ test("reactivity allocation and effect lifecycle", async ({ bench }) => {
     operation: () => void,
     options: { time?: number; warmupTime?: number } = {},
   ): Promise<void> => {
-    const baselinePath = `benchmarks/.baselines/reactivity-${baselineName}.json`;
+    const baselinePath = `.baselines/reactivity-${baselineName}.json`;
 
     if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
-      mkdirSync("benchmarks/.baselines", { recursive: true });
+      mkdirSync(".baselines", { recursive: true });
       await bench(label, { writeResult: baselinePath }, operation).run(options);
       return;
     }

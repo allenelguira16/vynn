@@ -1,0 +1,19 @@
+{
+  "name": "@vynn/benchmarking",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bench": "pnpm bench:all",
+    "bench:all": "pnpm bench:runtime && pnpm bench:ssr && pnpm bench:compiler",
+    "bench:runtime": "pnpm --filter @vynn/benchmark-runtime bench",
+    "bench:ssr": "pnpm --filter @vynn/benchmark-ssr bench",
+    "bench:compiler": "pnpm --filter @vynn/benchmark-compiler bench"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^11.17.0",
+      "onFail": "download"
+    }
+  }
+}

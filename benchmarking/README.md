@@ -10,14 +10,17 @@ From the workspace root:
 
 ```sh
 pnpm bench:runtime
+pnpm bench:ssr
 pnpm bench:compiler
 pnpm bench:all
 ```
 
-The runtime suite builds separate client-runtime and SSR benchmark artifacts
-with Vite, then runs the Vitest benchmark files against those prebuilt bundles.
-The SSR suite uses native Node ESM imports with Vitest's module runner disabled,
-so Vite's per-export getter wrappers do not distort hot-path measurements. It measures:
+The runtime suite builds a client-runtime benchmark artifact with Vite, then runs
+its Vitest benchmark files against that prebuilt bundle. The SSR suite builds a
+separate server artifact and uses native Node ESM imports with Vitest's module
+runner disabled, so Vite's per-export getter wrappers do not distort hot-path
+measurements. The compiler suite builds its own artifact in the same way. Together,
+the suites measure:
 
 | Area | Workload |
 | --- | --- |
@@ -28,16 +31,17 @@ so Vite's per-export getter wrappers do not distort hot-path measurements. It me
 | Hydration | Scanning and releasing references for a 200-node tree |
 | SSR | Synchronous serialization of 1,000 rows and async rendering with 32 resolved promises |
 
-The compiler suite lives in
-`packages/vynn-compiler/benchmarks/compiler.bench.ts`. It builds the compiler
-into a single ESM artifact before measurement, then measures large JSX module
-transformation and source-map generation with the module runner disabled. This
-avoids counting Vitest's export-getter wrappers as compiler work.
+The compiler suite lives in `benchmarking/compiler/` and measures large JSX
+module transformation and source-map generation with the module runner disabled.
+This avoids counting Vitest's export-getter wrappers as compiler work.
 
 ## Compare against a local baseline
 
 Vitest stores and replays benchmark results through `writeResult` and
-`bench.from()`. Baselines are machine-specific and should not be committed or
+`bench.from()`. Runtime, SSR, and compiler suites are independent private
+workspace packages under `benchmarking/`, each with its own `package.json`,
+`vite.config.ts`, and `vitest.config.ts`. Build output is isolated under each
+suite's `.cache/` directory. Baselines are machine-specific and should not be committed or
 compared across different machines, operating systems, Node versions, or
 substantially different power states.
 
@@ -57,8 +61,8 @@ Remove-Item Env:VYNN_BENCH_UPDATE_BASELINE
 VYNN_BENCH_UPDATE_BASELINE=1 pnpm bench:all
 ```
 
-The snapshots are written under each package's
-`benchmarks/.baselines/` directory. Those directories are ignored by Git.
+Each suite writes snapshots into its own `.baselines/` directory. Those
+directories are ignored by Git.
 On subsequent runs, a matching snapshot is automatically loaded and Vitest
 interleaves the current and baseline measurements:
 

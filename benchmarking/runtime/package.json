@@ -1,0 +1,25 @@
+{
+  "name": "@vynn/benchmark-runtime",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "bench": "pnpm build && vitest bench --run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "@vitest/coverage-v8": "^5.0.5",
+    "jsdom": "^30.1.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5",
+    "vitest": "^5.0.5",
+    "vynn": "workspace:*"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^11.17.0",
+      "onFail": "download"
+    }
+  }
+}

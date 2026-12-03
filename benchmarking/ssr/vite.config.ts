@@ -2,13 +2,14 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vite";
 
+const rootDir = fileURLToPath(new URL(".", import.meta.url));
+
 export default defineConfig({
+  root: rootDir,
   build: {
-    ssr: fileURLToPath(
-      new URL("./benchmarks/ssr-entry.ts", import.meta.url),
-    ),
+    ssr: fileURLToPath(new URL("./src/entry.ts", import.meta.url)),
     minify: false,
-    outDir: "node_modules/.cache/vynn-ssr-bench",
+    outDir: fileURLToPath(new URL("./.cache/vynn-ssr-bench", import.meta.url)),
     emptyOutDir: true,
     rollupOptions: {
       output: {

@@ -2,5 +2,7 @@ packages:
   - "packages/*"
   - "examples/*"
   - "docs/*"
+  - "benchmarking"
+  - "benchmarking/*"
 allowBuilds:
   esbuild: true

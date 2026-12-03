@@ -2,20 +2,21 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vite";
 
+const rootDir = fileURLToPath(new URL(".", import.meta.url));
+
 export default defineConfig({
+  root: rootDir,
   define: {
     "import.meta.env.SSR": "false",
   },
   build: {
     lib: {
-      entry: fileURLToPath(
-        new URL("./benchmarks/runtime-entry.ts", import.meta.url),
-      ),
+      entry: fileURLToPath(new URL("./src/entry.ts", import.meta.url)),
       formats: ["es"],
       fileName: "runtime",
     },
     minify: false,
-    outDir: "node_modules/.cache/vynn-runtime-bench",
+    outDir: fileURLToPath(new URL("./.cache/vynn-runtime-bench", import.meta.url)),
     emptyOutDir: true,
   },
 });

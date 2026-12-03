@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { test } from "vitest";
 
-import * as compiler from "../node_modules/.cache/vynn-compiler-bench/compiler.js";
+import * as compiler from "../.cache/vynn-compiler-bench/compiler.js";
 
 const { transformVynnOxc, transformVynnOxcWithMap } = compiler;
 
@@ -41,10 +41,10 @@ test("compiler transform and source-map generation", async ({ bench }) => {
     baselineName: string,
     operation: () => void,
   ): Promise<void> => {
-    const baselinePath = `benchmarks/.baselines/compiler-${baselineName}.json`;
+    const baselinePath = `.baselines/compiler-${baselineName}.json`;
 
     if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
-      mkdirSync("benchmarks/.baselines", { recursive: true });
+      mkdirSync(".baselines", { recursive: true });
       await bench(label, { writeResult: baselinePath }, operation).run();
       return;
     }

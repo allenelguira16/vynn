@@ -1,7 +1,6 @@
-// @vitest-environment jsdom
 import { existsSync, mkdirSync } from "node:fs";
 import { test } from "vitest";
-import * as runtime from "../node_modules/.cache/vynn-runtime-bench/runtime.js";
+import * as runtime from "../.cache/vynn-runtime-bench/runtime.js";
 
 const {
   $computed,
@@ -24,7 +23,7 @@ function assertBenchmarkSink(): void {
 }
 
 test("store dependency churn and cleanup", async ({ bench }) => {
-  const baselinePath = "benchmarks/.baselines/store-dependency-churn.json";
+  const baselinePath = ".baselines/store-dependency-churn.json";
   const operation = () => {
     const owner = createOwner(null);
 
@@ -48,7 +47,7 @@ test("store dependency churn and cleanup", async ({ bench }) => {
   };
 
   if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
-    mkdirSync("benchmarks/.baselines", { recursive: true });
+    mkdirSync(".baselines", { recursive: true });
     await bench("64 dynamic keys × 256 updates", { writeResult: baselinePath }, operation).run();
   } else if (existsSync(baselinePath)) {
     await bench.compare(
@@ -89,11 +88,11 @@ test("nested store reads across 1k items", async ({ bench }) => {
     return recompute;
   });
 
-  const baselinePath = "benchmarks/.baselines/store-nested-reads-1000.json";
+  const baselinePath = ".baselines/store-nested-reads-1000.json";
 
   try {
     if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
-      mkdirSync("benchmarks/.baselines", { recursive: true });
+      mkdirSync(".baselines", { recursive: true });
       await bench(
         "recompute a derived total from 1,000 nested records",
         { writeResult: baselinePath },
@@ -127,7 +126,7 @@ test("hydration scanning and reference release", async ({ bench }) => {
     (_, index) => `<section><span>${index}</span></section>`,
   ).join("");
 
-  const baselinePath = "benchmarks/.baselines/hydration-scan-200.json";
+  const baselinePath = ".baselines/hydration-scan-200.json";
   const operation = () => {
     withHydration(() => {
       for (let index = 0; index < 400; index++) claimHydrationElement();
@@ -138,7 +137,7 @@ test("hydration scanning and reference release", async ({ bench }) => {
   };
 
   if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
-    mkdirSync("benchmarks/.baselines", { recursive: true });
+    mkdirSync(".baselines", { recursive: true });
     await bench("scan and release a 200-node root", { writeResult: baselinePath }, operation).run();
   } else if (existsSync(baselinePath)) {
     await bench.compare(

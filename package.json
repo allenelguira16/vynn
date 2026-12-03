@@ -8,13 +8,15 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "test": "pnpm -r --if-present test",
-    "typecheck": "pnpm --filter \"./packages/**\" exec tsc --noEmit",
+    "typecheck": "pnpm --filter \"./packages/**\" exec tsc --noEmit && pnpm --filter \"./benchmarking/*\" exec tsc --noEmit",
     "build": "pnpm --filter \"./examples/*\" --fail-if-no-match build",
     "smoke:examples": "node examples/smoke-test.mjs",
     "check": "pnpm lint && pnpm --filter vynn test && pnpm bench:all && pnpm typecheck && pnpm build",
-    "bench:runtime": "pnpm --filter vynn bench:runtime",
-    "bench:compiler": "pnpm --filter vynn exec vite build --config vite.compiler-bench.config.ts && pnpm --filter vynn-compiler bench",
-    "bench:all": "pnpm bench:runtime && pnpm bench:compiler"
+    "bench": "pnpm --filter @vynn/benchmarking bench",
+    "bench:runtime": "pnpm --filter @vynn/benchmarking bench:runtime",
+    "bench:ssr": "pnpm --filter @vynn/benchmarking bench:ssr",
+    "bench:compiler": "pnpm --filter @vynn/benchmarking bench:compiler",
+    "bench:all": "pnpm --filter @vynn/benchmarking bench:all"
   },
   "devDependencies": {
     "oxfmt": "^0.75.0",

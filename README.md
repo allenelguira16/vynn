@@ -79,6 +79,7 @@ pnpm build
 pnpm smoke:examples
 pnpm --filter docs-vynn build
 pnpm bench:runtime
+pnpm bench:ssr
 pnpm bench:compiler
 pnpm bench:all
 ```
@@ -93,11 +94,12 @@ Vynn has separate internal benchmark suites for runtime reactivity, hydration,
 server rendering, and compiler transformation. Run them from the workspace
 root:
 
-- `pnpm bench:runtime`: runtime, reactivity, hydration, and SSR workloads.
+- `pnpm bench:runtime`: runtime, reactivity, and hydration workloads.
+- `pnpm bench:ssr`: synchronous and asynchronous server-rendering workloads.
 - `pnpm bench:compiler`: large JSX transformation and source-map workloads.
-- `pnpm bench:all`: run both suites.
+- `pnpm bench:all`: run all three suites.
 
-See [the benchmark guide](packages/vynn-core/benchmarks/README.md) for
+See [the benchmark guide](benchmarking/README.md) for
 methodology and same-machine baseline comparisons. These internal benchmarks
 are not a substitute for browser-level cross-framework comparisons.
 
@@ -109,7 +111,7 @@ are not a substitute for browser-level cross-framework comparisons.
 - `packages/vite-plugin`: Vite app and SSR integration.
 - `docs/vynn`: documentation site.
 - `examples`: standalone Todo, Notes, and Pokédex applications with run instructions in [`examples/README.md`](examples/README.md).
-- `packages/vynn-core/benchmarks` and `packages/vynn-compiler/benchmarks`: internal runtime, SSR, and compiler benchmarks.
+- `benchmarking`: independent runtime, SSR, and compiler benchmark workspaces, each with its own package manifest, tooling, and baselines.
 
 ## Release readiness
 

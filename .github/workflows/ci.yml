@@ -219,8 +219,11 @@ jobs:
           }
           NODE
 
-      - name: Run core runtime benchmarks
+      - name: Run runtime benchmarks
         run: pnpm bench:runtime
+
+      - name: Run SSR benchmarks
+        run: pnpm bench:ssr
 
       - name: Run compiler benchmarks
         run: pnpm bench:compiler

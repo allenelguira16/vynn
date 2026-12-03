@@ -3,5 +3,7 @@ coverage
 .output
 
 # Local, machine-specific benchmark baselines
-/packages/vynn-core/benchmarks/.baselines/
-/packages/vynn-compiler/benchmarks/.baselines/
+
+# Benchmark suite output and machine-specific baselines
+/benchmarking/*/.cache/
+/benchmarking/*/.baselines/

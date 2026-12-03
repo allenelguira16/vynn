@@ -1,8 +1,7 @@
-// @vitest-environment node
 import { existsSync, mkdirSync } from "node:fs";
 import { test } from "vitest";
 
-import * as ssr from "../node_modules/.cache/vynn-ssr-bench/ssr.js";
+import * as ssr from "../.cache/vynn-ssr-bench/ssr.js";
 
 const { createSSRNode, createSSRText, createSSRAsync, renderToServer } = ssr;
 
@@ -20,10 +19,10 @@ test("server rendering and serialization", async ({ bench }) => {
     baselineName: string,
     operation: () => void | Promise<void>,
   ): Promise<void> => {
-    const baselinePath = `benchmarks/.baselines/ssr-${baselineName}.json`;
+    const baselinePath = `.baselines/ssr-${baselineName}.json`;
 
     if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
-      mkdirSync("benchmarks/.baselines", { recursive: true });
+      mkdirSync(".baselines", { recursive: true });
       await bench(label, { writeResult: baselinePath }, operation).run();
       return;
     }
