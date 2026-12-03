@@ -90,7 +90,7 @@ test.describe("Notes production build", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
 
     await page.getByRole("button", { name: "Back to list" }).click();
-    await expect(page).toHaveURL(/\/?type=all$/);
+    await expect(page).toHaveURL(/\/\?type=all$/);
 
     const updatedNote = page.getByRole("link", {
       name: /Updated browser verification note/,
@@ -103,7 +103,7 @@ test.describe("Notes production build", () => {
     await expect(page.getByText("Pinned note")).toBeVisible();
 
     await page.goBack();
-    await expect(page).toHaveURL(/\/?type=all$/);
+    await expect(page).toHaveURL(/\/\?type=all$/);
     await expect(
       page.getByRole("link", { name: /Updated browser verification note/ }),
     ).toBeVisible();
