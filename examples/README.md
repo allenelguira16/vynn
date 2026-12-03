@@ -26,8 +26,8 @@ pnpm install
 
 ## Run an example
 
-Run these commands from the repository root. The applications use separate ports, so they can also
-run at the same time.
+Run these commands from the repository root. All three applications use port 3000 for development
+and preview, so stop the current server before switching to another example.
 
 ```sh
 pnpm --filter @vynn-examples/todo dev
@@ -35,11 +35,7 @@ pnpm --filter @vynn-examples/notes dev
 pnpm --filter @vynn-examples/pokedex dev
 ```
 
-| Application | Development / preview port |
-| --- | ---: |
-| Todo | 3001 |
-| Notes | 3002 |
-| Pokédex | 3003 |
+Each application is available at [http://localhost:3000](http://localhost:3000).
 
 ## Build and smoke-test
 
@@ -56,7 +52,8 @@ pnpm smoke:examples
 ```
 
 The smoke test checks successful HTML responses from all three built apps and requests the Notes
-detail route directly. It verifies server rendering and route handling; it is not a substitute for
+detail route directly. It runs the preview servers sequentially on port 3000, verifying server
+rendering and route handling without requiring three ports. It is not a substitute for
 browser-driven tests of hydration, interactions, or navigation.
 
 ## Shared setup

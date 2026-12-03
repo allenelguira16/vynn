@@ -5,23 +5,21 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const port = 3000;
 const applications = [
   {
     name: "Todo",
     directory: "todo",
-    port: 3001,
     expected: ["Vynn Todo App", "Keep the little things moving."],
   },
   {
     name: "Notes",
     directory: "notes",
-    port: 3002,
     expected: ["Vynn Notes", "Welcome to Vynn Notes"],
   },
   {
     name: "Pokédex",
     directory: "pokedex",
-    port: 3003,
     expected: ["Vynn Pokédex", "Find your next favorite."],
   },
 ];
@@ -37,9 +35,6 @@ function startPreview(application) {
       "preview",
       "--host",
       "127.0.0.1",
-      "--port",
-      String(application.port),
-      "--strictPort",
     ],
     {
       cwd,
@@ -62,29 +57,55 @@ function startPreview(application) {
     });
   }
 
-  children.push({
+  const preview = {
     child,
     application,
     getOutput: () => output,
     getSpawnError: () => spawnError,
-  });
-  return child;
+  };
+  children.push(preview);
+  return preview;
 }
 
-async function fetchReady(application, childInfo, pathname = "/") {
-  const url = `http://127.0.0.1:${application.port}${pathname}`;
+async function stopPreview(child) {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+
+  const stopped = await new Promise(resolveExit => {
+    const timeout = setTimeout(() => resolveExit(false), 5_000);
+    child.once("exit", () => {
+      clearTimeout(timeout);
+      resolveExit(true);
+    });
+    child.kill("SIGTERM");
+  });
+
+  if (!stopped && child.exitCode === null && child.signalCode === null) {
+    const killed = new Promise(resolveExit => {
+      const timeout = setTimeout(() => resolveExit(false), 5_000);
+      child.once("exit", () => {
+        clearTimeout(timeout);
+        resolveExit(true);
+      });
+      child.kill("SIGKILL");
+    });
+    await killed;
+  }
+}
+
+async function fetchReady(application, preview, pathname = "/") {
+  const url = `http://127.0.0.1:${port}${pathname}`;
   const deadline = Date.now() + 45_000;
   let lastError;
 
   while (Date.now() < deadline) {
-    if (childInfo.getSpawnError()) {
+    if (preview.getSpawnError()) {
       throw new Error(
-        `Could not start ${application.name} preview: ${childInfo.getOutput()}`,
+        `Could not start ${application.name} preview: ${preview.getOutput()}`,
       );
     }
-    if (childInfo.child.exitCode !== null || childInfo.child.signalCode !== null) {
+    if (preview.child.exitCode !== null || preview.child.signalCode !== null) {
       throw new Error(
-        `${application.name} preview exited with code ${childInfo.child.exitCode} and signal ${childInfo.child.signalCode}.\n${childInfo.getOutput()}`,
+        `${application.name} preview exited with code ${preview.child.exitCode} and signal ${preview.child.signalCode}.\n${preview.getOutput()}`,
       );
     }
 
@@ -100,21 +121,23 @@ async function fetchReady(application, childInfo, pathname = "/") {
   }
 
   throw new Error(
-    `Timed out waiting for ${application.name} preview at ${url}: ${String(lastError)}\n${childInfo.getOutput()}`,
+    `Timed out waiting for ${application.name} preview at ${url}: ${String(lastError)}\n${preview.getOutput()}`,
   );
 }
 
 try {
-  for (const application of applications) startPreview(application);
+  const responses = [];
 
-  const responses = await Promise.all(
-    applications.map(async (application, index) => {
-      const response = await fetchReady(application, children[index]);
+  for (const application of applications) {
+    const preview = startPreview(application);
+
+    try {
+      const response = await fetchReady(application, preview);
       const html = await response.text();
       assert.equal(
         response.status,
         200,
-        `${application.name} should return HTTP 200. Response body: ${html.slice(0, 2000)}\n${children[index].getOutput()}`,
+        `${application.name} should return HTTP 200. Response body: ${html.slice(0, 2000)}\n${preview.getOutput()}`,
       );
       assert.match(
         response.headers.get("content-type") ?? "",
@@ -128,20 +151,21 @@ try {
         );
       }
       assert.match(html, /type=["']module["']/i, `${application.name} should include its client entry`);
-      return application.name;
-    }),
-  );
 
-  const notes = applications.find(application => application.directory === "notes");
-  const notesProcess = children.find(entry => entry.application.directory === "notes");
-  const detailResponse = await fetchReady(notes, notesProcess, "/1?type=all");
-  assert.equal(detailResponse.status, 200, "Notes detail route should return HTTP 200");
-  const detailHtml = await detailResponse.text();
-  assert.ok(detailHtml.includes("Welcome to Vynn Notes"), "Notes deep route should render its selected note");
+      if (application.directory === "notes") {
+        const detailResponse = await fetchReady(application, preview, "/1?type=all");
+        assert.equal(detailResponse.status, 200, "Notes detail route should return HTTP 200");
+        const detailHtml = await detailResponse.text();
+        assert.ok(detailHtml.includes("Welcome to Vynn Notes"), "Notes deep route should render its selected note");
+      }
+
+      responses.push(application.name);
+    } finally {
+      await stopPreview(preview.child);
+    }
+  }
 
   console.log(`SSR smoke test passed: ${responses.join(", ")} and Notes /1?type=all.`);
 } finally {
-  for (const { child } of children) {
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-  }
+  await Promise.all(children.map(preview => stopPreview(preview.child)));
 }

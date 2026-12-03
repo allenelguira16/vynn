@@ -29,7 +29,7 @@ From the repository root:
 pnpm --filter @vynn-examples/pokedex dev
 ```
 
-The development server runs on [http://localhost:3003](http://localhost:3003).
+The development server runs on [http://localhost:3000](http://localhost:3000).
 
 Build and preview:
 

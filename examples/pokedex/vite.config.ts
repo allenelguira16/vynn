@@ -13,11 +13,11 @@ export default defineConfig({
     compression(),
   ],
   preview: {
-    port: 3003,
+    port: 3000,
     strictPort: true,
   },
   server: {
-    port: 3003,
+    port: 3000,
     strictPort: true,
   },
 });
