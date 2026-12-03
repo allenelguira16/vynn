@@ -16,9 +16,11 @@ const server = (
     port +
     " --strictPort",
   cwd: resolve(examplesDirectory, name),
-  url: "http://127.0.0.1:" + port + "/",
+  port,
   reuseExistingServer: !isCI,
-  timeout: 120_000,
+  timeout: 30_000,
+  stdout: "pipe",
+  stderr: "pipe",
   env: { ...process.env, ...extraEnv },
 });
 
