@@ -222,6 +222,9 @@ jobs:
       - name: Run core runtime benchmarks
         run: pnpm bench:runtime
 
+      - name: Run compiler benchmarks
+        run: pnpm bench:compiler
+
       - name: Type-check framework packages
         run: pnpm typecheck
 

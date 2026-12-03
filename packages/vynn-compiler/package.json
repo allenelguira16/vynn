@@ -26,7 +26,8 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "bench": "vitest bench --config vitest.bench.config.ts --run benchmarks/compiler.bench.ts"
   },
   "dependencies": {
     "@typescript-eslint/types": "^8.72.0",
