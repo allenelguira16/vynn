@@ -189,6 +189,30 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("return index");
   });
 
+  it("transforms keyed item references inside call callees", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => (
+          <li key={item.id}>
+            {item.dateUpdated.toLocaleDateString()}
+            {item.getTitle()}
+            {(() => item.name)()}
+            {format(item.name)}
+          </li>
+        ))}</>;
+      }`,
+      "keyed-call-callees.tsx",
+    );
+
+    expect(code).toContain("item.value.dateUpdated.toLocaleDateString()");
+    expect(code).toContain("item.value.getTitle()");
+    expect(code).toContain("item.value.name");
+    expect(code).toMatch(/=>\s*item\.value\.name/);
+    expect(code).toContain("format(item.value.name)");
+    // The key selector still receives the original item, not its state cell.
+    expect(code).toContain("return item.id");
+  });
+
   it("keeps keyed rows with event handlers on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {

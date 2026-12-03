@@ -7,6 +7,8 @@ on:
       - "perf/**"
       - "fix/**"
       - "test/**"
+      - "examples-*"
+      - "examples/**"
   pull_request:
   workflow_dispatch:
 
@@ -34,6 +36,15 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Keep example verification ahead of the framework suites so a failure
+      # in an unrelated package does not suppress the app build and SSR checks.
+      - name: Build all example applications
+        id: examples-build
+        run: pnpm build
+
+      - name: Smoke-test example SSR output
+        run: pnpm smoke:examples
 
       - name: Lint
         run: pnpm lint
@@ -214,5 +225,3 @@ jobs:
       - name: Type-check framework packages
         run: pnpm typecheck
 
-      - name: Build the Vynn SSR sandbox
-        run: pnpm build

@@ -136,7 +136,7 @@ const AsyncUiPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { Await, $state } from "vynn";\n\nfunction WeatherSummary() {\n  const weather = $state(async () => {\n    const response = await fetch("/api/weather");\n    if (!response.ok) throw new Error("Weather is unavailable.");\n    return (await response.json()) as { summary: string };\n  });\n\n  return (\n    <Await fallback={<p>Loading weather...</p>}>\n      <section>\n        <p>{weather.value.summary}</p>\n      </section>\n    </Await>\n  );\n}'
+        'import { Await, $state, isPending } from "vynn";\n\nfunction WeatherSummary() {\n  const weather = $state(async () => {\n    const response = await fetch("/api/weather");\n    if (!response.ok) throw new Error("Weather is unavailable.");\n    return (await response.json()) as { summary: string };\n  });\n\n  return (\n    <Await fallback={<p>Loading weather...</p>}>\n      <section>\n        <p>{isPending(weather) ? "Updating..." : "Up to date"}</p>\n        <p>{weather.value.summary}</p>\n      </section>\n    </Await>\n  );\n}'
       }
     />
     <p>
@@ -144,6 +144,21 @@ const AsyncUiPage = () => (
       When an application needs cached data to remain readable, model that snapshot explicitly in
       separate state.
     </p>
+
+
+    <h2>Resolve a reactive value for imperative work</h2>
+    <p>
+      Use <code>resolve()</code> when an event handler or other imperative code needs a value that
+      may still be pending. It accepts a reactive ref, store, or getter function. Reads are
+      untracked, pending reads are awaited and retried, and the result is a one-time snapshot that
+      does not subscribe to later changes.
+    </p>
+    <CodeBlock
+      lang="ts"
+      code={
+        'import { $state, resolve } from "vynn";\n\nfunction ProfileActions() {\n  const profile = $state(async () => {\n    const response = await fetch("/api/me");\n    if (!response.ok) throw new Error("Profile unavailable.");\n    return (await response.json()) as { id: string; name: string };\n  });\n\n  async function logProfileName() {\n    const name = await resolve(() => profile.value.name);\n    console.log(name);\n  }\n\n  return <button onClick={logProfileName}>Log profile name</button>;\n}'
+      }
+    />
 
     <h2>Derive async values from state</h2>
     <p>

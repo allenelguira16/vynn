@@ -16,6 +16,12 @@ export { Catch } from "./components/catch";
 export { lazy } from "./components/lazy";
 export { Portal } from "./components/portal";
 
-export { type JSX } from "./types/jsx";
-export { type FC, type PropsWithChildren, type PropsWithRef } from "./types/props";
+export * from "./types/common-attributes";
+export * from "./types/dom-attributes";
+export * from "./types/event-handler";
+export * from "./types/intrinsic-elements";
+export * from "./types/jsx";
+export * from "./types/props";
+export * from "./types/svg-attributes";
+
 export type { RenderMode } from "./runtime/render-mode";
