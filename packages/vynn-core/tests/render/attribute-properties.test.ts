@@ -140,6 +140,25 @@ describe("render/$attr.ts form controls and raw HTML", () => {
     unmount();
   });
 
+
+  it("rejects executable URL schemes in DOM attributes", () => {
+    const anchor = document.createElement("a");
+    const image = document.createElement("img");
+
+    expect(() => setDOMAttributeValue(anchor, "href", "javascript:alert(1)")).toThrow(
+      "[Vynn] Unsafe URL scheme",
+    );
+    expect(() => setDOMAttributeValue(anchor, "href", "java\nscript:alert(1)")).toThrow(
+      "[Vynn] Unsafe URL scheme",
+    );
+    expect(() => setDOMAttributeValue(image, "src", "data:text/html,hello")).toThrow(
+      "[Vynn] Unsafe URL scheme",
+    );
+
+    setDOMAttributeValue(anchor, "href", "https://example.com/");
+    expect(anchor.getAttribute("href")).toBe("https://example.com/");
+  });
+
   it("tracks raw HTML content and clears that state when the prop is removed", () => {
     const element = document.createElement("div");
 

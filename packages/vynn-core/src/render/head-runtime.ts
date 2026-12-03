@@ -26,6 +26,7 @@ import { withHeadElementCreation } from "./head-element-context";
 import { registerHeadDocumentLifecycle } from "./head-document-lifecycle";
 import { $renderEffect } from "../reactivity/effect";
 import { assertSafeAttributeName } from "./attribute-name";
+import { assertSafeURLAttribute } from "./safe-url";
 
 const HEAD_GROUP_CONTEXT = Symbol.for("vynn.head-group-context");
 export type HeadProps = Record<string, unknown>;
@@ -142,6 +143,7 @@ function readHeadEntry(
 
     const attribute = normalizeHeadAttributeName(name);
     assertSafeAttributeName(attribute);
+    assertSafeURLAttribute(attribute, String(value), tag);
 
     if (attribute === "style") {
       const style = serializeHeadStyle(value);

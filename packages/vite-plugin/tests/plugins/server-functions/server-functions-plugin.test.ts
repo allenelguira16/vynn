@@ -137,6 +137,7 @@ describe("standalone server-function Vite integration", () => {
     expect(code).not.toContain("Invalid Vynn server-function entry chunk");
   });
 
+
   it("keeps client transforms in the client runtime when the shared plugin also has an SSR build", () => {
     const plugin = serverFunctionsPlugin();
     const configure = plugin.configResolved as unknown as (config: unknown) => void;
@@ -255,6 +256,7 @@ describe("server-function plugin options and configuration", () => {
 
     expect(() => serverFunctionsPlugin({ maxRequestBytes: 1 })).not.toThrow();
   });
+
 
   it("normalizes allowed origins and rejects invalid or unsafe protocols", () => {
     const plugin = serverFunctionsPlugin({

@@ -10,6 +10,7 @@ import {
 import { getAsyncResourceValues } from "../runtime/async/runtime";
 import { getErrorBoundaryValues } from "../context/error-boundary";
 import { assertSafeAttributeName } from "../render/attribute-name";
+import { assertSafeURLAttribute } from "../render/safe-url";
 import {
   SSR_COMMENT,
   SSR_ELEMENT,
@@ -109,6 +110,7 @@ export function renderNode(props: {
   let attributes = Object.entries(props.attributes)
     .map(([key, value]) => {
       assertSafeAttributeName(key);
+      assertSafeURLAttribute(key, value, props.type);
       return `${key}="${escapeHtml(value)}"`;
     })
     .join(" ");

@@ -243,6 +243,27 @@ function createErrorResponse(
   );
 }
 
+
+function isFetchMetadataAllowed(
+  request: Request,
+  origin: string | null,
+  allowedOrigins: ReadonlySet<string>,
+): boolean {
+  const fetchSite = request.headers.get("sec-fetch-site")?.toLowerCase();
+
+  // Origin validation remains mandatory for every invocation. Fetch Metadata
+  // adds a second signal: cross-site requests are accepted only for origins
+  // that the application explicitly opted into via allowedOrigins.
+  if (fetchSite !== "cross-site") return true;
+  if (!origin) return false;
+
+  try {
+    return allowedOrigins.has(new URL(origin).origin);
+  } catch {
+    return false;
+  }
+}
+
 function appendVaryHeader(headers: Headers, value: string): void {
   const current = headers.get("vary");
   if (current?.trim() === "*") return;
@@ -567,9 +588,10 @@ export function createServerFunctionHandler(
 
     const origin = request.headers.get("origin");
     const originAllowed = isAllowedServerFunctionOrigin(origin, request.url, allowedOrigins);
+    const fetchMetadataAllowed = isFetchMetadataAllowed(request, origin, allowedOrigins);
 
     if (request.method === "OPTIONS") {
-      if (!originAllowed || !origin) {
+      if (!originAllowed || !origin || !fetchMetadataAllowed) {
         return applyServerFunctionOriginVary(
           createServerFunctionResponse(403, {
             ok: false,
@@ -594,7 +616,7 @@ export function createServerFunctionHandler(
         : applyServerFunctionOriginVary(response);
     }
 
-    if (!originAllowed || !origin) {
+    if (!originAllowed || !origin || !fetchMetadataAllowed) {
       return applyServerFunctionOriginVary(
         createServerFunctionResponse(403, {
           ok: false,
