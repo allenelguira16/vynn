@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const e2eDirectory = dirname(fileURLToPath(import.meta.url));
 const examplesDirectory = resolve(e2eDirectory, "..");
@@ -25,7 +25,7 @@ const server = (
 const mockModule = resolve(e2eDirectory, "mock-pokeapi.mjs");
 const nodeOptions = [
   process.env.NODE_OPTIONS,
-  "--import=" + JSON.stringify(mockModule),
+  "--import=" + pathToFileURL(mockModule).href,
 ]
   .filter(Boolean)
   .join(" ");
