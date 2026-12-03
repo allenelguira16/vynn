@@ -113,6 +113,30 @@ describe("runtime/server/functions.ts", () => {
     expect(missing?.status).toBe(403);
   });
 
+
+  it("uses Fetch Metadata as defense in depth for cross-site RPC requests", async () => {
+    const handler = createServerFunctionHandler({
+      resolve: () => (value: unknown) => value,
+    });
+
+    const untrusted = await handler(createRequest(createPayload(["blocked"]), {
+      headers: { "sec-fetch-site": "cross-site" },
+    }));
+    expect(untrusted?.status).toBe(403);
+
+    const explicitlyTrustedHandler = createServerFunctionHandler({
+      allowedOrigins: ["https://trusted.test"],
+      resolve: () => (value: unknown) => value,
+    });
+    const trusted = await explicitlyTrustedHandler(
+      createRequest(createPayload(["allowed"]), {
+        origin: "https://trusted.test",
+        headers: { "sec-fetch-site": "cross-site" },
+      }),
+    );
+    expect(trusted?.status).toBe(200);
+  });
+
   it("handles exact-origin credentialed CORS preflights for POST JSON", async () => {
     const handler = createServerFunctionHandler({
       allowedOrigins: ["https://trusted.test"],

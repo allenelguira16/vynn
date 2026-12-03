@@ -228,6 +228,7 @@ describe("server-function development middleware", () => {
     expect(imports).toEqual(["vynn/server-functions/server", reference.moduleId]);
   });
 
+
   it("does not forward handler errors after the client disconnects", async () => {
     let rejectRuntime!: (reason?: unknown) => void;
     const pendingImport = new Promise<Record<string, unknown>>((_resolve, reject) => {

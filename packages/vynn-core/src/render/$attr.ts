@@ -7,6 +7,7 @@ import {
 
 import { $renderEffect } from "../reactivity/effect";
 import { assertSafeAttributeName } from "./attribute-name";
+import { assertSafeURLAttribute } from "./safe-url";
 import { HTML_NAMESPACE, SVG_NAMESPACE } from "./namespace";
 
 export type AttributeValue =
@@ -238,6 +239,7 @@ export function setDOMAttributeValue<E extends Element>(
   next: AttributeValue,
 ): void {
   assertSafeAttributeName(name);
+  if (next != null) assertSafeURLAttribute(name, String(next), element.localName);
 
   if (import.meta.env.SSR) {
     const node = element as unknown as SSR_ELEMENT;

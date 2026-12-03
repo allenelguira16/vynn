@@ -77,6 +77,27 @@ describe("server/render-to-server.util.ts", () => {
     })).toBe('<section data-vynn-raw-html=""></section>');
   });
 
+
+  it("rejects executable URL schemes at the final SSR serialization boundary", () => {
+    expect(() => renderNode({
+      type: "a",
+      attributes: { href: "javascript:alert(1)" },
+      children: "unsafe",
+    })).toThrow("[Vynn] Unsafe URL scheme");
+
+    expect(() => renderNode({
+      type: "iframe",
+      attributes: { src: "data:text/html,unsafe" },
+      children: "",
+    })).toThrow("[Vynn] Unsafe URL scheme");
+
+    expect(renderNode({
+      type: "a",
+      attributes: { href: "https://example.com/" },
+      children: "safe",
+    })).toBe('<a href="https://example.com/">safe</a>');
+  });
+
   it("warns and ignores content for void elements", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 

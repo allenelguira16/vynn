@@ -6,6 +6,7 @@ import {
   subscribeHeadContext,
 } from "../context/head-context";
 import { assertSafeAttributeName } from "../render/attribute-name";
+import { assertSafeURLAttribute } from "../render/safe-url";
 import { escapeHtml } from "../utils/escape-html";
 import { renderNonceAttribute } from "./render-script";
 
@@ -15,6 +16,7 @@ function serializeAttributes(attributes: Record<string, string>): string {
   return Object.entries(attributes)
     .map(([name, value]) => {
       assertSafeAttributeName(name);
+      assertSafeURLAttribute(name, value);
       return `${name}="${escapeHtml(value)}"`;
     })
     .join(" ");
