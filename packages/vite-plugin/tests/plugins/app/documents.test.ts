@@ -50,10 +50,10 @@ describe("generated Vynn entries", () => {
   });
 
   it("forwards the requested render mode through generated server entries", () => {
-    const generated = createServerEntry("/project/src/App.tsx", "async");
+    const generated = createServerEntry("/project/src/App.tsx", "string");
     const authored = createAuthoredServerEntry("/project/src/entry-server.ts", "stream");
 
-    expect(generated).toContain('renderToServer(() => App({ url }), "async", request)');
+    expect(generated).toContain('renderToServer(() => App({ url }), "string", request)');
     expect(authored).toContain('serverModule.render(url, "stream", request)');
   });
 

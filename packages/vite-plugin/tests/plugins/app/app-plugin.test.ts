@@ -188,7 +188,7 @@ async function callMiddleware(
 describe("Vynn app configuration", () => {
   it("configures client and SSR environments for development and production", () => {
     const root = createProject();
-    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "async" });
+    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "string" });
 
     const devConfig = runConfig(plugin, root, {
       command: "serve",
@@ -362,7 +362,7 @@ describe("Vynn app virtual entries", () => {
 
   it("loads generated client and server entries with the configured render mode", async () => {
     const root = createProject();
-    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "async" });
+    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "string" });
 
     runConfig(plugin, root, { command: "serve", isSsrBuild: false, isPreview: false });
     resolvePluginConfig(plugin, createResolvedConfig(root));
@@ -373,7 +373,7 @@ describe("Vynn app virtual entries", () => {
 
     expect(client).toContain('from "vynn/client"');
     expect(client).toContain("hydrateToDOM");
-    expect(server).toContain('renderToServer(() => App({ url }), "async", request)');
+    expect(server).toContain('renderToServer(() => App({ url }), "string", request)');
     await expect(load.call({}, "unrelated")).resolves.toBeNull();
   });
 
@@ -409,7 +409,7 @@ describe("Vynn app virtual entries", () => {
     });
     const plugin = vynnAppPlugin({
       ssr: true,
-      ssrMode: "async",
+      ssrMode: "string",
       serverFunctions: { endpoint: "/rpc" },
     });
 

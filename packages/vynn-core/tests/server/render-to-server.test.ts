@@ -18,34 +18,34 @@ import {
 import type { JSX } from "../../src/types/jsx";
 
 describe("server/render-to-server.ts", () => {
-  it("renders elements and escapes text and attribute values in sync mode", () => {
-    const result = renderToServer(() => {
+  it("renders elements and escapes text and attribute values in string mode", async () => {
+    const result = await renderToServer(() => {
       const element = createSSRNode("div");
       element.attributes.title = 'Vynn & "friends"';
       element.appendChild(createSSRText("Hello & <Vynn>"));
       return element as unknown as JSX.Element;
-    }, "sync");
+    }, "string");
 
     expect(result.body).toBe(
       '<div title="Vynn &amp; &quot;friends&quot;">Hello &amp; &lt;Vynn&gt;</div>',
     );
   });
 
-  it("inherits an active request context when no Request argument is supplied", () => {
+  it("inherits an active request context when no Request argument is supplied", async () => {
     const request = new Request("https://app.test/");
     const context = createServerFunctionContext({
       request,
       response: { nonce: "inherited-nonce" },
     });
 
-    const result = runWithServerFunctionContext(context, () =>
+    const result = await runWithServerFunctionContext(context, () =>
       renderToServer(
         () => {
           const id = allocateAsyncResourceID();
           writeAsyncResourceValue(id, "inherited hydration value");
           return createSSRText("inherited content") as unknown as JSX.Element;
         },
-        "sync",
+        "string",
       ),
     );
 
@@ -74,7 +74,7 @@ describe("server/render-to-server.ts", () => {
             [Promise.resolve()],
           ) as unknown as JSX.Element;
         },
-        "async",
+        "string",
         new Request("https://app.test/" + value),
       );
 
@@ -91,60 +91,30 @@ describe("server/render-to-server.ts", () => {
     expect(second.response?.nonce).toBe("second-nonce");
   });
 
-  it("applies a request CSP nonce to synchronous async-hydration data", () => {
-    const result = renderToServer(
-      () => {
-        getRequestContext().response.nonce = "sync-nonce";
-        const id = allocateAsyncResourceID();
-        writeAsyncResourceValue(id, "sync hydration value");
-        return createSSRText("sync content") as unknown as JSX.Element;
-      },
-      "sync",
-      new Request("https://app.test/"),
-    );
-
-    expect(result.body).toContain("sync hydration value");
-    expect(result.body).toContain('<script nonce="sync-nonce">');
-  });
-
-  it("applies a request CSP nonce to async-rendered hydration data", async () => {
+  it("applies a request CSP nonce to string-rendered async-hydration data", async () => {
     const result = await renderToServer(
       () => {
-        getRequestContext().response.nonce = "async-nonce";
+        getRequestContext().response.nonce = "string-nonce";
         const id = allocateAsyncResourceID();
-        writeAsyncResourceValue(id, "async hydration value");
-        return createSSRText("async content") as unknown as JSX.Element;
+        writeAsyncResourceValue(id, "string hydration value");
+        return createSSRText("string content") as unknown as JSX.Element;
       },
-      "async",
+      "string",
       new Request("https://app.test/"),
     );
 
-    expect(result.body).toContain("async hydration value");
-    expect(result.body).toContain('<script nonce="async-nonce">');
+    expect(result.body).toContain("string hydration value");
+    expect(result.body).toContain('<script nonce="string-nonce">');
   });
 
-  it("renders the fallback for async content in sync mode", () => {
-    const result = renderToServer(
-      () => createSSRAsync(
-        () => [createSSRText("Loading")],
-        () => [createSSRText("Ready")],
-        [Promise.resolve()],
-      ) as unknown as JSX.Element,
-      "sync",
-    );
-
-    expect(result.body).toContain("Loading");
-    expect(result.body).not.toContain("Ready");
-  });
-
-  it("waits for async content in async mode", async () => {
+  it("waits for async content in string mode", async () => {
     const result = await renderToServer(
       () => createSSRAsync(
         () => [createSSRText("Loading")],
         () => [createSSRText("Ready")],
         [Promise.resolve()],
       ) as unknown as JSX.Element,
-      "async",
+      "string",
     );
 
     expect(result.body).toContain("Ready");

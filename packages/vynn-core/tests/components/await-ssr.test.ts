@@ -4,13 +4,13 @@ import { Await } from "../../src/components/await";
 import { renderToServer } from "../../src/server/render-to-server";
 
 describe("components/Await server rendering", () => {
-  it("renders children immediately when they do not suspend", () => {
-    const result = renderToServer(
+  it("renders children immediately when they do not suspend", async () => {
+    const result = await renderToServer(
       () => Await({
         fallback: "Loading",
         children: "Ready",
       }),
-      "sync",
+      "string",
     );
 
     expect(result.body).toBe("Ready");

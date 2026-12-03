@@ -8,7 +8,6 @@ import {
   renderElement,
   renderErrorBoundaryAsync,
   renderErrorBoundaryRange,
-  renderErrorBoundarySync,
   renderNode,
   renderText,
 } from "../../src/server/render-to-server.util";
@@ -140,61 +139,6 @@ describe("server/render-to-server.util.ts", () => {
     expect(hasNoHTMLTags("less than < value")).toBe(true);
   });
 
-  it("renders a successful sync error boundary and a stored fallback", () => {
-    const success = createSSRErrorBoundary(
-      1,
-      () => [createSSRText("fallback")],
-      () => [createSSRText("child")],
-    );
-    const alreadyFailed = createSSRErrorBoundary(
-      2,
-      () => [createSSRText("stored fallback")],
-      () => [createSSRText("must not render")],
-      new Error("earlier failure"),
-    );
-    const resolve = (nodes: SSR_NODE[]) => renderNodes(nodes);
-
-    expect(renderErrorBoundarySync(success, resolve)).toContain("child");
-    expect(renderErrorBoundarySync(alreadyFailed, resolve)).toContain("stored fallback");
-  });
-
-  it("uses a fallback only when the current sync boundary claims the error", () => {
-    const failure = new Error("child failed");
-    const boundary: ReturnType<typeof createSSRErrorBoundary> = createSSRErrorBoundary(
-      3,
-      () => [createSSRText("recovered")],
-      () => {
-        throw failure;
-      },
-      undefined,
-      () => boundary,
-    );
-
-    expect(renderErrorBoundarySync(boundary, renderNodes)).toContain("recovered");
-
-    const unhandled = createSSRErrorBoundary(
-      4,
-      () => [createSSRText("wrong fallback")],
-      () => {
-        throw failure;
-      },
-      undefined,
-      () => undefined,
-    );
-    expect(() => renderErrorBoundarySync(unhandled, renderNodes)).toThrow(failure);
-
-    const nonError = createSSRErrorBoundary(
-      5,
-      () => [createSSRText("wrong fallback")],
-      () => {
-        throw "not an Error";
-      },
-      undefined,
-      () => nonError,
-    );
-    expect(() => renderErrorBoundarySync(nonError, renderNodes)).toThrow("not an Error");
-  });
-
   it("uses the same fallback rules for asynchronous error boundaries", async () => {
     const failure = new Error("async child failed");
     const boundary: ReturnType<typeof createSSRErrorBoundary> = createSSRErrorBoundary(
@@ -208,6 +152,21 @@ describe("server/render-to-server.util.ts", () => {
     );
 
     const resolve = async (nodes: SSR_NODE[]) => renderNodes(nodes);
+
+    const successful = createSSRErrorBoundary(
+      9,
+      () => [createSSRText("unused fallback")],
+      () => [createSSRText("successful child")],
+    );
+    await expect(renderErrorBoundaryAsync(successful, resolve)).resolves.toContain("successful child");
+
+    const alreadyFailed = createSSRErrorBoundary(
+      10,
+      () => [createSSRText("stored async fallback")],
+      () => [createSSRText("must not render")],
+      new Error("earlier failure"),
+    );
+    await expect(renderErrorBoundaryAsync(alreadyFailed, resolve)).resolves.toContain("stored async fallback");
     await expect(renderErrorBoundaryAsync(boundary, resolve)).resolves.toContain("async recovered");
 
     const unhandled = createSSRErrorBoundary(

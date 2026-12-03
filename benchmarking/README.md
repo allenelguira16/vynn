@@ -29,7 +29,7 @@ the suites measure:
 | Lifecycle | Creating and disposing 64 owners × 16 state/computed pairs per sample |
 | Effects | Synchronous render-effect updates |
 | Hydration | Scanning and releasing references for a 200-node tree |
-| SSR | Synchronous serialization of 1,000 rows and async rendering with 32 resolved promises |
+| SSR | String serialization of 1,000 rows and async boundary resolution with 32 resolved promises |
 
 The compiler suite lives in `benchmarking/compiler/` and measures large JSX
 module transformation and source-map generation with the module runner disabled.

@@ -20,7 +20,7 @@ export default defineConfig({
   plugins: [
     vynn({
       ssr: true,
-      ssrMode: "async",
+      ssrMode: "string",
       serverFunctions: true,
     }),
   ],
@@ -30,8 +30,7 @@ export default defineConfig({
 Calling `vynn()` without options creates a client-rendered application.
 Enable `ssr: true` for server rendering, automatic hydration, lazy-module
 preloads, and a generated request handler. The SSR render mode is configured
-with `ssrMode`, which accepts `"sync"`, `"async"`, or `"stream"`. It defaults
-to `"stream"`.
+with `ssrMode`, which accepts `"string"` or `"stream"`. It defaults to `"stream"`.
 
 Vynn discovers the root component from `src/App.*` or `src/app.*`.
 The root component owns the complete HTML document, including `<html>`,

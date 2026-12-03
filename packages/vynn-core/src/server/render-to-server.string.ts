@@ -23,7 +23,7 @@ import {
   waitForRequest,
 } from "./render-to-server.util";
 
-export async function resolveAsync(
+export async function resolveString(
   App: () => JSX.Element,
   owner: Owner,
   getNonce: () => string | undefined = () => undefined,
@@ -33,7 +33,7 @@ export async function resolveAsync(
     throw requestAbortReason(requestSignal);
   }
 
-  async function resolveAsyncBoundary(node: SSR_ASYNC | SSR_DEFERRED): Promise<string> {
+  async function resolveStringBoundary(node: SSR_ASYNC | SSR_DEFERRED): Promise<string> {
     if (node instanceof SSR_DEFERRED && node.blocking) {
       await waitForRequest(Promise.all(node.promises), requestSignal);
     } else {
@@ -52,7 +52,7 @@ export async function resolveAsync(
 
     for (const node of flattenSSRNodes(app)) {
       if (node instanceof SSR_ASYNC || node instanceof SSR_DEFERRED) {
-        html.push(await resolveAsyncBoundary(node));
+        html.push(await resolveStringBoundary(node));
         continue;
       }
 

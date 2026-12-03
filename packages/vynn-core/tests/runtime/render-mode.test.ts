@@ -18,24 +18,24 @@ describe("runtime/render-mode.ts", () => {
     });
   });
 
-  it("inherits a mode in child scopes and allows a local override", () => {
+  it("inherits a string mode in child scopes and allows a local override", () => {
     runWithRuntimeContextRoot(() => {
-      setRenderMode("async");
+      setRenderMode("string");
 
       runWithRuntimeContextScope(() => {
-        expect(getRenderMode()).toBe("async");
+        expect(getRenderMode()).toBe("string");
         setRenderMode("stream");
         expect(getRenderMode()).toBe("stream");
       });
 
-      expect(getRenderMode()).toBe("async");
+      expect(getRenderMode()).toBe("string");
     });
   });
 
   it("does not leak a mode into a fresh runtime root", () => {
     runWithRuntimeContextRoot(() => {
-      setRenderMode("sync");
-      expect(getRenderMode()).toBe("sync");
+      setRenderMode("string");
+      expect(getRenderMode()).toBe("string");
     });
 
     runWithRuntimeContextRoot(() => {

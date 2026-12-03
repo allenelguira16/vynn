@@ -6,8 +6,8 @@ import { renderToServer } from "../../src/server/render-to-server";
 import type { JSX } from "../../src/types/jsx";
 
 describe("server form-control attribute serialization", () => {
-  it("serializes reflected boolean properties and omits the indeterminate property", () => {
-    const result = renderToServer(() => {
+  it("serializes reflected boolean properties and omits the indeterminate property", async () => {
+    const result = await renderToServer(() => {
       const root = createSSRNode("main");
       const input = createSSRNode("input");
       const select = createSSRNode("select");
@@ -24,7 +24,7 @@ describe("server form-control attribute serialization", () => {
       root.appendChild(video);
 
       return root as unknown as JSX.Element;
-    }, "sync");
+    }, "string");
 
     expect(result.body).toBe(
       '<main><input required="" readonly=""><select multiple=""></select><video muted=""></video></main>',
@@ -32,8 +32,8 @@ describe("server form-control attribute serialization", () => {
     expect(result.body).not.toContain("indeterminate");
   });
 
-  it("omits reflected boolean properties set to false", () => {
-    const result = renderToServer(() => {
+  it("omits reflected boolean properties set to false", async () => {
+    const result = await renderToServer(() => {
       const input = createSSRNode("input");
       const select = createSSRNode("select");
       const video = createSSRNode("video");
@@ -49,12 +49,12 @@ describe("server form-control attribute serialization", () => {
       root.appendChild(video);
 
       return root as unknown as JSX.Element;
-    }, "sync");
+    }, "string");
 
     expect(result.body).toBe("<main><input><select></select><video></video></main>");
   });
-  it("preserves string values for boolean-capable HTML attributes during SSR", () => {
-    const result = renderToServer(() => {
+  it("preserves string values for boolean-capable HTML attributes during SSR", async () => {
+    const result = await renderToServer(() => {
       const root = createSSRNode("main");
       const anchor = createSSRNode("a");
       const input = createSSRNode("input");
@@ -70,7 +70,7 @@ describe("server form-control attribute serialization", () => {
       root.appendChild(div);
 
       return root as unknown as JSX.Element;
-    }, "sync");
+    }, "string");
 
     expect(result.body).toBe(
       '<main><a download="report.pdf"></a><input capture="environment"><div hidden="until-found"></div></main>',
