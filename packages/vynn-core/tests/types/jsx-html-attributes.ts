@@ -8,7 +8,6 @@ export const nativeInputAttributes: JSX.IntrinsicElements["input"] = {
   formmethod: "post",
   maxlength: 200,
   readonly: true,
-  srcset: "small.png 1x, large.png 2x",
   "data-testid": "email-input",
   "aria-invalid": "true",
   src: null,
@@ -32,6 +31,11 @@ export const nativeInputAttributes: JSX.IntrinsicElements["input"] = {
   },
 };
 
+export const nativeImageAttributes: JSX.IntrinsicElements["img"] = {
+  alt: "Responsive image",
+  src: "small.png",
+  srcset: "small.png 1x, large.png 2x",
+};
 
 export const nativeColorInputAttributes: JSX.IntrinsicElements["input"] = {
   type: "color",

@@ -1,12 +1,6 @@
 packages:
   - "packages/*"
-  - "sandbox/*"
+  - "examples/*"
   - "docs/*"
-  - "benchmarks/apps/*"
 allowBuilds:
   esbuild: true
-minimumReleaseAgeExclude:
-  - svelte@5.59.1
-  - '@solidjs/signals@2.0.4'
-  - '@solidjs/web@2.0.4'
-  - solid-js@2.0.4

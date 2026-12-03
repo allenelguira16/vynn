@@ -77,6 +77,15 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
+              <code>resolve()</code>
+            </td>
+            <td>
+              Awaits pending reads from a reactive ref, store, or getter and returns a one-time
+              untracked snapshot.
+            </td>
+          </tr>
+          <tr>
+            <td>
               <code>createContext()</code>
             </td>
             <td>Creates a provider component and matching consumer function.</td>

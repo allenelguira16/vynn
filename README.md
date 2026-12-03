@@ -27,6 +27,20 @@ The Vite plugin includes the compiler integration for standard Vite applications
 You normally do not need to configure `vynn-compiler` directly unless you are
 integrating Vynn with another build system.
 
+## Examples
+
+The repository includes three independently runnable applications that demonstrate Vynn in
+real application code:
+
+- [Todo](examples/todo/README.md): introductory reactive state, derived values, forms, and lists.
+- [Notes](examples/notes/README.md): context, shared state, CRUD workflows, and routing.
+- [Pokédex](examples/pokedex/README.md): async reactivity, loading/error boundaries, lazy modules, and portals.
+
+Run an application from the workspace root with its pnpm filter, for example
+`pnpm --filter @vynn-examples/todo dev`. See [the examples guide](examples/README.md) for all
+commands. `pnpm build` builds all three applications, and `pnpm smoke:examples` checks their
+built SSR responses.
+
 ## Documentation
 
 The documentation site lives in [`docs/vynn`](docs/vynn/). Its source pages
@@ -61,6 +75,8 @@ Useful checks:
 pnpm lint
 pnpm test
 pnpm typecheck
+pnpm build
+pnpm smoke:examples
 pnpm --filter docs-vynn build
 ```
 
@@ -75,7 +91,7 @@ and configuration remain in their package directories.
 - `packages/vynn-compiler`: standalone JSX compiler.
 - `packages/vite-plugin`: Vite app and SSR integration.
 - `docs/vynn`: documentation site.
-- `sandbox`: example applications used during development.
+- `examples`: standalone Todo, Notes, and Pokédex applications with run instructions in [`examples/README.md`](examples/README.md).
 - `benchmarks`: framework bundle-size and runtime comparisons.
 
 ## Release readiness

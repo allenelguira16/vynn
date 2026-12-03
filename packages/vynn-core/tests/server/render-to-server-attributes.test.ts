@@ -60,10 +60,10 @@ describe("server form-control attribute serialization", () => {
       const input = createSSRNode("input");
       const div = createSSRNode("div");
 
-      $attr(anchor, "download", "report.pdf");
-      $attr(input, "capture", "environment");
-      $attr(div, "hidden", "until-found");
-      $attr(input, "alpha", false);
+      $attr(anchor as unknown as HTMLAnchorElement, "download", "report.pdf");
+      $attr(input as unknown as HTMLInputElement, "capture", "environment");
+      $attr(div as unknown as HTMLDivElement, "hidden", "until-found");
+      $attr(input as unknown as HTMLInputElement, "alpha", false);
 
       root.appendChild(anchor);
       root.appendChild(input);

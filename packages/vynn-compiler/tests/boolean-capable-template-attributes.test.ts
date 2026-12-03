@@ -17,10 +17,23 @@ describe("boolean-capable HTML template attributes", () => {
       "boolean-capable-template-attributes.tsx",
     );
 
-    expect(code).toContain('download="report.pdf"');
-    expect(code).toContain('capture="environment"');
-    expect(code).toContain('hidden="until-found"');
+    // The markup is embedded in a JavaScript string literal, so its quotes are escaped.
+    expect(code).toContain(String.raw`download=\"report.pdf\"`);
+    expect(code).toContain(String.raw`capture=\"environment\"`);
+    expect(code).toContain(String.raw`hidden=\"until-found\"`);
     expect(code).not.toContain("alpha");
-    expect(code).toContain('credentialless=""');
+    expect(code).toContain(String.raw`credentialless=\"\"`);
+  });
+
+  it("keeps iframe fallback content out of serialized templates", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <iframe><p>Fallback content</p></iframe>;
+      }`,
+      "iframe-fallback-content.tsx",
+    );
+
+    expect(code).toContain("_$template");
+    expect(code).not.toContain("<iframe><p>Fallback content</p></iframe>");
   });
 });

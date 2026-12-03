@@ -3897,9 +3897,15 @@ class TransformState {
           ((lowerTagName === "head" || lowerTagName === "body") && parentTag === "html") ||
           (lowerTagName === "title" && parentTag === "head"));
 
+      // Iframes use the HTML parser's raw-text state. An empty iframe has no
+      // fallback content whose parsing could differ, so it is safe to serialize.
+      const isEmptyIframe = lowerTagName === "iframe" && current.children.length === 0;
+
       if (
         !/^[a-z][A-Za-z0-9._-]*$/.test(tagName) ||
-        (unsupportedContextElements.has(lowerTagName) && !isDocumentContextElement) ||
+        (unsupportedContextElements.has(lowerTagName) &&
+          !isDocumentContextElement &&
+          !isEmptyIframe) ||
         !isValidTableContext(lowerTagName, parentTag) ||
         this.isHoistableHeadElement(current, tagName)
       ) {
@@ -4664,6 +4670,17 @@ class TransformState {
       return expression;
     }
     if (isCallExpression(expression)) {
+      // A call's callee can contain keyed list item references too, including
+      // member calls (item.format()) and immediately invoked callbacks
+      // (() => item.name)(). Transform it before the arguments, preserving
+      // the original evaluation order and method receiver.
+      if (isExpression(expression.callee)) {
+        setNodeProperty(
+          expression,
+          "callee",
+          this.transformEmbeddedExpression(expression.callee, allocator),
+        );
+      }
       setNodeProperty(
         expression,
         "arguments",

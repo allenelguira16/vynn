@@ -188,7 +188,7 @@ const ComponentsPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { Portal } from "vynn";\n\nfunction App() {\n  const portalTarget = <div id="portal-root" /> as Element;\n\n  return (\n    <>\n      {portalTarget}\n      <main>\n        <Portal mount={portalTarget}>\n          <div role="dialog" aria-modal="true">\n            <p>Dialog content</p>\n          </div>\n        </Portal>\n      </main>\n    </>\n  );\n}'
+        'import { Portal } from "vynn";\n\nfunction App() {\n  let portalTarget!: HTMLDivElement;\n\n  return (\n    <>\n      <div id="portal-root" ref={portalTarget} />\n      <main>\n        <Portal mount={portalTarget}>\n          <div role="dialog" aria-modal="true">\n            <p>Dialog content</p>\n          </div>\n        </Portal>\n      </main>\n    </>\n  );\n}'
       }
     />
     <p>
