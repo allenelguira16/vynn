@@ -13,7 +13,7 @@ describe("server async rendering edge cases", () => {
         [Promise.reject(failure)],
         false,
       ) as unknown as JSX.Element,
-      "async",
+      "string",
     );
 
     expect(result.body).toBe("deferred content");
@@ -27,7 +27,7 @@ describe("server async rendering edge cases", () => {
         [Promise.reject(failure)],
         true,
       ) as unknown as JSX.Element,
-      "async",
+      "string",
     );
 
     await expect(result).rejects.toBe(failure);
@@ -46,7 +46,7 @@ describe("server async rendering edge cases", () => {
         },
         failure,
       ) as unknown as JSX.Element,
-      "async",
+      "string",
     );
 
     expect(result.body).toContain("stored fallback");
@@ -68,7 +68,7 @@ describe("server async rendering edge cases", () => {
 
     const result = await renderToServer(
       () => boundary as unknown as JSX.Element,
-      "async",
+      "string",
     );
 
     expect(result.body).toContain("nearest fallback");
@@ -87,7 +87,7 @@ describe("server async rendering edge cases", () => {
     );
 
     await expect(
-      renderToServer(() => boundary as unknown as JSX.Element, "async"),
+      renderToServer(() => boundary as unknown as JSX.Element, "string"),
     ).rejects.toBe(failure);
   });
 
@@ -105,7 +105,7 @@ describe("server async rendering edge cases", () => {
     );
 
     await expect(
-      renderToServer(() => boundary as unknown as JSX.Element, "async"),
+      renderToServer(() => boundary as unknown as JSX.Element, "string"),
     ).rejects.toBe("not an Error");
   });
 });

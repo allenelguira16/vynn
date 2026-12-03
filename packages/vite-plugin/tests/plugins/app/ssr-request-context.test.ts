@@ -15,10 +15,10 @@ describe("SSR request context integration", () => {
   });
 
   it("passes the request to authored server entries", () => {
-    const entry = createAuthoredServerEntry("/src/entry-server.ts", "async");
+    const entry = createAuthoredServerEntry("/src/entry-server.ts", "string");
 
     expect(entry).toContain("render(url, request)");
-    expect(entry).toContain('serverModule.render(url, "async", request)');
+    expect(entry).toContain('serverModule.render(url, "string", request)');
   });
 
   it("forwards SSR response metadata and keeps the request available to render", () => {

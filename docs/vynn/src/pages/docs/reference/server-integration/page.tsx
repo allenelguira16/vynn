@@ -27,21 +27,12 @@ const ServerIntegrationPage = () => (
         <tbody>
           <tr>
             <td>
-              <code>"sync"</code>
-            </td>
-            <td>
-              <code>SsrRenderResult&lt;string&gt;</code>
-            </td>
-            <td>Only when rendering is guaranteed not to suspend.</td>
-          </tr>
-          <tr>
-            <td>
-              <code>"async"</code>
+              <code>"string"</code>
             </td>
             <td>
               <code>Promise&lt;SsrRenderResult&lt;string&gt;&gt;</code>
             </td>
-            <td>When the host needs the complete HTML string before responding.</td>
+            <td>When the host needs fully resolved HTML before responding.</td>
           </tr>
           <tr>
             <td>
@@ -58,7 +49,7 @@ const ServerIntegrationPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { renderToServer } from "vynn/server";\n\nconst result = await renderToServer(\n  () => App(),\n  "async",\n  request,\n);\n\nconst html = result.body;\nconst headHtml = result.head.render();\nconst renderedModules = result.modules;'
+        'import { renderToServer } from "vynn/server";\n\nconst result = await renderToServer(\n  () => App(),\n  "string",\n  request,\n);\n\nconst html = result.body;\nconst headHtml = result.head.render();\nconst renderedModules = result.modules;'
       }
     />
     <p>

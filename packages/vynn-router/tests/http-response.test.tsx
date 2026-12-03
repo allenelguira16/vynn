@@ -35,7 +35,7 @@ async function renderRouter(
   try {
     return await renderToServer(
       () => <Router router={router} />,
-      "async",
+      "string",
       new Request(url),
     );
   } finally {

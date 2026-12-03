@@ -12,7 +12,7 @@ export default defineConfig({
     port: 3000,
   },
   plugins: [
-    vynn({ ssr: true, ssrMode: "async" }),
+    vynn({ ssr: true, ssrMode: "string" }),
     tailwindcss(),
     nitro({
       preset: "static",

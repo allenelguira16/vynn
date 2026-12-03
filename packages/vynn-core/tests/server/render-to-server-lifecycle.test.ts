@@ -44,7 +44,7 @@ describe("server rendering lifecycle", () => {
         },
         [firstPending.promise],
       ) as unknown as JSX.Element;
-    }, "async");
+    }, "string");
 
     const secondRender = renderToServer(() => {
       secondOwner = getOwner();
@@ -57,7 +57,7 @@ describe("server rendering lifecycle", () => {
         },
         [secondPending.promise],
       ) as unknown as JSX.Element;
-    }, "async");
+    }, "string");
 
     expect(firstOwner).not.toBeNull();
     expect(secondOwner).not.toBeNull();
@@ -269,7 +269,7 @@ describe("server rendering lifecycle", () => {
           )) as unknown as JSX.Element,
         fallback: vi.fn(() => createSSRText("The request abort must not become a Catch fallback") as unknown as JSX.Element),
       }) as unknown as JSX.Element;
-    }, "async", new Request("https://app.test/", { signal: controller.signal }));
+    }, "string", new Request("https://app.test/", { signal: controller.signal }));
 
     controller.abort(abortReason);
 

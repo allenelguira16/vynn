@@ -410,8 +410,7 @@ const App = _$cmpnt(function App(props) {
         <code>ssr</code>: enable server rendering and automatic hydration.
       </li>
       <li>
-        <code>ssrMode</code>: choose <code>"sync"</code>, <code>"async"</code>, or{" "}
-        <code>"stream"</code>; defaults to <code>"stream"</code>.
+        <code>ssrMode</code>: choose <code>"string"</code> or <code>"stream"</code>; defaults to <code>"stream"</code>.
       </li>
       <li>
         <code>serverFunctions</code>: enable function-level <code>"use server"</code> transforms,

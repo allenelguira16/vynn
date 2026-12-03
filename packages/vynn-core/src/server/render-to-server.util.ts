@@ -102,25 +102,6 @@ export function renderElement(node: SSR_ELEMENT, children: string): string {
   });
 }
 
-export function renderErrorBoundarySync(
-  node: SSR_ERROR_BOUNDARY,
-  resolve: (nodes: SSR_NODE[]) => string,
-): string {
-  if (node.error) {
-    return renderErrorBoundaryRange(node.id, resolve(node.fallback()));
-  }
-
-  try {
-    return renderErrorBoundaryRange(node.id, resolve(node.children()));
-  } catch (error) {
-    if (!(error instanceof Error) || node.errorBoundary?.(error) !== node) {
-      throw error;
-    }
-
-    return renderErrorBoundaryRange(node.id, resolve(node.fallback()));
-  }
-}
-
 export async function renderErrorBoundaryAsync(
   node: SSR_ERROR_BOUNDARY,
   resolve: (nodes: SSR_NODE[]) => Promise<string>,

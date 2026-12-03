@@ -91,29 +91,20 @@ const RenderingPage = () => (
           </tr>
           <tr>
             <td>
-              <code>async</code>
+              <code>string</code>
             </td>
             <td>
               <code>string</code>
             </td>
-            <td>Waits for async rendering to finish before returning the HTML.</td>
-          </tr>
-          <tr>
-            <td>
-              <code>sync</code>
-            </td>
-            <td>
-              <code>string</code>
-            </td>
-            <td>Renders synchronously. Use only when the render does not need async work.</td>
+            <td>Waits for all async content to resolve before returning the HTML string.</td>
           </tr>
         </tbody>
       </table>
     </div>
     <p>
-      The integrated plugin defaults to <code>stream</code>. Choose <code>async</code> when your
-      server needs the complete HTML string before responding. Choose <code>sync</code> only when
-      the app is guaranteed not to suspend on asynchronous resources.
+      The integrated plugin defaults to <code>stream</code>. Choose <code>string</code> when your
+      server needs the fully resolved HTML string before responding. This mode always returns a
+      Promise because it waits for asynchronous content.
     </p>
 
     <h2>Place async boundaries intentionally</h2>
@@ -138,13 +129,13 @@ const RenderingPage = () => (
     <p>
       For a custom server integration, <code>renderToServer()</code> returns a result object with
       the rendered <code>body</code>, a request-local <code>head</code> manager, and the set of
-      loaded <code>modules</code>. The <code>async</code> mode returns a Promise for that result;
+      loaded <code>modules</code>. The <code>string</code> mode returns a Promise for that result;
       <code>stream</code> returns the result immediately with a readable stream as its body.
     </p>
     <CodeBlock
       lang="ts"
       code={
-        'import { renderToServer } from "vynn/server";\n\nconst result = await renderToServer(\n  () => App({ url: request.url }),\n  "async",\n  request,\n);\n\nconst html = result.body;\nconst headMarkup = result.head.render();\nconst usedModules = result.modules;'
+        'import { renderToServer } from "vynn/server";\n\nconst result = await renderToServer(\n  () => App({ url: request.url }),\n  "string",\n  request,\n);\n\nconst html = result.body;\nconst headMarkup = result.head.render();\nconst usedModules = result.modules;'
       }
     />
     <p>

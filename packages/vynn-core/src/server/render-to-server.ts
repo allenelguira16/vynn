@@ -15,9 +15,8 @@ import {
   runWithRuntimeContext,
 } from "../runtime/context";
 import { createSsrHeadManager, type SsrHeadManager } from "./head";
-import { resolveAsync } from "./render-to-server.async";
+import { resolveString } from "./render-to-server.string";
 import { resolveStream } from "./render-to-server.stream";
-import { resolveSync } from "./render-to-server.sync";
 import {
   getCurrentRequestContext,
   runWithRequestContext,
@@ -34,12 +33,7 @@ export interface SsrRenderResult<TBody> {
 
 export function renderToServer(
   App: () => JSX.Element,
-  mode: "sync",
-  request?: Request,
-): SsrRenderResult<string>;
-export function renderToServer(
-  App: () => JSX.Element,
-  mode: "async",
+  mode: "string",
   request?: Request,
 ): Promise<SsrRenderResult<string>>;
 export function renderToServer(
@@ -52,7 +46,6 @@ export function renderToServer(
   mode: RenderMode,
   request?: Request,
 ):
-  | SsrRenderResult<string>
   | Promise<SsrRenderResult<string>>
   | SsrRenderResult<ReadableStream<Uint8Array>>;
 export function renderToServer(App: () => JSX.Element, mode: RenderMode, request?: Request) {
@@ -86,16 +79,8 @@ export function renderToServer(App: () => JSX.Element, mode: RenderMode, request
             const getNonce = () => requestContext?.response.nonce;
 
             switch (mode) {
-              case "sync": {
-                if (requestContext?.signal.aborted) {
-                  throw requestContext.signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
-                }
-                const body = resolveSync(App, owner, getNonce);
-                return createResult(body);
-              }
-
-              case "async": {
-                const body = resolveAsync(App, owner, getNonce, requestContext?.signal);
+              case "string": {
+                const body = resolveString(App, owner, getNonce, requestContext?.signal);
                 disposeOnExit = false;
 
                 return body.then((html) => createResult(html)).finally(() => disposeOwner(owner));

@@ -191,8 +191,7 @@ const CoreRuntimePage = () => (
               <code>RenderMode</code>
             </td>
             <td>
-              The server render mode union: <code>"sync"</code>, <code>"async"</code>, or{" "}
-              <code>"stream"</code>.
+              The server render mode union: <code>"string"</code> or <code>"stream"</code>.
             </td>
           </tr>
         </tbody>

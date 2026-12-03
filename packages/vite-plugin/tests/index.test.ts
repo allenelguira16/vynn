@@ -14,7 +14,7 @@ describe("Vynn Vite plugin entry", () => {
   });
 
   it("adds SSR integrations only when SSR is enabled", () => {
-    const plugins = vynn({ ssr: true, ssrMode: "async" });
+    const plugins = vynn({ ssr: true, ssrMode: "string" });
 
     expect(plugins.map((plugin) => plugin.name)).toEqual([
       "vynn-file-router",

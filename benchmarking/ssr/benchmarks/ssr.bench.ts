@@ -38,8 +38,8 @@ test("server rendering and serialization", async ({ bench }) => {
     await bench(label, operation).run();
   };
 
-  await run("synchronous SSR of 1,000 rows", "sync-1000-rows", () => {
-    const result = renderToServer(() => {
+  await run("string SSR of 1,000 rows", "string-1000-rows", async () => {
+    const result = await renderToServer(() => {
       const main = createSSRNode("main");
 
       for (let index = 0; index < 1_000; index++) {
@@ -60,13 +60,13 @@ test("server rendering and serialization", async ({ bench }) => {
       }
 
       return [main] as never;
-    }, "sync");
+    }, "string");
 
     benchmarkSink = result.body.length;
   });
   assertBenchmarkSink();
 
-  await run("async SSR resolving 32 promises", "async-32-promises", async () => {
+  await run("string SSR resolving 32 promises", "string-32-promises", async () => {
     const result = await renderToServer(
       () => [
         createSSRAsync(
@@ -75,7 +75,7 @@ test("server rendering and serialization", async ({ bench }) => {
           Array.from({ length: 32 }, () => Promise.resolve()),
         ),
       ] as never,
-      "async",
+      "string",
     );
 
     benchmarkSink = result.body.length;

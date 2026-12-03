@@ -127,8 +127,7 @@ const ApiReferencePage = () => (
               <code>RenderMode</code>
             </td>
             <td>
-              Server render mode type: <code>"sync"</code>, <code>"async"</code>, or{" "}
-              <code>"stream"</code>.
+              Server render mode type: <code>"string"</code> or <code>"stream"</code>.
             </td>
           </tr>
         </tbody>
@@ -360,8 +359,7 @@ const ApiReferencePage = () => (
       <code>serverFunctions</code>. The latter can be <code>true</code> or a
       <code>VynnServerFunctionsOptions</code> object with <code>endpoint</code>,<code>enabled</code>
       , <code>maxRequestBytes</code>, <code>allowedOrigins</code>, and
-      <code>exposeErrors</code>. <code>ssrMode</code> accepts <code>"sync"</code>,
-      <code>"async"</code>, or <code>"stream"</code> and defaults to <code>"stream"</code>.
+      <code>exposeErrors</code>. <code>ssrMode</code> accepts <code>"string"</code> or <code>"stream"</code> and defaults to <code>"stream"</code>.
     </p>
     <p>
       The package also exports <code>serverFunctions(options?)</code> for standalone server-function

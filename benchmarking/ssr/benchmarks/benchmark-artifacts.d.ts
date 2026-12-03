@@ -14,10 +14,6 @@ declare module "*vynn-ssr-bench/ssr.js" {
 
   export function renderToServer(
     app: () => unknown,
-    mode: "sync",
-  ): { body: string };
-  export function renderToServer(
-    app: () => unknown,
-    mode: "async",
+    mode: "string",
   ): Promise<{ body: string }>;
 }

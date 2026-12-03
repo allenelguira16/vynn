@@ -1,6 +1,6 @@
 import { getContext, setContext } from "./context";
 
-export type RenderMode = "sync" | "async" | "stream";
+export type RenderMode = "string" | "stream";
 
 const RENDER_MODE = Symbol("vynn.render-mode");
 

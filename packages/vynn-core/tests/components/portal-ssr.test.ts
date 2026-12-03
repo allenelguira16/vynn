@@ -26,8 +26,8 @@ function createPortalApp(): () => JSX.Element {
 }
 
 describe("components/portal.ts SSR", () => {
-  it("renders distinct marker ranges for portals sharing one mount element", () => {
-    const result = renderToServer(createPortalApp(), "sync");
+  it("renders distinct marker ranges for portals sharing one mount element", async () => {
+    const result = await renderToServer(createPortalApp(), "string");
 
     expect(result.body).toContain(
       "<!--" + PORTAL_START_SSR_MARKER + ":0.-->" +
@@ -45,8 +45,8 @@ describe("components/portal.ts SSR", () => {
     );
   });
 
-  it("rejects a non-SSR element as a portal mount", () => {
-    expect(() =>
+  it("rejects a non-SSR element as a portal mount", async () => {
+    await expect(
       renderToServer(() => {
         Portal({
           mount: {} as Element,
@@ -54,7 +54,7 @@ describe("components/portal.ts SSR", () => {
         });
 
         return createSSRNode("main") as unknown as JSX.Element;
-      }, "sync"),
-    ).toThrow("SSR Portal requires mount to reference an element rendered in the same app tree.");
+      }, "string"),
+    ).rejects.toThrow("SSR Portal requires mount to reference an element rendered in the same app tree.");
   });
 });

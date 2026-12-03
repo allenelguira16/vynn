@@ -197,7 +197,12 @@ const themeProvider = <ThemeProvider value="dark">{theme}</ThemeProvider>;
 // @ts-expect-error Provider values must match their context type.
 const invalidThemeProvider = <ThemeProvider value="system">{theme}</ThemeProvider>;
 
-const renderMode: RenderMode = "stream";
+const stringRenderMode: RenderMode = "string";
+const streamRenderMode: RenderMode = "stream";
+// @ts-expect-error Synchronous SSR is not a supported render mode.
+const invalidSyncRenderMode: RenderMode = "sync";
+// @ts-expect-error The output format, not execution style, names the string mode.
+const invalidAsyncRenderMode: RenderMode = "async";
 
 export type PublicStateInference = Assert<Equal<typeof count, State<number>>>;
 export type PublicAsyncStateInference = Assert<
@@ -239,5 +244,8 @@ void [
   invalidLazyDetail,
   themeProvider,
   invalidThemeProvider,
-  renderMode,
+  stringRenderMode,
+  streamRenderMode,
+  invalidSyncRenderMode,
+  invalidAsyncRenderMode,
 ];
