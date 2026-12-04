@@ -396,10 +396,6 @@ export function isEqual(a: unknown, b: unknown): boolean {
     return false;
   }
 
-  if (typeof b !== "object") {
-    return false;
-  }
-
   if (a instanceof Date && b instanceof Date) {
     return a.getTime() === b.getTime();
   }
@@ -473,7 +469,7 @@ export function isEqual(a: unknown, b: unknown): boolean {
   }
 
   const keysA = Reflect.ownKeys(a);
-  const keysB = Reflect.ownKeys(b);
+  const keysB = Reflect.ownKeys(b as object);
 
   if (keysA.length !== keysB.length) {
     return false;

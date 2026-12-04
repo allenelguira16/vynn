@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
 import { $state } from "../../src/reactivity/state";
-import { $finishTemplate, $template } from "../../src/render/$template";
+import { $child, $finishTemplate, $sibling, $template } from "../../src/render/$template";
 import { $insert } from "../../src/render/$insert";
 
 describe("client dynamic template hydration", () => {
@@ -182,6 +182,73 @@ describe("client dynamic template hydration", () => {
     unmount();
     document.head.replaceChildren();
     document.body.replaceChildren();
+  });
+
+
+  it("resolves authored child and sibling nodes through the active hydration template", () => {
+    const container = document.createElement("main");
+    container.innerHTML =
+      "<div><span>First</span><b>Second</b><!--$vslot--><i>Third</i></div>";
+    const serverRoot = container.firstElementChild;
+    const serverFirst = container.querySelector("span");
+    const serverSecond = container.querySelector("b");
+    const serverThird = container.querySelector("i");
+    const createLayout = $template<HTMLDivElement>(
+      "<div><span>First</span><b>Second</b><!--$vslot--><i>Third</i></div>",
+    );
+
+    let layout!: HTMLDivElement;
+    let first!: HTMLSpanElement;
+    let second!: HTMLElement;
+    let third!: HTMLElement;
+
+    const unmount = hydrateToDOM(() => {
+      layout = createLayout();
+      first = $child(layout) as HTMLSpanElement;
+      second = $sibling(first) as HTMLElement;
+      third = $sibling(second, 2) as HTMLElement;
+      $finishTemplate(layout);
+      return layout;
+    }, container);
+
+    expect(layout).toBe(serverRoot);
+    expect(first).toBe(serverFirst);
+    expect(second).toBe(serverSecond);
+    expect(third).toBe(serverThird);
+    expect([first.textContent, second.textContent, third.textContent]).toEqual([
+      "First",
+      "Second",
+      "Third",
+    ]);
+
+    unmount();
+  });
+
+  it("hydrates dynamic title text when the template has no explicit slot anchors", () => {
+    const container = document.createElement("main");
+    container.innerHTML = "<title>Server title</title>";
+    const serverTitle = container.querySelector("title")!;
+    const serverText = serverTitle.firstChild;
+    const titleValue = $state("Client title");
+    const createTitle = $template<HTMLTitleElement>("<title>Template title</title>");
+
+    let title!: HTMLTitleElement;
+    const unmount = hydrateToDOM(() => {
+      title = createTitle();
+      $insert(title, () => titleValue.value);
+      return title;
+    }, container);
+
+    expect(title).toBe(serverTitle);
+    expect(title.childNodes).toHaveLength(1);
+    expect(title.firstChild).toBe(serverText);
+    expect(title.textContent).toBe("Client title");
+
+    titleValue.value = "Updated title";
+    expect(title.firstChild).toBe(serverText);
+    expect(title.textContent).toBe("Updated title");
+
+    unmount();
   });
 
 });

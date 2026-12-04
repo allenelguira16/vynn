@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { getRouterMatchState, publishRouterMatchState, setRouterMatchState, subscribeRouterMatchState } from "../src/router-state";
+import {
+  finishRouterNavigation,
+  getRouterMatchState,
+  publishRouterMatchState,
+  setRouterMatchState,
+  setRouterNavigationState,
+  subscribeRouterMatchState,
+} from "../src/router-state";
+import type { RouterNavigationState } from "../src/types";
 import type { MatchedRoute } from "../src/matcher";
 
 const branch = (fullPath: string) => [{ fullPath }] as MatchedRoute[];
@@ -53,5 +61,44 @@ describe("router match state", () => {
     expect(() => publishRouterMatchState({}, [])).toThrow(
       "Router state is not initialized",
     );
+  });
+});
+
+
+describe("router navigation state", () => {
+  it("throws when navigation state is attached before match state initialization", () => {
+    expect(() =>
+      setRouterNavigationState({}, { status: "idle", location: null }),
+    ).toThrow("Router state is not initialized");
+  });
+
+  it("does not let a stale route view settle a newer navigation", () => {
+    const router = {};
+    const activeNode = {};
+    const staleNode = {};
+    const navigation: RouterNavigationState = {
+      status: "pending",
+      location: {
+        pathname: "/new-route",
+        search: "?from=old",
+        hash: "",
+      },
+    };
+
+    setRouterMatchState(router, {
+      value: [{ node: activeNode } as unknown as MatchedRoute],
+    });
+    setRouterNavigationState(router, navigation);
+
+    finishRouterNavigation(router, staleNode, 0);
+
+    expect(navigation).toEqual({
+      status: "pending",
+      location: {
+        pathname: "/new-route",
+        search: "?from=old",
+        hash: "",
+      },
+    });
   });
 });

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $state } from "../../src/reactivity/state";
 import { $attr, hasRawHTMLContent, serializeStyleValue, setDOMAttributeValue } from "../../src/render/$attr";
+import { createSSRNode, createSSRText } from "../../src/render/resolve-node";
 
 describe("render/$attr.ts form controls and raw HTML", () => {
   it("keeps checked and selected properties in sync after user interaction", () => {
@@ -303,6 +304,64 @@ describe("render/$attr.ts form controls and raw HTML", () => {
 
     setDOMAttributeValue(region, "writingsuggestions", "false");
     expect(region.getAttribute("writingsuggestions")).toBe("false");
+  });
+
+
+  it("serializes server-rendered HTML, aliases, styles, and boolean attributes", () => {
+    const originalSSR = import.meta.env.SSR;
+    vi.stubEnv("SSR", true);
+
+    try {
+      const label = createSSRNode("label");
+      $attr(label as unknown as Element, "className", "field");
+      $attr(label as unknown as Element, "htmlFor", "email");
+      $attr(label as unknown as Element, "title", () => "Dynamic title");
+      $attr(label as unknown as Element, "style", {
+        cssFloat: "left",
+        marginTop: "4px",
+      } as never);
+
+      setDOMAttributeValue(label as unknown as Element, "disabled", true);
+      setDOMAttributeValue(label as unknown as Element, "required", false);
+      setDOMAttributeValue(label as unknown as Element, "indeterminate", true);
+      setDOMAttributeValue(label as unknown as Element, "title", null);
+
+      expect(label.attributes).toEqual({
+        class: "field",
+        for: "email",
+        style: "float:left;margin-top:4px",
+        disabled: "",
+      });
+    } finally {
+      vi.stubEnv("SSR", originalSSR);
+    }
+  });
+
+  it("sets, removes, and rejects server-rendered raw HTML", () => {
+    const originalSSR = import.meta.env.SSR;
+    vi.stubEnv("SSR", true);
+
+    try {
+      const element = createSSRNode("div");
+      setDOMAttributeValue(element as unknown as Element, "html", "<strong>Raw</strong>");
+      expect(element.innerHTML).toBe("<strong>Raw</strong>");
+
+      setDOMAttributeValue(element as unknown as Element, "html", null);
+      expect(element.innerHTML).toBeUndefined();
+
+      const elementWithChildren = createSSRNode("div");
+      elementWithChildren.appendChild(createSSRText("Existing child"));
+
+      expect(() =>
+        setDOMAttributeValue(
+          elementWithChildren as unknown as Element,
+          "html",
+          "<strong>Conflicting</strong>",
+        ),
+      ).toThrow("An element cannot have both the html prop and children.");
+    } finally {
+      vi.stubEnv("SSR", originalSSR);
+    }
   });
 
   it("does not rewrite raw HTML when the same value is assigned again", () => {

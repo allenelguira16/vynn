@@ -35,6 +35,19 @@ describe("life-cycle/on-mount.ts", () => {
     expect(calls).toEqual(["render", "mount", "cleanup"]);
   });
 
+  it("does not register mount callbacks during SSR", () => {
+    const originalSSR = import.meta.env.SSR;
+    const callback = vi.fn();
+    vi.stubEnv("SSR", true);
+
+    try {
+      expect(() => onMount(callback)).not.toThrow();
+      expect(callback).not.toHaveBeenCalled();
+    } finally {
+      vi.stubEnv("SSR", originalSSR);
+    }
+  });
+
   it("requires an active component owner", () => {
     expect(() => onMount(vi.fn())).toThrow(
       "onMount must be called within a component",

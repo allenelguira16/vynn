@@ -421,4 +421,139 @@ describe("reactivity/store.ts", () => {
     );
   });
 
+
+  it("supports null-prototype objects, hasOwnProperty, and non-proxyable values", () => {
+    const nullPrototype = Object.assign(Object.create(null) as { count: number }, {
+      count: 1,
+    });
+    const date = new Date(0);
+    const action = () => "unchanged";
+    const state = $store({ nested: nullPrototype, date, action });
+
+    expect(state.nested.count).toBe(1);
+    expect(state.nested.hasOwnProperty("count")).toBe(true);
+    expect(state.nested.hasOwnProperty("missing")).toBe(false);
+    expect(state.date).toBe(date);
+    expect(state.action).toBe(action);
+  });
+
+  it("preserves refs in array slots and searches using raw or proxied identities", () => {
+    const count = $state(1);
+    const raw = { id: 1 };
+    const holder = $store({ item: raw });
+    const items = $store([count, raw, raw]);
+
+    expect(items[0]).toBe(count);
+    expect(items.includes(holder.item)).toBe(true);
+    expect(items.indexOf(holder.item)).toBe(1);
+    expect(items.lastIndexOf(holder.item)).toBe(2);
+
+    expect(items.includes(raw)).toBe(true);
+    expect(items.indexOf(raw)).toBe(1);
+    expect(items.lastIndexOf(raw)).toBe(2);
+  });
+
+  it("returns false for failed reflective writes and deletions", () => {
+    const target: { locked: number } = { locked: 1 };
+    Object.defineProperty(target, "locked", {
+      configurable: false,
+      enumerable: true,
+      value: 1,
+      writable: false,
+    });
+    const state = $store(target);
+
+    expect(Reflect.set(state, "locked", 2)).toBe(false);
+    expect(Reflect.deleteProperty(state, "locked")).toBe(false);
+    expect(Reflect.deleteProperty(state, "missing")).toBe(true);
+    expect(Reflect.defineProperty(state, "locked", { value: 2 })).toBe(false);
+    expect(state.locked).toBe(1);
+  });
+
+  it("does not notify for duplicate collection writes or missing deletes", async () => {
+    const map = $store(new Map([["count", 1]]));
+    const mapValues: number[] = [];
+    const stopMap = $effect(() => {
+      mapValues.push(map.get("count") ?? 0);
+    });
+
+    const set = $store(new Set([1]));
+    const setValues: boolean[] = [];
+    const stopSet = $effect(() => {
+      setValues.push(set.has(1));
+    });
+
+    await flushEffects();
+
+    map.set("count", 1);
+    expect(map.delete("missing")).toBe(false);
+    set.add(1);
+    expect(set.delete(2)).toBe(false);
+    await flushEffects();
+
+    expect(mapValues).toEqual([1]);
+    expect(setValues).toEqual([true]);
+
+    map.clear();
+    map.clear();
+    set.clear();
+    set.clear();
+    expect(map.size).toBe(0);
+    expect(set.size).toBe(0);
+
+    stopMap();
+    stopSet();
+  });
+
+  it("reconciles nested objects and arrays without replacing their proxies", async () => {
+    const source = $state({
+      profile: { name: "Ada" },
+      items: [
+        { id: 1, label: "first" },
+        { id: 2, label: "second" },
+      ],
+      obsolete: true,
+    });
+    const state = $store(() => source.value);
+    const profile = state.profile;
+    const items = state.items;
+    const firstItem = items[0]!;
+
+    source.value = {
+      profile: { name: "Grace" },
+      items: [{ id: 1, label: "updated" }],
+      obsolete: false,
+    };
+    await flushEffects();
+
+    expect(state.profile).toBe(profile);
+    expect(state.items).toBe(items);
+    expect(state.items[0]).toBe(firstItem);
+    expect(profile.name).toBe("Grace");
+    expect(firstItem.label).toBe("updated");
+    expect(items).toHaveLength(1);
+    expect(state.obsolete).toBe(false);
+  });
+
+  it("tracks sparse array index additions and only notifies changed values", async () => {
+    const items = $store([1]) as number[];
+    const snapshots: number[][] = [];
+    const stop = $effect(() => {
+      snapshots.push([...items]);
+    });
+
+    await flushEffects();
+    items[3] = 4;
+    await flushEffects();
+
+    expect(items.length).toBe(4);
+    expect(snapshots.at(-1)).toEqual([1, undefined, undefined, 4]);
+
+    items[3] = 4;
+    await flushEffects();
+    expect(snapshots).toHaveLength(2);
+
+    stop();
+  });
+
 });

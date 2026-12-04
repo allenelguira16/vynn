@@ -114,4 +114,13 @@ describe("router location helpers", () => {
     expect(second.navigate).toHaveBeenCalledWith("/next");
     unregisterSecond();
   });
+  it("rejects deleting or redefining fields through the readonly location proxy", () => {
+    expect(() => Reflect.deleteProperty($location, "pathname")).toThrow(
+      "Location is read-only",
+    );
+    expect(() => Object.defineProperty($location, "search", { value: "?mode=dark" })).toThrow(
+      "Location is read-only",
+    );
+  });
+
 });

@@ -38,5 +38,20 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Validate workspace
-        run: pnpm check && pnpm lint && pnpm test
+      - name: Build and type-check workspace
+        run: pnpm check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Run package coverage
+        run: pnpm test:coverage
+
+      - name: Upload package coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-coverage-reports
+          path: packages/*/coverage/
+          if-no-files-found: warn
+          retention-days: 14

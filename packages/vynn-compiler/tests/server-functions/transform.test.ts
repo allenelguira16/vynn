@@ -490,6 +490,35 @@ describe("server-function compiler", () => {
       expect(transform(source, undefined, "server")?.code).toContain("() => [settings]");
     });
 
+    it("captures bindings from nested destructuring and rest parameter patterns", () => {
+      const source = `export const makeAction = (
+        { tenantId, nested: { region }, ...settings }: any,
+        [, teamId, ...members]: any[],
+      ) => () => {
+        "use server";
+        return [tenantId, region, settings, teamId, members];
+      };`;
+
+      const result = transform(source);
+
+      expect(result?.code).toContain(
+        "() => [tenantId, region, settings, teamId, members]",
+      );
+    });
+
+    it("captures TypeScript constructor parameter properties", () => {
+      const source = `export class Actions {
+        constructor(public tenantId: string) {
+          this.load = () => {
+            "use server";
+            return tenantId;
+          };
+        }
+      }`;
+
+      expect(transform(source)?.code).toContain("() => [tenantId]");
+    });
+
     it("does not capture a parameter shadowed by a catch binding", () => {
       const source = `export const makeAction = (message: string) => () => {
         "use server";
@@ -547,5 +576,50 @@ describe("server-function compiler", () => {
         /Captured variable 'count' cannot be reassigned/,
       );
     });
+    it("rejects anonymous default-exported server function declarations", () => {
+      expect(() =>
+        transform(
+          `export default function () {
+            "use server";
+            return true;
+          }`,
+          undefined,
+          "server",
+        ),
+      ).toThrow("Anonymous function declarations with a directive are not supported");
+    });
+
+    it("resolves named class-expression bindings inside and outside their class scope", () => {
+      const source = `export const makeAction = () => {
+        const Renderer = class Renderer {
+          static self = Renderer;
+        };
+
+        return () => {
+          "use server";
+          return Renderer;
+        };
+      };`;
+
+      const result = transform(source, undefined, "server");
+
+      expect(result?.code).toContain("() => [Renderer]");
+    });
+
+
+    it("rejects nested server-function boundaries", () => {
+      const source = `export const outer = () => {
+        "use server";
+        return function inner() {
+          "use server";
+          return true;
+        };
+      };`;
+
+      expect(() => transform(source, undefined, "server")).toThrow(
+        "Nested server boundaries are not supported yet.",
+      );
+    });
+
   });
 });

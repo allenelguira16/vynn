@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createOwner, disposeOwner, runWithOwner } from "../../../src/life-cycle/owner";
 import { $computed } from "../../../src/reactivity/computed";
 import { $state, type State } from "../../../src/reactivity/state";
+import { $store } from "../../../src/reactivity/store";
 import { NotReadyError } from "../../../src/reactivity/async/not-ready-error";
 import { resolve } from "../../../src/reactivity/async/resolve";
 
@@ -74,6 +75,35 @@ describe("reactivity/async/resolve.ts", () => {
 
     await expect(result).resolves.toBe("ready");
     expect(attempts).toBe(2);
+  });
+
+
+  it("resolves an async store after its root proxy synchronizes", async () => {
+    const gate = deferred<void>();
+    const store = $store(async () => {
+      await gate.promise;
+      return { count: 42 };
+    });
+
+    const result = resolve(store);
+    gate.resolve();
+
+    const resolved = await result;
+    expect(resolved.count).toBe(42);
+  });
+
+  it("propagates getter errors and rejected pending promises", async () => {
+    const getterFailure = new Error("getter failed");
+    await expect(resolve(() => {
+      throw getterFailure;
+    })).rejects.toBe(getterFailure);
+
+    const pendingFailure = new Error("pending operation failed");
+    const rejected = Promise.reject(pendingFailure);
+
+    await expect(resolve(() => {
+      throw new NotReadyError(rejected);
+    })).rejects.toBe(pendingFailure);
   });
 
   it("returns a one-time snapshot instead of tracking later changes", async () => {

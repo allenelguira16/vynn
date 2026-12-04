@@ -203,6 +203,201 @@ describe("render/$for.ts reconciliation edge cases", () => {
     expect(destroyed).toEqual([-0, 0]);
   });
 
+
+  it("disposes the failed row and earlier rows when initial rendering throws", () => {
+    const container = document.createElement("div");
+    const renderFailure = new Error("row rendering failed");
+    const cleanupFailure = new Error("row cleanup failed");
+    const destroyed: string[] = [];
+
+    expect(() =>
+      renderToDOM(() => {
+        const list = document.createElement("ul");
+
+        $insert(
+          list,
+          () => $for(
+            () => ["first", "second"],
+            (item) => {
+              onDestroy(() => {
+                destroyed.push(item);
+                if (item === "second") throw cleanupFailure;
+              });
+
+              if (item === "second") throw renderFailure;
+              return document.createElement("li");
+            },
+          ),
+        );
+
+        return list;
+      }, container),
+    ).toThrow(AggregateError);
+
+    expect(destroyed).toEqual(["second", "first"]);
+  });
+
+  it("disposes newly created rows when a later row fails during reconciliation", () => {
+    const container = document.createElement("div");
+    const items = $state(["existing"]);
+    const renderFailure = new Error("new row rendering failed");
+    const cleanupFailure = new Error("new row cleanup failed");
+    const destroyed: string[] = [];
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => {
+            onDestroy(() => {
+              destroyed.push(item);
+              if (item === "created") throw cleanupFailure;
+            });
+
+            if (item === "fail") throw renderFailure;
+
+            const row = document.createElement("li");
+            row.textContent = item;
+            return row;
+          },
+        ),
+      );
+
+      return list;
+    }, container);
+
+    expect(() => {
+      items.value = ["existing", "created", "fail"];
+    }).toThrow(AggregateError);
+
+    expect(destroyed).toEqual(["fail", "created"]);
+    expect(list.textContent).toBe("existing");
+
+    unmount();
+    expect(destroyed).toEqual(["fail", "created", "existing"]);
+  });
+
+  it("aggregates failures while disposing multiple removed rows", () => {
+    const container = document.createElement("div");
+    const items = $state(["first", "second"]);
+    const cleanupFailures = new Map([
+      ["first", new Error("first cleanup failed")],
+      ["second", new Error("second cleanup failed")],
+    ]);
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => {
+            onDestroy(() => {
+              throw cleanupFailures.get(item);
+            });
+
+            const row = document.createElement("li");
+            row.textContent = item;
+            return row;
+          },
+        ),
+      );
+
+      return list;
+    }, container);
+
+    let failure: unknown;
+    try {
+      items.value = [];
+    } catch (cause) {
+      failure = cause;
+    }
+
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).errors).toEqual([
+      cleanupFailures.get("first"),
+      cleanupFailures.get("second"),
+    ]);
+
+    // Both row owners have been disposed even though their callbacks failed.
+    unmount();
+  });
+
+
+
+  it("aggregates earlier-row cleanup failures when initial rendering fails", () => {
+    const container = document.createElement("div");
+    const renderFailure = new Error("second row failed");
+    const cleanupFailure = new Error("first row cleanup failed");
+    const destroyed: string[] = [];
+
+    let failure: unknown;
+    try {
+      renderToDOM(() => {
+        const list = document.createElement("ul");
+        $insert(
+          list,
+          () => $for(
+            () => ["first", "second"],
+            item => {
+              onDestroy(() => {
+                destroyed.push(item);
+                if (item === "first") throw cleanupFailure;
+              });
+
+              if (item === "second") throw renderFailure;
+              return document.createElement("li");
+            },
+          ),
+        );
+        return list;
+      }, container);
+    } catch (cause) {
+      failure = cause;
+    }
+
+    expect(failure).toBeInstanceOf(AggregateError);
+    expect((failure as AggregateError).errors).toEqual([renderFailure, cleanupFailure]);
+    expect(destroyed).toEqual(["second", "first"]);
+  });
+
+  it("rethrows a row-render error when update cleanup succeeds", () => {
+    const container = document.createElement("div");
+    const items = $state(["existing"]);
+    const renderFailure = new Error("new row failed");
+
+    const unmount = renderToDOM(() => {
+      const list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          item => {
+            onDestroy(() => undefined);
+            if (item === "fail") throw renderFailure;
+            const row = document.createElement("li");
+            row.textContent = item;
+            return row;
+          },
+        ),
+      );
+      return list;
+    }, container);
+
+    expect(() => {
+      items.value = ["existing", "fail"];
+    }).toThrow(renderFailure);
+
+    unmount();
+  });
+
+
 describe("render/$for.ts equality", () => {
   it("compares primitive, date, and regular expression values", () => {
     expect(isEqual(1, 1)).toBe(true);
@@ -239,6 +434,12 @@ describe("render/$for.ts equality", () => {
     expect(isEqual([1], [1, 2])).toBe(false);
     expect(isEqual([1], { 0: 1, length: 1 })).toBe(false);
   });
+  it("rejects an object compared with a primitive and objects with different own keys", () => {
+    expect(isEqual({}, 1)).toBe(false);
+    expect(isEqual({ first: 1 }, { second: 1 })).toBe(false);
+  });
+
+
 });
 
 });

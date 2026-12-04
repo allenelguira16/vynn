@@ -264,4 +264,37 @@ describe("client document rendering", () => {
   });
 
 
+  it("preserves property and http-equiv metadata and restores a newly created document", () => {
+    const shellProperty = document.createElement("meta");
+    shellProperty.setAttribute("property", "article:author");
+    shellProperty.content = "Vynn";
+
+    const shellHttpEquiv = document.createElement("meta");
+    shellHttpEquiv.setAttribute("http-equiv", "refresh");
+    shellHttpEquiv.content = "30";
+
+    document.head.replaceChildren(shellProperty, shellHttpEquiv);
+
+    const createDocument = $staticTemplate<HTMLHtmlElement>(
+      "<html><head><title>Application</title></head><body>App</body></html>",
+    );
+    const unmount = renderToDOM(createDocument, document);
+
+    expect(document.head.querySelector('meta[property="article:author"]')).toBe(shellProperty);
+    expect(document.head.querySelector('meta[http-equiv="refresh"]')).toBe(shellHttpEquiv);
+
+    unmount();
+    expect(() => unmount()).toThrow("Can only unmount if the app is mounted");
+
+    const emptyDocument = document.implementation.createHTMLDocument("");
+    emptyDocument.removeChild(emptyDocument.documentElement);
+
+    const unmountNewDocument = renderToDOM(createDocument, emptyDocument);
+    expect(emptyDocument.documentElement?.localName).toBe("html");
+
+    unmountNewDocument();
+    expect(emptyDocument.documentElement).toBeNull();
+  });
+
+
 });

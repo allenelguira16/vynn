@@ -86,4 +86,57 @@ describe("client redirects", () => {
     frame?.(0);
     expect(window.location.pathname).toBe("/account");
   });
+
+  it("ignores non-redirect errors without scheduling a commit", () => {
+    const schedule = vi.spyOn(window, "requestAnimationFrame");
+
+    commitClientRedirect(new Error("ordinary failure"));
+
+    expect(schedule).not.toHaveBeenCalled();
+  });
+
+  it("uses the timeout fallback and default freshness guard when animation frames are unavailable", () => {
+    window.history.replaceState(null, "", "/account");
+    updateDefaultLocation({ pathname: "/account", search: "", hash: "" });
+
+    let signal: unknown;
+    try {
+      redirect("/login?source=guard");
+    } catch (error) {
+      signal = error;
+    }
+
+    const animationFrameDescriptor = Object.getOwnPropertyDescriptor(
+      window,
+      "requestAnimationFrame",
+    );
+    let timeoutCallback: TimerHandler | undefined;
+    const timeout = vi.spyOn(window, "setTimeout").mockImplementation((handler) => {
+      timeoutCallback = handler;
+      return 1;
+    });
+
+    try {
+      Object.defineProperty(window, "requestAnimationFrame", {
+        configurable: true,
+        value: undefined,
+      });
+
+      commitClientRedirect(signal);
+
+      expect(timeout).toHaveBeenCalledOnce();
+      expect(typeof timeoutCallback).toBe("function");
+      (timeoutCallback as () => void)();
+
+      expect(window.location.pathname).toBe("/login");
+      expect(window.location.search).toBe("?source=guard");
+    } finally {
+      if (animationFrameDescriptor) {
+        Object.defineProperty(window, "requestAnimationFrame", animationFrameDescriptor);
+      } else {
+        Reflect.deleteProperty(window, "requestAnimationFrame");
+      }
+    }
+  });
+
 });

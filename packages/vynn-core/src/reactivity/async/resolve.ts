@@ -38,15 +38,18 @@ export async function resolve(source: object | (() => unknown)): Promise<unknown
   const getter: () => unknown =
     typeof source === "function"
       ? source as () => unknown
-      : isRef(source)
-        ? () => source.value
-        : () => {
-            // Async stores are reactive proxies rather than refs. Enumerating
-            // their keys invokes the root read hook, which suspends while the
-            // async initializer is pending and synchronizes the resolved value.
-            Reflect.ownKeys(source);
-            return source;
-          };
+      : () => {
+          // Ref detection can itself trigger a pending read on an async store.
+          // Keep it inside the retry loop so that read can be awaited just like
+          // the later key enumeration that synchronizes the resolved store.
+          if (isRef(source)) return source.value;
+
+          // Async stores are reactive proxies rather than refs. Enumerating
+          // their keys invokes the root read hook, which suspends while the
+          // async initializer is pending and synchronizes the resolved value.
+          Reflect.ownKeys(source);
+          return source;
+        };
 
   while (true) {
     try {

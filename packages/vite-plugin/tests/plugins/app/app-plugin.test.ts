@@ -865,3 +865,184 @@ describe("Vynn app preview request handling", () => {
     expect(server.middlewares.use).not.toHaveBeenCalled();
   });
 });
+
+
+describe("additional Vynn app plugin branches", () => {
+  it("loads the built client asset and SSR manifests in the server environment", async () => {
+    const root = createProject();
+    const clientMetadata = join(root, "dist", "client", ".vite");
+    mkdirSync(clientMetadata, { recursive: true });
+    writeFileSync(
+      join(clientMetadata, "manifest.json"),
+      JSON.stringify({
+        "src/entry-client.tsx": {
+          file: "assets/client.js",
+          name: "client",
+          isEntry: true,
+          css: ["assets/app.css"],
+        },
+      }),
+      "utf8",
+    );
+    writeFileSync(
+      join(clientMetadata, "ssr-manifest.json"),
+      JSON.stringify({ "src/App.tsx": ["assets/client.js"] }),
+      "utf8",
+    );
+
+    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
+    runConfig(plugin, root, { command: "build", isSsrBuild: false, isPreview: false });
+    resolvePluginConfig(
+      plugin,
+      createResolvedConfig(root, {
+        command: "build",
+        base: "/application/",
+        build: { outDir: "dist/server", ssr: true },
+        environments: {
+          client: { build: { outDir: "dist/client" } },
+          ssr: { consumer: "server", build: { outDir: "dist/server" } },
+        },
+      }),
+    );
+
+    const code = await getLoad(plugin).call(
+      {
+        environment: { config: { consumer: "server" } },
+        error(message: string): never {
+          throw new Error(message);
+        },
+      },
+      RESOLVED_SSR_HANDLER_ID,
+    );
+
+    expect(code).toContain('const CLIENT_ENTRY_URL = "/application/assets/client.js";');
+    expect(code).toContain('const CSS_ASSETS = ["assets/app.css"];');
+    expect(code).toContain('"src/App.tsx":["assets/client.js"]');
+  });
+
+  it("destroys a partially written development response when SSR throws", async () => {
+    const root = createProject();
+    const failure = new Error("render failed after headers");
+    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
+    resolvePluginConfig(plugin, createResolvedConfig(root));
+
+    let middleware: AppMiddleware | undefined;
+    const server = {
+      config: { server: { headers: {} } },
+      environments: {
+        ssr: { runner: { import: async () => ({ handleRequest: async () => { throw failure; } }) } },
+      },
+      middlewares: {
+        use(callback: AppMiddleware) {
+          middleware = callback;
+        },
+      },
+      ssrFixStacktrace: vi.fn(),
+    } as unknown as ViteDevServer;
+    const hook = plugin.configureServer as (server: ViteDevServer) => void | (() => void);
+    hook.call(plugin, server)?.();
+
+    const response = createRecordedResponse();
+    response.headersSent = true;
+    const next = vi.fn();
+    middleware!(createIncomingRequest("/broken"), response, next);
+
+    await response.ended;
+    expect(response.destroyed).toBe(true);
+    expect(next).not.toHaveBeenCalled();
+    expect(server.ssrFixStacktrace).not.toHaveBeenCalled();
+  });
+
+  it("does not forward development failures after the response has disconnected", async () => {
+    const root = createProject();
+    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
+    resolvePluginConfig(plugin, createResolvedConfig(root));
+
+    let middleware: AppMiddleware | undefined;
+    const server = {
+      config: { server: { headers: {} } },
+      environments: {
+        ssr: { runner: { import: async () => ({ handleRequest: async () => { throw new Error("late"); } }) } },
+      },
+      middlewares: {
+        use(callback: AppMiddleware) {
+          middleware = callback;
+        },
+      },
+      ssrFixStacktrace: vi.fn(),
+    } as unknown as ViteDevServer;
+    const hook = plugin.configureServer as (server: ViteDevServer) => void | (() => void);
+    hook.call(plugin, server)?.();
+
+    const response = createRecordedResponse();
+    response.destroyed = true;
+    const next = vi.fn();
+    middleware!(createIncomingRequest("/broken"), response, next);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(next).not.toHaveBeenCalled();
+    expect(server.ssrFixStacktrace).not.toHaveBeenCalled();
+  });
+  it("handles preview responses and errors thrown by the built SSR handler", async () => {
+    const root = createProject();
+    const serverOutput = join(root, "dist", "server");
+    mkdirSync(serverOutput, { recursive: true });
+    writeFileSync(
+      join(serverOutput, "package.json"),
+      JSON.stringify({ type: "module" }),
+      "utf8",
+    );
+    writeFileSync(
+      join(serverOutput, "index.js"),
+      `export async function handleRequest(request) {
+        if (new URL(request.url).pathname === "/response") {
+          throw new Response("preview response", { status: 418 });
+        }
+        throw new Error("preview render failed");
+      }`,
+      "utf8",
+    );
+
+    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
+    resolvePluginConfig(
+      plugin,
+      createResolvedConfig(root, {
+        base: "/",
+        environments: {
+          ssr: { consumer: "server", build: { outDir: "dist/server" } },
+        },
+      }),
+    );
+
+    let middleware: AppMiddleware | undefined;
+    const server = {
+      config: { preview: { headers: {} } },
+      middlewares: {
+        use(callback: AppMiddleware) {
+          middleware = callback;
+        },
+      },
+    } as unknown as PreviewServer;
+    const hook = plugin.configurePreviewServer as (
+      server: PreviewServer,
+    ) => void | (() => void);
+    hook.call(plugin, server)?.();
+
+    const responseResult = await callMiddleware(middleware!, "/response");
+    expect(responseResult.kind).toBe("response");
+    if (responseResult.kind === "response") {
+      expect(responseResult.response.statusCode).toBe(418);
+      expect(responseResult.response.body).toBe("preview response");
+    }
+
+    const failedResponse = createRecordedResponse();
+    failedResponse.headersSent = true;
+    const next = vi.fn();
+    middleware!(createIncomingRequest("/broken"), failedResponse, next);
+    await failedResponse.ended;
+
+    expect(failedResponse.destroyed).toBe(true);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+});

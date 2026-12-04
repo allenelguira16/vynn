@@ -8,7 +8,8 @@
     "lint": "oxlint",
     "format": "oxfmt",
     "test": "pnpm -r --if-present test",
-    "bench": "pnpm --filter=\"./benchmarking\" bench"
+    "bench": "pnpm --filter=\"./benchmarking\" bench",
+    "test:coverage": "pnpm -r --no-bail --workspace-concurrency=1 --filter vynn --filter vynn-compiler --filter vynn-router --filter vite-plugin-vynn test:coverage"
   },
   "devDependencies": {
     "oxfmt": "^0.75.0",
