@@ -363,6 +363,15 @@ importers:
         specifier: ^6.1.1
         version: 6.1.1(typescript@7.0.2)(vite@8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
+  examples:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.3
+        version: 26.6.6
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   examples/notes:
     dependencies:
       '@tailwindcss/vite':
@@ -537,24 +546,33 @@ importers:
         specifier: ^8.1.1
         version: 8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
-  packages/vite-plugin:
-    dependencies:
+  packages:
+    devDependencies:
       '@types/node':
         specifier: ^26.6.3
         version: 26.6.6
-      oxc-parser:
-        specifier: ^0.155.0
-        version: 0.155.0
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+
+  packages/vite-plugin:
+    dependencies:
+      oxc-parser:
+        specifier: ^0.155.0
+        version: 0.155.0
       vynn-compiler:
         specifier: workspace:*
         version: link:../vynn-compiler
     devDependencies:
+      '@types/node':
+        specifier: ^26.6.3
+        version: 26.6.6
       '@vitest/coverage-v8':
         specifier: ^5.0.5
         version: 5.1.0(vitest@5.1.0)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
       vite:
         specifier: ^8.3.5
         version: 8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
@@ -592,6 +610,9 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+      vite:
+        specifier: ^8.3.5
+        version: 8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
       vitest:
         specifier: ^5.0.5
         version: 5.1.0(@types/node@26.6.6)(@vitest/coverage-v8@5.1.0)(jsdom@30.1.3)(vite@8.3.6(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))

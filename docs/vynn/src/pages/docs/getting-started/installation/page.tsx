@@ -9,10 +9,21 @@ const InstallationPage = () => (
       and application integration, so you do not need to wire those pieces together yourself.
     </p>
 
+    <div class="not-prose my-6 rounded-box border border-warning/30 bg-warning/5 p-5">
+      <p class="mb-2 font-semibold">Pre-release notice</p>
+      <p class="text-sm leading-6 text-base-content/70">
+        Vynn is still in pre-release development. The package manifests currently use the
+        placeholder version <code>0.0.0</code>, and the first public package release has not been
+        completed. The installation commands below are for use after the packages are published.
+        To work on Vynn today, clone the repository and follow its workspace instructions in the
+        repository README.
+      </p>
+    </div>
+
     <h2>1. Install the packages</h2>
     <p>
       Add Vynn to your app, then install Vite, the Vynn plugin, and TypeScript as development
-      dependencies.
+      dependencies after the packages are published.
     </p>
     <CodeBlock
       lang="bash"

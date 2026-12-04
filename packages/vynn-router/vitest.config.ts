@@ -4,9 +4,24 @@ import { vynnOxcPlugin } from "../vite-plugin/src/plugins/jsx-transpiler.ts";
 
 export default defineConfig({
   plugins: [vynnOxcPlugin()],
+  // Browser tests run in Vitest's client environment. Keep root imports on the
+  // browser export; Node-marked SSR tests use the independent SSR resolver.
+  resolve: {
+    conditions: ["browser", "module", "development|production"],
+  },
   test: {
     include: ["tests/**/*.test.{ts,tsx}"],
     environment: "jsdom",
+    // jsdom uses Vitest's client dependency optimizer. Bundle Vynn there so
+    // package-root imports resolve the browser export, while files marked
+    // with @vitest-environment node keep using the Node export.
+    deps: {
+      optimizer: {
+        client: {
+          include: ["vynn"],
+        },
+      },
+    },
     clearMocks: true,
     restoreMocks: true,
     coverage: {

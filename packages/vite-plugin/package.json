@@ -1,25 +1,53 @@
 {
   "name": "vite-plugin-vynn",
   "version": "0.0.0",
-  "description": "",
-  "keywords": [],
+  "description": "Vite integration for Vynn JSX applications, SSR, hydration, and server functions.",
+  "keywords": [
+    "jsx",
+    "ssr",
+    "vite",
+    "vite-plugin",
+    "vynn"
+  ],
   "license": "ISC",
-  "author": "",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/allenelguira16/vynn.git",
+    "directory": "packages/vite-plugin"
+  },
+  "homepage": "https://github.com/allenelguira16/vynn#readme",
+  "bugs": {
+    "url": "https://github.com/allenelguira16/vynn/issues"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "HOST_INTEGRATION.md"
+  ],
   "type": "module",
-  "main": "src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "scripts": {
+    "build": "vite build --config vite.build.config.ts && tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@types/node": "^26.6.3",
     "oxc-parser": "^0.155.0",
-    "typescript": "^7.0.2",
     "vynn-compiler": "workspace:*"
   },
   "devDependencies": {
+    "@types/node": "^26.6.3",
     "@vitest/coverage-v8": "^5.0.5",
+    "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitest": "^5.0.5",
     "vynn": "workspace:*"
@@ -34,5 +62,8 @@
       "version": "^11.17.0",
       "onFail": "download"
     }
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   }
 }

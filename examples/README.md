@@ -30,25 +30,27 @@ Run these commands from the repository root. All three applications use port 300
 and preview, so stop the current server before switching to another example.
 
 ```sh
-pnpm --filter @vynn-examples/todo dev
-pnpm --filter @vynn-examples/notes dev
-pnpm --filter @vynn-examples/pokedex dev
+pnpm --filter ./examples/todo dev
+pnpm --filter ./examples/notes dev
+pnpm --filter ./examples/pokedex dev
 ```
 
 Each application is available at [http://localhost:3000](http://localhost:3000).
 
 ## Build and smoke-test
 
-Build all three applications:
+Build the framework packages first, then build all three applications:
 
 ```sh
 pnpm build
+pnpm --filter "./examples/*" build
 ```
 
-After building, run the production-preview SSR smoke test:
+The examples workspace has its own TypeScript check and production-preview SSR smoke test:
 
 ```sh
-pnpm smoke:examples
+pnpm --filter ./examples check
+pnpm --filter ./examples smoke
 ```
 
 The smoke test checks successful HTML responses from all three built apps and requests the Notes

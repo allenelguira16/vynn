@@ -9,10 +9,10 @@ applications and from browser-level framework comparisons.
 From the workspace root:
 
 ```sh
-pnpm bench:runtime
-pnpm bench:ssr
-pnpm bench:compiler
-pnpm bench:all
+pnpm bench
+pnpm --filter ./benchmarking/runtime bench
+pnpm --filter ./benchmarking/ssr bench
+pnpm --filter ./benchmarking/compiler bench
 ```
 
 The runtime suite builds a client-runtime benchmark artifact with Vite, then runs
@@ -51,14 +51,14 @@ Generate a baseline on the machine you intend to use for comparisons:
 
 ```powershell
 $env:VYNN_BENCH_UPDATE_BASELINE = "1"
-pnpm bench:all
+pnpm bench
 Remove-Item Env:VYNN_BENCH_UPDATE_BASELINE
 ```
 
 **Bash**
 
 ```sh
-VYNN_BENCH_UPDATE_BASELINE=1 pnpm bench:all
+VYNN_BENCH_UPDATE_BASELINE=1 pnpm bench
 ```
 
 Each suite writes snapshots into its own `.baselines/` directory. Those
@@ -67,16 +67,14 @@ On subsequent runs, a matching snapshot is automatically loaded and Vitest
 interleaves the current and baseline measurements:
 
 ```sh
-pnpm bench:all
+pnpm bench
 ```
 
 Keep the baseline and candidate runs on the same machine. Avoid running
 CPU-intensive applications during measurement. Refresh the baseline only when
 you intentionally want to establish a new comparison point.
 
-A baseline is a comparison aid, not a CI threshold. The CI workflow runs the
-benchmarks to ensure the suites remain executable, but it does not fail builds
-based on noisy timing differences.
+A baseline is a comparison aid, not a CI threshold. The CI workflow does not run benchmarks. Run them manually with `pnpm bench`.
 
 ## Interpreting results
 

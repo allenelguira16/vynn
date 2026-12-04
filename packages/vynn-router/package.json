@@ -1,18 +1,40 @@
 {
   "name": "vynn-router",
   "version": "0.0.0",
-  "description": "",
-  "keywords": [],
+  "description": "Client-side and file-based routing for Vynn applications.",
+  "keywords": [
+    "file-routing",
+    "router",
+    "routing",
+    "typescript",
+    "vynn"
+  ],
   "license": "ISC",
-  "author": "",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/allenelguira16/vynn.git",
+    "directory": "packages/vynn-router"
+  },
+  "homepage": "https://github.com/allenelguira16/vynn#readme",
+  "bugs": {
+    "url": "https://github.com/allenelguira16/vynn/issues"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "type": "module",
-  "main": "src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
   "exports": {
     ".": {
-      "import": "./src/index.tsx"
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
     }
   },
   "scripts": {
+    "build": "vite build --config vite.build.config.ts && tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"

@@ -26,7 +26,7 @@ how Vynn's state and router fit together in a multi-view application.
 From the repository root:
 
 ```sh
-pnpm --filter @vynn-examples/notes dev
+pnpm --filter ./examples/notes dev
 ```
 
 The development server runs on [http://localhost:3000](http://localhost:3000).
@@ -34,8 +34,8 @@ The development server runs on [http://localhost:3000](http://localhost:3000).
 Build and preview:
 
 ```sh
-pnpm --filter @vynn-examples/notes build
-pnpm --filter @vynn-examples/notes preview
+pnpm --filter ./examples/notes build
+pnpm --filter ./examples/notes preview
 ```
 
 ## Notes

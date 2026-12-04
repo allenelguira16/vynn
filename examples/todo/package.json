@@ -1,5 +1,5 @@
 {
-  "name": "@vynn-examples/todo",
+  "name": "todo",
   "version": "0.0.0",
   "private": true,
   "type": "module",
