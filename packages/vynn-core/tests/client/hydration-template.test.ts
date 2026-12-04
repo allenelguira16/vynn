@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
 import { renderToDOM } from "../../src/client/render-to-dom";
-import { $staticTemplate } from "../../src/render/$template";
+import {
+  $staticFragmentTemplate,
+  $staticTemplate,
+} from "../../src/render/$template";
 
 describe("client template hydration", () => {
   it("reuses a matching server-rendered static template", () => {
@@ -19,6 +22,27 @@ describe("client template hydration", () => {
 
     expect(root.firstElementChild).toBe(serverCard);
     expect(root.textContent).toBe("Server content");
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("reuses static fragment roots and text nodes during hydration", () => {
+    const root = document.createElement("main");
+    root.innerHTML = 'Before <strong>Server</strong> after';
+    const serverTextBefore = root.firstChild;
+    const serverStrong = root.querySelector("strong");
+    const serverTextAfter = root.lastChild;
+    const createFragment = $staticFragmentTemplate(
+      'Before <strong>Client</strong> after',
+    );
+
+    const unmount = hydrateToDOM(createFragment, root);
+
+    expect(root.firstChild).toBe(serverTextBefore);
+    expect(root.querySelector("strong")).toBe(serverStrong);
+    expect(root.lastChild).toBe(serverTextAfter);
+    expect(root.innerHTML).toBe("Before <strong>Client</strong> after");
 
     unmount();
     expect(root.childNodes).toHaveLength(0);

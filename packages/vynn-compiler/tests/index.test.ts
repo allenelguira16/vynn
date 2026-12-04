@@ -161,15 +161,26 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("UI.Card(");
   });
 
-  it("lowers fragments without adding a wrapper element", () => {
+  it("compiles static fragments as one multi-root template without $text", () => {
     const code = transformVynnOxc(
-      "function Page() { return <>one <strong>two</strong></>; }",
+      "function Page() { return <>one <strong>two</strong><em>three</em></>; }",
       "fragment.tsx",
     );
 
-    expect(code).toContain("_$text");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain('_$staticFragmentTemplate("one <strong>two</strong><em>three</em>")');
+    expect(code).not.toContain("_$text");
     expect(code).not.toContain("<fragment");
+  });
+
+  it("groups static fragment runs around dynamic children into templates", () => {
+    const code = transformVynnOxc(
+      "function Page(props: { value: string }) { return <>before <strong>static</strong>{props.value}<em>after</em></>; }",
+      "dynamic-fragment.tsx",
+    );
+
+    expect(code).toContain('_$staticFragmentTemplate("before <strong>static</strong>")');
+    expect(code).toContain('_$staticFragmentTemplate("<em>after</em>")');
+    expect(code).not.toContain("_$text");
   });
 
   it("lowers logical and conditional JSX branches through the conditional helper", () => {
