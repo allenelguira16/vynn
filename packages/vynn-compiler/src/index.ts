@@ -11,6 +11,7 @@ import tsx from "esrap/languages/tsx";
 import { parseSync } from "oxc-parser";
 
 import type { ExpressionNode, Node, NodeOfType } from "./ast.ts";
+import { transformReactiveState } from "./reactive-state.ts";
 
 import {
   addSourceLocations,
@@ -234,10 +235,18 @@ function compileVynnOxc(
   if (!isType(program, "Program")) {
     throw new Error(`Oxc returned an invalid program for ${filename}.`);
   }
-  if (!programContainsJSX(program)) return { code: source, map: null };
+  const hasJSX = programContainsJSX(program);
+  const containsStateMacro = source.includes("$state");
+  if (!hasJSX && !containsStateMacro) return { code: source, map: null };
+
   addSourceLocations(program, source);
-  const state = new TransformState(program, filename);
-  state.transformProgram();
+  const hasReactiveState = containsStateMacro && transformReactiveState(program, filename);
+  if (!hasJSX && !hasReactiveState) return { code: source, map: null };
+
+  if (hasJSX) {
+    const state = new TransformState(program, filename);
+    state.transformProgram();
+  }
 
   // Oxc exposes comment spans as offsets. esrap accepts ESTree-style comment
   // locations, so convert them before printing to keep ordinary JS/TS comments.

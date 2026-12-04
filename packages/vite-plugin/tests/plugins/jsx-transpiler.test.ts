@@ -23,6 +23,24 @@ describe("Vynn Vite JSX adapter", () => {
     });
   });
 
+  it("transforms TypeScript modules that use compiler-managed state without JSX", () => {
+    const plugin = vynnOxcPlugin();
+    const transform = plugin.transform;
+
+    if (typeof transform !== "function") {
+      throw new Error("Expected the Vynn Oxc plugin to expose a transform hook.");
+    }
+
+    const result = transform.call(
+      {} as never,
+      "let count = $state(0); count++;",
+      "/project/src/counter.ts",
+    );
+
+    expect(result?.code).toContain("_vynn_state_count.value++");
+    expect(result?.map).toBeTruthy();
+  });
+
   it("ignores dependencies and modules without JSX", () => {
     const plugin = vynnOxcPlugin();
     const transform = plugin.transform;

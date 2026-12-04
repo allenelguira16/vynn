@@ -33,3 +33,30 @@ and class field initializers.
 
 Run this transform before any other JSX transform; do not run a second JSX
 lowering pass on the same source.
+
+
+## Experimental compiler-managed state
+
+The compiler has an experimental module-local transform for simple state declarations:
+
+```ts
+let count = $state(0);
+
+count++;
+count += 2;
+
+export function readCount() {
+  return count;
+}
+```
+
+The declaration is lowered to a state cell and references become reads or writes
+of its `.value` accessor. This transform also runs for ordinary `.ts` and
+`.js` modules without JSX.
+
+The state binding remains lexical to its declaring module. Do not export the
+reactive variable directly yet. Export functions or a facade object with
+getters/setters instead; those accessors preserve dependency tracking when
+consumed from another module. Destructured state declarations, multiple
+declarations of the same state binding, direct state exports, and TypeScript
+`typeof state` queries are rejected or unsupported in this prototype.

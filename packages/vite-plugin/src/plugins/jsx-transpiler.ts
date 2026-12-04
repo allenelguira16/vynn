@@ -7,7 +7,7 @@ export type VynnOxcPluginOptions = VynnCompilerOptions & {
   enabled?: boolean;
 };
 
-/** Vite adapter for the build-tool-independent Vynn JSX compiler. */
+/** Vite adapter for the build-tool-independent Vynn compiler. */
 export function vynnOxcPlugin(options: VynnOxcPluginOptions = {}): Plugin {
   const { enabled, ...compilerOptions } = options;
 
@@ -20,7 +20,7 @@ export function vynnOxcPlugin(options: VynnOxcPluginOptions = {}): Plugin {
 
       const cleanId = id.split("?", 1)[0];
       if (!/\.(?:[cm]?[jt]sx?)$/i.test(cleanId)) return null;
-      if (!source.includes("<")) return null;
+      if (!source.includes("<") && !source.includes("$state")) return null;
 
       const result = transformVynnOxcWithMap(source, cleanId, compilerOptions);
       return {
