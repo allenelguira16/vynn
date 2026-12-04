@@ -61,7 +61,7 @@ test("store dependency churn and cleanup", async ({ bench }) => {
   assertBenchmarkSink();
 });
 
-test("nested store reads across 1k items", async ({ bench }) => {
+test.skipIf(process.env.VYNN_BENCH_SKIP_NESTED === "1")("nested store reads across 1k items", async ({ bench }) => {
   const owner = createOwner(null);
   const recomputeNestedRecords = runWithOwner(owner, () => {
     const items = $store(
