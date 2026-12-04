@@ -543,6 +543,30 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("<tfoot><tr><td>Footer</td></tr></tfoot>");
   });
 
+  it("compiles mapped table rows as one template with sibling navigation", () => {
+    const code = transformVynnOxc(
+      `function Page({ rows }) {
+        return <table><tbody>{rows.map((row) => (
+          <tr>
+            <td>{row.id}</td>
+            <td>Hi key-{row.value}</td>
+          </tr>
+        ))}</tbody></table>;
+      }`,
+      "mapped-table-row.tsx",
+    );
+
+    expect(code).toContain(
+      "<tr><td><!--$v0--></td><td>Hi key-<!--$v1--></td></tr>",
+    );
+    expect(code).toContain("_$child");
+    expect(code).toContain("_$sibling");
+    expect(code).not.toContain("_$text");
+    expect(code.match(/_\$insert\(/g)).toHaveLength(3);
+    expect(code).not.toContain('_$template("<tr></tr>")');
+    expect(code).not.toContain('_$template("<td></td>")');
+  });
+
   it("rejects complete documents without a direct head and body", () => {
     expect(() =>
       transformVynnOxc(

@@ -113,6 +113,22 @@ describe("render/$template.ts", () => {
     );
   });
 
+  it("creates a standalone table-row template with static children and sibling navigation", () => {
+    const createRow = $template<HTMLTableRowElement>(
+      "<tr><td><!--$v0--></td><td>Hi key-<!--$v1--></td></tr>",
+    );
+    const row = createRow();
+    const first = $child(row) as HTMLTableCellElement;
+    const second = $sibling(first) as HTMLTableCellElement;
+
+    expect(row.localName).toBe("tr");
+    expect(first.localName).toBe("td");
+    expect(second.localName).toBe("td");
+    expect(first.firstChild).toBeInstanceOf(Comment);
+    expect(second.firstChild?.textContent).toBe("Hi key-");
+    expect(second.lastChild).toBeInstanceOf(Comment);
+  });
+
   it("finds a dynamic slot anchor in an ordinary client template", () => {
     const createTemplate = $template<HTMLDivElement>(
       "<div><span>Before</span><!--$v~slot--></div>",
