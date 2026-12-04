@@ -13,6 +13,27 @@ describe("Vynn Vite plugin entry", () => {
     ]);
   });
 
+
+  it("passes the native-list compiler option to the JSX transform", () => {
+    const plugin = vynn({ reactiveLists: false }).find(
+      (item) => item.name === "vynn-jsx-transpiler",
+    );
+    const transform = plugin?.transform;
+
+    if (typeof transform !== "function") {
+      throw new Error("Expected the Vynn JSX transform plugin.");
+    }
+
+    const result = transform.call(
+      {} as never,
+      "function Page() { return <>{rows.map((row) => <li key={row.id}>{row.value}</li>)}</>; }",
+      "/project/src/page.tsx",
+    );
+
+    expect(result?.code).toContain("rows.map");
+    expect(result?.code).not.toContain("_$for");
+  });
+
   it("adds SSR integrations only when SSR is enabled", () => {
     const plugins = vynn({ ssr: true, ssrMode: "string" });
 

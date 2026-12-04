@@ -42,6 +42,25 @@ describe("Vynn Vite JSX adapter", () => {
 
 
 describe("Vynn JSX adapter options", () => {
+  it("preserves native map output when reactive lists are disabled", () => {
+    const plugin = vynnOxcPlugin({ reactiveLists: false });
+    const transform = plugin.transform;
+
+    if (typeof transform !== "function") {
+      throw new Error("Expected the Vynn Oxc plugin to expose a transform hook.");
+    }
+
+    const result = transform.call(
+      {} as never,
+      "function Page() { return <>{rows.map((row) => <li key={row.id}>{row.value}</li>)}</>; }",
+      "/project/Page.tsx",
+    );
+
+    expect(result?.code).toContain("rows.map");
+    expect(result?.code).not.toContain("_$for");
+  });
+
+
   it("can be disabled without invoking the compiler", () => {
     const plugin = vynnOxcPlugin({ enabled: false });
     const transform = plugin.transform;

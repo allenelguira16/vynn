@@ -56,6 +56,26 @@ describe("server template factories", () => {
     );
   });
 
+  it("creates a standalone table-row SSR template with sibling navigation", async () => {
+    const result = await renderToServer(() => {
+      const row = $template(
+        "<tr><td><!--$v0--></td><td>Hi key-<!--$v1--></td></tr>",
+      )() as unknown as SSR_ELEMENT;
+      const first = $child(row) as unknown as SSR_ELEMENT;
+      const second = $sibling(first as unknown as SSR_NODE) as unknown as SSR_ELEMENT;
+
+      expect(row.type).toBe("tr");
+      expect(first.type).toBe("td");
+      expect(second.type).toBe("td");
+
+      return row as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe(
+      "<tr><td><!--$v0--></td><td>Hi key-<!--$v1--></td></tr>",
+    );
+  });
+
   it("uses the simple-tag path for empty and void templates", async () => {
     const result = await renderToServer(() => {
       const empty = $staticTemplate("<div></div>")();

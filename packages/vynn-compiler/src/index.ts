@@ -132,6 +132,11 @@ export type VynnCompilerOptions = {
   lang?: "js" | "jsx" | "ts" | "tsx";
   /** Source module type; Vynn modules are normally ESM. */
   sourceType?: "module" | "script" | "unambiguous";
+  /**
+   * Compile JSX map expressions through Vynn's reactive $for runtime.
+   * Set false to preserve native Array#map output for static/non-reactive lists.
+   */
+  reactiveLists?: boolean;
 };
 
 type ComponentPropAccessStep = {
@@ -236,7 +241,7 @@ function compileVynnOxc(
   }
   if (!programContainsJSX(program)) return { code: source, map: null };
   addSourceLocations(program, source);
-  const state = new TransformState(program, filename);
+  const state = new TransformState(program, filename, options);
   state.transformProgram();
 
   // Oxc exposes comment spans as offsets. esrap accepts ESTree-style comment
@@ -263,6 +268,7 @@ function compileVynnOxc(
 class TransformState {
   private readonly program: NodeOfType<"Program">;
   private readonly filename: string;
+  private readonly options: VynnCompilerOptions;
   private readonly runtimeHelpers = new Map<RuntimeHelperName, NodeOfType<"Identifier">>();
   private readonly templateStatements: Node[] = [];
   private readonly templateFactories = new Map<string, NodeOfType<"Identifier">>();
@@ -287,9 +293,14 @@ class TransformState {
   private readonly documentHeadNodes = new WeakSet<object>();
   private readonly documentHeadContentNodes = new WeakSet<object>();
 
-  constructor(program: NodeOfType<"Program">, filename: string) {
+  constructor(
+    program: NodeOfType<"Program">,
+    filename: string,
+    options: VynnCompilerOptions,
+  ) {
     this.program = program;
     this.filename = filename;
+    this.options = options;
     this.collectUsedNames(program);
     this.collectSvgDescendants(program, false);
     this.collectDocumentHeadNodes(program);
@@ -1101,7 +1112,7 @@ class TransformState {
         return;
       }
 
-      if (isMapCall(node)) {
+      if (isMapCall(node) && this.options.reactiveLists !== false) {
         const callbackArgument = node.arguments[0];
 
         if (isIdentifier(callbackArgument)) {
@@ -2889,6 +2900,68 @@ class TransformState {
     return result;
   }
 
+  /**
+   * Keeps JSX-producing map calls as native Array#map operations.
+   *
+   * This mode is intended for static/non-reactive arrays and benchmark
+   * isolation. It deliberately omits keyed reconciliation and per-row item
+   * state while still compiling JSX inside inline callbacks.
+   */
+  private createNativeMap(
+    expression: NodeOfType<"CallExpression">,
+    allocator: IdentifierAllocator,
+  ): ExpressionNode {
+    const callee = expression.callee;
+    if (!isMemberExpression(callee)) {
+      this.throwLocatedError(expression, "Native JSX list output requires a .map() call.");
+    }
+
+    const source = callee.object;
+    const callback = expression.arguments[0];
+
+    if (!isExpression(source)) {
+      this.throwLocatedError(source, "Native JSX list source must be an expression.");
+    }
+    if (!isExpression(callback)) {
+      this.throwLocatedError(expression, "Native JSX list callback must be an expression.");
+    }
+
+    setNodeProperty(
+      callee,
+      "object",
+      this.transformEmbeddedExpression(source, allocator),
+    );
+
+    if (isArrowFunctionExpression(callback) || isFunctionExpression(callback)) {
+      this.withShadowedForIndices(callback.params, () => {
+        if (isArrowFunctionExpression(callback) && !isBlockStatement(callback.body)) {
+          if (isExpression(callback.body)) {
+            setNodeProperty(
+              callback,
+              "body",
+              this.transformEmbeddedExpression(callback.body, allocator),
+            );
+          }
+        } else if (isBlockStatement(callback.body)) {
+          setNodeProperty(
+            callback,
+            "body",
+            this.transformBlockStatement(callback.body, allocator),
+          );
+        }
+      });
+    }
+
+    if (expression.arguments.length > 1) {
+      const thisArg = expression.arguments[1];
+      if (isExpression(thisArg)) {
+        expression.arguments[1] = this.transformEmbeddedExpression(thisArg, allocator);
+      }
+    }
+
+    return expression;
+  }
+
   private createMapFor(
     expression: NodeOfType<"CallExpression">,
     allocator: IdentifierAllocator,
@@ -3708,7 +3781,12 @@ class TransformState {
         );
       }
       if (tableSections.has(tag)) return parentTag === "table";
-      if (tag === "tr") return tableSections.has(parentTag ?? "");
+      if (tag === "tr") {
+        // A row may be the root of its own compiled template (for example,
+        // each item returned from rows.map()). Template fragment parsing
+        // preserves a standalone <tr>, so retain the complete row skeleton.
+        return parentTag === null || tableSections.has(parentTag ?? "");
+      }
       if (tag === "td" || tag === "th") return parentTag === "tr";
       if (parentTag === "table") return false;
       if (tableSections.has(parentTag ?? "")) return false;
@@ -4576,7 +4654,10 @@ class TransformState {
     if (transformedForIndex !== expression) return transformedForIndex;
 
     if (isCallExpression(expression) && this.isJSXMapExpression(expression)) {
-      return inheritSourceLocation(this.createMapFor(expression, allocator), expression);
+      const transformed = this.options.reactiveLists === false
+        ? this.createNativeMap(expression, allocator)
+        : this.createMapFor(expression, allocator);
+      return inheritSourceLocation(transformed, expression);
     }
 
     if (isArrayExpression(expression) && this.containsJSX(expression)) {
@@ -4598,7 +4679,12 @@ class TransformState {
             : element;
         }),
       );
-      return inheritSourceLocation(this.createArrayIdentityFor(expression), expression);
+      return inheritSourceLocation(
+        this.options.reactiveLists === false
+          ? expression
+          : this.createArrayIdentityFor(expression),
+        expression,
+      );
     }
 
     if (isJSXElement(expression)) {

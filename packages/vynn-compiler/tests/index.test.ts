@@ -209,6 +209,45 @@ describe("Vynn JSX compiler", () => {
     expect(code).not.toContain("key=");
   });
 
+
+  it("preserves native map output when reactive lists are disabled", () => {
+    const code = transformVynnOxc(
+      "function List() { return <>{users.map((user) => <li key={user.id}>{user.name}</li>)}</>; }",
+      "native-list.tsx",
+      { reactiveLists: false },
+    );
+
+    expect(code).toContain("users.map");
+    expect(code).not.toContain("_$for");
+    expect(code).not.toContain("key=");
+    expect(code).toContain("user.name");
+    expect(code).not.toContain("user.value.name");
+  });
+
+  it("keeps JSX array literals as ordinary arrays when reactive lists are disabled", () => {
+    const code = transformVynnOxc(
+      "function List() { return <>{[<li>One</li>, <li>Two</li>]}</>; }",
+      "native-array.tsx",
+      { reactiveLists: false },
+    );
+
+    expect(code).not.toContain("_$for");
+    expect(code).toContain("One");
+    expect(code).toContain("Two");
+  });
+
+  it("uses the original named callback in native map mode", () => {
+    const code = transformVynnOxc(
+      "function renderUser(user) { return <li key={user.id}>{user.name}</li>; } function List() { return <>{users.map(renderUser)}</>; }",
+      "native-named-list.tsx",
+      { reactiveLists: false },
+    );
+
+    expect(code).toContain("users.map(renderUser)");
+    expect(code).not.toContain("_$for");
+    expect(code).not.toContain("__vynn_for_renderUser");
+  });
+
   it("keeps unkeyed list callbacks on the ordinary item path", () => {
     const code = transformVynnOxc(
       "function List() { return users.map((user) => <li>{user.name}</li>); }",

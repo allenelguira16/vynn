@@ -22,6 +22,11 @@ import { vynnSsrPreloadPlugin } from "./plugins/ssr-preload.ts";
 export type VynnPluginOptions = {
   /** Enable server rendering and automatic hydration. */
   ssr?: boolean;
+  /**
+   * Compile JSX .map() lists through $for. Set false for native arrays that
+   * do not need reactive list updates or keyed reconciliation.
+   */
+  reactiveLists?: boolean;
   /** SSR render mode. Defaults to "stream". */
   ssrMode?: RenderMode;
   /** Enable "use server" RPC handling. */
@@ -38,7 +43,10 @@ export type VynnPluginOptions = {
  * Server functions are optional and can also be used without SSR.
  */
 export default function vynn(options: VynnPluginOptions = {}) {
-  const plugins: Plugin[] = [vynnFileRouterPlugin(), vynnOxcPlugin()];
+  const plugins: Plugin[] = [
+    vynnFileRouterPlugin(),
+    vynnOxcPlugin({ reactiveLists: options.reactiveLists }),
+  ];
   const ssrCss = options.ssr ? createVynnSsrCssPlugin() : undefined;
   const ssrPreload = options.ssr ? vynnSsrPreloadPlugin() : undefined;
   const serverFunctionsOptions =
