@@ -5,6 +5,7 @@ import {
   $claimTemplateAnchor,
   $finishTemplate,
   $sibling,
+  $staticFragmentTemplate,
   $staticTemplate,
   $template,
 } from "../../src/render/$template";
@@ -28,6 +29,17 @@ describe("server template factories", () => {
     expect(result.body).toBe(
       '<section class="a &amp; b"><img src="/cover.png"><p>Text &lt;Vynn&gt;</p></section>',
     );
+  });
+
+  it("serializes a multi-root static fragment template", async () => {
+    const result = await renderToServer(() => {
+      const createFragment = $staticFragmentTemplate(
+        'Before <strong>Vynn</strong><em>Framework</em>',
+      );
+      return createFragment() as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe("Before <strong>Vynn</strong><em>Framework</em>");
   });
 
   it("builds dynamic SSR templates with text, empty-text markers, and slot anchors", async () => {

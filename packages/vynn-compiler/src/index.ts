@@ -113,6 +113,7 @@ type RuntimeHelperName =
   | "$text"
   | "$template"
   | "$staticTemplate"
+  | "$staticFragmentTemplate"
   | "$child"
   | "$sibling"
   | "$finishTemplate"
@@ -3103,7 +3104,28 @@ class TransformState {
     dynamicExpressions: boolean,
   ): ExpressionNode[] {
     const children: ExpressionNode[] = [];
+    let staticRun: Node[] = [];
+    let staticMarkup = "";
+
+    const flushStaticRun = (): void => {
+      if (staticRun.length > 0 && staticMarkup !== "") {
+        children.push(this.createStaticFragmentTemplate(staticMarkup));
+      }
+      staticRun = [];
+      staticMarkup = "";
+    };
+
     for (const child of fragment.children) {
+      const serialized = this.serializeStaticFragment(fragment, [child]);
+
+      if (serialized) {
+        staticRun.push(child);
+        staticMarkup += serialized.markup;
+        continue;
+      }
+
+      flushStaticRun();
+
       if (isJSXFragment(child)) {
         children.push(
           ...this.collectFragmentChildrenInStatements(
@@ -3115,6 +3137,7 @@ class TransformState {
         );
         continue;
       }
+
       const expression = this.transformFragmentChildInStatements(
         child,
         allocator,
@@ -3123,7 +3146,48 @@ class TransformState {
       );
       if (expression) children.push(expression);
     }
+
+    flushStaticRun();
     return children;
+  }
+
+  private serializeStaticFragment(
+    fragment: NodeOfType<"JSXFragment">,
+    children: Node[],
+  ): { markup: string } | undefined {
+    const synthetic = cloneNode(fragment);
+    setNodeProperty(synthetic, "children", children);
+
+    if (!isJSXFragment(synthetic)) return undefined;
+
+    const serialized = this.serializeTemplate(synthetic);
+    if (!serialized || serialized.bindings.length > 0) return undefined;
+
+    return { markup: serialized.markup };
+  }
+
+  private createStaticFragmentTemplate(markup: string): ExpressionNode {
+    if (markup === "") return arrayExpression([]);
+
+    const key = "static-fragment:" + markup;
+    const existingTemplate = this.templateFactories.get(key);
+    const templateName = existingTemplate ?? this.generateUidIdentifier("fragment");
+    
+    if (!existingTemplate) {
+      this.templateStatements.push(
+        variableDeclaration("const", [
+          variableDeclarator(
+            templateName,
+            callExpression(this.getRuntimeHelper("$staticFragmentTemplate"), [
+              stringLiteral(markup),
+            ]),
+          ),
+        ]),
+      );
+      this.templateFactories.set(key, templateName);
+    }
+
+    return callExpression(cloneNode(templateName), []);
   }
 
   private transformFragmentChildInStatements(
@@ -3188,13 +3252,35 @@ class TransformState {
     dynamicExpressions: boolean,
   ): ExpressionNode[] {
     const children: ExpressionNode[] = [];
+    let staticRun: Node[] = [];
+    let staticMarkup = "";
+
+    const flushStaticRun = (): void => {
+      if (staticRun.length > 0 && staticMarkup !== "") {
+        children.push(this.createStaticFragmentTemplate(staticMarkup));
+      }
+      staticRun = [];
+      staticMarkup = "";
+    };
+
     for (const child of fragment.children) {
+      const serialized = this.serializeStaticFragment(fragment, [child]);
+
+      if (serialized) {
+        staticRun.push(child);
+        staticMarkup += serialized.markup;
+        continue;
+      }
+
+      flushStaticRun();
+
       if (isJSXFragment(child)) {
         children.push(
           ...this.collectFragmentChildrenForExpression(child, allocator, dynamicExpressions),
         );
         continue;
       }
+
       const expression = this.transformFragmentChildForExpression(
         child,
         allocator,
@@ -3202,6 +3288,8 @@ class TransformState {
       );
       if (expression) children.push(expression);
     }
+
+    flushStaticRun();
     return children;
   }
 
@@ -3538,7 +3626,7 @@ class TransformState {
    * Binding paths are used only while generating $child() and $sibling() navigation.
    */
   private serializeTemplate(
-    node: NodeOfType<"JSXElement">,
+    node: NodeOfType<"JSXElement" | "JSXFragment">,
   ):
     | {
         markup: string;
@@ -3697,6 +3785,7 @@ class TransformState {
     ]);
 
     const isDocumentRoot =
+      isJSXElement(node) &&
       this.getJSXIdentifierName(node.openingElement.name).toLowerCase() === "html";
     const tableSections = new Set(["thead", "tbody", "tfoot"]);
     const isValidTableContext = (tag: string, parentTag: string | null): boolean => {
@@ -4110,12 +4199,19 @@ class TransformState {
 
     const result = serialize(node, [], undefined, null);
 
-    if (!result || result.nodes.length !== 1 || result.nodes[0].kind !== "element") {
+    if (!result) return undefined;
+    if (
+      isJSXElement(node) &&
+      (result.nodes.length !== 1 || result.nodes[0].kind !== "element")
+    ) {
       return undefined;
     }
 
     if (isDocumentRoot) {
-      const children = result.nodes[0].children.filter(
+      const root = result.nodes[0];
+      if (!root || root.kind !== "element") return undefined;
+
+      const children = root.children.filter(
         (child): child is Extract<TemplateNodeShape, { kind: "element" }> =>
           child.kind === "element",
       );

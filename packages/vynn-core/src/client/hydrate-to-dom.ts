@@ -4,7 +4,10 @@ import { initializeAsyncHydrationRuntime } from "../runtime/async/hydration";
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
 import { addUnmountListener } from "../render/$cmpnt";
-import { setStaticTemplateHydrator } from "../render/$template";
+import {
+  setStaticFragmentTemplateHydrator,
+  setStaticTemplateHydrator,
+} from "../render/$template";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
 import {
@@ -86,9 +89,96 @@ function hydrateStaticTemplate(root: Element): Element {
   return root;
 }
 
+function hydrateStaticFragmentTemplate(nodes: Node[]): Node[] {
+  if (!isHydrationClaimActive()) return nodes;
+
+  const claimChildren = (expectedParent: Node): boolean => {
+    let compatible = true;
+    let child = expectedParent.firstChild;
+
+    while (child) {
+      const next = child.nextSibling;
+
+      if (child.nodeType === Node.ELEMENT_NODE) {
+        const expected = child as Element;
+        const claimed = claimHydrationElement<Element>();
+
+        if (
+          !isHydrationElementCompatible(
+            claimed,
+            expected.localName,
+            expected.namespaceURI,
+          )
+        ) {
+          compatible = false;
+        }
+
+        if (!claimChildren(expected)) compatible = false;
+      } else if (child.nodeType === Node.TEXT_NODE) {
+        if (!synchronizeHydrationText(claimHydrationText(), child.nodeValue ?? "")) {
+          compatible = false;
+        }
+      } else if (
+        child.nodeType === Node.COMMENT_NODE &&
+        (child as Comment).data === EMPTY_TEXT_SSR_MARKER
+      ) {
+        if (!claimHydrationText()) compatible = false;
+      }
+
+      child = next;
+    }
+
+    return compatible;
+  };
+
+  return nodes.map((expected) => {
+    if (expected.nodeType === Node.ELEMENT_NODE) {
+      const element = expected as Element;
+      const claimed = claimHydrationElement<Element>();
+      if (!claimed) return expected;
+
+      const parent = claimed.parentNode;
+      let compatible = isHydrationElementCompatible(
+        claimed,
+        element.localName,
+        element.namespaceURI,
+      );
+
+      if (!claimChildren(element)) compatible = false;
+      if (compatible) return claimed;
+
+      if (parent) parent.replaceChild(expected, claimed);
+      return expected;
+    }
+
+    if (expected.nodeType === Node.TEXT_NODE) {
+      const claimed = claimHydrationText();
+      const claimedNode: Node | undefined = claimed;
+      if (synchronizeHydrationText(claimed, expected.nodeValue ?? "")) {
+        return claimed!;
+      }
+
+      if (claimedNode?.parentNode) {
+        claimedNode.parentNode.replaceChild(expected, claimedNode);
+      }
+      return expected;
+    }
+
+    if (
+      expected.nodeType === Node.COMMENT_NODE &&
+      (expected as Comment).data === EMPTY_TEXT_SSR_MARKER
+    ) {
+      return claimHydrationText() ?? expected;
+    }
+
+    return expected;
+  });
+}
+
 // Installed only in client bundles that include hydrateToDOM. It remains
 // inert outside an active root or lazy-boundary hydration pass.
 setStaticTemplateHydrator(hydrateStaticTemplate);
+setStaticFragmentTemplateHydrator(hydrateStaticFragmentTemplate);
 
 /**
  * Render the app to the dom

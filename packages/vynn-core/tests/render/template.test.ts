@@ -4,7 +4,15 @@ import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $insert } from "../../src/render/$insert";
-import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $staticTemplate, $template } from "../../src/render/$template";
+import {
+  $child,
+  $claimTemplateAnchor,
+  $finishTemplate,
+  $sibling,
+  $staticFragmentTemplate,
+  $staticTemplate,
+  $template,
+} from "../../src/render/$template";
 import { $state } from "../../src/reactivity/state";
 
 describe("render/$template.ts", () => {
@@ -24,6 +32,32 @@ describe("render/$template.ts", () => {
     first.querySelector("span")!.textContent = "Changed";
 
     expect(second.querySelector("span")?.textContent).toBe("Vynn");
+  });
+
+  it("creates a multi-root static fragment template without a wrapper element", () => {
+    const createFragment = $staticFragmentTemplate(
+      'Before <strong>Vynn</strong><em>Framework</em>',
+    );
+
+    const first = createFragment() as unknown as Node[];
+    const second = createFragment() as unknown as Node[];
+
+    expect(first).toHaveLength(3);
+    expect(first[0]).toBeInstanceOf(Text);
+    expect((first[0] as Text).data).toBe("Before ");
+    expect((first[1] as Element).localName).toBe("strong");
+    expect((first[2] as Element).localName).toBe("em");
+    expect(first).not.toBe(second);
+    expect(first[1]).not.toBe(second[1]);
+
+    const container = document.createElement("div");
+    const unmount = renderToDOM(createFragment, container);
+    expect(container.innerHTML).toBe(
+      "Before <strong>Vynn</strong><em>Framework</em>",
+    );
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
   });
 
   it("updates a dynamic template slot when its value changes", () => {

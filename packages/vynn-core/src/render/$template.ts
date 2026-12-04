@@ -8,11 +8,14 @@ import {
 import { EMPTY_TEXT_SSR_MARKER } from "../const";
 import {
   getChildDOMNamespace,
+  getCurrentDOMNamespace,
   getElementNamespace,
   HTML_NAMESPACE,
   SVG_NAMESPACE,
   withDOMNamespace,
 } from "./namespace";
+import type { JSX } from "../jsx-runtime";
+
 import {
   createSSRComment,
   createSSRNode,
@@ -76,10 +79,16 @@ type StaticTemplateData = {
   simpleTag?: string;
 };
 
+type StaticFragmentTemplateData = {
+  descriptors?: TemplateNodeDescriptor[];
+  template?: HTMLTemplateElement;
+};
+
 const templateInstances = new WeakMap<object, TemplateInstance>();
 const templateDescriptors = new WeakMap<object, TemplateNodeDescriptor>();
 const templateDataCache = new Map<string, TemplateData>();
 const staticTemplateDataCache = new Map<string, StaticTemplateData>();
+const staticFragmentTemplateDataCache = new Map<string, StaticFragmentTemplateData>();
 
 type StaticTemplateHydrator = (root: Element) => Element;
 type DynamicTemplateHydrator = (
@@ -87,6 +96,7 @@ type DynamicTemplateHydrator = (
   namespace: string,
   data: TemplateData,
 ) => Element;
+type StaticFragmentTemplateHydrator = (nodes: Node[]) => Node[];
 
 let staticTemplateHydrator: StaticTemplateHydrator | undefined;
 let dynamicTemplateHydrator: DynamicTemplateHydrator | undefined;
@@ -95,9 +105,16 @@ let dynamicTemplateAnchorResolver:
   | ((parent: Element, id: string) => Node | undefined)
   | undefined;
 let dynamicTemplateFinisher: ((root: Element) => void) | undefined;
+let staticFragmentTemplateHydrator: StaticFragmentTemplateHydrator | undefined;
 
 export function setStaticTemplateHydrator(hydrator: StaticTemplateHydrator): void {
   staticTemplateHydrator = hydrator;
+}
+
+export function setStaticFragmentTemplateHydrator(
+  hydrator: StaticFragmentTemplateHydrator,
+): void {
+  staticFragmentTemplateHydrator = hydrator;
 }
 
 /**
@@ -311,7 +328,7 @@ function decodeStaticValue(value: string): string {
  * attribute values, and emits only explicit quoted attributes. Keeping this
  * parser in the SSR runtime means the template factory needs only its markup.
  */
-function parseServerTemplate(markup: string): TemplateElementDescriptor {
+function parseServerTemplateNodes(markup: string): TemplateNodeDescriptor[] {
   const roots: TemplateNodeDescriptor[] = [];
   const stack: TemplateElementDescriptor[] = [];
   let offset = 0;
@@ -404,6 +421,11 @@ function parseServerTemplate(markup: string): TemplateElementDescriptor {
     throw new Error("[vynn]: Unclosed element in a compiled template.");
   }
 
+  return roots;
+}
+
+function parseServerTemplate(markup: string): TemplateElementDescriptor {
+  const roots = parseServerTemplateNodes(markup);
   if (roots.length !== 1 || roots[0].kind !== "element") {
     throw new Error("[vynn]: A compiled template must contain exactly one root element.");
   }
@@ -1221,6 +1243,57 @@ function finishHydratedTemplate(root: Element): void {
 /** Creates a reusable factory for a JSX subtree with no runtime bindings. */
 export function $staticTemplate<T extends Element = Element>(markup: string): () => T {
   return createStaticTemplateFactory<T>(markup);
+}
+
+function getStaticFragmentTemplateData(
+  markup: string,
+  namespace: string,
+): StaticFragmentTemplateData {
+  const key = (import.meta.env.SSR ? "server-static-fragment:" : "client-static-fragment:") +
+    namespace + ":" + markup;
+  const cached = staticFragmentTemplateDataCache.get(key);
+  if (cached) return cached;
+
+  if (import.meta.env.SSR) {
+    const data = { descriptors: parseServerTemplateNodes(markup) };
+    staticFragmentTemplateDataCache.set(key, data);
+    return data;
+  }
+
+  const template = document.createElement("template");
+  template.innerHTML = namespace === SVG_NAMESPACE ? "<svg>" + markup + "</svg>" : markup;
+  const data = { template };
+  staticFragmentTemplateDataCache.set(key, data);
+  return data;
+}
+
+function createStaticFragmentTemplateFactory(markup: string): () => JSX.Element {
+  return function staticFragmentTemplate(): JSX.Element {
+    const namespace = getCurrentDOMNamespace();
+    const data = getStaticFragmentTemplateData(markup, namespace);
+
+    if (import.meta.env.SSR) {
+      return data.descriptors!.map((descriptor) =>
+        createSSRStaticTemplateNode(descriptor, namespace),
+      ) as unknown as JSX.Element;
+    }
+
+    const fragment = data.template!.content.cloneNode(true) as DocumentFragment;
+    const source =
+      namespace === SVG_NAMESPACE
+        ? fragment.firstElementChild
+        : fragment;
+
+    if (!source) return [] as unknown as JSX.Element;
+
+    const nodes = Array.from(source.childNodes);
+    return (staticFragmentTemplateHydrator?.(nodes) ?? nodes) as unknown as JSX.Element;
+  };
+}
+
+/** Creates a reusable template factory for multiple static JSX fragment roots. */
+export function $staticFragmentTemplate(markup: string): () => JSX.Element {
+  return createStaticFragmentTemplateFactory(markup);
 }
 
 /** Creates a reusable factory for a JSX template with runtime bindings. */
