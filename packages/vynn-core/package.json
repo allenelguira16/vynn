@@ -1,48 +1,97 @@
 {
   "name": "vynn",
   "version": "0.0.0",
-  "description": "",
-  "keywords": [],
+  "description": "Fine-grained reactive UI runtime for JSX applications.",
+  "keywords": [
+    "jsx",
+    "reactivity",
+    "ssr",
+    "typescript",
+    "ui",
+    "vynn"
+  ],
   "license": "ISC",
-  "author": "",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/allenelguira16/vynn.git",
+    "directory": "packages/vynn-core"
+  },
+  "homepage": "https://github.com/allenelguira16/vynn#readme",
+  "bugs": {
+    "url": "https://github.com/allenelguira16/vynn/issues"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "type": "module",
   "sideEffects": false,
-  "main": "src/index.ts",
+  "main": "./dist/server/index.js",
+  "types": "./dist/types/index.d.ts",
   "exports": {
     ".": {
-      "import": "./src/index.ts"
+      "types": "./dist/types/index.d.ts",
+      "browser": "./dist/client/index.js",
+      "node": "./dist/server/index.js",
+      "import": "./dist/server/index.js"
     },
     "./jsx-runtime": {
-      "import": "./src/jsx-runtime.ts"
+      "types": "./dist/types/jsx-runtime.d.ts",
+      "import": "./dist/client/jsx-runtime.js"
     },
     "./render": {
-      "import": "./src/render/index.ts"
+      "types": "./dist/types/render/index.d.ts",
+      "browser": "./dist/client/render.js",
+      "node": "./dist/server/render.js",
+      "import": "./dist/server/render.js"
     },
     "./client": {
-      "import": "./src/client/index.ts"
+      "types": "./dist/types/client/index.d.ts",
+      "browser": "./dist/client/client.js",
+      "node": "./dist/client/client.js",
+      "import": "./dist/client/client.js"
     },
     "./server": {
-      "import": "./src/server/index.ts"
+      "types": "./dist/types/server/index.d.ts",
+      "node": "./dist/server/server.js",
+      "import": "./dist/server/server.js"
     },
     "./server/node": {
-      "import": "./src/server/node.ts"
+      "types": "./dist/types/server/node.d.ts",
+      "node": "./dist/server/server/node.js",
+      "import": "./dist/server/server/node.js"
     },
     "./internal/server-response": {
-      "import": "./src/runtime/server-response.ts"
+      "types": "./dist/types/runtime/server-response.d.ts",
+      "node": "./dist/server/internal/server-response.js",
+      "import": "./dist/server/internal/server-response.js"
     },
     "./server-functions/client": {
-      "types": "./src/server-functions/client.ts",
-      "import": "./src/server-functions/client.ts"
+      "types": "./dist/types/server-functions/client.d.ts",
+      "browser": "./dist/client/server-functions/client.js",
+      "node": "./dist/server/server-functions/client.js",
+      "import": "./dist/server/server-functions/client.js"
     },
     "./server-functions/server": {
-      "types": "./src/server-functions/server.ts",
-      "import": "./src/server-functions/server.ts"
+      "types": "./dist/types/server-functions/server.d.ts",
+      "node": "./dist/server/server-functions/server.js",
+      "import": "./dist/server/server-functions/server.js"
     }
   },
   "scripts": {
+    "build": "vite build --config vite.build.config.ts --mode client && vite build --config vite.build.config.ts --mode ssr && tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
+  },
+  "peerDependencies": {
+    "@types/node": ">=20"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "^26.6.3",

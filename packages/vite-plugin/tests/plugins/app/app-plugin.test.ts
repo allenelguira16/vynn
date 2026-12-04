@@ -201,6 +201,11 @@ describe("Vynn app configuration", () => {
     expect(devConfig?.environments?.client?.build?.ssrManifest).toBe(true);
     expect(devConfig?.environments?.ssr?.build?.outDir).toBe("dist/server");
     expect(devConfig?.environments?.ssr?.build?.copyPublicDir).toBe(false);
+    expect(devConfig?.ssr?.resolve?.conditions).toEqual([
+      "node",
+      "module",
+      "development|production",
+    ]);
     expect(devConfig?.optimizeDeps?.entries).toEqual(["src/App.tsx"]);
 
     const buildConfig = runConfig(plugin, root, {
@@ -211,6 +216,30 @@ describe("Vynn app configuration", () => {
 
     expect(buildConfig?.builder).toEqual({});
     expect(buildConfig?.optimizeDeps).toBeUndefined();
+  });
+
+  it("prepends Node conditions while preserving custom SSR export conditions", () => {
+    const root = createProject();
+    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
+    const config = runConfig(
+      plugin,
+      root,
+      { command: "serve", isSsrBuild: false, isPreview: false },
+      {
+        ssr: {
+          resolve: {
+            conditions: ["browser", "custom", "node"],
+          },
+        },
+      },
+    );
+
+    expect(config?.ssr?.resolve?.conditions).toEqual([
+      "node",
+      "module",
+      "development|production",
+      "custom",
+    ]);
   });
 
   it("configures client-only development and production builds", () => {
@@ -316,24 +345,35 @@ describe("Vynn app configuration", () => {
     const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
     const configEnvironment = plugin.configEnvironment as (
       name: string,
-      config: { consumer?: string; resolve?: { noExternal?: unknown } },
+      config: {
+        consumer?: string;
+        resolve?: { noExternal?: unknown; conditions?: string[] };
+      },
     ) => void;
 
     const missing = {};
     configEnvironment.call(plugin, "ssr", missing);
     expect(missing).toEqual({
       consumer: "server",
-      resolve: { noExternal: ["vynn", "vynn-router"] },
+      resolve: {
+        conditions: ["node"],
+        noExternal: ["vynn", "vynn-router"],
+      },
     });
 
     const existing = { resolve: { noExternal: ["react", "react-dom"] } };
     configEnvironment.call(plugin, "ssr", existing);
+    expect(existing.resolve?.conditions).toEqual(["node"]);
     expect(existing.resolve?.noExternal).toEqual([
       "react",
       "react-dom",
       "vynn",
       "vynn-router",
     ]);
+
+    const browserFirst = { resolve: { conditions: ["browser", "module"] } };
+    configEnvironment.call(plugin, "ssr", browserFirst);
+    expect(browserFirst.resolve.conditions).toEqual(["node", "module"]);
 
     const externalAll = { resolve: { noExternal: true } };
     configEnvironment.call(plugin, "ssr", externalAll);

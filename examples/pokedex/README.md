@@ -26,7 +26,7 @@ initial catalogue lightweight and fetches full Pokémon details only when a prof
 From the repository root:
 
 ```sh
-pnpm --filter @vynn-examples/pokedex dev
+pnpm --filter ./examples/pokedex dev
 ```
 
 The development server runs on [http://localhost:3000](http://localhost:3000).
@@ -34,8 +34,8 @@ The development server runs on [http://localhost:3000](http://localhost:3000).
 Build and preview:
 
 ```sh
-pnpm --filter @vynn-examples/pokedex build
-pnpm --filter @vynn-examples/pokedex preview
+pnpm --filter ./examples/pokedex build
+pnpm --filter ./examples/pokedex preview
 ```
 
 ## Notes

@@ -37,9 +37,9 @@ real application code:
 - [Pokédex](examples/pokedex/README.md): async reactivity, loading/error boundaries, lazy modules, and portals.
 
 Run an application from the workspace root with its pnpm filter, for example
-`pnpm --filter @vynn-examples/todo dev`. See [the examples guide](examples/README.md) for all
-commands. `pnpm build` builds all three applications, and `pnpm smoke:examples` checks their
-built SSR responses.
+`pnpm --filter ./examples/todo dev`. See [the examples guide](examples/README.md) for all
+commands. The root `pnpm build` command builds the framework packages. Example and
+Documentation builds are run separately, or as part of `pnpm check` for the docs site.
 
 ## Documentation
 
@@ -66,41 +66,68 @@ The repository uses pnpm workspaces. From the repository root:
 
 ```sh
 pnpm install
-pnpm --filter docs-vynn dev
+pnpm --filter ./docs/vynn dev
 ```
 
-Useful checks:
+### Build
+
+The root build command builds the framework packages in dependency order:
 
 ```sh
-pnpm lint
-pnpm test
-pnpm typecheck
 pnpm build
-pnpm smoke:examples
-pnpm --filter docs-vynn build
-pnpm bench:runtime
-pnpm bench:ssr
-pnpm bench:compiler
-pnpm bench:all
 ```
 
-Run these commands from the repository root. The documentation build uses the
-`docs-vynn` workspace package's build script; other package-specific scripts
-and configuration remain in their package directories.
+Build the example applications or documentation separately when working on
+them. Build the framework packages first because those projects consume the
+generated distribution files:
+
+```sh
+pnpm --filter "./examples/*" build
+pnpm --filter ./docs/vynn build
+```
+
+The root `pnpm check` command also builds the documentation site.
+
+### Validation
+
+The root scripts follow the same small-command approach used by Svelte:
+
+```sh
+pnpm build
+pnpm check
+pnpm lint
+pnpm test
+pnpm format
+pnpm bench
+```
+
+`pnpm check` builds the framework packages, runs the package-owned TypeScript
+checks, verifies the packed packages in an isolated consumer, and builds the
+documentation site. Each framework and benchmark package owns its `check`
+script, so its TypeScript configuration stays with the code it validates.
+
+CI runs `pnpm check`, `pnpm lint`, and `pnpm test`. Example builds and
+production SSR smoke tests remain available for local verification but are not
+required CI gates. The Vite plugin test suite includes a production deployment
+fixture that exercises SSR output, generated assets, and the Node adapter.
+
+Use `pnpm format` to format files. Formatting is intentionally not part of
+`pnpm lint` yet because the repository has existing formatting drift.
+
+`pnpm bench` runs the runtime, SSR, and compiler benchmark suites. Benchmarks
+are kept out of required pull-request CI. To run one suite, use its workspace
+filter as documented in [the benchmark guide](benchmarking/README.md).
+
+Run these commands from the repository root. Package-specific scripts and
+configuration remain in their package directories.
 
 ## Benchmarks
 
 Vynn has separate internal benchmark suites for runtime reactivity, hydration,
-server rendering, and compiler transformation. Run them from the workspace
-root:
-
-- `pnpm bench:runtime`: runtime, reactivity, and hydration workloads.
-- `pnpm bench:ssr`: synchronous and asynchronous server-rendering workloads.
-- `pnpm bench:compiler`: large JSX transformation and source-map workloads.
-- `pnpm bench:all`: run all three suites.
-
-See [the benchmark guide](benchmarking/README.md) for
-methodology and same-machine baseline comparisons. These internal benchmarks
+server rendering, and compiler transformation. Run all three from the workspace
+root with `pnpm bench`. Individual suites can be run with their workspace
+filters; see [the benchmark guide](benchmarking/README.md) for the commands,
+methodology, and same-machine baseline comparisons. These internal benchmarks
 are not a substitute for browser-level cross-framework comparisons.
 
 ## Repository layout
@@ -108,7 +135,7 @@ are not a substitute for browser-level cross-framework comparisons.
 - `packages/vynn-core`: workspace package named `vynn` with the core runtime code.
 - `packages/vynn-router`: router package.
 - `packages/vynn-compiler`: standalone JSX compiler.
-- `packages/vite-plugin`: Vite app and SSR integration.
+- `packages/vite-plugin`: Vite integration.
 - `docs/vynn`: documentation site.
 - `examples`: standalone Todo, Notes, and Pokédex applications with run instructions in [`examples/README.md`](examples/README.md).
 - `benchmarking`: independent runtime, SSR, and compiler benchmark workspaces, each with its own package manifest, tooling, and baselines.

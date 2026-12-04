@@ -22,7 +22,7 @@ A small task list that introduces Vynn's reactive programming model through a fa
 From the repository root:
 
 ```sh
-pnpm --filter @vynn-examples/todo dev
+pnpm --filter ./examples/todo dev
 ```
 
 The development server runs on [http://localhost:3000](http://localhost:3000).
@@ -30,8 +30,8 @@ The development server runs on [http://localhost:3000](http://localhost:3000).
 Build and preview:
 
 ```sh
-pnpm --filter @vynn-examples/todo build
-pnpm --filter @vynn-examples/todo preview
+pnpm --filter ./examples/todo build
+pnpm --filter ./examples/todo preview
 ```
 
 ## Notes

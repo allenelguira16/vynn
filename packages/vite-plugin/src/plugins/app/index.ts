@@ -146,8 +146,28 @@ export function vynnAppPlugin({
       );
 
       if (ssr) {
+        const configuredSsrConditions = userConfig.ssr?.resolve?.conditions ?? [];
         const ssrConfig: Omit<UserConfig, "plugins"> = {
           appType: "custom",
+          ssr: {
+            ...userConfig.ssr,
+            resolve: {
+              ...userConfig.ssr?.resolve,
+              // This controls conditional exports for non-externalized SSR
+              // dependencies, including Vynn's own noExternal packages.
+              conditions: [
+                "node",
+                "module",
+                "development|production",
+                ...configuredSsrConditions.filter((condition) =>
+                  condition !== "node" &&
+                  condition !== "browser" &&
+                  condition !== "module" &&
+                  condition !== "development|production",
+                ),
+              ],
+            },
+          },
           environments: {
             client: {
               build: {
@@ -226,6 +246,17 @@ export function vynnAppPlugin({
 
       environmentConfig.consumer = "server";
       environmentConfig.resolve ??= {};
+
+      // The SSR environment may inherit the browser condition from Vite's
+      // client defaults. Resolve Node entries first so dual client/server
+      // packages never load browser-only runtime branches during SSR.
+      const currentConditions = environmentConfig.resolve.conditions ?? [];
+      environmentConfig.resolve.conditions = [
+        "node",
+        ...currentConditions.filter(
+          (condition) => condition !== "node" && condition !== "browser",
+        ),
+      ];
 
       // Keep Vynn's framework runtime in the same SSR module graph. This is
       // important for owner/context identity when Vynn is workspace-linked.

@@ -1,71 +1,91 @@
 # Release checklist
 
-This document records the release gates for publishing Vynn packages. It is a
-checklist, not a publishing script or a declaration that the packages are ready
-to ship.
+Vynn remains a pre-release project. This checklist separates engineering work
+already implemented in the readiness branch from decisions and release
+operations that must be completed before publishing.
 
-**Current posture: pre-release.** The repository audit on 2026-12-02 found
-placeholder package versions, source-file package entry points, no root
-`LICENSE` file, no root changelog, no GitHub Releases, and only a CI workflow.
-The package/build/publishing implementation is intentionally tracked separately
-from the production-readiness documentation phase.
+## Completed engineering work
 
-## Current blockers
+The readiness branch now includes:
 
-- Package manifests for `vynn`, `vynn-router`, `vynn-compiler`, and
-  `vite-plugin-vynn` currently declare version `0.0.0`.
-- Package entry points currently reference source TypeScript files. The
-  distributable build and final package export map still need to be established
-  and verified.
-- The core, router, and Vite plugin manifests have placeholder descriptions,
-  empty keyword lists, and empty author fields. The compiler also has an empty
-  author field.
-- Package manifests declare the `ISC` license, but the repository has no root
-  `LICENSE` file. Confirm the intended license and include the corresponding
-  license text before publishing. Do not infer or generate legal terms from the
-  manifest value alone.
-- There is no root `CHANGELOG.md`, and no GitHub Release has been published.
-- The only workflow currently present under `.github/workflows` is CI; a
-  controlled package release workflow has not been added.
+- [x] ESM distribution builds for `vynn`, `vynn-router`,
+  `vynn-compiler`, and `vite-plugin-vynn`.
+- [x] TypeScript declaration builds for all four packages.
+- [x] Package export maps that point to built JavaScript and declarations.
+- [x] Separate client and Node SSR runtime artifacts for the core package.
+- [x] Package metadata, repository links, keywords, and packed-file allowlists.
+- [x] A clean temporary-consumer test that packs and installs all four tarballs.
+- [x] Runtime import checks for public package entry points.
+- [x] A real server-rendering check without browser globals.
+- [x] A browser consumer build and a TypeScript consumer type check.
+- [x] CI runs the root `pnpm check`, `pnpm lint`, and `pnpm test` commands.
+- [x] CI exercises the Vite plugin's production deployment fixture, including SSR output, generated assets, and the Node adapter.
+- [x] Example build and SSR smoke scripts remain available for local verification without being required CI gates.
+- [x] CI runs core, router, compiler, and Vite plugin tests.
+- [x] Runtime, SSR, and compiler benchmark commands are available for manual runs and are not required CI gates.
+- [x] Package-owned `check` scripts type-check framework and benchmark packages; `pnpm check` also builds the documentation site.
+- [x] An unreleased changelog is maintained in the repository root.
 
-## Required before publishing
+The root scripts follow a small, package-owned workspace model: `pnpm build`,
+`pnpm check`, `pnpm lint`, `pnpm test`, `pnpm format`, and `pnpm bench`.
+These checks validate the current repository and locally packed tarballs. They
+do not constitute a public package release or validate installation from the
+npm registry.
 
-### Package identity and licensing
+## Remaining decisions and release blockers
 
-- [ ] Confirm package names, maintainers, author/contributor attribution, and descriptions.
-- [ ] Confirm the intended license, add the matching root license file, and make package metadata consistent.
-- [ ] Finalize package keywords and repository, homepage, and issue-tracker metadata.
+### Package identity and ownership
 
-### Build artifacts and package contents
+- [ ] Confirm the four package names are available and controlled by the intended npm publisher.
+- [ ] Confirm maintainer and contributor attribution for the packages and repository.
+- [ ] Choose the coordinated package versions and the initial release versioning policy.
+- [ ] Confirm the intended license. The manifests currently declare ISC, but no root `LICENSE` file exists.
+- [ ] Add the exact license text and correct copyright holder once ownership and wording are confirmed.
+- [ ] Confirm package descriptions, keywords, homepage, repository, and issue-tracker metadata.
 
-- [ ] Complete the separately tracked package build/publishing work.
-- [ ] Build distributable JavaScript and declaration files for every package.
-- [ ] Point each package's `exports`, `types`, and other entry fields at the actual published artifacts.
-- [ ] Confirm workspace dependencies are rewritten to valid published dependency ranges.
-- [ ] Verify package contents, included files, side-effect metadata, and peer-dependency ranges.
+### Compatibility contract
 
-### Compatibility and documentation
+- [ ] Publish an explicit Node.js support range for the runtime and tooling packages.
+- [ ] Define the supported browser baseline and validate it in real browsers.
+- [ ] Define the supported TypeScript and Vite ranges.
+- [ ] Add CI coverage for the supported Node.js range, not only the current Node.js 26 CI environment.
+- [ ] Verify peer-dependency ranges against the supported compatibility matrix.
 
-- [ ] State the supported Node.js, browser, TypeScript, and Vite versions for each relevant package.
-- [ ] Verify installation instructions against the packages that will actually be published.
-- [ ] Check public API references and examples against the final package exports.
-- [ ] Document breaking changes, migration steps, and any known limitations.
-- [ ] Add a versioned changelog entry with the release scope and compatibility notes.
+The current CI validates Node.js 26, TypeScript 7, and Vite 8.3.6. The Vite
+plugin's Node.js requirement follows the Vite 8 requirement; browser support
+has not yet been established by a real-browser matrix.
 
-### Validation and publishing
+### Documentation and API contract
 
-- [ ] Run the repository CI and all required package tests against the release commit.
-- [ ] Run package tarball dry-runs and inspect the resulting archives.
-- [ ] Install the tarballs into clean projects outside the workspace and verify imports, types, and runtime behavior.
-- [ ] Exercise the documented Vite, SSR, router, and server-function workflows from those clean projects.
-- [ ] Add a protected release workflow with an explicit approval and credential strategy.
-- [ ] Rehearse the package publication and rollback process before the first public release.
-- [ ] Publish the agreed package versions, create matching Git tags and GitHub Releases, and verify the registry metadata and tarballs.
-- [ ] Update the documentation site's installation guidance and release notes for the published versions.
+- [ ] Verify all public API references against the final published exports.
+- [ ] Keep pre-release installation warnings until packages are published.
+- [ ] Document the supported compatibility matrix and known limitations.
+- [ ] Add the versioned release notes and migration guidance for the first public version.
+- [ ] Review each package README and the final package tarball contents.
 
-## Scope boundary
+### Publishing and operations
 
-This checklist does not implement the package build, export-map, versioning, or
-publishing pipeline. Those changes belong to the separate package/build
-workstream. A green production-readiness CI run does not by itself make a
-package safe to publish.
+- [ ] Add a protected release workflow with explicit approval, least-privilege credentials, and provenance strategy.
+- [ ] Rehearse publishing to a non-production registry or an equivalent dry-run process.
+- [ ] Verify installation and execution from the actual npm registry after publication.
+- [ ] Publish the coordinated package versions and verify dependency ranges.
+- [ ] Create matching Git tags and GitHub Releases.
+- [ ] Verify registry metadata, package contents, provenance, and install instructions.
+- [ ] Document the rollback and deprecation procedure.
+
+## Validation boundaries
+
+The current package smoke test installs locally packed tarballs in a temporary
+project. It does not verify registry publication, registry permissions, or
+npm provenance.
+
+The router and core suites include DOM tests in jsdom. The repository does not
+yet have a real-browser hydration and interaction suite across supported
+browsers.
+
+Internal benchmarks validate that benchmark suites execute and provide
+machine-specific comparisons. They are not cross-framework performance
+certification.
+
+A passing CI run is necessary, but it does not replace the ownership, licensing,
+compatibility, registry, or publishing decisions above.

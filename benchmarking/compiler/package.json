@@ -1,9 +1,10 @@
 {
-  "name": "@vynn/benchmark-compiler",
+  "name": "benchmark-compiler",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "vite build",
+    "check": "tsc --noEmit",
     "bench": "pnpm build && vitest bench --run"
   },
   "devDependencies": {

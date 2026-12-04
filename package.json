@@ -3,20 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "pnpm -r --filter=\"./packages/**\" build",
+    "check": "pnpm build && pnpm -r --if-present check && pnpm --filter=\"./docs/vynn\" build",
     "lint": "oxlint",
-    "lint:fix": "oxlint --fix",
-    "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
+    "format": "oxfmt",
     "test": "pnpm -r --if-present test",
-    "typecheck": "pnpm --filter \"./packages/**\" exec tsc --noEmit && pnpm --filter \"./benchmarking/*\" exec tsc --noEmit",
-    "build": "pnpm --filter \"./examples/*\" --fail-if-no-match build",
-    "smoke:examples": "node examples/smoke-test.mjs",
-    "check": "pnpm lint && pnpm --filter vynn test && pnpm bench:all && pnpm typecheck && pnpm build",
-    "bench": "pnpm --filter @vynn/benchmarking bench",
-    "bench:runtime": "pnpm --filter @vynn/benchmarking bench:runtime",
-    "bench:ssr": "pnpm --filter @vynn/benchmarking bench:ssr",
-    "bench:compiler": "pnpm --filter @vynn/benchmarking bench:compiler",
-    "bench:all": "pnpm --filter @vynn/benchmarking bench:all"
+    "bench": "pnpm --filter=\"./benchmarking\" bench"
   },
   "devDependencies": {
     "oxfmt": "^0.75.0",

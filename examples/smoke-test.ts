@@ -1,12 +1,25 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const port = 3000;
-const applications = [
+type Application = {
+  name: string;
+  directory: string;
+  expected: string[];
+};
+
+type Preview = {
+  child: ChildProcess;
+  application: Application;
+  getOutput: () => string;
+  getSpawnError: () => Error | undefined;
+};
+
+const applications: Application[] = [
   {
     name: "Todo",
     directory: "todo",
@@ -24,9 +37,9 @@ const applications = [
   },
 ];
 
-const children = [];
+const children: Preview[] = [];
 
-function startPreview(application) {
+function startPreview(application: Application): Preview {
   const cwd = resolve(root, "examples", application.directory);
   const child = spawn(
     process.execPath,
@@ -44,15 +57,16 @@ function startPreview(application) {
   );
 
   let output = "";
-  let spawnError;
+  let spawnError: Error | undefined;
   child.on("error", error => {
     spawnError = error;
     output = (output + error.message).slice(-5000);
   });
 
   for (const stream of [child.stdout, child.stderr]) {
+    if (!stream) continue;
     stream.setEncoding("utf8");
-    stream.on("data", chunk => {
+    stream.on("data", (chunk: string) => {
       output = (output + chunk).slice(-5000);
     });
   }
@@ -67,10 +81,10 @@ function startPreview(application) {
   return preview;
 }
 
-async function stopPreview(child) {
+async function stopPreview(child: ChildProcess): Promise<void> {
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
 
-  const stopped = await new Promise(resolveExit => {
+  const stopped = await new Promise<boolean>(resolveExit => {
     const timeout = setTimeout(() => resolveExit(false), 5_000);
     child.once("exit", () => {
       clearTimeout(timeout);
@@ -80,7 +94,7 @@ async function stopPreview(child) {
   });
 
   if (!stopped && child.exitCode === null && child.signalCode === null) {
-    const killed = new Promise(resolveExit => {
+    const killed = new Promise<boolean>(resolveExit => {
       const timeout = setTimeout(() => resolveExit(false), 5_000);
       child.once("exit", () => {
         clearTimeout(timeout);
@@ -92,10 +106,10 @@ async function stopPreview(child) {
   }
 }
 
-async function fetchReady(application, preview, pathname = "/") {
+async function fetchReady(application: Application, preview: Preview, pathname = "/"): Promise<Response> {
   const url = `http://127.0.0.1:${port}${pathname}`;
   const deadline = Date.now() + 45_000;
-  let lastError;
+  let lastError: unknown;
 
   while (Date.now() < deadline) {
     if (preview.getSpawnError()) {
@@ -126,7 +140,7 @@ async function fetchReady(application, preview, pathname = "/") {
 }
 
 try {
-  const responses = [];
+  const responses: string[] = [];
 
   for (const application of applications) {
     const preview = startPreview(application);
