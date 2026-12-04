@@ -24,8 +24,8 @@ the suites measure:
 
 | Area | Workload |
 | --- | --- |
-| Store | Dynamic property dependencies and nested reads across 1,000 records |
-| Reactivity | One-to-many and many-to-one computed graphs |
+| Store | Dynamic property dependencies, untracked Proxy reads, and tracked nested reads across 1,000 records |
+| Reactivity | One-to-many and many-to-one computed graphs, plus paired high-fan-out and dependency-retracking comparisons in CI |
 | Lifecycle | Creating and disposing 64 owners × 16 state/computed pairs per sample |
 | Effects | Synchronous render-effect updates |
 | Hydration | Scanning and releasing references for a 200-node tree |
@@ -63,8 +63,9 @@ VYNN_BENCH_UPDATE_BASELINE=1 pnpm bench
 
 Each suite writes snapshots into its own `.baselines/` directory. Those
 directories are ignored by Git.
-On subsequent runs, a matching snapshot is automatically loaded and Vitest
-interleaves the current and baseline measurements:
+On subsequent runs, a matching snapshot is loaded and reported alongside the
+new measurement. A stored snapshot is not an executable benchmark, so this
+mode does not interleave the old and new implementations:
 
 ```sh
 pnpm bench
@@ -74,7 +75,15 @@ Keep the baseline and candidate runs on the same machine. Avoid running
 CPU-intensive applications during measurement. Refresh the baseline only when
 you intentionally want to establish a new comparison point.
 
-A baseline is a comparison aid, not a CI threshold. The CI workflow does not run benchmarks. Run them manually with `pnpm bench`.
+A stored baseline is a comparison aid, not a CI threshold. Pull requests for
+the signal-graph rewrite also run focused paired comparisons. CI builds both
+runtime bundles and loads them natively in one Node ESM process. The driver
+alternates 16-operation blocks between master and candidate, reverses the
+starting order across five rounds, and reports median throughput plus the
+round-to-round spread. It separates untracked Proxy reads, tracked nested store
+aggregation, graph cleanup/retracking without Proxies, and high-fan-out
+updates. The original nested-store snapshot is skipped in CI because the
+paired driver replaces that single-implementation comparison.
 
 ## Interpreting results
 
