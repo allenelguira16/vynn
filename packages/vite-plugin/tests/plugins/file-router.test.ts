@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { transformFileRouterCalls, vynnFileRouterPlugin } from "../../src/plugins/file-router";
 
@@ -56,7 +56,7 @@ describe("Vynn App Router transform", () => {
     writeAppFile("src/app/example.test.tsx", "export default function TestPage() { return null; }");
 
     const source = [
-      'import { toFileRouter as appRoutes } from "vynn-router";',
+      'import { "toFileRouter" as appRoutes } from "vynn-router";',
       'export const routes = appRoutes("./app");',
     ].join("\n");
     const watchedFiles: string[] = [];
@@ -330,5 +330,80 @@ describe("Vynn file-router Vite hooks", () => {
         },
       }),
     ).toBeUndefined();
+  });
+});
+
+
+describe("additional file-router import and HMR edge cases", () => {
+  it("filters route imports by module source and imported specifier kind", () => {
+    const root = createProject();
+    writeAppFile("src/app/page.tsx", "export default function Home() {}");
+
+    const source = [
+      'import * as Router from "vynn-router";',
+      'import { toFileRouter as unrelated } from "./other-router";',
+      'import { toFileRouter as appRoutes } from "vynn-router";',
+      'export const routes = appRoutes("./app");',
+    ].join("\\n");
+
+    const transformed = transformFileRouterCalls(
+      source,
+      resolve(root, "src", "routes.ts"),
+      root,
+    );
+
+    expect(transformed).toContain('appRoutes("/src/app", import.meta.glob');
+    expect(transformed).not.toContain('unrelated("/src/app"');
+  });
+
+  it("ignores non-script modules and route changes outside tracked app directories", () => {
+    const root = createProject();
+    writeAppFile("src/app/page.tsx", "export default function Home() {}");
+    const plugin = vynnFileRouterPlugin();
+    const configResolved = plugin.configResolved as (config: { root: string }) => void;
+    configResolved.call(plugin, { root });
+
+    const transform = plugin.transform as (
+      this: { addWatchFile(file: string): void },
+      source: string,
+      id: string,
+    ) => { code: string; map: null } | null;
+
+    expect(
+      transform.call({ addWatchFile() {} }, "toFileRouter", resolve(root, "src", "styles.css")),
+    ).toBeNull();
+
+    const importer = resolve(root, "src", "routes.ts").replaceAll("\\\\", "/");
+    transform.call(
+      { addWatchFile() {} },
+      'import { toFileRouter } from "vynn-router"; toFileRouter("./app");',
+      importer,
+    );
+
+    const handleHotUpdate = plugin.handleHotUpdate as (context: {
+      file: string;
+      modules: unknown[];
+      server: {
+        moduleGraph: {
+          getModuleById(id: string): unknown;
+          invalidateModule(module: unknown): void;
+        };
+      };
+    }) => unknown;
+
+    const getModuleById = vi.fn(() => undefined);
+    expect(handleHotUpdate.call(plugin, {
+      file: resolve(root, "src", "other.ts"),
+      modules: [],
+      server: { moduleGraph: { getModuleById, invalidateModule: vi.fn() } },
+    })).toBeUndefined();
+    expect(getModuleById).not.toHaveBeenCalled();
+
+    expect(handleHotUpdate.call(plugin, {
+      file: resolve(root, "src", "app", "page.tsx"),
+      modules: [],
+      server: { moduleGraph: { getModuleById, invalidateModule: vi.fn() } },
+    })).toBeUndefined();
+    expect(getModuleById).toHaveBeenCalledWith(importer);
   });
 });

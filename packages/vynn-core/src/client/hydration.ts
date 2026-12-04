@@ -62,6 +62,8 @@ export type HydrationClaimSnapshot = {
 
 const afterHydrationTasks = new Set<AfterHydrationTask>();
 let hydrationCheckScheduled = false;
+let hydrationCheckGeneration = 0;
+let rootHydrationFailed = false;
 
 export function withHydration(callback: () => void, root: Node) {
   installDynamicTemplateHydration();
@@ -74,15 +76,47 @@ export function withHydration(callback: () => void, root: Node) {
   pendingLazyHydration = new Set(serverRenderedLazy.keys());
   pendingHydrationScopes = new Set(serverRenderedScopes.keys());
 
+  if (rootHydrationDepth === 0) {
+    rootHydrationFailed = false;
+  }
+
   rootHydrationDepth++;
 
   try {
     callback();
+  } catch (error) {
+    rootHydrationFailed = true;
+    throw error;
   } finally {
     rootHydrationDepth = Math.max(0, rootHydrationDepth - 1);
-    releaseRootHydrationNodes();
-    scheduleAfterHydrationCheck();
+
+    if (rootHydrationDepth === 0) {
+      if (rootHydrationFailed) {
+        resetHydrationState();
+        rootHydrationFailed = false;
+      } else {
+        releaseRootHydrationNodes();
+        scheduleAfterHydrationCheck();
+      }
+    }
   }
+}
+
+function resetHydrationState(): void {
+  serverRenderedElements = [];
+  serverRenderedTexts = [];
+  serverRenderedLazy = new Map();
+  serverRenderedScopes = new Map();
+  pendingLazyHydration = new Set();
+  pendingHydrationScopes = new Set();
+  hydrationElementIndex = 0;
+  hydrationTextIndex = 0;
+
+  // Invalidate any scheduled frame and release tasks captured by owners that
+  // will be disposed by the caller after the failed initial hydration.
+  afterHydrationTasks.clear();
+  hydrationCheckScheduled = false;
+  hydrationCheckGeneration++;
 }
 
 function hasUnclaimedHydrationNodes(): boolean {
@@ -167,8 +201,12 @@ function scheduleAfterHydrationCheck(): void {
   }
 
   hydrationCheckScheduled = true;
+  const generation = hydrationCheckGeneration;
 
   requestAnimationFrame(() => {
+    // A failed hydration can invalidate a frame that was already queued.
+    if (generation !== hydrationCheckGeneration) return;
+
     hydrationCheckScheduled = false;
 
     for (const task of [...afterHydrationTasks]) {

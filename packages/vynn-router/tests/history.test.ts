@@ -296,8 +296,11 @@ describe("browser history", () => {
     expect(window.history.state).toBeNull();
 
     history.push("/next");
-    history.onNavigationCommit?.("/", "/next", false);
+    history.onNavigationCommit?.("/", "/next", true);
     history.onRouteRendered?.();
+
+    history.replace("/replaced");
+    expect(window.location.pathname).toBe("/replaced");
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
 
     expect(scrollTo).not.toHaveBeenCalled();
@@ -318,5 +321,68 @@ describe("browser history", () => {
 
     expect(listener).not.toHaveBeenCalled();
     history.dispose?.();
+  });
+});
+
+
+describe("browser history restoration fallbacks", () => {
+  it("preserves malformed reserved history state under the user-state key", () => {
+    const invalidState = {
+      custom: "preserved",
+      __vynn_router_scroll_v1__: {
+        key: 42,
+        x: "not-a-number",
+        y: Number.NaN,
+      },
+    };
+    window.history.replaceState(invalidState, "", "/legacy");
+
+    const history = createBrowserHistory();
+    const unsubscribe = history.listen(() => {});
+
+    expect(window.history.state.__vynn_router_user_state_v1__).toEqual(invalidState);
+    expect(window.history.state.__vynn_router_scroll_v1__).toMatchObject({
+      key: expect.any(String),
+      x: 0,
+      y: 0,
+    });
+
+    unsubscribe();
+    history.dispose?.();
+  });
+
+  it("uses the timeout fallback when requestAnimationFrame is unavailable", async () => {
+    const originalFrame = Object.getOwnPropertyDescriptor(window, "requestAnimationFrame");
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const clearTimeout = vi.spyOn(window, "clearTimeout");
+    Object.defineProperty(window, "requestAnimationFrame", {
+      configurable: true,
+      value: undefined,
+    });
+
+    const history = createBrowserHistory();
+    const unsubscribe = history.listen(() => {});
+
+    try {
+      history.push("/next");
+      history.onNavigationCommit?.("/", "/next", true);
+      history.onRouteRendered?.();
+
+      await vi.waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 0));
+
+      window.dispatchEvent(new Event("scroll"));
+      unsubscribe();
+      expect(clearTimeout).toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+      history.dispose?.();
+      scrollTo.mockRestore();
+      clearTimeout.mockRestore();
+      if (originalFrame) {
+        Object.defineProperty(window, "requestAnimationFrame", originalFrame);
+      } else {
+        Reflect.deleteProperty(window, "requestAnimationFrame");
+      }
+    }
   });
 });

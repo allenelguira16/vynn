@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToServer } from "../../src/server/render-to-server";
+import { $text } from "../../src/render/$text";
 import {
   createServerFunctionContext,
   getRequestContext,
@@ -105,6 +106,15 @@ describe("server/render-to-server.ts", () => {
 
     expect(result.body).toContain("string hydration value");
     expect(result.body).toContain('<script nonce="string-nonce">');
+  });
+
+  it("renders static JSX text through the SSR text helper", async () => {
+    const result = await renderToServer(
+      () => $text("Static JSX text"),
+      "string",
+    );
+
+    expect(result.body).toBe("Static JSX text");
   });
 
   it("waits for async content in string mode", async () => {

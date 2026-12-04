@@ -99,4 +99,9 @@ describe("reactivity/computed.ts hydration", () => {
       "Cannot read a computed value after its owner was disposed before initialization.",
     );
   });
+  it("does not initialize async hydration outside an owner", () => {
+    expect(() => initializeAsyncHydrationRuntime()).not.toThrow();
+  });
+
+
 });

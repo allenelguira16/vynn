@@ -5,11 +5,68 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { getOwner } from "../../src/life-cycle/owner";
 import { $spread } from "../../src/render/$spread";
+import { createSSRNode } from "../../src/render/resolve-node";
 import { $state } from "../../src/reactivity/state";
 
 type SpreadProps = Record<string, unknown>;
 
 describe("render/$spread.ts", () => {
+  it("serializes SSR attributes and omits client-only spread props", () => {
+    const originalSSR = import.meta.env.SSR;
+    vi.stubEnv("SSR", true);
+
+    try {
+      const element = createSSRNode("button");
+      const click = vi.fn();
+      const clickCapture = vi.fn();
+      const doubleClick = vi.fn();
+      const ref = vi.fn();
+
+      $spread(element as unknown as Element, () => ({
+        title: "Server button",
+        className: "primary",
+        hidden: true,
+        "data-value": "42",
+        key: "stable",
+        children: "not rendered by spread",
+        ref,
+        onClick: click,
+        onClickCapture: clickCapture,
+        onDoubleClick: doubleClick,
+      }));
+
+      expect(element.attributes).toEqual({
+        title: "Server button",
+        class: "primary",
+        hidden: "",
+        "data-value": "42",
+      });
+      expect(element.children).toHaveLength(0);
+      expect(element.innerHTML).toBeUndefined();
+      expect(ref).not.toHaveBeenCalled();
+      expect(click).not.toHaveBeenCalled();
+      expect(clickCapture).not.toHaveBeenCalled();
+      expect(doubleClick).not.toHaveBeenCalled();
+    } finally {
+      vi.stubEnv("SSR", originalSSR);
+    }
+  });
+
+  it("treats a null SSR props result as an empty spread", () => {
+    const originalSSR = import.meta.env.SSR;
+    vi.stubEnv("SSR", true);
+
+    try {
+      const element = createSSRNode("div");
+      $spread(element as unknown as Element, () => null as unknown as SpreadProps);
+
+      expect(element.attributes).toEqual({});
+      expect(element.children).toHaveLength(0);
+    } finally {
+      vi.stubEnv("SSR", originalSSR);
+    }
+  });
+
   it("updates attributes, event handlers, and refs when spread props change", () => {
     const container = document.createElement("div");
     const firstHandler = vi.fn();

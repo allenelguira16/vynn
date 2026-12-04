@@ -144,4 +144,20 @@ describe("utils/fake-async.ts", () => {
     expect(globalThis.fetch).toBe(nativeFetch);
   });
 
+  it("invokes Promise executors during the async probe and swallows their errors", () => {
+    let executorCalls = 0;
+    const failure = new Error("probe-only rejection");
+
+    const pending = withFakeAsyncApis(() => new Promise<void>((resolve) => {
+      executorCalls++;
+      resolve();
+      throw failure;
+    }));
+
+    expect(executorCalls).toBe(1);
+    expect(pending).toHaveProperty("then");
+    expect(globalThis.Promise).toBe(nativePromise);
+  });
+
+
 });

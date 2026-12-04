@@ -1137,3 +1137,213 @@ describe("server-function Vite lifecycle hooks", () => {
     expect(response.destroy).not.toHaveBeenCalled();
   });
 });
+
+
+describe("standalone server-function preview middleware", () => {
+  it("passes non-endpoint requests through without loading the server bundle", () => {
+    const root = createServerFunctionsProject();
+    const plugin = serverFunctionsPlugin({ endpoint: "/rpc" });
+    resolveServerFunctionsConfig(plugin, root);
+
+    type PreviewMiddleware = (
+      request: IncomingMessage,
+      response: ServerResponse,
+      next: (error?: Error) => void,
+    ) => void;
+    let middleware: PreviewMiddleware | undefined;
+    const configurePreviewServer = plugin.configurePreviewServer as (
+      server: {
+        middlewares: { use(callback: PreviewMiddleware): void };
+      },
+    ) => (() => void) | undefined;
+
+    const postHook = configurePreviewServer.call(plugin, {
+      middlewares: {
+        use(callback) {
+          middleware = callback;
+        },
+      },
+    });
+    expect(postHook).toBeTypeOf("function");
+    postHook?.();
+
+    const next = vi.fn();
+    middleware?.(
+      {
+        url: "/not-rpc",
+        method: "POST",
+        headers: { host: "app.test" },
+      } as unknown as IncomingMessage,
+      {} as ServerResponse,
+      next,
+    );
+
+    expect(next).toHaveBeenCalledOnce();
+    expect(next).toHaveBeenCalledWith();
+  });
+});
+
+
+describe("additional server-function plugin coverage", () => {
+  it("loads and normalizes a valid persisted server-function manifest", () => {
+    const root = createServerFunctionsProject();
+    const clientOutput = join(root, "dist", "client");
+    mkdirSync(join(clientOutput, ".vite"), { recursive: true });
+    writeFileSync(
+      join(clientOutput, SERVER_FUNCTIONS_MANIFEST_FILE),
+      JSON.stringify({
+        version: 1,
+        modules: ["src/actions.ts", "src/actions.ts", "src/users.ts"],
+      }),
+      "utf8",
+    );
+
+    const plugin = serverFunctionsPlugin();
+    resolveServerFunctionsConfig(plugin, root, {
+      build: { ssr: false, outDir: "dist/client" },
+    });
+
+    const load = plugin.load as (id: string) => string | null;
+    const manifest = load(RESOLVED_SERVER_FUNCTIONS_MANIFEST_ID);
+
+    expect(manifest).toContain(
+      `import "${join(root, "src", "actions.ts").replaceAll("\\\\", "/")}";`,
+    );
+    expect(manifest).toContain(
+      `import "${join(root, "src", "users.ts").replaceAll("\\\\", "/")}";`,
+    );
+    expect(manifest?.match(/import /g)).toHaveLength(2);
+  });
+
+  it("recognizes an SSR handler nested in an array-valued Vite input", () => {
+    const plugin = serverFunctionsPlugin();
+    const config = plugin.config as {
+      handler(config: unknown, env: { isPreview: boolean; isSsrBuild: boolean }): unknown;
+    };
+
+    const result = config.handler(
+      {
+        build: { outDir: "dist" },
+        environments: {
+          ssr: {
+            build: {
+              rolldownOptions: {
+                input: ["src/entry.ts", ["virtual:vynn/ssr-handler"]],
+              },
+            },
+          },
+        },
+      },
+      { isPreview: true, isSsrBuild: false },
+    );
+
+    expect(result).toBeNull();
+  });
+
+  it("registers string and nested SSR build entries while ignoring virtual IDs", () => {
+    const root = createServerFunctionsProject();
+    const plugin = serverFunctionsPlugin();
+    resolveServerFunctionsConfig(plugin, root, {
+      build: {
+        ssr: true,
+        outDir: "dist",
+        rolldownOptions: {
+          input: {
+            main: [join(root, "src", "entry.ts"), ["virtual:generated", "\\0virtual:runtime"]],
+          },
+        },
+      },
+    });
+
+    const transform = plugin.transform as (
+      this: {
+        environment: { config: { consumer: "server" } };
+        error(message: string): never;
+      },
+      source: string,
+      id: string,
+    ) => { code: string } | null;
+
+    const result = transform.call(
+      {
+        environment: { config: { consumer: "server" } },
+        error(message) {
+          throw new Error(message);
+        },
+      },
+      "export const render = () => true;",
+      join(root, "src", "entry.ts"),
+    );
+
+    expect(result?.code).toContain("export { handleServerFunctionRequest }");
+  });
+
+
+  it("registers string-valued SSR build entries for automatic handler exports", () => {
+    const root = createServerFunctionsProject();
+    const plugin = serverFunctionsPlugin();
+    const entry = join(root, "src", "server-entry.ts");
+    resolveServerFunctionsConfig(plugin, root, {
+      build: { ssr: entry, outDir: "dist" },
+    });
+
+    const transform = plugin.transform as (
+      this: {
+        environment: { config: { consumer: "server" } };
+        error(message: string): never;
+      },
+      source: string,
+      id: string,
+    ) => { code: string } | null;
+
+    const result = transform.call(
+      {
+        environment: { config: { consumer: "server" } },
+        error(message) {
+          throw new Error(message);
+        },
+      },
+      "export const render = () => true;",
+      entry,
+    );
+
+    expect(result?.code).toContain("export { handleServerFunctionRequest }");
+  });
+
+  it("forwards server-function transform failures to Vite's error handler", () => {
+    const root = createServerFunctionsProject();
+    const plugin = serverFunctionsPlugin();
+    resolveServerFunctionsConfig(plugin, root);
+
+    const transform = plugin.transform as (
+      this: {
+        environment: { config: { consumer: "client" } };
+        error(message: string): never;
+      },
+      source: string,
+      id: string,
+    ) => { code: string } | null;
+
+    expect(() =>
+      transform.call(
+        {
+          environment: { config: { consumer: "client" } },
+          error(message) {
+            throw new Error(message);
+          },
+        },
+        'export const action = () => { "use server"; const = ; };',
+        join(root, "src", "broken.ts"),
+      ),
+    ).toThrow();
+  });
+
+  it("skips standalone server bundle generation outside a production build", async () => {
+    const root = createServerFunctionsProject();
+    const plugin = serverFunctionsPlugin();
+    resolveServerFunctionsConfig(plugin, root, { command: "serve" });
+
+    const closeBundle = plugin.closeBundle as () => Promise<void>;
+    await closeBundle.call(plugin);
+  });
+});

@@ -247,4 +247,197 @@ describe("reactive route params and search", () => {
     expect($params.id).toBeUndefined();
     expect($search.tab).toBeUndefined();
   });
+
+  it("ignores stale asynchronous search errors and removes keys absent from the new schema output", async () => {
+    let rejectOldValidation!: (reason: unknown) => void;
+    const schema: StandardSchemaV1 = {
+      "~standard": {
+        version: 1,
+        vendor: "stale-search",
+        validate(value) {
+          const input = value as Record<string, unknown>;
+          if (input.old === "legacy") {
+            return new Promise((_resolve, reject) => {
+              rejectOldValidation = reject;
+            });
+          }
+
+          return Promise.resolve({
+            value: { current: String(input.current ?? "") },
+          });
+        },
+      },
+    };
+
+    const router = createRouter({
+      routes: [{
+        path: "/search",
+        search: schema,
+        component: () => (
+          <p>{String($search.old ?? "removed")}:{String($search.current ?? "pending")}</p>
+        ),
+      }],
+      history: createMemoryHistory({ initialEntries: ["/search?old=legacy"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(rejectOldValidation).toBeTypeOf("function");
+
+    router.navigate("/search?current=active");
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(host.textContent).toContain("removed:active");
+
+    rejectOldValidation(new Error("stale validation rejected"));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(host.textContent).toContain("removed:active");
+    router.dispose();
+  });
+
+});
+
+
+describe("route parameter proxy traps", () => {
+  let pendingSnapshot: Record<string, unknown> | undefined;
+
+  it("keeps path parameters read-only and ignores non-string reads", () => {
+    const params = $params as unknown as Record<PropertyKey, unknown>;
+
+    expect(params[Symbol.iterator]).toBeUndefined();
+    expect(() => Reflect.set(params, "id", "updated")).toThrow(
+      "Route parameters are read-only.",
+    );
+    expect(() => Reflect.deleteProperty(params, "id")).toThrow(
+      "Route parameters are read-only.",
+    );
+    expect(() => Reflect.defineProperty(params, "id", { value: "updated" })).toThrow(
+      "Route parameters are read-only.",
+    );
+  });
+
+  it("supports search parameter reflection and rejects unsupported proxy operations", () => {
+    const search = $search as unknown as Record<PropertyKey, unknown>;
+    const symbol = Symbol("unsupported");
+
+    expect(search[Symbol.toStringTag]).toBe("SearchParams");
+    expect(search[symbol]).toBeUndefined();
+    expect(Reflect.set(search, symbol, "ignored")).toBe(false);
+    expect(Reflect.deleteProperty(search, symbol)).toBe(false);
+    expect(symbol in search).toBe(false);
+    expect(Reflect.ownKeys(search)).toEqual([]);
+    expect(Object.getOwnPropertyDescriptor(search, "missing")).toBeUndefined();
+    expect(Object.getOwnPropertyDescriptor(search, symbol)).toBeUndefined();
+    expect("missing" in search).toBe(false);
+    expect(() => Reflect.defineProperty(search, "page", { value: "1" })).toThrow(
+      "Use property assignment to update search parameters.",
+    );
+  });
+
+  it("reflects pending writes synchronously and returns defensive array snapshots", async () => {
+    const history = createMemoryHistory({
+      initialEntries: ["/search?tab=initial&remove=1&tag=old&tag=older#details"],
+    });
+    const router = createRouter({
+      routes: [{
+        path: "/search",
+        component: () => (
+          <button
+            onClick={() => {
+              $search.tab = "updated";
+              $search.page = "2";
+
+              const nextTags = ["first", "second"];
+              $search.tag = nextTags;
+              nextTags.push("mutated-input");
+
+              const readTags = $search.tag as string[];
+              readTags.push("mutated-read");
+
+              delete $search.remove;
+
+              const descriptorTags = Object.getOwnPropertyDescriptor($search, "tag")
+                ?.value as string[];
+              const descriptorTab = Object.getOwnPropertyDescriptor($search, "tab")?.value;
+
+              pendingSnapshot = {
+                tab: $search.tab,
+                page: $search.page,
+                tags: ($search.tag as string[]).join(","),
+                hasPage: "page" in $search,
+                hasRemove: "remove" in $search,
+                keys: Reflect.ownKeys($search).map(String).sort(),
+                descriptorTags: descriptorTags.join(","),
+                descriptorTab,
+                missingDescriptor:
+                  Object.getOwnPropertyDescriptor($search, "missing") === undefined,
+              };
+            }}
+          >
+            Update search
+          </button>
+        ),
+      }],
+      history,
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    pendingSnapshot = undefined;
+    host.querySelector("button")?.click();
+
+    expect(pendingSnapshot).toEqual({
+      tab: "updated",
+      page: "2",
+      tags: "first,second",
+      hasPage: true,
+      hasRemove: false,
+      keys: ["page", "tab", "tag"],
+      descriptorTags: "first,second",
+      descriptorTab: "updated",
+      missingDescriptor: true,
+    });
+
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(history.location).toBe(
+      "/search?tab=updated&page=2&tag=first&tag=second#details",
+    );
+    expect(router.state.location.search).toBe(
+      "?tab=updated&page=2&tag=first&tag=second",
+    );
+    router.dispose();
+  });
+
+  it("does not navigate when a search write leaves the current URL unchanged", async () => {
+    const history = createMemoryHistory({
+      initialEntries: ["/search?tab=unchanged"],
+    });
+    const router = createRouter({
+      routes: [{
+        path: "/search",
+        component: () => (
+          <button onClick={() => { $search.tab = "unchanged"; }}>
+            Keep search
+          </button>
+        ),
+      }],
+      history,
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    host.querySelector("button")?.click();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(history.entries).toHaveLength(1);
+    expect(history.location).toBe("/search?tab=unchanged");
+    router.dispose();
+  });
 });

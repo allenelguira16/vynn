@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { ERROR_BOUNDARY_DATA_SSR_KEY } from "../../src/const";
 import { Catch } from "../../src/components/catch";
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $state } from "../../src/reactivity/state";
@@ -78,4 +79,25 @@ describe("components/catch.ts", () => {
     unmount();
   });
 
+  it("restores a serialized SSR fallback during client hydration", () => {
+    const container = document.createElement("div");
+    const hydrationData = window as unknown as Record<string, unknown>;
+    hydrationData[ERROR_BOUNDARY_DATA_SSR_KEY] = [{
+      status: "fallback",
+      name: "Error",
+      message: "SSR child failed",
+    }];
+
+    try {
+      const unmount = renderToDOM(() => Catch({
+        children: "Client child",
+        fallback: error => document.createTextNode(`Hydrated fallback: ${error.message}`),
+      }), container);
+
+      expect(container.textContent).toBe("Hydrated fallback: SSR child failed");
+      unmount();
+    } finally {
+      delete hydrationData[ERROR_BOUNDARY_DATA_SSR_KEY];
+    }
+  });
 });

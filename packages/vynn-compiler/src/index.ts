@@ -1244,7 +1244,7 @@ class TransformState {
           return statement;
         }
 
-        setNodeProperty(statement, "declaration", this.visitNestedDeclarations(declaration));
+        setNodeProperty(statement, "declaration", this.transformDefaultExportFunctionDeclaration(declaration));
         return statement;
       }
 
@@ -1278,102 +1278,20 @@ class TransformState {
   }
 
   /**
-   * Babel's visitors also reached declarators nested under export wrappers,
-   * ordinary functions, conditionals and blocks. Walk those structures while
-   * only transforming component declarations and variable initializers here;
-   * component bodies and arbitrary expressions have their own lowering path.
+   * Transform the body of a named default-exported ordinary function.
+   * Component declarations and module-level variable initializers are handled
+   * by the top-level transform before this path is reached.
    */
-  private visitNestedDeclarations(node: Node): Node {
-    if (!isNode(node)) return node;
-
-    // Component declarations are transformed into $cmpnt(...) wrappers.
-    if (isFunctionDeclaration(node)) {
-      if (node.id && isComponentName(node.id.name)) {
-        const transformed = this.transformComponentDeclaration(node);
-
-        if (transformed !== node) {
-          return transformed;
-        }
-      }
-
-      // Ordinary functions still need their JSX expressions transformed.
-      // This handles functions such as:
-      //
-      // export function render(url) {
-      //   return renderToServer(() => {
-      //     return <App url={url} />;
-      //   }, "stream");
-      // }
-      //
-      // transformBlockStatement lowers return expressions, callbacks,
-      // variable initializers, and nested JSX expressions.
-      const allocator = this.createIdentifierAllocator();
-      const body = node.body;
-      if (!isBlockStatement(body)) {
-        throw new Error("[Vynn compiler] Expected a function declaration body to be a block statement.");
-      }
-
-      setNodeProperty(
-        node,
-        "body",
-        this.specializedForCallbacks.has(node)
-          ? this.withForCallback(
-              node.params ?? [],
-              () =>
-                this.transformBlockStatement(
-                  this.keyedForCallbacks.has(node)
-                    ? this.transformForCallbackItemParameter(node.params ?? [], body)
-                    : body,
-                  allocator,
-                ),
-              this.keyedForCallbacks.has(node),
-            )
-          : this.transformBlockStatement(body, allocator),
-      );
-
-      return node;
+  private transformDefaultExportFunctionDeclaration(
+    node: NodeOfType<"FunctionDeclaration">,
+  ): Node {
+    const allocator = this.createIdentifierAllocator();
+    const body = node.body;
+    if (!isBlockStatement(body)) {
+      throw new Error("[Vynn compiler] Expected a function declaration body to be a block statement.");
     }
 
-    if (isVariableDeclaration(node)) {
-      for (const declaration of node.declarations) {
-        if (
-          isComponentFunctionDeclaration(declaration) &&
-          this.transformComponentVariable(declaration)
-        ) {
-          continue;
-        }
-
-        if (declaration.init && isExpression(declaration.init)) {
-          // Module-level JSX has no request/component Owner in which to reserve
-          // a hydration identity. Keep requiring a lazy initializer there;
-          // component and ordinary function locals are transformed later with
-          // their runtime Owner available.
-          this.assertJSXInitializerIsLazy(declaration);
-          setNodeProperty(
-            declaration,
-            "init",
-            this.transformEmbeddedExpression(declaration.init, this.createIdentifierAllocator()),
-          );
-        }
-      }
-
-      return node;
-    }
-
-    for (const key of getVisitorKeys(node)) {
-      const value = getNodeProperty(node, key);
-
-      if (isNodeArray(value)) {
-        setNodeProperty(
-          node,
-          key,
-          value.map((child) => (isNode(child) ? this.visitNestedDeclarations(child) : child)),
-        );
-      } else if (isNode(value)) {
-        setNodeProperty(node, key, this.visitNestedDeclarations(value));
-      }
-    }
-
+    setNodeProperty(node, "body", this.transformBlockStatement(body, allocator));
     return node;
   }
 

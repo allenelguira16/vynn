@@ -183,4 +183,21 @@ describe("component prop scope analysis", () => {
     expect(code).toContain("record.title");
     expect(code).toContain("props.title");
   });
+
+  it("does not rewrite a label identifier that shares a name with a prop", () => {
+    const code = transformVynnOxc(
+      `function Card({ title }) {
+        title: {
+          break title;
+        }
+        return <p>{title}</p>;
+      }`,
+      "label-prop-name.tsx",
+    );
+
+    expect(code).toContain("title:");
+    expect(code).toContain("break title");
+    expect(code).toContain("props.title");
+  });
+
 });

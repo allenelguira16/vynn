@@ -354,4 +354,101 @@ describe("Vynn SSR CSS collector", () => {
     await expect(collector.getCssLinks(server)).resolves.toEqual([]);
     expect(warn).toHaveBeenCalledTimes(2);
   });
+  it("shares an in-flight CSS collection between concurrent reads", async () => {
+    const css = createModule("/project/src/app.css", "/src/app.css?direct");
+    const entry = createModule("/project/src/main.ts", "/src/main.ts", [css]);
+    const { server, environment } = createServer(new Map([
+      [entry.url, entry],
+      [css.url, css],
+    ]));
+    let releaseTransform!: () => void;
+    environment.transformRequest.mockImplementationOnce(
+      () => new Promise<void>((resolve) => {
+        releaseTransform = resolve;
+      }),
+    );
+
+    const collector = createVynnSsrCssPlugin();
+    configureServe(collector.plugin);
+    collector.registerEntryUrl("/src/main.ts");
+
+    const first = collector.getCssLinks(server);
+    const second = collector.getCssLinks(server);
+    expect(second).toBe(first);
+
+    releaseTransform();
+    await expect(first).resolves.toEqual([
+      { url: "/src/app.css", id: "/project/src/app.css" },
+    ]);
+  });
+
+  it("warns for ordinary dependency failures but ignores outdated optimized dependency errors", async () => {
+    const ordinaryFailure = new Error("dependency transform failed");
+    const outdatedFailure = Object.assign(
+      new Error("dependency is being re-optimized"),
+      { code: "ERR_OUTDATED_OPTIMIZED_DEP" },
+    );
+    const ordinary = createModule("/project/src/ordinary.ts", "/src/ordinary.ts");
+    const outdated = createModule("/project/src/outdated.ts", "/src/outdated.ts");
+    const entry = createModule("/project/src/main.ts", "/src/main.ts", [ordinary, outdated]);
+    const { server, environment } = createServer(new Map([
+      [entry.url, entry],
+      [ordinary.url, ordinary],
+      [outdated.url, outdated],
+    ]));
+    environment.transformRequest.mockImplementation(async (url) => {
+      if (url === ordinary.url) throw ordinaryFailure;
+      if (url === outdated.url) throw outdatedFailure;
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const collector = createVynnSsrCssPlugin();
+    configureServe(collector.plugin);
+    collector.registerEntryUrl(entry.url);
+
+    await expect(collector.getCssLinks(server)).resolves.toEqual([]);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      "[vynn:ssr-css] Could not process module: /src/ordinary.ts",
+      ordinaryFailure,
+    );
+  });
+
+  it("joins stylesheet URLs against relative and absolute bases", async () => {
+    const css = createModule("/project/src/app.css", "/src/app.css?direct");
+    const entry = createModule("/project/src/main.ts", "/src/main.ts", [css]);
+    const modules = new Map([
+      [entry.url, entry],
+      [css.url, css],
+    ]);
+
+    const relativeCollector = createVynnSsrCssPlugin();
+    configureServe(relativeCollector.plugin, "./");
+    const relativeServer = createServer(modules);
+    const configureRelativeServer = relativeCollector.plugin.configureServer as (
+      server: ViteDevServer,
+    ) => void;
+    configureRelativeServer.call(relativeCollector.plugin, relativeServer.server);
+    relativeCollector.registerEntryUrl("/src/main.ts");
+    const relativeHook = relativeCollector.plugin.transformIndexHtml as {
+      handler(html: string): Promise<Array<{ attrs: { href: string } }> | undefined>;
+    };
+    const relativeLinks = await relativeHook.handler('<script type="module" src="/src/main.ts"></script>');
+    expect(relativeLinks?.[0]?.attrs.href).toBe("./src/app.css?direct");
+
+    const absoluteCollector = createVynnSsrCssPlugin();
+    configureServe(absoluteCollector.plugin, "https://cdn.example.com/assets/");
+    const absoluteServer = createServer(modules);
+    const configureAbsoluteServer = absoluteCollector.plugin.configureServer as (
+      server: ViteDevServer,
+    ) => void;
+    configureAbsoluteServer.call(absoluteCollector.plugin, absoluteServer.server);
+    absoluteCollector.registerEntryUrl("/src/main.ts");
+    const absoluteHook = absoluteCollector.plugin.transformIndexHtml as {
+      handler(html: string): Promise<Array<{ attrs: { href: string } }> | undefined>;
+    };
+    const absoluteLinks = await absoluteHook.handler('<script type="module" src="/src/main.ts"></script>');
+    expect(absoluteLinks?.[0]?.attrs.href).toBe("https://cdn.example.com/assets/src/app.css?direct");
+  });
+
 });

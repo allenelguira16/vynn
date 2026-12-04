@@ -72,4 +72,22 @@ describe("runtime/async/serialization.ts", () => {
 
     expect(restored).toEqual(value);
   });
+  it("uses tagged serialization for arrays with custom JSON behavior", () => {
+    const value = ["ordinary"];
+    Object.defineProperty(value, "toJSON", {
+      value: () => ["transformed"],
+    });
+
+    const encoded = serializeAsyncHydrationValue(value);
+    const restored = deserializeAsyncHydrationValue(JSON.parse(JSON.stringify(encoded)));
+
+    expect(restored).toEqual(["ordinary"]);
+  });
+
+  it("leaves unrecognized hydration envelopes untouched", () => {
+    const value = ["$vynn:async", "future", { payload: true }];
+
+    expect(deserializeAsyncHydrationValue(value)).toBe(value);
+  });
+
 });
