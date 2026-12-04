@@ -32,6 +32,27 @@ describe("reactivity/store.ts", () => {
       expect(state.count).toBe(1);
     });
 
+    it("tracks object properties independently", async () => {
+      const state = $store({ name: "Ada", age: 36 });
+      const names: string[] = [];
+      const stop = $effect(() => {
+        names.push(state.name);
+      });
+
+      await flushEffects();
+
+      state.age = 37;
+      await flushEffects();
+
+      expect(names).toEqual(["Ada"]);
+
+      state.name = "Grace";
+      await flushEffects();
+
+      expect(names).toEqual(["Ada", "Grace"]);
+      stop();
+    });
+
     it("tracks property changes", async () => {
       const state = $store({ count: 0 });
       const values: number[] = [];
@@ -115,6 +136,27 @@ describe("reactivity/store.ts", () => {
       state.set(key, 2);
 
       expect(state.get(key)).toBe(2);
+    });
+
+    it("tracks Map entries independently", async () => {
+      const state = $store(new Map([["first", 1], ["second", 2]]));
+      const values: number[] = [];
+      const stop = $effect(() => {
+        values.push(state.get("first") ?? 0);
+      });
+
+      await flushEffects();
+
+      state.set("second", 3);
+      await flushEffects();
+
+      expect(values).toEqual([1]);
+
+      state.set("first", 4);
+      await flushEffects();
+
+      expect(values).toEqual([1, 4]);
+      stop();
     });
 
     it("tracks entry changes", async () => {
