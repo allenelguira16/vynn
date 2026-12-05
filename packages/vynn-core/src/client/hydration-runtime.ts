@@ -18,11 +18,17 @@ export type ServerRenderedHydrationScopeRange = {
   end: Text;
 };
 
+export type ServerRenderedTemplateFragmentRange = {
+  start: Comment;
+  end: Comment;
+};
+
 type HydrationRuntime = {
   isClaimActive: () => boolean;
   isHydrating: (waitForLazy?: boolean) => boolean;
   claimElement: <T extends Element>() => T | undefined;
   claimText: () => Text | undefined;
+  claimFragmentRange: () => ServerRenderedTemplateFragmentRange | undefined;
   isElementCompatible: (
     node: Element | undefined,
     expectedTag: string,
@@ -75,6 +81,10 @@ export function claimHydrationElement<T extends Element>(): T | undefined {
 
 export function claimHydrationText(): Text | undefined {
   return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimText();
+}
+
+export function claimHydrationFragmentRange(): ServerRenderedTemplateFragmentRange | undefined {
+  return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimFragmentRange();
 }
 
 export function isHydrationElementCompatible(

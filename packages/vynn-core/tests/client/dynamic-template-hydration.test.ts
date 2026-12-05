@@ -184,4 +184,37 @@ describe("client dynamic template hydration", () => {
     document.body.replaceChildren();
   });
 
+  it("hydrates a rootless template fragment without replacing its server nodes", () => {
+    const container = document.createElement("main");
+    container.innerHTML =
+      "<!--vynn:fragment:start--><strong>Before</strong>Server<!--$v0--><em>After</em><!--vynn:fragment:end-->";
+
+    const serverStrong = container.querySelector("strong")!;
+    const serverText = serverStrong.nextSibling as Text;
+    const label = $state("Client");
+    const createLayout = $template<DocumentFragment>(
+      "<strong>Before</strong><!--$v0--><em>After</em>",
+      true,
+    );
+
+    let fragment!: DocumentFragment;
+    const unmount = hydrateToDOM(() => {
+      fragment = createLayout();
+      $insert(fragment, () => label.value, "0");
+      $finishTemplate(fragment);
+      return fragment;
+    }, container);
+
+    expect(container.querySelector("strong")).toBe(serverStrong);
+    expect(serverText.data).toBe("Client");
+    expect(container.textContent).toBe("BeforeClientAfter");
+
+    label.value = "Updated";
+    expect(serverText.data).toBe("Updated");
+    expect(container.textContent).toBe("BeforeUpdatedAfter");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
 });

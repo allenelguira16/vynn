@@ -11,8 +11,10 @@ import {
 import {
   SSR_COMMENT,
   SSR_ELEMENT,
+  SSR_FRAGMENT,
   type SSR_NODE,
 } from "../../src/render/resolve-node";
+import { $insert } from "../../src/render/$insert";
 import { renderToServer } from "../../src/server/render-to-server";
 import type { JSX } from "../../src/types/jsx";
 
@@ -166,6 +168,33 @@ describe("server template factories", () => {
 
     expect(result.body).toBe(
       '<svg viewBox="0 0 12 12"><foreignObject><div>HTML</div><svg><circle cx="1"></circle></svg></foreignObject></svg>',
+    );
+  });
+
+  it("serializes rootless fragment templates and inserts dynamic children before slot anchors", async () => {
+    const result = await renderToServer(() => {
+      const createTemplate = $template(
+        '<strong>Before</strong><!--$v0--><em>After</em>',
+        true,
+      );
+      const root = createTemplate() as unknown as SSR_FRAGMENT;
+      const anchor = $claimTemplateAnchor(root, "0");
+
+      expect(anchor).toBeInstanceOf(SSR_COMMENT);
+      expect(root.firstChild).toBeInstanceOf(SSR_COMMENT);
+
+      $insert(root, () => "Dynamic", "0");
+      const first = $child(root) as unknown as SSR_ELEMENT;
+      const after = $sibling(first as unknown as SSR_NODE, 2) as unknown as SSR_ELEMENT;
+      expect(first.type).toBe("strong");
+      expect(after.type).toBe("em");
+
+      $finishTemplate(root);
+      return root as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe(
+      '<!--vynn:fragment:start--><strong>Before</strong>Dynamic<!--$v0--><em>After</em><!--vynn:fragment:end-->',
     );
   });
 

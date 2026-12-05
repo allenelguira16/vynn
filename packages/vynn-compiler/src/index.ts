@@ -151,6 +151,7 @@ type TemplateNodeShape =
       attributes: Array<[string, string]>;
       children: TemplateNodeShape[];
     }
+  | { kind: "fragment"; children: TemplateNodeShape[] }
   | { kind: "text"; value: string }
   | { kind: "anchor"; id: string };
 
@@ -3087,6 +3088,12 @@ class TransformState {
     statements: Node[],
     dynamicExpressions = false,
   ): ExpressionNode {
+    // Treat a JSX fragment as one rootless template whenever its children can
+    // be represented by the native template serializer. Unsupported contexts
+    // keep the existing expression-by-expression fallback.
+    const template = this.createTemplateExpression(fragment, allocator, statements);
+    if (template) return template;
+
     const children = this.collectFragmentChildrenInStatements(
       fragment,
       allocator,
@@ -3256,17 +3263,23 @@ class TransformState {
    * contexts use a small IIFE to keep the generated references instance-local.
    */
   private createTemplateExpression(
-    node: NodeOfType<"JSXElement">,
+    node: NodeOfType<"JSXElement"> | NodeOfType<"JSXFragment">,
     allocator: IdentifierAllocator,
     outerStatements?: Node[],
   ): ExpressionNode | null {
     const serialized = this.serializeTemplate(node);
     if (!serialized) return null;
 
-    const { markup, bindings } = serialized;
-    const isDocumentTemplate = /^<(?:html|head|body|title|meta|link)(?:\s|>)/i.test(markup);
-    const useStaticTemplate = bindings.length === 0 && !isDocumentTemplate;
-    const templateKey = (useStaticTemplate ? "static:" : "dynamic:") + markup;
+    const { markup, bindings, rootKind } = serialized;
+    const isFragmentRoot = rootKind === "fragment";
+    const isDocumentTemplate =
+      !isFragmentRoot && /^<(?:html|head|body|title|meta|link)(?:\s|>)/i.test(markup);
+    // Root fragments use the dynamic factory even when static. Its descriptor
+    // is needed to claim and dispose the fragment's server-rendered range.
+    const useStaticTemplate =
+      !isFragmentRoot && bindings.length === 0 && !isDocumentTemplate;
+    const templateKey =
+      (isFragmentRoot ? "fragment:" : useStaticTemplate ? "static:" : "dynamic:") + markup;
     const existingTemplate = this.templateFactories.get(templateKey);
     const templateName = existingTemplate ?? this.generateUidIdentifier("tmpl");
     const templateHelper = useStaticTemplate ? "$staticTemplate" : "$template";
@@ -3276,7 +3289,10 @@ class TransformState {
         variableDeclaration("const", [
           variableDeclarator(
             templateName,
-            callExpression(this.getRuntimeHelper(templateHelper), [stringLiteral(markup)]),
+            callExpression(this.getRuntimeHelper(templateHelper), [
+              stringLiteral(markup),
+              ...(isFragmentRoot ? [booleanLiteral(true)] : []),
+            ]),
           ),
         ]),
       );
@@ -3538,11 +3554,12 @@ class TransformState {
    * Binding paths are used only while generating $child() and $sibling() navigation.
    */
   private serializeTemplate(
-    node: NodeOfType<"JSXElement">,
+    node: NodeOfType<"JSXElement"> | NodeOfType<"JSXFragment">,
   ):
     | {
         markup: string;
         bindings: TemplateBinding[];
+        rootKind: "element" | "fragment";
       }
     | undefined {
     const booleanAttributes = new Set([
@@ -3697,6 +3714,7 @@ class TransformState {
     ]);
 
     const isDocumentRoot =
+      isJSXElement(node) &&
       this.getJSXIdentifierName(node.openingElement.name).toLowerCase() === "html";
     const tableSections = new Set(["thead", "tbody", "tfoot"]);
     const isValidTableContext = (tag: string, parentTag: string | null): boolean => {
@@ -4110,12 +4128,24 @@ class TransformState {
 
     const result = serialize(node, [], undefined, null);
 
-    if (!result || result.nodes.length !== 1 || result.nodes[0].kind !== "element") {
+    const isFragmentRoot = isJSXFragment(node);
+
+    if (!result) return undefined;
+
+    if (
+      !isFragmentRoot &&
+      (result.nodes.length !== 1 || result.nodes[0].kind !== "element")
+    ) {
       return undefined;
     }
 
     if (isDocumentRoot) {
-      const children = result.nodes[0].children.filter(
+      const documentDescriptor = result.nodes[0];
+      if (!documentDescriptor || documentDescriptor.kind !== "element") {
+        return undefined;
+      }
+
+      const children = documentDescriptor.children.filter(
         (child): child is Extract<TemplateNodeShape, { kind: "element" }> =>
           child.kind === "element",
       );
@@ -4133,6 +4163,7 @@ class TransformState {
     return {
       markup: result.markup,
       bindings,
+      rootKind: isFragmentRoot ? "fragment" : "element",
     };
   }
 
