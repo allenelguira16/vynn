@@ -8,6 +8,86 @@ import { $finishTemplate, $template } from "../../src/render/$template";
 import { $insert } from "../../src/render/$insert";
 
 describe("client dynamic template hydration", () => {
+  it("hydrates a coalesced text run as one reusable Text node", () => {
+    const container = document.createElement("main");
+    container.innerHTML = "<p>Hello from server!<!--$vtext--></p>";
+
+    const serverParagraph = container.firstElementChild as HTMLParagraphElement;
+    const serverText = serverParagraph.firstChild as Text;
+    const serverAnchor = serverParagraph.lastChild as Comment;
+    const label = $state("client");
+
+    const createTemplate = $template<HTMLParagraphElement>(
+      "<p><!--$vtext--></p>",
+    );
+
+    let paragraph!: HTMLParagraphElement;
+    const unmount = hydrateToDOM(() => {
+      paragraph = createTemplate();
+      $insert(paragraph, () => ["Hello ", label.value, "!"], "text");
+      $finishTemplate(paragraph);
+      return paragraph;
+    }, container);
+
+    expect(paragraph).toBe(serverParagraph);
+    expect(paragraph.firstChild).toBe(serverText);
+    expect(paragraph.lastChild).toBe(serverAnchor);
+    expect(serverText.data).toBe("Hello client!");
+    expect(paragraph.childNodes).toHaveLength(2);
+
+    label.value = "updated";
+
+    expect(paragraph.firstChild).toBe(serverText);
+    expect(serverText.data).toBe("Hello updated!");
+    expect(paragraph.childNodes).toHaveLength(2);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("coalesces text around node children and reuses text nodes on updates", () => {
+    const container = document.createElement("main");
+    container.innerHTML =
+      "<p>Before server<strong></strong> after<!--$vcontent--></p>";
+
+    const serverParagraph = container.firstElementChild as HTMLParagraphElement;
+    const serverBefore = serverParagraph.firstChild as Text;
+    const serverStrong = serverParagraph.querySelector("strong")!;
+    const serverAfter = serverStrong.nextSibling as Text;
+    const label = $state("server");
+
+    const createTemplate = $template<HTMLParagraphElement>(
+      "<p><!--$vcontent--></p>",
+    );
+
+    let paragraph!: HTMLParagraphElement;
+    const unmount = hydrateToDOM(() => {
+      paragraph = createTemplate();
+      $insert(
+        paragraph,
+        () => ["Before ", label.value, serverStrong, " after"],
+        "content",
+      );
+      $finishTemplate(paragraph);
+      return paragraph;
+    }, container);
+
+    expect(paragraph.firstChild).toBe(serverBefore);
+    expect(paragraph.firstChild?.textContent).toBe("Before server");
+    expect(serverStrong.nextSibling).toBe(serverAfter);
+
+    label.value = "updated";
+
+    expect(paragraph.firstChild).toBe(serverBefore);
+    expect(serverBefore.data).toBe("Before updated");
+    expect(serverStrong).toBe(serverParagraph.querySelector("strong"));
+    expect(serverStrong.nextSibling).toBe(serverAfter);
+    expect(serverAfter.data).toBe(" after");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("reuses server nodes across multiple interleaved template slots", () => {
     const container = document.createElement("main");
     container.innerHTML =

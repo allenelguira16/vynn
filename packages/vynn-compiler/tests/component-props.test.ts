@@ -264,7 +264,7 @@ describe("JSX component props", () => {
     );
 
     expect(code).toContain("function Card({ title }, fallback)");
-    expect(code).toContain("() => title");
+    expect(code).toContain("() => [title, fallback]");
   });
 
   it("keeps prop names local when a function-scoped var shadows the binding", () => {

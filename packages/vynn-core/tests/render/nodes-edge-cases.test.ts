@@ -8,6 +8,34 @@ import { $insert } from "../../src/render/$insert";
 import { $nodes } from "../../src/render/$nodes";
 
 describe("render/$nodes.ts range behavior", () => {
+  it("coalesces adjacent primitive text and reuses the retained Text node", () => {
+    const container = document.createElement("div");
+    const value = $state("Before");
+    let root!: HTMLElement;
+    let range!: Node[];
+
+    const unmount = renderToDOM(() => {
+      root = document.createElement("main");
+      range = $nodes(() => ["Name: ", value.value, " Hi "]) as unknown as Node[];
+      $insert(root, () => range);
+      return root;
+    }, container);
+
+    const text = range[1] as Text;
+
+    expect(range).toHaveLength(3);
+    expect(root.textContent).toBe("Name: Before Hi ");
+
+    value.value = "After";
+
+    expect(root.textContent).toBe("Name: After Hi ");
+    expect(range[1]).toBe(text);
+    expect(text.data).toBe("Name: After Hi ");
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
   it("updates nested range content while preserving its boundary markers", () => {
     const container = document.createElement("div");
     const value = $state("Before");

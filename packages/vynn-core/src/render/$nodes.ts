@@ -9,6 +9,74 @@ import { resolveNode, resolveSSRChild } from "./resolve-node";
 // Associates each region's start marker with its end marker.
 // This allows an outer region to clean up nodes inserted later by nested regions.
 const rangeEndByStart = new WeakMap<Node, Node>();
+const explicitTextNodes = new WeakSet<Node>();
+
+/**
+ * Flattens nested JSX arrays and coalesces adjacent primitive text values.
+ * Explicit DOM Text nodes remain boundaries, while strings and numbers from
+ * a compiled fragment run become one primitive value before DOM allocation.
+ */
+function normalizeTextSequences(value: JSX.Element): JSX.Element {
+  if (!Array.isArray(value)) {
+    if (
+      typeof Node !== "undefined" &&
+      value instanceof Node &&
+      value.nodeType === 3
+    ) {
+      explicitTextNodes.add(value);
+    }
+    return value;
+  }
+
+  const normalized: JSX.Element[] = [];
+  let text = "";
+  let hasText = false;
+
+  const flushText = (): void => {
+    if (!hasText) return;
+    normalized.push(text);
+    text = "";
+    hasText = false;
+  };
+
+  const append = (child: JSX.Element): void => {
+    if (child === null || child === undefined || child === false) return;
+
+    if (Array.isArray(child)) {
+      for (const nested of child) append(nested);
+      return;
+    }
+
+    if (typeof child === "function") {
+      append((child as () => JSX.Element)());
+      return;
+    }
+
+    if (typeof child === "string" || typeof child === "number") {
+      text += String(child);
+      hasText = true;
+      return;
+    }
+
+    if (
+      typeof Node !== "undefined" &&
+      child instanceof Node &&
+      child.nodeType === 3
+    ) {
+      explicitTextNodes.add(child);
+    }
+
+    flushText();
+    normalized.push(child);
+  };
+
+  for (const child of value) append(child);
+  flushText();
+
+  if (normalized.length === 0) return [];
+  if (normalized.length === 1) return normalized[0]!;
+  return normalized;
+}
 
 export function $nodes(
   child: () => JSX.Element,
@@ -18,7 +86,9 @@ export function $nodes(
   const renderChild = () => withDOMNamespace(namespace, child);
 
   if (import.meta.env.SSR) {
-    return resolveSSRChild(renderChild) as unknown as JSX.Element;
+    return resolveSSRChild(() =>
+      normalizeTextSequences(renderChild()),
+    ) as unknown as JSX.Element;
   }
 
   const start = existingRange?.start ?? document.createTextNode("");
@@ -32,8 +102,29 @@ export function $nodes(
 
   $renderEffect(() => {
     // Resolve first. If NotReadyError occurs, preserve the current DOM.
-    const nextNodes = resolveNode(renderChild);
+    const nextNodes = resolveNode(() =>
+      normalizeTextSequences(renderChild()),
+    );
     const previousNodes = nodes;
+
+    // Primitive values are materialized as fresh Text nodes by resolveNode.
+    // Reuse the previous node at a stable position so a text-only fragment
+    // updates its data instead of allocating and replacing a Text node.
+    const sharedLength = Math.min(previousNodes.length, nextNodes.length);
+    for (let index = 0; index < sharedLength; index++) {
+      const previous = previousNodes[index]!;
+      const next = nextNodes[index]!;
+
+      if (
+        previous.nodeType === 3 &&
+        next.nodeType === 3 &&
+        !explicitTextNodes.has(previous) &&
+        !explicitTextNodes.has(next)
+      ) {
+        (previous as Text).data = (next as Text).data;
+        nextNodes[index] = previous;
+      }
+    }
 
     nodes = nextNodes;
 

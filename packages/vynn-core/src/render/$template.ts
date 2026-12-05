@@ -519,21 +519,20 @@ function registerTemplateNode(
   templateInstances.set(node as object, instance);
 }
 
+/**
+ * Builds an SSR node tree directly from the factory's shared descriptor.
+ *
+ * SSR child and sibling navigation uses the node tree itself, so it does not
+ * need the client hydration blueprint, per-instance node array, or WeakMap
+ * associations.
+ */
 function createSSRTemplateNode(
   descriptor: TemplateNodeDescriptor,
-  instance: TemplateInstance,
   namespace: string,
 ): SSR_NODE {
-  if (descriptor.kind === "text") {
-    const node = createSSRText(descriptor.value);
-    registerTemplateNode(instance, descriptor, node);
-    return node;
-  }
-
+  if (descriptor.kind === "text") return createSSRText(descriptor.value);
   if (descriptor.kind === "anchor") {
-    const node = createSSRComment(getTemplateAnchorMarker(descriptor.id));
-    registerTemplateNode(instance, descriptor, node);
-    return node;
+    return createSSRComment(getTemplateAnchorMarker(descriptor.id));
   }
 
   const element = withDOMNamespace(namespace, () => createSSRNode(descriptor.tag));
@@ -542,12 +541,10 @@ function createSSRTemplateNode(
     element.attributes[name] = value;
   }
 
-  registerTemplateNode(instance, descriptor, element);
-
   const childNamespace = getChildDOMNamespace(element.namespaceURI, descriptor.tag);
 
   for (const child of descriptor.children) {
-    element.appendChild(createSSRTemplateNode(child, instance, childNamespace));
+    element.appendChild(createSSRTemplateNode(child, childNamespace));
   }
 
   return element;
@@ -887,11 +884,7 @@ function getTemplateData(markup: string, namespace: string): TemplateData {
     const descriptor: TemplateElementDescriptor = simpleTag
       ? { kind: "element", tag: simpleTag, attributes: [], children: [] }
       : parseServerTemplate(markup);
-    const data = {
-      descriptor,
-      blueprint: createTemplateBlueprint(descriptor),
-      simpleTag,
-    };
+    const data = { descriptor, simpleTag };
 
     templateDataCache.set(key, data);
     return data;
@@ -1070,8 +1063,7 @@ function createDynamicTemplateFactory<T extends Element = Element>(
     const data = getTemplateData(markup, namespace);
 
     if (import.meta.env.SSR) {
-      const instance = createTemplateInstance(data.blueprint!);
-      return createSSRTemplateNode(data.descriptor!, instance, namespace) as unknown as T;
+      return createSSRTemplateNode(data.descriptor!, namespace) as unknown as T;
     }
 
     const fragment = data.template?.content.cloneNode(true) as DocumentFragment | undefined;

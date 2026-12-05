@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { $insert } from "../../src/render/$insert";
 import {
   $child,
   $claimTemplateAnchor,
@@ -53,6 +54,54 @@ describe("server template factories", () => {
 
     expect(result.body).toBe(
       '<main class="page"><span>First</span><b>Second</b><!--$v~slot--><!--$vslabel--><!--$0--></main>',
+    );
+  });
+
+  it("preserves empty text markers inside a coalesced SSR text run", async () => {
+    const result = await renderToServer(() => {
+      const root = $template("<p><!--$vtext--></p>")() as unknown as SSR_ELEMENT;
+      $insert(root as unknown as Element, () => ["", false], "text");
+      return root as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe("<p><!--$0--><!--$vtext--></p>");
+  });
+
+  it("coalesces adjacent text children into one SSR text node", async () => {
+    const result = await renderToServer(() => {
+      const root = $template("<p><!--$vtext--></p>")() as unknown as SSR_ELEMENT;
+      $insert(root as unknown as Element, () => ["Hello ", "server", "!"], "text");
+      return root as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe("<p>Hello server!<!--$vtext--></p>");
+  });
+
+  it("creates independent dynamic template nodes for repeated SSR instances", async () => {
+    const result = await renderToServer(() => {
+      const createTemplate = $template(
+        '<main><span>First</span><!--$v~slot--></main>',
+      );
+      const first = createTemplate() as unknown as SSR_ELEMENT;
+      const second = createTemplate() as unknown as SSR_ELEMENT;
+
+      expect(first).not.toBe(second);
+
+      const firstChild = $child(first) as unknown as SSR_ELEMENT;
+      const secondChild = $child(second) as unknown as SSR_ELEMENT;
+      expect(firstChild).not.toBe(secondChild);
+      expect(firstChild.type).toBe("span");
+      expect(secondChild.type).toBe("span");
+
+      const firstSlot = $claimTemplateAnchor(first, "slot");
+      const secondSlot = $claimTemplateAnchor(second, "slot");
+      expect(firstSlot).not.toBe(secondSlot);
+
+      return [first, second] as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe(
+      '<main><span>First</span><!--$v~slot--></main><main><span>First</span><!--$v~slot--></main>',
     );
   });
 
