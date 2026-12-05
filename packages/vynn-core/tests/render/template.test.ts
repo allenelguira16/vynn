@@ -6,6 +6,7 @@ import { renderToDOM } from "../../src/client/render-to-dom";
 import { $insert } from "../../src/render/$insert";
 import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $staticTemplate, $template } from "../../src/render/$template";
 import { $state } from "../../src/reactivity/state";
+import type { JSX } from "../../src/types/jsx";
 
 describe("render/$template.ts", () => {
   it("creates independent instances from a static template", () => {
@@ -181,5 +182,69 @@ describe("render/$template.ts", () => {
     expect(image.localName).toBe("img");
     expect(image.childNodes).toHaveLength(0);
   });
+
+  it("renders reactive slots inside a rootless template fragment", () => {
+    const container = document.createElement("main");
+    const label = $state("World");
+    const createLayout = $template<DocumentFragment>(
+      "<strong>Hello</strong><!--$v0-->!",
+      true,
+    );
+
+    let fragment!: DocumentFragment;
+    const unmount = renderToDOM(() => {
+      fragment = createLayout();
+      $insert(fragment, () => label.value, "0");
+      $finishTemplate(fragment);
+      return fragment;
+    }, container);
+
+    expect(container.querySelector("strong")?.textContent).toBe("Hello");
+    expect(container.textContent).toBe("HelloWorld!");
+
+    label.value = "Vynn";
+    expect(container.textContent).toBe("HelloVynn!");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+
+  it("updates a rootless slot after its previous child has been detached", () => {
+    const container = document.createElement("main");
+    const first = document.createElement("span");
+    first.textContent = "First";
+    const value = $state<JSX.Element>(first);
+    const createLayout = $template<DocumentFragment>("<!--$vcontent-->", true);
+    let fragment!: DocumentFragment;
+    let anchor!: Comment;
+
+    const unmount = renderToDOM(() => {
+      fragment = createLayout();
+      anchor = $claimTemplateAnchor(fragment, "content") as Comment;
+      $insert(fragment, () => value.value, "content");
+      $finishTemplate(fragment);
+      return fragment;
+    }, container);
+
+    expect(container.textContent).toBe("First");
+    expect(first.parentNode).toBe(container);
+
+    // Route-owner cleanup can detach old content before its parent slot reruns.
+    first.remove();
+
+    const next = document.createElement("strong");
+    next.textContent = "Second";
+    expect(() => {
+      value.value = next;
+    }).not.toThrow();
+
+    expect(container.textContent).toBe("Second");
+    expect([...container.childNodes]).toEqual([next, anchor]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
 
 });

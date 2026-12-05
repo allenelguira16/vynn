@@ -10,6 +10,7 @@ import { JSX } from "../jsx-runtime";
 import { getOwner, runWithOwner } from "../life-cycle/owner";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
 import { getCurrentDOMNamespace, getElementNamespace, withDOMNamespace } from "./namespace";
+import { getHydratedTemplateFragmentNodes } from "./template-fragment";
 
 /**
  * Base class for every server-rendering node.
@@ -18,7 +19,7 @@ import { getCurrentDOMNamespace, getElementNamespace, withDOMNamespace } from ".
  * on reserved string tags or structural property checks.
  */
 export abstract class SSR_NODE {
-  parent: SSR_ELEMENT | null = null;
+  parent: SSR_ELEMENT | SSR_FRAGMENT | null = null;
 
   get nextSibling(): SSR_NODE | null {
     if (!this.parent) return null;
@@ -87,6 +88,51 @@ export class SSR_ELEMENT extends SSR_NODE {
 
     if (index === -1) return;
 
+    this.children.splice(index, 1);
+    child.parent = null;
+  }
+}
+
+/** A rootless server-side template container. Its children serialize without a wrapper. */
+export class SSR_FRAGMENT extends SSR_NODE {
+  children: SSR_NODE[] = [];
+
+  constructor(public namespaceURI: string) {
+    super();
+  }
+
+  get firstChild(): SSR_NODE | null {
+    return this.children[0] ?? null;
+  }
+
+  get lastChild(): SSR_NODE | null {
+    return this.children.at(-1) ?? null;
+  }
+
+  insertBefore(child: SSR_NODE, before: SSR_NODE | null): void {
+    if (child === before) return;
+
+    if (child.parent) child.parent.removeChild(child);
+
+    if (before === null) {
+      this.children.push(child);
+      child.parent = this;
+      return;
+    }
+
+    const index = this.children.indexOf(before);
+    if (index === -1) throw new Error("The reference node is not a child of this fragment.");
+    this.children.splice(index, 0, child);
+    child.parent = this;
+  }
+
+  appendChild(child: SSR_NODE): void {
+    this.insertBefore(child, null);
+  }
+
+  removeChild(child: SSR_NODE): void {
+    const index = this.children.indexOf(child);
+    if (index === -1) return;
     this.children.splice(index, 1);
     child.parent = null;
   }
@@ -288,6 +334,10 @@ export function resolveElement(element: JSX.Element, claimText = true): Node[] {
     return [text];
   }
 
+  if (element instanceof DocumentFragment) {
+    return getHydratedTemplateFragmentNodes(element) ?? Array.from(element.childNodes);
+  }
+
   if (element instanceof Node) {
     return [element];
   }
@@ -311,6 +361,10 @@ export function resolveElementString(element: JSX.Element): SSR_NODE[] {
   // Resolve functions before treating other non-array values as SSR elements.
   if (typeof element === "function") {
     return resolveElementString((element as unknown as () => JSX.Element)());
+  }
+
+  if (element instanceof SSR_FRAGMENT) {
+    return element.children;
   }
 
   if (!Array.isArray(element)) {

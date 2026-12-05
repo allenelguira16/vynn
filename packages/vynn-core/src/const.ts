@@ -20,3 +20,6 @@ export const APPLY_ERROR_BOUNDARY_PATCH_SSR_KEY = "$AEBP";
 export const APPLY_HEAD_PATCH_SSR_KEY = "$AHP";
 export const ASYNC_DATA_SSR_KEY = "$AD";
 export const ERROR_BOUNDARY_DATA_SSR_KEY = "$EBD";
+
+export const TEMPLATE_FRAGMENT_START_SSR_MARKER = "vynn:fragment:start";
+export const TEMPLATE_FRAGMENT_END_SSR_MARKER = "vynn:fragment:end";

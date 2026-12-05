@@ -10,6 +10,8 @@ import {
   PORTAL_START_SSR_MARKER,
   RAW_HTML_SSR_ATTRIBUTE,
   TEXT_SSR_SEPARATOR,
+  TEMPLATE_FRAGMENT_END_SSR_MARKER,
+  TEMPLATE_FRAGMENT_START_SSR_MARKER,
 } from "../const";
 
 import {
@@ -20,6 +22,7 @@ import {
 import {
   areHydrationClaimsDisabled,
   installHydrationRuntime,
+  type ServerRenderedTemplateFragmentRange,
 } from "./hydration-runtime";
 import { installDynamicTemplateHydration } from "../render/$template";
 
@@ -34,6 +37,8 @@ import {
 
 let serverRenderedElements: Element[] = [];
 let serverRenderedTexts: Text[] = [];
+let serverRenderedTemplateFragments: ServerRenderedTemplateFragmentRange[] = [];
+let templateFragmentIndex = 0;
 let serverRenderedLazy = new Map<string, LazyHydrationNodes>();
 let serverRenderedScopes = new Map<string, LazyHydrationNodes>();
 let pendingHydrationScopes = new Set<string>();
@@ -58,6 +63,7 @@ export type HydrationClaimSnapshot = {
   scope: LazyHydrationNodes | undefined;
   elementIndex: number;
   textIndex: number;
+  fragmentIndex: number;
 };
 
 const afterHydrationTasks = new Set<AfterHydrationTask>();
@@ -65,11 +71,17 @@ let hydrationCheckScheduled = false;
 
 export function withHydration(callback: () => void, root: Node) {
   installDynamicTemplateHydration();
-  [serverRenderedElements, serverRenderedTexts, serverRenderedLazy, serverRenderedScopes] =
-    getServerRenderedNodes(root);
+  [
+    serverRenderedElements,
+    serverRenderedTexts,
+    serverRenderedLazy,
+    serverRenderedScopes,
+    serverRenderedTemplateFragments,
+  ] = getServerRenderedNodes(root);
 
   hydrationElementIndex = 0;
   hydrationTextIndex = 0;
+  templateFragmentIndex = 0;
 
   pendingLazyHydration = new Set(serverRenderedLazy.keys());
   pendingHydrationScopes = new Set(serverRenderedScopes.keys());
@@ -88,7 +100,8 @@ export function withHydration(callback: () => void, root: Node) {
 function hasUnclaimedHydrationNodes(): boolean {
   return (
     hydrationElementIndex < serverRenderedElements.length ||
-    hydrationTextIndex < serverRenderedTexts.length
+    hydrationTextIndex < serverRenderedTexts.length ||
+    templateFragmentIndex < serverRenderedTemplateFragments.length
   );
 }
 
@@ -103,6 +116,8 @@ function releaseRootHydrationNodes(): void {
   serverRenderedTexts = [];
   hydrationElementIndex = 0;
   hydrationTextIndex = 0;
+  serverRenderedTemplateFragments = [];
+  templateFragmentIndex = 0;
 }
 
 /**
@@ -199,7 +214,8 @@ function finishIfClaimed(scope: LazyHydrationNodes): void {
     scope.id !== undefined &&
     scope.finished &&
     scope.elementIndex >= scope.elements.length &&
-    scope.textIndex >= scope.texts.length
+    scope.textIndex >= scope.texts.length &&
+    scope.fragmentIndex >= scope.fragments.length
   ) {
     const id = scope.id;
     scope.hydrating = false;
@@ -208,6 +224,7 @@ function finishIfClaimed(scope: LazyHydrationNodes): void {
     // longer needs to retain the server DOM through its hydration scope.
     scope.elements = [];
     scope.texts = [];
+    scope.fragments = [];
     scope.start = undefined;
     scope.end = undefined;
 
@@ -222,12 +239,14 @@ function finishHydrationScopeIfClaimed(scope: LazyHydrationNodes): void {
     scope.id !== undefined &&
     scope.finished &&
     scope.elementIndex >= scope.elements.length &&
-    scope.textIndex >= scope.texts.length
+    scope.textIndex >= scope.texts.length &&
+    scope.fragmentIndex >= scope.fragments.length
   ) {
     const id = scope.id;
     scope.hydrating = false;
     scope.elements = [];
     scope.texts = [];
+    scope.fragments = [];
     scope.start = undefined;
     scope.end = undefined;
 
@@ -336,6 +355,34 @@ export function claimHydrationText() {
   }
 }
 
+/** Claims the next SSR rootless-template range in render order. */
+export function claimHydrationFragmentRange(): ServerRenderedTemplateFragmentRange | undefined {
+  if (areHydrationClaimsDisabled()) return undefined;
+
+  const identityScope = getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE);
+  const lazyScope = getOwnerContext<LazyHydrationNodes>(LAZY_HYDRATION);
+  const scope = identityScope ?? lazyScope;
+
+  if (scope && !scope.hydrating) return undefined;
+
+  try {
+    const range = scope
+      ? scope.fragments[scope.fragmentIndex]
+      : serverRenderedTemplateFragments[templateFragmentIndex];
+    return range?.end ? range : undefined;
+  } finally {
+    if (scope) {
+      scope.fragmentIndex++;
+      if (identityScope) finishHydrationScopeIfClaimed(scope);
+      else finishIfClaimed(scope);
+    } else {
+      templateFragmentIndex++;
+      releaseRootHydrationNodes();
+      scheduleAfterHydrationCheck();
+    }
+  }
+}
+
 export type ServerRenderedLazyRange = {
   start: Text;
   end: Text;
@@ -380,6 +427,7 @@ export function beginHydrationClaim(): HydrationClaimSnapshot {
     scope,
     elementIndex: scope?.elementIndex ?? hydrationElementIndex,
     textIndex: scope?.textIndex ?? hydrationTextIndex,
+    fragmentIndex: scope?.fragmentIndex ?? templateFragmentIndex,
   };
 }
 
@@ -392,11 +440,13 @@ export function rollbackHydrationClaim(snapshot: HydrationClaimSnapshot): void {
   if (snapshot.scope) {
     snapshot.scope.elementIndex = snapshot.elementIndex;
     snapshot.scope.textIndex = snapshot.textIndex;
+    snapshot.scope.fragmentIndex = snapshot.fragmentIndex;
     return;
   }
 
   hydrationElementIndex = snapshot.elementIndex;
   hydrationTextIndex = snapshot.textIndex;
+  templateFragmentIndex = snapshot.fragmentIndex;
 }
 
 /**
@@ -467,8 +517,10 @@ type LazyHydrationNodes = {
   id?: string;
   elements: Element[];
   texts: Text[];
+  fragments: ServerRenderedTemplateFragmentRange[];
   elementIndex: number;
   textIndex: number;
+  fragmentIndex: number;
   hydrating: boolean;
   finished: boolean;
   start?: Text;
@@ -480,8 +532,10 @@ function createLazyHydrationNodes(id?: string, hydrating = true): LazyHydrationN
     id,
     elements: [],
     texts: [],
+    fragments: [],
     elementIndex: 0,
     textIndex: 0,
+    fragmentIndex: 0,
     hydrating,
     finished: false,
   };
@@ -523,6 +577,8 @@ function getServerRenderedNodes(root: Node) {
   const doms: Node[] = [];
   const lazy = new Map<string, LazyHydrationNodes>();
   const scopes = new Map<string, LazyHydrationNodes>();
+  const fragments: ServerRenderedTemplateFragmentRange[] = [];
+  const fragmentStack: ServerRenderedTemplateFragmentRange[] = [];
   const boundaryStack: Array<{ kind: "lazy" | "scope"; id: string }> = [];
   function getOrCreateLazyNodes(id: string): LazyHydrationNodes {
     let nodes = lazy.get(id);
@@ -631,6 +687,27 @@ function getServerRenderedNodes(root: Node) {
 
     if (isCommentNode(node)) {
       const value = node.data;
+
+      if (value === TEMPLATE_FRAGMENT_START_SSR_MARKER) {
+        const activeBoundary = boundaryStack.at(-1);
+        const range = { start: node as Comment, end: undefined as unknown as Comment };
+        if (!activeBoundary) fragments.push(range);
+        else if (activeBoundary.kind === "scope") {
+          getOrCreateScopeNodes(activeBoundary.id).fragments.push(range);
+        } else {
+          getOrCreateLazyNodes(activeBoundary.id).fragments.push(range);
+        }
+        fragmentStack.push(range);
+        return nextSibling;
+      }
+
+      if (value === TEMPLATE_FRAGMENT_END_SSR_MARKER) {
+        const range = fragmentStack.pop();
+        if (range) range.end = node as Comment;
+        else console.warn("[vynn] Unmatched rootless-template end marker during hydration.");
+        return nextSibling;
+      }
+
       const portalStartPrefix = PORTAL_START_SSR_MARKER + ":";
 
       if (value.startsWith(portalStartPrefix)) {
@@ -759,7 +836,7 @@ function getServerRenderedNodes(root: Node) {
     child = flattenNode(child);
   }
 
-  return [doms.filter(isElement), doms.filter(isTextNode), lazy, scopes] as const;
+  return [doms.filter(isElement), doms.filter(isTextNode), lazy, scopes, fragments] as const;
 }
 
 // Make the real implementation available only to bundles that include the
@@ -769,6 +846,7 @@ installHydrationRuntime({
   isHydrating,
   claimElement: <T extends Element>() => claimHydrationElement<T>(),
   claimText: claimHydrationText,
+  claimFragmentRange: claimHydrationFragmentRange,
   isElementCompatible: isHydrationElementCompatible,
   synchronizeText: synchronizeHydrationText,
   diagnoseAttribute: diagnoseHydrationAttribute,

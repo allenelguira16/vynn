@@ -342,4 +342,184 @@ describe("route outlet reconciliation", () => {
     expect(host.textContent).toBe("Second");
     router.dispose();
   });
+
+  it("switches between routes whose root fragments contain nested components", () => {
+    const FirstContent = () => <p>First page content</p>;
+    const SecondContent = () => <p>Second page content</p>;
+    const router = createRouter({
+      routes: [
+        {
+          path: "/first",
+          component: () => (
+            <>
+              <header>First</header>
+              <FirstContent />
+            </>
+          ),
+        },
+        {
+          path: "/second",
+          component: () => (
+            <>
+              <header>Second</header>
+              <SecondContent />
+            </>
+          ),
+        },
+      ],
+      history: createMemoryHistory({ initialEntries: ["/first"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    expect(host.querySelector("header")?.textContent).toBe("First");
+    expect(host.textContent).toContain("First page content");
+
+    expect(() => {
+      router.navigate("/second");
+    }).not.toThrow();
+
+    expect(host.querySelector("header")?.textContent).toBe("Second");
+    expect(host.textContent).toContain("Second page content");
+    expect(host.textContent).not.toContain("First page content");
+
+    router.dispose();
+  });
+
+
+  it("keeps fragment layouts and nested route fragments mounted across repeated navigation", () => {
+    const FirstContent = () => (
+      <>
+        <span>First child content</span>
+        <i>First extra content</i>
+      </>
+    );
+    const SecondContent = () => (
+      <>
+        <span>Second child content</span>
+        <i>Second extra content</i>
+      </>
+    );
+    const layout: Route["component"] = (props) => (
+      <>
+        <header>Account layout</header>
+        <main>{props.children}</main>
+        <footer>Persistent footer</footer>
+      </>
+    );
+    const router = createRouter({
+      routes: [
+        {
+          path: "/account",
+          component: layout,
+          children: [
+            {
+              path: "first",
+              component: () => (
+                <>
+                  <h1>First route</h1>
+                  <FirstContent />
+                </>
+              ),
+            },
+            {
+              path: "second",
+              component: () => (
+                <>
+                  <h1>Second route</h1>
+                  <SecondContent />
+                </>
+              ),
+            },
+          ],
+        },
+      ],
+      history: createMemoryHistory({ initialEntries: ["/account/first"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    expect(host.textContent).toContain("First route");
+    expect(host.textContent).toContain("First child content");
+    expect(host.querySelector("header")?.textContent).toBe("Account layout");
+    expect(host.querySelector("footer")?.textContent).toBe("Persistent footer");
+
+    router.navigate("/account/second");
+
+    expect(host.textContent).toContain("Second route");
+    expect(host.textContent).toContain("Second child content");
+    expect(host.textContent).not.toContain("First route");
+    expect(host.querySelector("header")?.textContent).toBe("Account layout");
+    expect(host.querySelector("footer")?.textContent).toBe("Persistent footer");
+
+    router.navigate("/account/first");
+
+    expect(host.textContent).toContain("First route");
+    expect(host.textContent).toContain("First child content");
+    expect(host.textContent).not.toContain("Second route");
+
+    router.navigate("/account/second");
+
+    expect(host.textContent).toContain("Second route");
+    expect(host.textContent).toContain("Second extra content");
+    expect(host.textContent).not.toContain("First route");
+
+    router.dispose();
+  });
+
+  it("switches between fragment, element, and fragment route roots", () => {
+    const router = createRouter({
+      routes: [
+        {
+          path: "/fragment-one",
+          component: () => (
+            <>
+              <header>Fragment one</header>
+              <p>First body</p>
+            </>
+          ),
+        },
+        {
+          path: "/element",
+          component: () => <main>Element route</main>,
+        },
+        {
+          path: "/fragment-two",
+          component: () => (
+            <>
+              <h1>Fragment two</h1>
+              <p>Second body</p>
+              <small>Trailing node</small>
+            </>
+          ),
+        },
+      ],
+      history: createMemoryHistory({ initialEntries: ["/fragment-one"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    router.navigate("/element");
+    expect(host.textContent).toBe("Element route");
+    expect(host.querySelector("main")).not.toBeNull();
+
+    router.navigate("/fragment-two");
+    expect(host.textContent).toBe("Fragment twoSecond bodyTrailing node");
+    expect(host.querySelector("h1")).not.toBeNull();
+    expect(host.querySelector("small")).not.toBeNull();
+
+    router.navigate("/fragment-one");
+    expect(host.textContent).toBe("Fragment oneFirst body");
+    expect(host.querySelector("header")?.textContent).toBe("Fragment one");
+    expect(host.querySelector("small")).toBeNull();
+
+    router.dispose();
+  });
+
 });

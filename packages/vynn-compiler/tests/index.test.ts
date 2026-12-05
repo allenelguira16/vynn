@@ -167,8 +167,7 @@ describe("Vynn JSX compiler", () => {
       "fragment.tsx",
     );
 
-    expect(code).toContain("_$text");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain('_$template("one <strong>two</strong>", true)');
     expect(code).not.toContain("<fragment");
   });
 

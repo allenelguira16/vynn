@@ -74,7 +74,7 @@ describe("JSX expression and rendering transforms", () => {
       "nested-fragment.tsx",
     );
 
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
     expect(code).toContain("_$nodes");
     expect(code).toContain("props.name");
   });
@@ -720,4 +720,16 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("middle");
     expect(code).toContain(" last");
   });
+  it("compiles a root fragment into one rootless template", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { name: string }) {
+        return <>Name: {props.name} Hi</>;
+      }`,
+      "root-fragment-template.tsx",
+    );
+
+    expect(code).toContain('_$template("Name: <!--$v0--> Hi", true)');
+    expect(code).not.toContain("_$staticFragmentTemplate");
+  });
+
 });
