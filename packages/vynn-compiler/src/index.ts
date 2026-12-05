@@ -159,6 +159,7 @@ type TemplateBinding = {
   path: number[];
   node: Node;
   slot?: string;
+  sequence?: Node[];
 };
 
 const runtimeImportSource = "vynn/render";
@@ -3096,6 +3097,112 @@ class TransformState {
     return children.length === 1 ? children[0] : arrayExpression(children);
   }
 
+  private flattenFragmentChildren(fragment: NodeOfType<"JSXFragment">): Node[] {
+    const children: Node[] = [];
+
+    const append = (child: Node): void => {
+      if (isJSXFragment(child)) {
+        for (const nested of child.children) append(nested);
+      } else {
+        children.push(child);
+      }
+    };
+
+    for (const child of fragment.children) append(child);
+    return children;
+  }
+
+  /**
+   * Turns a contiguous fragment text/expression run into one render range.
+   *
+   * Unlike element-template slots, fragment children do not have a host
+   * element to own an insertion anchor. A single $nodes range gives the run
+   * one reactive computation while preserving element/component values as
+   * actual nodes rather than coercing them to strings.
+   */
+  private transformFragmentTextRun(
+    children: Node[],
+    startIndex: number,
+    allocator: IdentifierAllocator,
+    dynamicExpressions: boolean,
+  ): { expression: ExpressionNode | null; nextIndex: number } | null {
+    const first = children[startIndex];
+    if (!first || (!isJSXText(first) && !isJSXExpressionContainer(first))) {
+      return null;
+    }
+
+    const parts: ExpressionNode[] = [];
+    let text = "";
+    let hasDynamicExpression = false;
+    let nextIndex = startIndex;
+
+    const flushText = (): void => {
+      if (!text) return;
+      parts.push(stringLiteral(text));
+      text = "";
+    };
+
+    while (nextIndex < children.length) {
+      const child = children[nextIndex];
+
+      if (isJSXText(child)) {
+        text += normalizeJSXText(child.value);
+        nextIndex++;
+        continue;
+      }
+
+      if (!isJSXExpressionContainer(child)) break;
+
+      const expression = child.expression;
+      if (isJSXEmptyExpression(expression) || !isExpression(expression)) {
+        nextIndex++;
+        continue;
+      }
+
+      if (isType(expression, "Literal")) {
+        const value = expression.value;
+        if (typeof value === "string" || typeof value === "number") {
+          text += String(value);
+        }
+        nextIndex++;
+        continue;
+      }
+
+      flushText();
+      parts.push(this.transformEmbeddedExpression(expression, allocator));
+      hasDynamicExpression = true;
+      nextIndex++;
+    }
+
+    flushText();
+
+    if (parts.length === 0) {
+      return { expression: null, nextIndex };
+    }
+
+    if (!hasDynamicExpression) {
+      return { expression: parts[0] ?? null, nextIndex };
+    }
+
+    if (parts.length === 1) {
+      const value = parts[0]!;
+      const expression =
+        dynamicExpressions &&
+        !this.isForExpression(value) &&
+        !this.isIfExpression(value) &&
+        !this.isNodesExpression(value)
+          ? this.createDynamicExpression(value)
+          : value;
+
+      return { expression, nextIndex };
+    }
+
+    return {
+      expression: this.createDynamicExpression(arrayExpression(parts)),
+      nextIndex,
+    };
+  }
+
   private collectFragmentChildrenInStatements(
     fragment: NodeOfType<"JSXFragment">,
     allocator: IdentifierAllocator,
@@ -3103,26 +3210,32 @@ class TransformState {
     dynamicExpressions: boolean,
   ): ExpressionNode[] {
     const children: ExpressionNode[] = [];
-    for (const child of fragment.children) {
-      if (isJSXFragment(child)) {
-        children.push(
-          ...this.collectFragmentChildrenInStatements(
-            child,
-            allocator,
-            statements,
-            dynamicExpressions,
-          ),
-        );
+    const sourceChildren = this.flattenFragmentChildren(fragment);
+
+    for (let index = 0; index < sourceChildren.length; ) {
+      const textRun = this.transformFragmentTextRun(
+        sourceChildren,
+        index,
+        allocator,
+        dynamicExpressions,
+      );
+
+      if (textRun) {
+        if (textRun.expression) children.push(textRun.expression);
+        index = textRun.nextIndex;
         continue;
       }
+
       const expression = this.transformFragmentChildInStatements(
-        child,
+        sourceChildren[index]!,
         allocator,
         statements,
         dynamicExpressions,
       );
       if (expression) children.push(expression);
+      index++;
     }
+
     return children;
   }
 
@@ -3188,20 +3301,31 @@ class TransformState {
     dynamicExpressions: boolean,
   ): ExpressionNode[] {
     const children: ExpressionNode[] = [];
-    for (const child of fragment.children) {
-      if (isJSXFragment(child)) {
-        children.push(
-          ...this.collectFragmentChildrenForExpression(child, allocator, dynamicExpressions),
-        );
+    const sourceChildren = this.flattenFragmentChildren(fragment);
+
+    for (let index = 0; index < sourceChildren.length; ) {
+      const textRun = this.transformFragmentTextRun(
+        sourceChildren,
+        index,
+        allocator,
+        dynamicExpressions,
+      );
+
+      if (textRun) {
+        if (textRun.expression) children.push(textRun.expression);
+        index = textRun.nextIndex;
         continue;
       }
+
       const expression = this.transformFragmentChildForExpression(
-        child,
+        sourceChildren[index]!,
         allocator,
         dynamicExpressions,
       );
       if (expression) children.push(expression);
+      index++;
     }
+
     return children;
   }
 
@@ -3362,7 +3486,24 @@ class TransformState {
       if (binding.kind === "child") {
         let child: ExpressionNode;
 
-        if (isJSXElement(binding.node)) {
+        if (binding.sequence) {
+          child = arrayExpression(
+            binding.sequence.map((part) => {
+              if (isJSXText(part)) {
+                return stringLiteral(normalizeJSXText(part.value));
+              }
+
+              if (
+                isJSXExpressionContainer(part) &&
+                isExpression(part.expression)
+              ) {
+                return this.transformEmbeddedExpression(part.expression, allocator);
+              }
+
+              return null;
+            }),
+          );
+        } else if (isJSXElement(binding.node)) {
           child = this.createComponentCall(binding.node, allocator);
         } else if (
           isJSXExpressionContainer(binding.node) &&
@@ -3762,6 +3903,86 @@ class TransformState {
       return isJSXElement(child);
     };
 
+    const serializeDynamicTextRun = (
+      currentChildren: Node[],
+      startIndex: number,
+      parentPath: number[],
+      siblings: TemplateNodeShape[],
+      parentTag: string | null,
+    ): { markup: string; nextIndex: number } | null => {
+      // Table parsing has special text handling. Keep those contexts on the
+      // existing serializer path rather than changing their DOM normalization.
+      if (
+        parentTag === "table" ||
+        parentTag === "thead" ||
+        parentTag === "tbody" ||
+        parentTag === "tfoot" ||
+        parentTag === "tr"
+      ) {
+        return null;
+      }
+
+      const sequence: Node[] = [];
+      let hasDynamicExpression = false;
+      let nextIndex = startIndex;
+
+      while (nextIndex < currentChildren.length) {
+        const child = currentChildren[nextIndex];
+
+        if (isJSXText(child)) {
+          if (normalizeJSXText(child.value)) sequence.push(child);
+          nextIndex++;
+          continue;
+        }
+
+        if (isJSXExpressionContainer(child)) {
+          const expression = child.expression;
+          if (isJSXEmptyExpression(expression)) {
+            nextIndex++;
+            continue;
+          }
+          if (!isExpression(expression)) break;
+
+          sequence.push(child);
+          if (
+            !(
+              isType(expression, "Literal") &&
+              (typeof expression.value === "string" ||
+                typeof expression.value === "number")
+            )
+          ) {
+            hasDynamicExpression = true;
+          }
+
+          nextIndex++;
+          continue;
+        }
+
+        break;
+      }
+
+      // A single expression already has an efficient scalar $insert path.
+      // Group only runs that also contain another text or expression segment.
+      if (!hasDynamicExpression || sequence.length < 2) return null;
+
+      const id = String(anchorIndex++);
+      const path = [...parentPath, siblings.length];
+
+      bindings.push({
+        kind: "child",
+        path,
+        node: sequence[0]!,
+        sequence,
+        slot: id,
+      });
+      siblings.push({ kind: "anchor", id });
+
+      return {
+        markup: "<!--$v" + id + "-->",
+        nextIndex,
+      };
+    };
+
     const serialize = (
       current: Node,
       path: number[],
@@ -3792,17 +4013,31 @@ class TransformState {
 
       if (isJSXFragment(current)) {
         const nodes = siblings ?? [];
+        const parentPath = siblings ? path.slice(0, -1) : path;
         let markup = "";
 
-        for (const child of current.children) {
-          const index = nodes.length;
-          const childPath = siblings
-            ? [...path.slice(0, -1), index]
-            : [...path, index];
+        for (let childIndex = 0; childIndex < current.children.length; ) {
+          const textRun = serializeDynamicTextRun(
+            current.children,
+            childIndex,
+            parentPath,
+            nodes,
+            parentTag,
+          );
+
+          if (textRun) {
+            markup += textRun.markup;
+            childIndex = textRun.nextIndex;
+            continue;
+          }
+
+          const child = current.children[childIndex];
+          const childPath = [...parentPath, nodes.length];
           const childResult = serialize(child, childPath, nodes, parentTag);
           if (!childResult) return undefined;
 
           markup += childResult.markup;
+          childIndex++;
         }
 
         return { markup, nodes: siblings ? [] : nodes };
@@ -4024,6 +4259,20 @@ class TransformState {
         bindings.push({ kind: "title", path: [...path], node: current });
       } else {
         for (let childIndex = 0; childIndex < current.children.length; ) {
+          const textRun = serializeDynamicTextRun(
+            current.children,
+            childIndex,
+            path,
+            children,
+            lowerTagName,
+          );
+
+          if (textRun) {
+            childMarkup += textRun.markup;
+            childIndex = textRun.nextIndex;
+            continue;
+          }
+
           const child = current.children[childIndex];
 
           // HTML fragment parsing inserts <tbody> around direct <tr> children.

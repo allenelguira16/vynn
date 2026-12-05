@@ -32,6 +32,66 @@ function getSSRTextContent(node: SSR_NODE): string {
 }
 
 /**
+ * Flatten child arrays and merge adjacent primitive values into a single text
+ * segment. This mirrors the text-node shape produced by HTML parsing and keeps
+ * node-producing children as independent nodes.
+ */
+const explicitTextNodes = new WeakSet<Node>();
+
+function normalizeTextSequences(value: JSX.Element): JSX.Element {
+  if (!Array.isArray(value)) return value;
+
+  const normalized: JSX.Element[] = [];
+  let text = "";
+  let hasText = false;
+
+  const flushText = () => {
+    if (!hasText) return;
+    normalized.push(text);
+    text = "";
+    hasText = false;
+  };
+
+  const append = (child: JSX.Element): void => {
+    if (child === null || child === undefined || child === false) return;
+
+    if (Array.isArray(child)) {
+      for (const nested of child) append(nested);
+      return;
+    }
+
+    if (typeof child === "function") {
+      append((child as () => JSX.Element)());
+      return;
+    }
+
+    if (typeof child === "string" || typeof child === "number") {
+      text += String(child);
+      hasText = true;
+      return;
+    }
+
+    if (
+      typeof Node !== "undefined" &&
+      child instanceof Node &&
+      child.nodeType === 3
+    ) {
+      explicitTextNodes.add(child);
+    }
+
+    flushText();
+    normalized.push(child);
+  };
+
+  for (const child of value) append(child);
+  flushText();
+
+  if (normalized.length === 0) return [];
+  if (normalized.length === 1) return normalized[0]!;
+  return normalized;
+}
+
+/**
  * Inserts missing nodes around hydrated nodes without moving nodes that are
  * already in their correct parent.
  */
@@ -106,7 +166,9 @@ export function $insert<E extends Element>(
     const renderChild = typeof child === "function" ? child : () => child;
 
     const childNamespace = getChildDOMNamespace(parent.namespaceURI, parent.type);
-    const nodes = resolveSSRChild(() => withDOMNamespace(childNamespace, renderChild));
+    const nodes = resolveSSRChild(() =>
+      withDOMNamespace(childNamespace, () => normalizeTextSequences(renderChild())),
+    );
 
     // A title is RCDATA: comment anchors are serialized as visible text there.
     // Dynamic title content is therefore compiled as one complete text value.
@@ -217,7 +279,7 @@ export function $insert<E extends Element>(
     }
 
     const resolved = withDOMNamespace(childNamespace, () => {
-      const value = renderChild();
+      const value = normalizeTextSequences(renderChild());
 
       // Match resolveElement's primitive semantics, but avoid creating a
       // temporary Text node and singleton Node[] for the common text case.
@@ -279,6 +341,7 @@ export function $insert<E extends Element>(
 
     const newNodes = resolved.nodes;
     const previousNodes = oldNodes ?? (oldText ? [oldText] : []);
+    const retainedNodes = newNodes.slice();
 
     if (previousNodes.length === 0) {
       if (initialHydration) {
@@ -294,10 +357,25 @@ export function $insert<E extends Element>(
     } else {
       const length = Math.min(previousNodes.length, newNodes.length);
 
-      // Replace existing nodes.
+      // Reuse text nodes at stable positions instead of replacing them with
+      // freshly allocated Text objects on every reactive update.
       for (let i = 0; i < length; i++) {
-        if (previousNodes[i] !== newNodes[i]) {
-          element.replaceChild(newNodes[i], previousNodes[i]);
+        const previous = previousNodes[i]!;
+        const next = newNodes[i]!;
+
+        if (previous === next) continue;
+
+        if (
+          previous.parentNode === element &&
+          previous.nodeType === 3 &&
+          next.nodeType === 3 &&
+          next.parentNode === null &&
+          !explicitTextNodes.has(next)
+        ) {
+          (previous as Text).data = (next as Text).data;
+          retainedNodes[i] = previous;
+        } else {
+          element.replaceChild(next, previous);
         }
       }
 
@@ -316,7 +394,7 @@ export function $insert<E extends Element>(
       }
     }
 
-    oldNodes = newNodes;
+    oldNodes = retainedNodes;
     oldText = undefined;
     rendered = true;
   });

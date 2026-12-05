@@ -269,6 +269,59 @@ describe("JSX expression and rendering transforms", () => {
     ).toThrow("A nested <head> group only accepts");
   });
 
+  it("coalesces adjacent fragment text and expressions into one reactive range", () => {
+    const code = transformVynnOxc(
+      `function Input(props: { name: string }) {
+        const nameEl = <>Name: {props.name} Hi </>;
+        return nameEl;
+      }`,
+      "fragment-text-run.tsx",
+    );
+
+    expect(code).toContain('_$nodes(() => ["Name: ", props.name, " Hi "])');
+    expect(code).not.toContain("_$text(");
+  });
+
+  it("coalesces text around node-producing expressions without stringifying nodes", () => {
+    const code = transformVynnOxc(
+      `function Wrapper(props: { children: JSX.Element }) {
+        return <><div>Hi</div> {props.children}</>;
+      }`,
+      "fragment-mixed-text-run.tsx",
+    );
+
+    expect(code).toContain('_$nodes(() => [" ", props.children])');
+    expect(code).toContain('_$staticTemplate("<div>Hi</div>")');
+    expect(code).not.toContain("_$text(");
+  });
+
+  it("coalesces adjacent static and dynamic text into one template binding", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { name: string; count: number }) {
+        return <p>Hello {props.name} · {props.count}!</p>;
+      }`,
+      "text-run.tsx",
+    );
+
+    expect(code).toContain("<!--$v0-->");
+    expect(code.split("_$insert(")).toHaveLength(2);
+    expect(code).toContain("props.name");
+    expect(code).toContain("props.count");
+  });
+
+  it("keeps node-producing expressions inside a coalesced text run", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { content: JSX.Element }) {
+        return <p>Before {props.content} after</p>;
+      }`,
+      "text-run-node.tsx",
+    );
+
+    expect(code).toContain("<!--$v0-->");
+    expect(code.split("_$insert(")).toHaveLength(2);
+    expect(code).toContain("props.content");
+  });
+
   it("compiles dynamic title contents as one text binding", () => {
     const code = transformVynnOxc(
       `function Document(props: { title: string }) {
@@ -463,7 +516,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("Home");
   });
 
-  it("keeps empty dynamic values represented by an anchor", () => {
+  it("keeps empty dynamic values represented inside a coalesced anchor", () => {
     const code = transformVynnOxc(
       `function Page() {
         return <div>{""}{0}{false}</div>;
@@ -471,8 +524,8 @@ describe("JSX expression and rendering transforms", () => {
       "empty-dynamic-values.tsx",
     );
 
-    expect(code).toContain("<!--$0-->");
-    expect(code).toContain("false");
+    expect(code).toContain("<!--$v0-->");
+    expect(code).toContain('["", 0, false]');
   });
 
   it("falls back for attributes reserved for Vynn hydration metadata", () => {
