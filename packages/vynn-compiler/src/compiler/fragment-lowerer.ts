@@ -52,13 +52,30 @@ export class FragmentLowerer {
     dynamicExpressions = false,
   ): ExpressionNode {
     const children: ExpressionNode[] = [];
+    this.appendChildren(fragment, allocator, dynamicExpressions, children);
 
+    return children.length === 1 ? children[0] : arrayExpression(children);
+  }
+
+  /**
+   * Flatten JSX fragment containers while preserving arrays produced by
+   * ordinary expressions as single children.
+   */
+  private appendChildren(
+    fragment: NodeOfType<"JSXFragment">,
+    allocator: FragmentLowererAllocator,
+    dynamicExpressions: boolean,
+    children: ExpressionNode[],
+  ): void {
     for (const child of fragment.children) {
+      if (isJSXFragment(child)) {
+        this.appendChildren(child, allocator, dynamicExpressions, children);
+        continue;
+      }
+
       const expression = this.transformChild(child, allocator, dynamicExpressions);
       if (expression) children.push(expression);
     }
-
-    return children.length === 1 ? children[0] : arrayExpression(children);
   }
 
   private transformChild(
@@ -102,10 +119,8 @@ export class FragmentLowerer {
       return transformed;
     }
 
-    if (isJSXFragment(child)) {
-      return this.transform(child, allocator, dynamicExpressions);
-    }
-
+    // Fragment containers are flattened by appendChildren before reaching this
+    // method. Any remaining unsupported child is omitted.
     return null;
   }
 }
