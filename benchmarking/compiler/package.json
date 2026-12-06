@@ -8,15 +8,15 @@
     "bench": "pnpm build && vitest bench --run"
   },
   "devDependencies": {
-    "@types/node": "^26.6.3",
-    "@typescript-eslint/types": "^8.72.0",
-    "@vitest/coverage-v8": "^5.0.5",
-    "entities": "^8.1.0",
-    "esrap": "^2.4.0",
-    "oxc-parser": "^0.155.0",
+    "@types/node": "^26.6.11",
+    "@typescript-eslint/types": "^8.74.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "entities": "^9.0.0",
+    "esrap": "^2.4.2",
+    "oxc-parser": "^0.161.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
-    "vitest": "^5.0.5",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
     "vynn-compiler": "workspace:*"
   },
   "devEngines": {

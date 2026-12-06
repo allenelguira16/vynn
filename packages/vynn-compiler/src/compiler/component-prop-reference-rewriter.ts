@@ -1,4 +1,5 @@
 import type { Node } from "../ast.ts";
+
 import {
   cloneNode,
   getNodeProperty,
@@ -379,7 +380,8 @@ export class ComponentPropReferenceRewriter {
       }
 
       for (const key of getVisitorKeys(node)) {
-        if (key === "id" || key === "params" || this.options.isTypeOnlyPropRewriteKey(key)) continue;
+        if (key === "id" || key === "params" || this.options.isTypeOnlyPropRewriteKey(key))
+          continue;
         const value = getNodeProperty(node, key);
         if (isNodeArray(value)) {
           setNodeProperty(
@@ -426,7 +428,8 @@ export class ComponentPropReferenceRewriter {
           "value",
           this.rewriteComponentPropReferences(oldValue, replacements, shadowed, node, "value"),
         );
-      if (node.shorthand && node.value !== oldValue) node.shorthand = false;
+      if (node.shorthand && node.value !== oldValue)
+        setNodeProperty(node, "shorthand", false);
       return node;
     }
 
@@ -574,6 +577,4 @@ export class ComponentPropReferenceRewriter {
     }
     return node;
   }
-
-
 }

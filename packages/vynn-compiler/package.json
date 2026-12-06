@@ -44,18 +44,18 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@typescript-eslint/types": "^8.72.0",
-    "entities": "^8.1.0",
-    "esrap": "^2.4.0",
-    "oxc-parser": "^0.155.0"
+    "@typescript-eslint/types": "^8.74.0",
+    "entities": "^9.0.0",
+    "esrap": "^2.4.2",
+    "oxc-parser": "^0.161.0"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "^0.3.31",
-    "@types/node": "^26.6.3",
-    "@vitest/coverage-v8": "^5.0.5",
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
     "typescript": "^7.0.2",
-    "vite": "^8.3.5",
-    "vitest": "^5.0.5"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "devEngines": {
     "packageManager": {
