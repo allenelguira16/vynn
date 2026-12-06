@@ -17,8 +17,9 @@ describe("Vynn JSX compiler", () => {
     const jsx = transformVynnOxc("function Page() { return <main />; }", "view.jsx");
     const tsx = transformVynnOxc("function Page(): JSX.Element { return <main />; }", "view.tsx");
 
-    expect(jsx).toContain("_$staticTemplate");
-    expect(tsx).toContain("_$staticTemplate");
+    expect(jsx).toContain("_$template");
+    expect(tsx).toContain("_$template");
+    expect(jsx).toContain("/* @__PURE__ */ _$template(");
   });
 
   it("allows an explicit parser language override", () => {
@@ -28,7 +29,7 @@ describe("Vynn JSX compiler", () => {
       { lang: "tsx" },
     );
 
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
   });
 
   it("reports parser errors with the source filename and line/column", () => {
@@ -46,7 +47,9 @@ describe("Vynn JSX compiler", () => {
     );
 
     expect(code).toContain('from "vynn/render"');
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
+    expect(code).toContain("/* @__PURE__ */ _$template(");
+    expect(code).not.toContain("_$staticTemplate");
     expect(code).toContain("<main><h1>Vynn</h1><p>Compiler</p></main>");
     expect(code.indexOf("const _tmpl")).toBeLessThan(code.indexOf("function Page"));
   });
@@ -58,11 +61,26 @@ describe("Vynn JSX compiler", () => {
     );
 
     expect(code).toContain("_$template");
+    expect(code).toContain("/* @__PURE__ */ _$template(");
+    expect(code).not.toContain("_$staticTemplate");
     expect(code).toContain("_$insert");
     expect(code).toContain("props.name");
     expect(code).toContain("<!--$v0-->");
   });
 
+  it("shares one pure template factory between static and attribute-bound JSX", () => {
+    const code = transformVynnOxc(
+      `function StaticButton() { return <button>Save</button>; }
+      function DynamicButton(props: { title: string }) {
+        return <button title={props.title}>Save</button>;
+      }`,
+      "shared-template.tsx",
+    );
+
+    expect(code.match(/\/\* @__PURE__ \*\/ _\$template\(/g)).toHaveLength(1);
+    expect(code).not.toContain("_$staticTemplate");
+    expect(code).toContain("_$attr");
+  });
   it("creates reactive attribute bindings for expression values", () => {
     const code = transformVynnOxc(
       "function Button(props: { label: string; disabled: boolean }) { return <button title={props.label} disabled={props.disabled} />; }",
@@ -168,7 +186,7 @@ describe("Vynn JSX compiler", () => {
     );
 
     expect(code).toContain("_$text");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
     expect(code).not.toContain("<fragment");
   });
 
@@ -404,7 +422,7 @@ describe("Vynn JSX compiler", () => {
     );
 
     expect(code).not.toContain("_$scope");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
   });
 
   it("returns source maps that trace generated code back to the original source", () => {
@@ -712,7 +730,7 @@ describe("Vynn JSX compiler", () => {
     );
 
     expect(code).toContain("render(");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
     expect(code).toContain("Ready");
   });
 

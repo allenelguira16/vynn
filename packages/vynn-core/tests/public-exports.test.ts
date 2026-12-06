@@ -22,6 +22,7 @@ describe("public runtime entry points", () => {
     expect(reactivity.$state).toBe(core.$state);
     expect(reactivity.$computed).toBe(core.$computed);
     expect(render.$template).toBeTypeOf("function");
+    expect("$staticTemplate" in render).toBe(false);
     expect(render.$for).toBeTypeOf("function");
     expect(render.$insert).toBeTypeOf("function");
     expect(client.hydrateToDOM).toBeTypeOf("function");

@@ -74,7 +74,7 @@ describe("JSX expression and rendering transforms", () => {
       "nested-fragment.tsx",
     );
 
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
     expect(code).toContain("_$nodes");
     expect(code).toContain("props.name");
   });
@@ -574,7 +574,7 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code).toContain("_$registerHead");
     expect(code).toContain("TitleParts(");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
   });
 
 

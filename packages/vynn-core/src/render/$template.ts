@@ -1014,7 +1014,8 @@ function createSSRStaticTemplateNode(
  * Creates a reusable factory for JSX subtrees with no dynamic bindings.
  *
  * This path avoids hydration descriptors, node maps, and per-instance
- * template state. The compiler selects this path through $staticTemplate().
+ * template state. The unified $template() factory selects this path when
+ * the markup has no dynamic slot anchors or document-level nodes.
  */
 function createStaticTemplateFactory<T extends Element = Element>(
   markup: string,
@@ -1218,14 +1219,23 @@ function finishHydratedTemplate(root: Element): void {
   instance.nodes.length = 0;
 }
 
-/** Creates a reusable factory for a JSX subtree with no runtime bindings. */
-export function $staticTemplate<T extends Element = Element>(markup: string): () => T {
-  return createStaticTemplateFactory<T>(markup);
+/**
+ * Determines whether a compiled template needs slot-aware or document-level
+ * hydration. Attribute, event, and ref bindings are applied after the factory
+ * returns, so they do not require the dynamic descriptor path on their own.
+ */
+function requiresDynamicTemplateRuntime(markup: string): boolean {
+  return (
+    /^<(?:html|head|body|title|meta|link)(?:\s|>)/i.test(markup) ||
+    /<!--(?:\$v(?:~[A-Za-z0-9_-]+|s?[A-Za-z0-9_-]+)|vynn:slot:(?:start-)?[A-Za-z0-9_-]+)-->/i.test(markup)
+  );
 }
 
-/** Creates a reusable factory for a JSX template with runtime bindings. */
+/** Creates a reusable factory for a compiled JSX template. */
 export function $template<T extends Element = Element>(markup: string): () => T {
-  return createDynamicTemplateFactory<T>(markup);
+  return requiresDynamicTemplateRuntime(markup)
+    ? createDynamicTemplateFactory<T>(markup)
+    : createStaticTemplateFactory<T>(markup);
 }
 
 /** Gets the first child in a template's authored child sequence. */
