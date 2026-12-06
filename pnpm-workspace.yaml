@@ -6,5 +6,6 @@ packages:
   - "docs/*"
   - "benchmarking"
   - "benchmarking/*"
+  - "sandbox/*"
 allowBuilds:
   esbuild: true
