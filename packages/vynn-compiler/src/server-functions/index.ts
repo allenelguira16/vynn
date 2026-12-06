@@ -6,4 +6,4 @@ export type {
   ServerFunctionTarget,
   TransformServerFunctionsOptions,
   TransformServerFunctionsResult,
-} from "./transform.ts";
+} from "./types.ts";
