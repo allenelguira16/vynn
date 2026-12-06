@@ -5,9 +5,9 @@ import {
   $claimTemplateAnchor,
   $finishTemplate,
   $sibling,
-  $staticTemplate,
   $template,
 } from "../../src/render/$template";
+import { $insert } from "../../src/render/$insert";
 import {
   SSR_COMMENT,
   SSR_ELEMENT,
@@ -19,7 +19,7 @@ import type { JSX } from "../../src/types/jsx";
 describe("server template factories", () => {
   it("serializes parsed static markup with decoded attributes and nested elements", async () => {
     const result = await renderToServer(() => {
-      const createCard = $staticTemplate(
+      const createCard = $template(
         '<section class="a &amp; b"><img src="/cover.png"/><p>Text &lt;Vynn&gt;</p></section>',
       );
       return createCard() as unknown as JSX.Element;
@@ -56,9 +56,23 @@ describe("server template factories", () => {
     );
   });
 
+  it("builds template-element children and sibling navigation on the server", async () => {
+    const result = await renderToServer(() => {
+      const root = $template("<template><span>First</span><b>Second</b></template>")();
+      const first = $child(root as unknown as SSR_ELEMENT) as unknown as SSR_ELEMENT;
+      const second = $sibling(first as unknown as SSR_NODE) as unknown as SSR_ELEMENT;
+
+      expect(first.type).toBe("span");
+      expect(second.type).toBe("b");
+      return root as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe("<template><span>First</span><b>Second</b></template>");
+  });
+
   it("uses the simple-tag path for empty and void templates", async () => {
     const result = await renderToServer(() => {
-      const empty = $staticTemplate("<div></div>")();
+      const empty = $template("<div></div>")();
       const input = $template("<input>")();
 
       return [empty, input] as unknown as JSX.Element;
@@ -148,7 +162,7 @@ describe("server template factories", () => {
 
   it("serializes static SVG templates with the correct child namespaces", async () => {
     const result = await renderToServer(() => {
-      const createIcon = $staticTemplate(
+      const createIcon = $template(
         '<svg viewBox="0 0 12 12"><foreignObject><div>HTML</div><svg><circle cx="1"></circle></svg></foreignObject></svg>',
       );
       const root = createIcon() as unknown as SSR_ELEMENT;
@@ -167,6 +181,70 @@ describe("server template factories", () => {
     expect(result.body).toBe(
       '<svg viewBox="0 0 12 12"><foreignObject><div>HTML</div><svg><circle cx="1"></circle></svg></foreignObject></svg>',
     );
+  });
+
+  it("navigates detached rootless template siblings during SSR", async () => {
+    const result = await renderToServer(() => {
+      const roots = $template(
+        "<section><span>First</span></section><aside>Second</aside>",
+        { fragment: true, dynamic: true },
+      )();
+      const first = $child(roots) as unknown as SSR_ELEMENT;
+      const second = $sibling(first as unknown as SSR_NODE) as unknown as SSR_ELEMENT;
+
+      expect(first.type).toBe("section");
+      expect(second.type).toBe("aside");
+      return roots as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe("<section><span>First</span></section><aside>Second</aside>");
+  });
+
+  it("creates rootless static fragment templates with text and empty-text roots", async () => {
+    const result = await renderToServer(() => {
+      const createFragment = $template("Name: <!--$0--> Hi", { fragment: true });
+      const nodes = createFragment();
+
+      expect(Array.isArray(nodes)).toBe(true);
+      expect(nodes).toHaveLength(3);
+      return nodes as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe("Name: <!--$0--> Hi");
+  });
+
+  it("inserts dynamic root fragment children into the shared template array", async () => {
+    const result = await renderToServer(() => {
+      const roots = $template("Name: <!--$v0--> Hi", { fragment: true, dynamic: true })();
+      $insert(roots, "Allen", "0");
+      $finishTemplate(roots);
+      return roots as unknown as JSX.Element;
+    }, "string");
+    expect(result.body).toBe("Name: <!--/-->Allen<!--$v0--> Hi");
+  });
+
+  it("creates rootless static fragments with multiple element roots", async () => {
+    const result = await renderToServer(() => {
+      const createFragment = $template(
+        "<dt>Apple</dt><dd>A fruit</dd>",
+        { fragment: true },
+      );
+      return createFragment() as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe("<dt>Apple</dt><dd>A fruit</dd>");
+  });
+
+  it("creates dynamic rootless fragment templates on the server", async () => {
+    const result = await renderToServer(() => {
+      const createFragment = $template(
+        "<dt>Apple</dt><dd><!--$v0--></dd>",
+        { fragment: true, dynamic: true },
+      );
+      return createFragment() as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe("<dt>Apple</dt><dd><!--$v0--></dd>");
   });
 
 });

@@ -3,6 +3,19 @@ import { describe, expect, it } from "vitest";
 import { transformVynnOxc } from "../src/index.ts";
 
 describe("JSX expression and rendering transforms", () => {
+  it("lowers template element children through the host insertion path", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { label: string }) {
+        return <template><span>{props.label}</span></template>;
+      }`,
+      "template-host-element.tsx",
+    );
+
+    expect(code).toContain("_$template");
+    expect(code).toContain("_$insert");
+    expect(code).toContain("props.label");
+  });
+
   it("turns arrays containing JSX into identity-based lists", () => {
     const code = transformVynnOxc(
       `function Page() {
@@ -69,13 +82,17 @@ describe("JSX expression and rendering transforms", () => {
   it("lowers fragments returned from nested expression callbacks", () => {
     const code = transformVynnOxc(
       `function Page(props: { name: string }) {
-        return <div>{() => <><strong>Welcome</strong>{props.name}</>}</div>;
+        return <div>{() => <>Name: {props.name} Hi</>}</div>;
       }`,
       "nested-fragment.tsx",
     );
 
-    expect(code).toContain("_$staticTemplate");
-    expect(code).toContain("_$nodes");
+    expect(code).toContain("_$template");
+    expect(code).toContain("_$insert");
+    expect(code).toContain('fragment: true');
+    expect(code).toContain("Name: <!--$v0--> Hi");
+    expect(code).not.toContain("_$text");
+    expect(code).not.toContain("_$nodes");
     expect(code).toContain("props.name");
   });
 
@@ -325,10 +342,56 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("option");
   });
 
+  it("lowers RAWTEXT contents through one text-only insertion", () => {
+    for (const source of [
+      `function Page(props) {
+        return <script>const marker = 1 & 2; {props.code}</script>;
+      }`,
+      `function Page(props) {
+        return <style>.marker::before; {props.rules}</style>;
+      }`,
+    ]) {
+      const code = transformVynnOxc(source, "raw-text.tsx");
+      expect(code.match(/_\$insert\(/g) ?? []).toHaveLength(1);
+      expect(code).toContain("_$template");
+      expect(code).toContain("props.");
+    }
+  });
+
+  it("keeps pre and listing on the host-element insertion path", () => {
+    for (const tag of ["pre", "listing"] as const) {
+      const code = transformVynnOxc(
+        "function Page(props) { return <" + tag + ">{props.content}</" + tag + ">; }",
+        tag + ".tsx",
+      );
+      expect(code).toContain("_$template");
+      expect(code).toContain("_$insert");
+      expect(code).toContain("props.content");
+    }
+  });
+
+  it("rejects plaintext elements because they consume the rest of an HTML document", () => {
+    expect(() =>
+      transformVynnOxc(
+        "function Page() { return <plaintext>not safely closable</plaintext>; }",
+        "plaintext.tsx",
+      ),
+    ).toThrow("<plaintext> is not supported because its HTML parser state consumes the rest of the document");
+  });
+
+  it("rejects element children in RAWTEXT contexts", () => {
+    expect(() =>
+      transformVynnOxc(
+        "function Page() { return <script><span>not raw text</span></script>; }",
+        "invalid-raw-text.tsx",
+      ),
+    ).toThrow("only accepts text and expression children");
+  });
+
   it("normalizes static aliases and boolean attributes in regular element setup", () => {
     const code = transformVynnOxc(
       `function Input() {
-        return <textarea className="field" disabled={true} required={false} aria-label="Note" />;
+        return <option className="field" disabled={true} required={false} aria-label="Note" />;
       }`,
       "attribute-fallback.tsx",
     );
@@ -472,7 +535,9 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("<!--$0-->");
-    expect(code).toContain("false");
+    expect(code).toContain('<div><!--$0-->0</div>');
+    // Literal booleans are omitted from rendered child content at compile time.
+    expect(code).not.toContain("false");
   });
 
   it("falls back for attributes reserved for Vynn hydration metadata", () => {
@@ -574,7 +639,7 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code).toContain("_$registerHead");
     expect(code).toContain("TitleParts(");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
   });
 
 
@@ -719,5 +784,70 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("First ");
     expect(code).toContain("middle");
     expect(code).toContain(" last");
+  });
+
+  it("lowers nested template bindings through semantic child and sibling navigation", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { name: string; label: string }) {
+        return <main>
+          <span>{props.name}</span>
+          <button title={props.label} />
+        </main>;
+      }`,
+      "template-bindings.tsx",
+    );
+
+    expect(code).toContain("_$template");
+    expect(code).toContain("_$child");
+    expect(code).toContain("_$sibling");
+    expect(code).toContain("_$insert");
+    expect(code).toContain("_$attr");
+    expect(code).toContain("_$finishTemplate");
+  });
+
+  it("navigates bindings within rootless fragment template roots", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { name: string; label: string; footer: string }) {
+        return <>
+          <section>
+            <span>{props.name}</span>
+            <b title={props.label} />
+          </section>
+          <aside>{props.footer}</aside>
+        </>;
+      }`,
+      "fragment-template-bindings.tsx",
+    );
+
+    expect(code).toContain("_$template");
+    expect(code).toContain("fragment: true");
+    expect(code).toContain("_$child");
+    expect(code).toContain("_$sibling");
+    expect(code).toContain("_$insert");
+    expect(code).toContain("_$attr");
+    expect(code).toContain("_$finishTemplate");
+  });
+
+  it("keeps metadata with itemprop in its authored DOM position", () => {
+    const code = transformVynnOxc(
+      "function Page() { return <main><meta itemProp=\"name\" content=\"Vynn\" /><title itemProp=\"headline\">Local title</title></main>; }",
+      "microdata-head-metadata.tsx",
+    );
+
+    expect(code).toContain("itemProp");
+    expect(code).toContain("Local title");
+    expect(code).not.toContain("_$registerHead");
+  });
+
+  it("does not hoist metadata authored inside a document head", () => {
+    const code = transformVynnOxc(
+      "function Document() { return <html><head><title>Document title</title><meta name=\"description\" content=\"Description\" /></head><body><main>Home</main></body></html>; }",
+      "authored-document-head.tsx",
+    );
+
+    expect(code).toContain("<head>");
+    expect(code).toContain("<title>Document title</title>");
+    expect(code).toContain("Description");
+    expect(code).not.toContain("_$registerHead(");
   });
 });

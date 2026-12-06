@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $insert } from "../../src/render/$insert";
-import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $staticTemplate, $template } from "../../src/render/$template";
+import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $template } from "../../src/render/$template";
 import { $state } from "../../src/reactivity/state";
 
 describe("render/$template.ts", () => {
   it("creates independent instances from a static template", () => {
-    const createCard = $staticTemplate<HTMLDivElement>(
+    const createCard = $template<HTMLDivElement>(
       '<div class="card"><span>Vynn</span></div>',
     );
 
@@ -52,8 +52,27 @@ describe("render/$template.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("inserts and reactively updates a root-level fragment slot", () => {
+    const container = document.createElement("main");
+    const value = $state<import("../../src/types/jsx").JSX.Element>("Allen");
+    const unmount = renderToDOM(() => {
+      const roots = $template("Name: <!--$v0--> Hi", { fragment: true, dynamic: true })();
+      $insert(roots, () => value.value, "0");
+      $finishTemplate(roots);
+      return roots as unknown as import("../../src/types/jsx").JSX.Element;
+    }, container);
+    expect(container.textContent).toBe("Name: Allen Hi");
+    value.value = "Vynn";
+    expect(container.textContent).toBe("Name: Vynn Hi");
+    value.value = [document.createElement("strong"), " runtime"];
+    expect(container.textContent).toBe("Name:  runtime Hi");
+    expect(container.querySelector("strong")).not.toBeNull();
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("creates SVG templates in the SVG namespace", () => {
-    const createIcon = $staticTemplate<SVGSVGElement>(
+    const createIcon = $template<SVGSVGElement>(
       '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle></svg>',
     );
 
@@ -80,7 +99,7 @@ describe("render/$template.ts", () => {
   });
 
   it("supports document templates and returns independent document roots", () => {
-    const createDocument = $staticTemplate<HTMLHtmlElement>(
+    const createDocument = $template<HTMLHtmlElement>(
       '<html lang="en"><head><title>Vynn</title></head><body><main>Content</main></body></html>',
     );
 
@@ -111,6 +130,25 @@ describe("render/$template.ts", () => {
     expect(() => $child(document.createElement("div"))).toThrow(
       "A compiled template child is missing from the DOM.",
     );
+  });
+
+  it("navigates children and anchors inside HTMLTemplateElement.content", () => {
+    const createTemplate = $template<HTMLTemplateElement>(
+      "<template><span>First</span><b>Second</b><!--$v~slot--></template>",
+      { dynamic: true },
+    );
+    const root = createTemplate();
+    const first = $child(root) as Element;
+    const second = $sibling(first) as Element;
+    const anchor = $claimTemplateAnchor(root, "slot");
+
+    expect(root.childNodes).toHaveLength(0);
+    expect(root.content.childNodes).toHaveLength(3);
+    expect(first.localName).toBe("span");
+    expect(second.localName).toBe("b");
+    expect(anchor).toBe(root.content.lastChild);
+    expect(anchor).toBeInstanceOf(Comment);
+    $finishTemplate(root);
   });
 
   it("finds a dynamic slot anchor in an ordinary client template", () => {
@@ -170,8 +208,8 @@ describe("render/$template.ts", () => {
   });
 
   it("uses direct element factories for empty and void static templates", () => {
-    const createEmpty = $staticTemplate<HTMLDivElement>("<div></div>");
-    const createImage = $staticTemplate<HTMLImageElement>("<img>");
+    const createEmpty = $template<HTMLDivElement>("<div></div>");
+    const createImage = $template<HTMLImageElement>("<img>");
 
     const empty = createEmpty();
     const image = createImage();

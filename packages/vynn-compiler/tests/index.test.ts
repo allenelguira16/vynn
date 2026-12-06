@@ -17,8 +17,8 @@ describe("Vynn JSX compiler", () => {
     const jsx = transformVynnOxc("function Page() { return <main />; }", "view.jsx");
     const tsx = transformVynnOxc("function Page(): JSX.Element { return <main />; }", "view.tsx");
 
-    expect(jsx).toContain("_$staticTemplate");
-    expect(tsx).toContain("_$staticTemplate");
+    expect(jsx).toContain("_$template");
+    expect(tsx).toContain("_$template");
   });
 
   it("allows an explicit parser language override", () => {
@@ -28,7 +28,7 @@ describe("Vynn JSX compiler", () => {
       { lang: "tsx" },
     );
 
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
   });
 
   it("reports parser errors with the source filename and line/column", () => {
@@ -46,7 +46,8 @@ describe("Vynn JSX compiler", () => {
     );
 
     expect(code).toContain('from "vynn/render"');
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
+    expect(code).toContain("/* @__PURE__ */");
     expect(code).toContain("<main><h1>Vynn</h1><p>Compiler</p></main>");
     expect(code.indexOf("const _tmpl")).toBeLessThan(code.indexOf("function Page"));
   });
@@ -167,8 +168,10 @@ describe("Vynn JSX compiler", () => {
       "fragment.tsx",
     );
 
-    expect(code).toContain("_$text");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
+    expect(code).toContain("fragment: true");
+    expect(code).toContain("/* @__PURE__ */");
+    expect(code).not.toContain("_$text");
     expect(code).not.toContain("<fragment");
   });
 
@@ -404,7 +407,7 @@ describe("Vynn JSX compiler", () => {
     );
 
     expect(code).not.toContain("_$scope");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
   });
 
   it("returns source maps that trace generated code back to the original source", () => {
@@ -712,7 +715,7 @@ describe("Vynn JSX compiler", () => {
     );
 
     expect(code).toContain("render(");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
     expect(code).toContain("Ready");
   });
 
@@ -767,4 +770,102 @@ describe("Vynn JSX compiler", () => {
 
     expect(transformVynnOxc(source, "plain.ts")).toBe(source);
   });
+  it("hoists a rootless static fragment into one unified pure template", () => {
+    const code = transformVynnOxc(
+      `function Page() { return <>Name: {""} Hi</>; }`,
+      "static-fragment.tsx",
+    );
+
+    expect(code).toContain("_$template");
+    expect(code).toContain("/* @__PURE__ */");
+    expect(code).toContain("fragment: true");
+    expect(code).toContain("Name: <!--$0--> Hi");
+    expect(code).not.toContain("_$text");
+  });
+
+  it("uses one keyed rootless template for Fragment list rows", () => {
+    const code = transformVynnOxc(
+      `import { Fragment } from "vynn";
+      function Page() {
+        return items.map((item) => (
+          <Fragment key={item.id}>
+            <dt>{item.name}</dt>
+            <dd>{item.description}</dd>
+          </Fragment>
+        ));
+      }`,
+      "keyed-fragment.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain("return item.id");
+    expect(code).toContain("fragment: true");
+    expect(code).toContain("dynamic: true");
+    expect(code.match(/_\$template\(/g)).toHaveLength(1);
+    expect(code).toContain("<dt>");
+    expect(code).toContain("<dd>");
+    expect(code).not.toContain("key=");
+  });
+
+  it("recognizes aliased imports of the Vynn Fragment marker", () => {
+    const code = transformVynnOxc(
+      `import { Fragment as F } from "vynn";
+      function Page() {
+        return items.map((item) => (
+          <F key={item.id}>
+            <dt>{item.name}</dt>
+            <dd>{item.description}</dd>
+          </F>
+        ));
+      }`,
+      "aliased-keyed-fragment.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain("return item.id");
+    expect(code).toContain("fragment: true");
+    expect(code).not.toContain("F(");
+  });
+
+  it("does not treat an unrelated component named Fragment as compiler syntax", () => {
+    const code = transformVynnOxc(
+      `import { Fragment } from "./components";
+      function Page() {
+        return <Fragment label="custom" />;
+      }`,
+      "custom-fragment-component.tsx",
+    );
+
+    expect(code).toContain("Fragment(");
+    expect(code).not.toContain("fragment: true");
+  });
+
+  it("rejects unsupported props on the compiler Fragment marker", () => {
+    expect(() =>
+      transformVynnOxc(
+        `import { Fragment } from "vynn";
+        function Page() {
+          return <Fragment title="not supported"><span>Child</span></Fragment>;
+        }`,
+        "fragment-props.tsx",
+      ),
+    ).toThrow("The Vynn Fragment marker only accepts a key attribute.");
+  });
+
+  it("does not inline a Fragment import when a local binding shadows it", () => {
+    const code = transformVynnOxc(
+      `import { Fragment } from "vynn";
+      function Page() {
+        function render(Fragment) {
+          return <Fragment label="custom" />;
+        }
+        return render(CustomFragment);
+      }`,
+      "shadowed-fragment.tsx",
+    );
+
+    expect(code).toContain("Fragment(");
+    expect(code).not.toContain("fragment: true");
+  });
+
 });

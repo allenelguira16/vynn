@@ -77,7 +77,24 @@ export function waitForRequest<T>(
   });
 }
 
+const rawTextElements = new Set([
+  "script", "style", "xmp", "iframe", "noembed", "noframes", "noscript",
+]);
+
 export function renderText(node: SSR_TEXT) {
+  const parentTag = node.parent?.type.toLowerCase();
+
+  if (parentTag && rawTextElements.has(parentTag)) {
+    if (node.value === "") return "";
+    const closingTag = new RegExp(`</${parentTag}(?=[\\t\\n\\f\\r />])`, "i");
+    if (closingTag.test(node.value)) {
+      throw new Error(
+        `[vynn]: Raw-text content cannot contain its closing </${parentTag}> tag.`,
+      );
+    }
+    return node.value;
+  }
+
   return node.value === "" ? `<!--${EMPTY_TEXT_SSR_MARKER}-->` : escapeHtml(node.value);
 }
 
@@ -153,9 +170,14 @@ export function renderNode(props: {
     return `<${props.type}${attributes}>`;
   } else {
     const marker = hasRawHTML ? ` ${RAW_HTML_SSR_ATTRIBUTE}=""` : "";
-    const children = hasRawHTML ? props.innerHTML : props.children;
+    const children = props.innerHTML !== undefined ? props.innerHTML : props.children;
+    const tagName = props.type.toLowerCase();
+    const startsWithNewline = children.charCodeAt(0) === 10 || children.charCodeAt(0) === 13;
+    const content = (tagName === "pre" || tagName === "listing") && startsWithNewline
+      ? String.fromCharCode(10) + children
+      : children;
 
-    return `<${props.type}${attributes}${marker}>${children}</${props.type}>`;
+    return `<${props.type}${attributes}${marker}>${content}</${props.type}>`;
   }
 }
 

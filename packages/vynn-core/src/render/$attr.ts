@@ -9,6 +9,7 @@ import { $renderEffect } from "../reactivity/effect";
 import { assertSafeAttributeName } from "./attribute-name";
 import { assertSafeURLAttribute } from "./safe-url";
 import { HTML_NAMESPACE, SVG_NAMESPACE } from "./namespace";
+import { getElementChildContainer } from "./template-content";
 
 export type AttributeValue =
   | string
@@ -286,7 +287,7 @@ export function setDOMAttributeValue<E extends Element>(
       next != null &&
       !rawHTMLContentElements.has(element) &&
       !isHydrationClaimActive() &&
-      element.firstChild !== null
+      getElementChildContainer(element).firstChild !== null
     ) {
       throw new Error("[vynn]: An element cannot have both the html prop and children.");
     }
