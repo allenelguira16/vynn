@@ -1,3 +1,4 @@
+import { parseSync } from "oxc-parser";
 import type { Plugin, ViteDevServer } from "vite";
 
 export const VYNN_SSR_CSS_URL = "/@vynn/ssr.css";
@@ -11,20 +12,26 @@ type ModuleNode = {
 };
 
 type ClientEnvironment = {
-  transformRequest(url: string): Promise<unknown>;
+  transformRequest(url: string): Promise<{ code?: string } | null>;
   moduleGraph: {
     getModuleByUrl(url: string): Promise<ModuleNode | undefined>;
+    getModuleById?(id: string): ModuleNode | undefined;
   };
 };
 
-const cssLinksByServer = new WeakMap<
-  ViteDevServer,
-  (server: ViteDevServer) => Promise<VynnSsrCssLink[]>
->();
+type SsrCssLinkResolver = (
+  server: ViteDevServer,
+  moduleIds?: Iterable<string>,
+) => Promise<VynnSsrCssLink[]>;
 
-/** Resolve CSS links for an external host handling a Vynn development request. */
-export function getVynnSsrCssLinks(server: ViteDevServer): Promise<VynnSsrCssLink[]> {
-  return cssLinksByServer.get(server)?.(server) ?? Promise.resolve([]);
+const cssLinksByServer = new WeakMap<ViteDevServer, SsrCssLinkResolver>();
+
+/** Resolve CSS links for a Vynn development request. */
+export function getVynnSsrCssLinks(
+  server: ViteDevServer,
+  moduleIds?: Iterable<string>,
+): Promise<VynnSsrCssLink[]> {
+  return cssLinksByServer.get(server)?.(server, moduleIds) ?? Promise.resolve([]);
 }
 
 export type VynnSsrCssLink = {
@@ -32,10 +39,14 @@ export type VynnSsrCssLink = {
   id: string;
 };
 
+export type VynnSsrCssLinkResolver = (
+  moduleIds: ReadonlySet<string>,
+) => Promise<VynnSsrCssLink[]>;
+
 export type VynnSsrCssCollector = {
   plugin: Plugin;
   registerEntryUrl(url: string): void;
-  getCssLinks(server: ViteDevServer): Promise<VynnSsrCssLink[]>;
+  getCssLinks(server: ViteDevServer, moduleIds?: Iterable<string>): Promise<VynnSsrCssLink[]>;
 };
 
 export function createVynnSsrCssPlugin(): VynnSsrCssCollector {
@@ -44,32 +55,60 @@ export function createVynnSsrCssPlugin(): VynnSsrCssCollector {
   let devServer: ViteDevServer | undefined;
 
   const entryUrls = new Set<string>();
-  let cachedLinks: VynnSsrCssLink[] | undefined;
-  let pendingLinks: Promise<VynnSsrCssLink[]> | undefined;
+  const cachedCollections = new Map<string, VynnSsrCssLink[]>();
+  const pendingCollections = new Map<string, Promise<VynnSsrCssLink[]>>();
   let cacheVersion = 0;
 
   function invalidateCssLinks(): void {
     cacheVersion++;
-    cachedLinks = undefined;
-    pendingLinks = undefined;
+    cachedCollections.clear();
+    pendingCollections.clear();
   }
 
-  function getCachedCssLinks(server: ViteDevServer): Promise<VynnSsrCssLink[]> {
-    if (cachedLinks) return Promise.resolve(cachedLinks);
-    if (pendingLinks) return pendingLinks;
+  function getCachedCollection(
+    server: ViteDevServer,
+    rootUrls: Iterable<string>,
+  ): Promise<VynnSsrCssLink[]> {
+    const roots = [...new Set(rootUrls)].sort();
+    if (roots.length === 0) return Promise.resolve([]);
+
+    const key = JSON.stringify(roots);
+    const cached = cachedCollections.get(key);
+    if (cached) return Promise.resolve(cached);
+
+    const pending = pendingCollections.get(key);
+    if (pending) return pending;
 
     const version = cacheVersion;
-    const pending = collectCssLinks(server, entryUrls)
+    const request = collectCssLinks(server, roots)
       .then((links) => {
-        if (version === cacheVersion) cachedLinks = links;
+        if (version === cacheVersion) cachedCollections.set(key, links);
         return links;
       })
       .finally(() => {
-        if (pendingLinks === pending) pendingLinks = undefined;
+        if (pendingCollections.get(key) === request) pendingCollections.delete(key);
       });
 
-    pendingLinks = pending;
-    return pending;
+    pendingCollections.set(key, request);
+    return request;
+  }
+
+  function getCachedCssLinks(
+    server: ViteDevServer,
+    moduleIds: Iterable<string> = [],
+  ): Promise<VynnSsrCssLink[]> {
+    const activeRoots = [
+      ...new Set(
+        Array.from(moduleIds, toClientModuleUrl).filter(
+          (url): url is string => url !== undefined,
+        ),
+      ),
+    ];
+
+    return Promise.all([
+      getCachedCollection(server, entryUrls),
+      getCachedCollection(server, activeRoots),
+    ]).then(([globalLinks, activeLinks]) => mergeCssLinks(globalLinks, activeLinks));
   }
 
   function registerEntryUrl(src: string): void {
@@ -126,7 +165,7 @@ export function createVynnSsrCssPlugin(): VynnSsrCssCollector {
           injectTo: "head" as const,
           attrs: {
             rel: "stylesheet",
-            href: joinBase(base, `${url}?direct`),
+            href: joinBase(base, url.split("?", 1)[0] + "?direct"),
             "data-vite-dev-id": id,
           },
         }));
@@ -134,9 +173,6 @@ export function createVynnSsrCssPlugin(): VynnSsrCssCollector {
     },
 
     hotUpdate() {
-      // App and component edits can add or remove stylesheet imports.
-      // Rebuild the collection once for the next document request, not on
-      // every request while the module graph is unchanged.
       invalidateCssLinks();
     },
 
@@ -145,9 +181,9 @@ export function createVynnSsrCssPlugin(): VynnSsrCssCollector {
       cssLinksByServer.set(server, getCachedCssLinks);
 
       server.middlewares.use((req, res, next) => {
-        const pathname = new URL(req.url ?? "/", "http://vynn.local").pathname;
+        const requestUrl = new URL(req.url ?? "/", "http://vynn.local");
 
-        if (stripBase(pathname, base) !== VYNN_SSR_CSS_URL) {
+        if (stripBase(requestUrl.pathname, base) !== VYNN_SSR_CSS_URL) {
           next();
           return;
         }
@@ -157,9 +193,9 @@ export function createVynnSsrCssPlugin(): VynnSsrCssCollector {
             const css = links
               .map(
                 ({ url }) =>
-                  `@import url(${JSON.stringify(
-                    joinBase(base, `${url.split("?", 1)[0]}?direct`),
-                  )});`,
+                  "@import url(" +
+                  JSON.stringify(joinBase(base, url.split("?", 1)[0] + "?direct")) +
+                  ");",
               )
               .join("\n");
 
@@ -176,157 +212,353 @@ export function createVynnSsrCssPlugin(): VynnSsrCssCollector {
   return {
     plugin,
     registerEntryUrl,
-    getCssLinks(server) {
-      return getCachedCssLinks(server);
+    getCssLinks(server, moduleIds) {
+      return getCachedCssLinks(server, moduleIds);
     },
   };
 }
 
+function mergeCssLinks(
+  globalLinks: VynnSsrCssLink[],
+  activeLinks: VynnSsrCssLink[],
+): VynnSsrCssLink[] {
+  const seen = new Set<string>();
+  const merged: VynnSsrCssLink[] = [];
+
+  for (const link of [...globalLinks, ...activeLinks]) {
+    const key = process.platform === "win32" ? link.id.toLowerCase() : link.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(link);
+  }
+
+  return merged;
+}
+
 async function collectCssLinks(
   server: ViteDevServer,
-  entryUrls: Set<string>,
+  rootUrls: string[],
 ): Promise<VynnSsrCssLink[]> {
   const environment = server.environments.client as unknown as ClientEnvironment;
+  const graph = environment.moduleGraph;
 
-  const visited = new Set<string>();
-  const cssUrls = new Map<string, string>();
+  const supportedRootUrls = rootUrls.filter(isSupportedEntryUrl);
+  const rootResults = (
+    await Promise.all(supportedRootUrls.map((url) => loadModule(environment, url)))
+  ).filter((result): result is LoadedModule => result !== undefined);
+  const rootModules = rootResults.map((result) => result.module);
 
-  function isGlobModule(module: ModuleNode): boolean {
-    const id = module.id ?? module.file ?? module.url;
+  const modulesById = new Map<string, ModuleNode>();
+  const dependenciesById = new Map<string, ModuleNode[]>();
+  const scheduled = new Set<string>();
+  const transformedModules = new Map(
+    rootResults.map((result) => [getModuleIdentity(result.module), result.code]),
+  );
+  const queue: ModuleNode[] = [];
 
-    // Vite may represent glob imports as patterns, not real files.
-    return /[*{}]/.test(id) || /[*{}]/.test(module.url);
+  function schedule(module: ModuleNode): void {
+    const key = getModuleIdentity(module);
+    if (!key || scheduled.has(key) || !isScriptModule(module) || isIgnoredModule(module)) {
+      return;
+    }
+
+    scheduled.add(key);
+    queue.push(module);
   }
 
-  function isOptimizedDependency(module: ModuleNode): boolean {
-    const id = (module.id ?? module.file ?? module.url).replace(/\\/g, "/");
+  rootModules.forEach(schedule);
 
-    // These URLs can become stale while Vite is re-optimizing dependencies.
-    return /\/node_modules\/\.vite\/deps\//.test(id);
-  }
+  // Transform independent branches concurrently. Only static JS imports are
+  // followed; lazily loaded routes are supplied separately by the SSR render.
+  const concurrency = 8;
 
-  function isCssModule(module: ModuleNode): boolean {
-    const id = (module.id ?? module.file ?? module.url).split("?", 1)[0].replace(/\\/g, "/");
+  while (queue.length > 0) {
+    const batch = queue.splice(0, concurrency);
+    const transformed = await Promise.all(
+      batch.map(async (initial) => {
+        const key = getModuleIdentity(initial);
 
-    const query = new URLSearchParams(module.url.split("?", 2)[1] ?? "");
+        // Entry modules were transformed while resolving their initial graph
+        // nodes. Reuse their source; transform each shared dependency only once.
+        if (transformedModules.has(key)) {
+          return { module: initial, code: transformedModules.get(key) };
+        }
+        transformedModules.set(key, undefined);
 
-    return (
-      /\.(?:css|pcss|postcss|scss|sass|less|styl|stylus)$/i.test(id) &&
-      !query.has("inline") &&
-      !query.has("raw") &&
-      !query.has("url")
+        try {
+          const result = await environment.transformRequest(initial.url);
+          const module = (await graph.getModuleByUrl(initial.url)) ?? initial;
+          transformedModules.set(getModuleIdentity(module), result?.code);
+          return { module, code: result?.code };
+        } catch (error) {
+          const code = (error as { code?: string })?.code;
+
+          if (code !== "ERR_OUTDATED_OPTIMIZED_DEP") {
+            console.warn("[vynn:ssr-css] Could not process module: " + initial.url, error);
+          }
+
+          return { module: initial, code: undefined };
+        }
+      }),
     );
+
+    for (const result of transformed) {
+      const module = result.module;
+      const key = getModuleIdentity(module);
+      if (!key || modulesById.has(key) || isIgnoredModule(module)) continue;
+
+      modulesById.set(key, module);
+
+      // Vite's direct CSS transform owns CSS @import processing. Linking every
+      // CSS child separately duplicated DaisyUI/Tailwind output and disturbed
+      // cascade order, so CSS nodes are terminal graph nodes here.
+      if (isCssModule(module)) {
+        dependenciesById.set(key, []);
+        continue;
+      }
+
+      const dependencies = getStaticDependencies(module, result.code).filter((dependency) => {
+        if (
+          isIgnoredModule(dependency) ||
+          isGlobModule(dependency) ||
+          isOptimizedDependency(dependency)
+        ) {
+          return false;
+        }
+
+        return isCssModule(dependency) || isScriptModule(dependency);
+      });
+
+      dependenciesById.set(key, dependencies);
+
+      for (const dependency of dependencies) {
+        if (isScriptModule(dependency)) {
+          schedule(dependency);
+        } else {
+          const dependencyKey = getModuleIdentity(dependency);
+          if (dependencyKey && !modulesById.has(dependencyKey)) {
+            modulesById.set(dependencyKey, dependency);
+            dependenciesById.set(dependencyKey, []);
+          }
+        }
+      }
+    }
   }
 
-  function getModulePath(module: ModuleNode): string {
-    return (module.file ?? module.id ?? module.url).split(/[?#]/, 1)[0].replace(/\\/g, "/");
-  }
+  const visitedModules = new Set<string>();
+  const emittedStylesheets = new Set<string>();
+  const links: VynnSsrCssLink[] = [];
 
-  function isScriptModule(module: ModuleNode): boolean {
-    return /\.(?:[cm]?[jt]sx?)$/i.test(getModulePath(module));
-  }
+  function visit(module: ModuleNode): void {
+    const key = getModuleIdentity(module);
+    if (!key || visitedModules.has(key) || isIgnoredModule(module)) return;
+    visitedModules.add(key);
 
-  function isServerEntryModule(module: ModuleNode): boolean {
-    const filename = getModulePath(module).split("/").pop() ?? "";
+    if (isCssModule(module)) {
+      const id = getCanonicalModulePath(module);
+      const identity = process.platform === "win32" ? id.toLowerCase() : id;
 
-    return /^(?:server|entry-server)\.[cm]?[jt]sx?$/i.test(filename);
-  }
+      if (!emittedStylesheets.has(identity)) {
+        emittedStylesheets.add(identity);
+        links.push({
+          url: module.url.split("?", 1)[0],
+          id,
+        });
+      }
 
-  async function visitModule(initial: ModuleNode, parentIsCss = false): Promise<void> {
-    if (isGlobModule(initial) || isOptimizedDependency(initial)) {
       return;
     }
 
-    const initialIsCss = isCssModule(initial);
-
-    // Stylesheet dependencies such as Tailwind's source-scanning files
-    // must not be treated as application JavaScript dependencies.
-    if (parentIsCss && !initialIsCss) return;
-
-    // Never process HTML, assets, or unrelated file types as JS.
-    if (!initialIsCss && !isScriptModule(initial)) return;
-
-    // The Node server and SSR entry aren't browser dependencies.
-    if (isServerEntryModule(initial)) return;
-
-    const initialKey = initial.id ?? initial.url;
-
-    if (visited.has(initialKey)) return;
-    visited.add(initialKey);
-
-    let module = initial;
-
-    try {
-      await environment.transformRequest(module.url);
-
-      module = (await environment.moduleGraph.getModuleByUrl(module.url)) ?? module;
-    } catch (error) {
-      const code = (error as { code?: string })?.code;
-
-      if (code !== "ERR_OUTDATED_OPTIMIZED_DEP") {
-        console.warn(`[vynn:ssr-css] Could not process module: ${module.url}`, error);
-      }
-    }
-
-    const cssModule = isCssModule(module);
-
-    if (cssModule) {
-      const url = module.url.split("?", 1)[0];
-      const id = (module.id ?? module.file ?? module.url).split("?", 1)[0].replace(/\\/g, "/");
-      cssUrls.set(url, id);
-    }
-
-    const dependencies = [...module.importedModules].filter((dependency) => {
-      if (isGlobModule(dependency) || isOptimizedDependency(dependency)) {
-        return false;
-      }
-
-      if (isServerEntryModule(dependency)) return false;
-
-      if (cssModule) {
-        // CSS can import CSS. Its other graph dependencies may be
-        // watched source files, not stylesheets that need linking.
-        return isCssModule(dependency);
-      }
-
-      // Application modules can import scripts and stylesheets.
-      return isCssModule(dependency) || isScriptModule(dependency);
-    });
-
-    for (const dependency of dependencies) {
-      await visitModule(dependency, cssModule);
+    for (const dependency of dependenciesById.get(key) ?? []) {
+      const resolved = modulesById.get(getModuleIdentity(dependency)) ?? dependency;
+      visit(resolved);
     }
   }
 
-  async function visitEntry(url: string): Promise<void> {
-    const path = url.split(/[?#]/, 1)[0];
+  for (const root of rootModules) {
+    const resolved = modulesById.get(getModuleIdentity(root)) ?? root;
+    visit(resolved);
+  }
 
-    if (!/\.(?:[cm]?[jt]sx?|css|pcss|postcss|scss|sass|less|styl|stylus)$/i.test(path)) {
-      return;
-    }
+  return links;
+}
 
-    try {
-      // Explicit entries are transformed first so Vite can populate
-      // their dependency graph.
-      await environment.transformRequest(url);
-    } catch (error) {
-      console.warn(`[vynn:ssr-css] Could not process entry: ${url}`, error);
-      return;
-    }
+type LoadedModule = {
+  module: ModuleNode;
+  code?: string;
+};
 
+async function loadModule(
+  environment: ClientEnvironment,
+  url: string,
+): Promise<LoadedModule | undefined> {
+  try {
+    const result = await environment.transformRequest(url);
     const module = await environment.moduleGraph.getModuleByUrl(url);
 
     if (!module) {
-      console.warn(`[vynn:ssr-css] Entry not found in module graph: ${url}`);
-      return;
+      console.warn("[vynn:ssr-css] Entry not found in module graph: " + url);
+      return undefined;
     }
 
-    await visitModule(module);
+    return { module, code: result?.code };
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+
+    if (code !== "ERR_OUTDATED_OPTIMIZED_DEP") {
+      console.warn("[vynn:ssr-css] Could not process entry: " + url, error);
+    }
+
+    return undefined;
+  }
+}
+
+function getStaticDependencies(module: ModuleNode, code?: string): ModuleNode[] {
+  if (!code) return [];
+
+  // Vite 8.3's staticImportedUrls also includes dynamic imports, including
+  // imports generated by import.meta.glob(). Parse transformed source and retain
+  // only static import and re-export declarations to keep lazy routes out.
+  const staticSources = getStaticImportSources(code, module.id ?? module.url);
+  if (staticSources.size === 0) return [];
+
+  const imported = [...module.importedModules];
+  const byReference = new Map<string, ModuleNode>();
+
+  for (const dependency of imported) {
+    byReference.set(dependency.url, dependency);
+    if (dependency.id) byReference.set(dependency.id, dependency);
+    byReference.set(stripQuery(dependency.url), dependency);
+    if (dependency.id) byReference.set(stripQuery(dependency.id), dependency);
   }
 
-  await Promise.all([...entryUrls].map(visitEntry));
+  const dependencies: ModuleNode[] = [];
+  const seen = new Set<string>();
 
-  return [...cssUrls].map(([url, id]) => ({ url, id }));
+  for (const source of staticSources) {
+    const dependency = byReference.get(source) ?? byReference.get(stripQuery(source));
+    if (!dependency) continue;
+
+    const key = getModuleIdentity(dependency);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    dependencies.push(dependency);
+  }
+
+  return dependencies;
+}
+
+type ParsedNode = {
+  type?: string;
+  body?: ParsedNode[];
+  source?: { value?: unknown };
+};
+
+function getStaticImportSources(code: string, filename: string): Set<string> {
+  try {
+    const parsed = parseSync(filename, code, {
+      lang: "js",
+      sourceType: "module",
+      astType: "js",
+      showSemanticErrors: false,
+    }) as unknown as { program: ParsedNode };
+
+    const sources = new Set<string>();
+
+    for (const statement of parsed.program.body ?? []) {
+      if (
+        (statement.type === "ImportDeclaration" ||
+          statement.type === "ExportNamedDeclaration" ||
+          statement.type === "ExportAllDeclaration") &&
+        typeof statement.source?.value === "string"
+      ) {
+        sources.add(statement.source.value);
+      }
+    }
+
+    return sources;
+  } catch {
+    return new Set();
+  }
+}
+
+function isSupportedEntryUrl(url: string): boolean {
+  const path = url.split(/[?#]/, 1)[0];
+  return /\.(?:[cm]?[jt]sx?|css|pcss|postcss|scss|sass|less|styl|stylus)$/i.test(path);
+}
+
+function isGlobModule(module: ModuleNode): boolean {
+  const id = module.id ?? module.file ?? module.url;
+  return /[*{}]/.test(id) || /[*{}]/.test(module.url);
+}
+
+function isOptimizedDependency(module: ModuleNode): boolean {
+  const id = (module.id ?? module.file ?? module.url).replace(/\\/g, "/");
+  return /\/node_modules\/\.vite\/deps\//.test(id);
+}
+
+function isCssModule(module: ModuleNode): boolean {
+  const id = (module.id ?? module.file ?? module.url).split(/[?#]/, 1)[0].replace(/\\/g, "/");
+  const query = new URLSearchParams(module.url.split("?", 2)[1] ?? "");
+
+  return (
+    /\.(?:css|pcss|postcss|scss|sass|less|styl|stylus)$/i.test(id) &&
+    !query.has("inline") &&
+    !query.has("raw") &&
+    !query.has("url")
+  );
+}
+
+function getModulePath(module: ModuleNode): string {
+  return (module.file ?? module.id ?? module.url).split(/[?#]/, 1)[0].replace(/\\/g, "/");
+}
+
+function isScriptModule(module: ModuleNode): boolean {
+  return /\.(?:[cm]?[jt]sx?)$/i.test(getModulePath(module));
+}
+
+function isServerEntryModule(module: ModuleNode): boolean {
+  const filename = getModulePath(module).split("/").pop() ?? "";
+  return /^(?:server|entry-server)\.[cm]?[jt]sx?$/i.test(filename);
+}
+
+function isIgnoredModule(module: ModuleNode): boolean {
+  const path = getModulePath(module).toLowerCase();
+
+  return (
+    isGlobModule(module) ||
+    isOptimizedDependency(module) ||
+    isServerEntryModule(module) ||
+    /\/coverage\//.test(path) ||
+    /\/(?:__tests__|tests\/fixtures)\//.test(path) ||
+    /\/jsdom\/lib\/jsdom\/browser\/default-stylesheet\.css$/.test(path) ||
+    /(?:^|\/)[^/]+\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path)
+  );
+}
+
+function getCanonicalModulePath(module: ModuleNode): string {
+  return (module.id ?? module.file ?? module.url)
+    .split(/[?#]/, 1)[0]
+    .replace(/\\/g, "/");
+}
+
+function getModuleIdentity(module: ModuleNode): string {
+  const path = getCanonicalModulePath(module);
+  return process.platform === "win32" ? path.toLowerCase() : path;
+}
+
+function toClientModuleUrl(moduleId: string): string | undefined {
+  const id = moduleId.replace(/\\/g, "/").split(/[?#]/, 1)[0];
+
+  if (!id || id.startsWith("\0") || id.startsWith("virtual:")) return undefined;
+  if (id.startsWith("/@fs/")) return id;
+  if (/^[A-Za-z]:\//.test(id)) return "/@fs/" + id;
+
+  return id.startsWith("/") ? id : "/" + id.replace(/^\.\//, "");
+}
+
+function stripQuery(value: string): string {
+  return value.split(/[?#]/, 1)[0];
 }
 
 function normalizeEntryUrl(src: string, base: string): string {
@@ -338,17 +570,17 @@ function normalizeEntryUrl(src: string, base: string): string {
 
   const basePath = base.startsWith("/") && base !== "/" ? base.replace(/\/+$/, "") : "";
 
-  if (basePath && pathname.startsWith(`${basePath}/`)) {
+  if (basePath && pathname.startsWith(basePath + "/")) {
     pathname = pathname.slice(basePath.length);
   }
 
-  return `${pathname}${url.search}`;
+  return pathname + url.search;
 }
 
 function stripBase(pathname: string, base: string): string {
   const basePath = base.startsWith("/") && base !== "/" ? base.replace(/\/+$/, "") : "";
 
-  if (basePath && pathname.startsWith(`${basePath}/`)) {
+  if (basePath && pathname.startsWith(basePath + "/")) {
     return pathname.slice(basePath.length);
   }
 
@@ -358,15 +590,15 @@ function stripBase(pathname: string, base: string): string {
 function joinBase(base: string, pathname: string): string {
   if (/^https?:\/\//i.test(pathname)) return pathname;
 
-  const path = `/${pathname.replace(/^\/+/, "")}`;
+  const path = "/" + pathname.replace(/^\/+/, "");
 
-  if (base === "./") return `.${path}`;
+  if (base === "./") return "." + path;
 
   if (/^https?:\/\//i.test(base)) {
-    return `${base.replace(/\/+$/, "")}${path}`;
+    return base.replace(/\/+$/, "") + path;
   }
 
-  const prefix = base === "/" ? "" : `/${base.replace(/^\/+|\/+$/g, "")}`;
+  const prefix = base === "/" ? "" : "/" + base.replace(/^\/+|\/+$/g, "");
 
-  return `${prefix}${path}`;
+  return prefix + path;
 }

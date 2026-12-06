@@ -140,10 +140,16 @@ describe("Vynn SSR host helpers", () => {
     );
   });
 
-  it("forwards development requests through the loaded handler", async () => {
+  it("forwards development requests with a request-scoped CSS resolver", async () => {
     const request = new Request("https://example.test/page?sort=name");
     const response = new Response("page");
-    const handleRequest = vi.fn(async () => response);
+    let resolveCss: ((moduleIds: ReadonlySet<string>) => Promise<unknown[]>) | undefined;
+    const handleRequest = vi.fn(async (_request: Request, cssSource?: unknown) => {
+      if (typeof cssSource === "function") {
+        resolveCss = cssSource as (moduleIds: ReadonlySet<string>) => Promise<unknown[]>;
+      }
+      return response;
+    });
     const server = {
       environments: {
         ssr: { runner: { import: async () => ({ handleRequest }) } },
@@ -151,6 +157,9 @@ describe("Vynn SSR host helpers", () => {
     };
 
     await expect(handleVynnDevRequest(server as never, request)).resolves.toBe(response);
-    expect(handleRequest).toHaveBeenCalledWith(request, []);
+    expect(handleRequest).toHaveBeenCalledOnce();
+    expect(handleRequest.mock.calls[0][0]).toBe(request);
+    expect(resolveCss).toBeTypeOf("function");
+    await expect(resolveCss?.(new Set(["src/pages/home/page.tsx"]))).resolves.toEqual([]);
   });
 });

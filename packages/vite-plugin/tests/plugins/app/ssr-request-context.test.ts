@@ -36,7 +36,17 @@ describe("SSR request context integration", () => {
     expect(handler).toContain("rendered.response?.headers");
     expect(handler).toContain("rendered.response?.status ?? 200");
     expect(handler).toContain("rendered.response?.nonce");
-    expect(handler).toContain("withDocument(body, devCssLinks, rendered.modules, headHtml, nonce)");
+    expect(handler).toContain("await devCssSource(rendered.modules)");
+    expect(handler).toContain(
+      "withDocument(body, resolvedDevCssLinks, rendered.modules, headHtml, nonce)",
+    );
+
+    const initialChunk = handler.indexOf(
+      "body = await peekStream(asReadableStream(rendered.body))",
+    );
+    const resolveCss = handler.indexOf("await devCssSource(rendered.modules)");
+    expect(initialChunk).toBeGreaterThan(-1);
+    expect(resolveCss).toBeGreaterThan(initialChunk);
     expect(handler).toContain("nonceAttribute(nonce)");
     expect(handler).toContain("injectSsrPreloadLinks(links, nonce)");
     expect(handler).toContain("headers: responseHeaders");
