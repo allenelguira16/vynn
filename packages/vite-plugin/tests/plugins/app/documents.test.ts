@@ -248,8 +248,11 @@ describe("SSR handler module source", () => {
     expect(code).toContain('from "virtual:vynn/server-functions"');
     expect(code).toContain('import middleware from "/project/src/middleware.ts"');
     expect(code).toContain("createMiddlewareHandler(middleware,");
+    expect(code).toContain("handleRequestCore(nextRequest, devCssSource)");
     expect(code).toContain('const BASE = "/subpath"');
     expect(code).toContain('const CSS_ASSETS = ["assets/app.css"]');
     expect(code).toContain('const DEV_CSS_LINKS = [{"url":"/src/app.css","id":"/project/src/app.css"}]');
+    expect(code).toContain("await devCssSource(rendered.modules)");
+    expect(code).toContain("Array.isArray(devCssSource)");
   });
 });

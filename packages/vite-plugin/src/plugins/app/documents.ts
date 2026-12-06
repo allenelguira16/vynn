@@ -456,7 +456,7 @@ export function createSsrHandlerCode(options: {
     `    cancel(reason) { return reader.cancel(reason); },`,
     `  });`,
     `}`,
-    `async function handleRequestCore(request, devCssLinks = DEV_CSS_LINKS) {`,
+    `async function handleRequestCore(request, devCssSource = DEV_CSS_LINKS) {`,
     ...(serverFunctions
       ? [
           `  const serverFunctionResponse = await handleServerFunctionRequest(request);`,
@@ -499,16 +499,23 @@ export function createSsrHandlerCode(options: {
     const nonce = rendered.response?.nonce;`,
     `  if (request.method === "HEAD") { await body.cancel(); return new Response(null, { status: responseStatus, headers: responseHeaders }); }`,
     `  const headHtml = rendered.head.render();`,
-    `  return new Response(withDocument(body, devCssLinks, rendered.modules, headHtml, nonce), { status: responseStatus, headers: responseHeaders });`,
+    `  const resolvedDevCssLinks = IS_DEV
+    ? typeof devCssSource === "function"
+      ? await devCssSource(rendered.modules)
+      : Array.isArray(devCssSource)
+        ? devCssSource
+        : DEV_CSS_LINKS
+    : [];
+  return new Response(withDocument(body, resolvedDevCssLinks, rendered.modules, headHtml, nonce), { status: responseStatus, headers: responseHeaders });`,
     `}`,
     ...(middlewareSpecifier
       ? [
-          `export function handleRequest(request, devCssLinks = DEV_CSS_LINKS) {`,
-          `  return createMiddlewareHandler(middleware, (nextRequest) => handleRequestCore(nextRequest, devCssLinks))(request);`,
+          `export function handleRequest(request, devCssSource = DEV_CSS_LINKS) {`,
+          `  return createMiddlewareHandler(middleware, (nextRequest) => handleRequestCore(nextRequest, devCssSource))(request);`,
           `}`,
         ]
       : [
-          `export function handleRequest(request, devCssLinks = DEV_CSS_LINKS) { return handleRequestCore(request, devCssLinks); }`,
+          `export function handleRequest(request, devCssSource = DEV_CSS_LINKS) { return handleRequestCore(request, devCssSource); }`,
         ]),
     `export default { fetch(request) { return handleRequest(request); } };`,
     "",

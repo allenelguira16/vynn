@@ -55,7 +55,10 @@ export const VYNN_SSR_ENVIRONMENT = "ssr" as const;
 export const VYNN_SSR_HANDLER_ID = "virtual:vynn/ssr-handler";
 
 export type VynnSsrHandler = {
-  handleRequest(request: Request, cssLinks?: VynnSsrCssLink[]): Promise<Response>;
+  handleRequest(
+    request: Request,
+    cssLinks?: VynnSsrCssLink[] | ((moduleIds: ReadonlySet<string>) => Promise<VynnSsrCssLink[]>),
+  ): Promise<Response>;
 };
 
 /** Default export shape of the production SSR service bundle. */
@@ -105,6 +108,7 @@ export async function handleVynnDevRequest(
   request: Request,
 ): Promise<Response> {
   const handler = await loadVynnSsrHandler(server);
-  const cssLinks = await getVynnSsrCssLinks(server);
-  return handler.handleRequest(request, cssLinks);
+  // Resolve styles after the initial SSR render has populated its request-local
+  // module set. This keeps unrelated lazy routes out of the document head.
+  return handler.handleRequest(request, (moduleIds) => getVynnSsrCssLinks(server, moduleIds));
 }
