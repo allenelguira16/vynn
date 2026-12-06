@@ -1,4 +1,5 @@
 import {
+  claimHydrationAnchor,
   claimHydrationElement,
   claimHydrationText,
   isHydrationClaimActive,
@@ -6,13 +7,16 @@ import {
   synchronizeHydrationText,
 } from "../client/hydration-runtime";
 import { EMPTY_TEXT_SSR_MARKER } from "../const";
+import type { JSX } from "../types/jsx";
 import {
   getChildDOMNamespace,
+  getCurrentDOMNamespace,
   getElementNamespace,
   HTML_NAMESPACE,
   SVG_NAMESPACE,
   withDOMNamespace,
 } from "./namespace";
+import { getElementChildContainer } from "./template-content";
 import {
   createSSRComment,
   createSSRNode,
@@ -22,9 +26,11 @@ import {
   type SSR_NODE,
 } from "./resolve-node";
 
+type TemplateParentDescriptor = TemplateElementDescriptor | TemplateFragmentDescriptor;
+
 type TemplateDescriptorPosition = {
   index?: number;
-  parent?: TemplateElementDescriptor;
+  parent?: TemplateParentDescriptor;
 };
 
 type TemplateElementDescriptor = TemplateDescriptorPosition & {
@@ -49,14 +55,21 @@ type TemplateNodeDescriptor =
   | TemplateTextDescriptor
   | TemplateAnchorDescriptor;
 
+type TemplateFragmentDescriptor = {
+  kind: "fragment";
+  children: TemplateNodeDescriptor[];
+};
+
 type TemplateRuntimeNode = Node | SSR_NODE;
 
 type TemplateBlueprint = {
   readonly steps: TemplateNodeDescriptor[];
+  readonly rootless: boolean;
 };
 
 type TemplateInstance = TemplateBlueprint & {
   readonly nodes: Array<TemplateRuntimeNode | undefined>;
+  fragmentRoots?: JSX.Element[];
   cursor: number;
   hydrating: boolean;
 };
@@ -76,12 +89,21 @@ type StaticTemplateData = {
   simpleTag?: string;
 };
 
+type StaticFragmentTemplateData = {
+  descriptors?: TemplateNodeDescriptor[];
+  template?: HTMLTemplateElement;
+  svgWrapped?: boolean;
+};
+
 const templateInstances = new WeakMap<object, TemplateInstance>();
 const templateDescriptors = new WeakMap<object, TemplateNodeDescriptor>();
+const fragmentDescriptors = new WeakMap<object, TemplateFragmentDescriptor>();
 const templateDataCache = new Map<string, TemplateData>();
 const staticTemplateDataCache = new Map<string, StaticTemplateData>();
+const staticFragmentTemplateDataCache = new Map<string, StaticFragmentTemplateData>();
 
 type StaticTemplateHydrator = (root: Element) => Element;
+type StaticFragmentTemplateHydrator = (roots: Node[]) => Node[];
 type DynamicTemplateHydrator = (
   root: Element,
   namespace: string,
@@ -89,15 +111,22 @@ type DynamicTemplateHydrator = (
 ) => Element;
 
 let staticTemplateHydrator: StaticTemplateHydrator | undefined;
+let staticFragmentTemplateHydrator: StaticFragmentTemplateHydrator | undefined;
 let dynamicTemplateHydrator: DynamicTemplateHydrator | undefined;
 let dynamicTemplateNodeResolver: ((node: Node) => Node) | undefined;
 let dynamicTemplateAnchorResolver:
   | ((parent: Element, id: string) => Node | undefined)
   | undefined;
-let dynamicTemplateFinisher: ((root: Element) => void) | undefined;
+let dynamicTemplateFinisher: ((root: Element | readonly JSX.Element[]) => void) | undefined;
 
 export function setStaticTemplateHydrator(hydrator: StaticTemplateHydrator): void {
   staticTemplateHydrator = hydrator;
+}
+
+export function setStaticFragmentTemplateHydrator(
+  hydrator: StaticFragmentTemplateHydrator,
+): void {
+  staticFragmentTemplateHydrator = hydrator;
 }
 
 /**
@@ -147,20 +176,31 @@ const voidElements = new Set([
 
 function normalizeTemplateTextAnchors(root: Node): void {
   const ownerDocument = root.ownerDocument ?? document;
-  const walker = ownerDocument.createTreeWalker(root, 4);
   const textNodes: Text[] = [];
-  let current: Node | null;
 
-  while ((current = walker.nextNode())) {
-    if (current.nodeType === 3) textNodes.push(current as Text);
-  }
+  const collectTextNodes = (container: Node): void => {
+    let current = container.firstChild;
+    while (current) {
+      if (current.nodeType === Node.TEXT_NODE) {
+        textNodes.push(current as Text);
+      } else if (current.nodeType === Node.ELEMENT_NODE) {
+        collectTextNodes(getElementChildContainer(current as Element));
+      }
+      current = current.nextSibling;
+    }
+  };
+
+  collectTextNodes(
+    root.nodeType === Node.ELEMENT_NODE
+      ? getElementChildContainer(root as Element)
+      : root,
+  );
 
   const marker = /<!--(\$v(?:~[A-Za-z0-9_-]+|s?[A-Za-z0-9_-]+)|vynn:slot:(?:start-)?[A-Za-z0-9_-]+)-->/g;
 
   for (const text of textNodes) {
     const value = text.data;
     marker.lastIndex = 0;
-
     let match: RegExpExecArray | null;
     let offset = 0;
     let found = false;
@@ -168,21 +208,16 @@ function normalizeTemplateTextAnchors(root: Node): void {
 
     while ((match = marker.exec(value))) {
       found = true;
-
       if (match.index > offset) {
         replacement.appendChild(ownerDocument.createTextNode(value.slice(offset, match.index)));
       }
-
       replacement.appendChild(ownerDocument.createComment(match[1]));
       offset = match.index + match[0].length;
     }
-
     if (!found) continue;
-
     if (offset < value.length) {
       replacement.appendChild(ownerDocument.createTextNode(value.slice(offset)));
     }
-
     text.parentNode?.replaceChild(replacement, text);
   }
 }
@@ -311,7 +346,7 @@ function decodeStaticValue(value: string): string {
  * attribute values, and emits only explicit quoted attributes. Keeping this
  * parser in the SSR runtime means the template factory needs only its markup.
  */
-function parseServerTemplate(markup: string): TemplateElementDescriptor {
+function parseServerTemplateNodes(markup: string): TemplateNodeDescriptor[] {
   const roots: TemplateNodeDescriptor[] = [];
   const stack: TemplateElementDescriptor[] = [];
   let offset = 0;
@@ -404,10 +439,15 @@ function parseServerTemplate(markup: string): TemplateElementDescriptor {
     throw new Error("[vynn]: Unclosed element in a compiled template.");
   }
 
+  return roots;
+}
+
+
+function parseServerTemplate(markup: string): TemplateElementDescriptor {
+  const roots = parseServerTemplateNodes(markup);
   if (roots.length !== 1 || roots[0].kind !== "element") {
     throw new Error("[vynn]: A compiled template must contain exactly one root element.");
   }
-
   return roots[0];
 }
 
@@ -438,7 +478,7 @@ function describeDOMNode(node: Node): TemplateNodeDescriptor {
   const element = node as Element;
 
   const children: TemplateNodeDescriptor[] = [];
-  let child = element.firstChild;
+  let child = getElementChildContainer(element).firstChild;
 
   while (child) {
     children.push(describeDOMNode(child));
@@ -456,10 +496,13 @@ function describeDOMNode(node: Node): TemplateNodeDescriptor {
   };
 }
 
-function createTemplateBlueprint(root: TemplateElementDescriptor): TemplateBlueprint {
+function createTemplateBlueprint(
+  root: TemplateNodeDescriptor | TemplateFragmentDescriptor,
+): TemplateBlueprint {
   const steps: TemplateNodeDescriptor[] = [];
+  const rootless = root.kind === "fragment";
 
-  const visit = (node: TemplateNodeDescriptor, parent?: TemplateElementDescriptor): void => {
+  const visit = (node: TemplateNodeDescriptor, parent?: TemplateParentDescriptor): void => {
     node.index = steps.length;
     node.parent = parent;
     steps.push(node);
@@ -469,16 +512,20 @@ function createTemplateBlueprint(root: TemplateElementDescriptor): TemplateBluep
     }
   };
 
-  visit(root);
+  if (rootless) {
+    for (const child of root.children) visit(child, root);
+  } else {
+    visit(root);
+  }
 
-  return { steps };
+  return { steps, rootless };
 }
 
 function createTemplateInstance(blueprint: TemplateBlueprint): TemplateInstance {
   return {
     ...blueprint,
     nodes: [],
-    cursor: 1,
+    cursor: blueprint.rootless ? 0 : 1,
     hydrating: false,
   };
 }
@@ -517,6 +564,55 @@ function registerTemplateNode(
   instance.nodes[index] = node;
   templateDescriptors.set(node as object, descriptor);
   templateInstances.set(node as object, instance);
+}
+
+function registerTemplateSubtree(
+  descriptor: TemplateNodeDescriptor,
+  node: Node,
+  instance: TemplateInstance,
+): void {
+  let current = node;
+
+  if (
+    descriptor.kind === "text" &&
+    current.nodeType === Node.COMMENT_NODE &&
+    (current as Comment).data === EMPTY_TEXT_SSR_MARKER
+  ) {
+    const text = document.createTextNode("");
+    current.parentNode?.replaceChild(text, current);
+    current = text;
+    replaceFragmentRoot(instance, descriptor, text);
+  }
+
+  registerTemplateNode(instance, descriptor, current);
+  if (descriptor.kind !== "element") return;
+
+  const container = getElementChildContainer(current as Element);
+  let child = container.firstChild;
+  for (const childDescriptor of descriptor.children) {
+    if (!child) throw new Error("[vynn]: A compiled template child is missing from its DOM blueprint.");
+    const next = child.nextSibling;
+    registerTemplateSubtree(childDescriptor, child, instance);
+    child = next;
+  }
+}
+
+function replaceFragmentRoot(
+  instance: TemplateInstance,
+  descriptor: TemplateNodeDescriptor,
+  replacement: Node,
+): void {
+  if (descriptor.parent?.kind !== "fragment" || !instance.fragmentRoots) return;
+  const previous = getTemplateNode(instance, descriptor);
+  const roots = instance.fragmentRoots;
+  const index = previous instanceof Node ? roots.indexOf(previous as unknown as JSX.Element) : -1;
+
+  if (index >= 0) roots[index] = replacement as unknown as JSX.Element;
+  else {
+    const descriptorIndex = descriptor.parent.children.indexOf(descriptor);
+    if (descriptorIndex >= 0) roots.splice(descriptorIndex, 1, replacement as unknown as JSX.Element);
+  }
+  if (previous instanceof Node && previous !== replacement) previous.parentNode?.removeChild(previous);
 }
 
 function createSSRTemplateNode(
@@ -584,7 +680,7 @@ function createHydratedTemplatePlaceholder(
 function findHydrationAnchor(
   parent: Element,
   descriptor: TemplateAnchorDescriptor,
-  start: Node | null = parent.firstChild,
+  start: Node | null = getElementChildContainer(parent).firstChild,
 ): Comment {
   const marker = getTemplateAnchorMarker(descriptor.id);
   let current = start;
@@ -641,7 +737,8 @@ function mapHydratedTemplateNode(
   if (descriptor.kind !== "element" || node.nodeType !== Node.ELEMENT_NODE) return;
 
   const parent = node as Element;
-  let cursor: Node | null = parent.firstChild;
+  const childContainer = getElementChildContainer(parent);
+  let cursor: Node | null = childContainer.firstChild;
 
   for (const childDescriptor of descriptor.children) {
     if (childDescriptor.kind === "anchor") {
@@ -667,7 +764,7 @@ function mapHydratedTemplateNode(
       }
 
       const placeholder = createHydratedTemplatePlaceholder(childDescriptor, parent);
-      parent.insertBefore(placeholder, cursor);
+      childContainer.insertBefore(placeholder, cursor);
       mapHydratedTemplateNode(childDescriptor, placeholder, instance);
       continue;
     }
@@ -680,7 +777,7 @@ function mapHydratedTemplateNode(
     }
 
     const placeholder = createHydratedTemplatePlaceholder(childDescriptor, parent);
-    parent.insertBefore(placeholder, cursor);
+    childContainer.insertBefore(placeholder, cursor);
     mapHydratedTemplateNode(childDescriptor, placeholder, instance);
   }
 }
@@ -692,57 +789,64 @@ function insertHydratedNode(
   instance: TemplateInstance,
 ): void {
   const parentDescriptor = descriptor.parent;
+  const childContainer = getElementChildContainer(parent);
 
   if (!parentDescriptor) {
-    parent.appendChild(node);
+    childContainer.appendChild(node);
     return;
   }
 
   const index = parentDescriptor.children.indexOf(descriptor);
-
   for (let previousIndex = index - 1; previousIndex >= 0; previousIndex--) {
     const previous = getTemplateNode(instance, parentDescriptor.children[previousIndex]);
-
-    if (previous instanceof Node && previous.parentNode === parent) {
-      parent.insertBefore(node, previous.nextSibling);
+    if (previous instanceof Node && previous.parentNode === childContainer) {
+      childContainer.insertBefore(node, previous.nextSibling);
       return;
     }
   }
 
   for (let nextIndex = index + 1; nextIndex < parentDescriptor.children.length; nextIndex++) {
     const next = getTemplateNode(instance, parentDescriptor.children[nextIndex]);
-
-    if (next instanceof Node && next.parentNode === parent) {
-      parent.insertBefore(node, next);
+    if (next instanceof Node && next.parentNode === childContainer) {
+      childContainer.insertBefore(node, next);
       return;
     }
   }
 
-  parent.insertBefore(node, parent.firstChild);
+  childContainer.insertBefore(node, childContainer.firstChild);
 }
 
 function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: TemplateInstance): void {
   const parentDescriptor = descriptor.parent;
-  const parent = parentDescriptor
+  const parent = parentDescriptor?.kind === "element"
     ? (getTemplateNode(instance, parentDescriptor) as Element | undefined)
     : undefined;
+  const parentChildren = parent ? getElementChildContainer(parent) : undefined;
 
   if (descriptor.kind === "anchor") {
-    if (!parent) {
-      throw new Error("[vynn]: A dynamic child anchor must have a template parent.");
+    const marker = getTemplateAnchorMarker(descriptor.id);
+    if (parentDescriptor?.kind === "fragment") {
+      const claimed = instance.hydrating ? claimHydrationAnchor(marker) : undefined;
+      const existing = getTemplateNode(instance, descriptor);
+      const anchor = claimed ?? (existing instanceof Node ? existing : undefined);
+      if (!anchor) throw new Error("[vynn]: Missing dynamic child anchor " + JSON.stringify(marker) + ".");
+      if (claimed) replaceFragmentRoot(instance, descriptor, claimed);
+      registerTemplateNode(instance, descriptor, anchor);
+      return;
     }
-
-    registerTemplateNode(instance, descriptor, findHydrationAnchor(parent, descriptor));
+    if (!parent) throw new Error("[vynn]: A dynamic child anchor must have a template parent.");
+    const claimed = instance.hydrating ? claimHydrationAnchor(marker) : undefined;
+    registerTemplateNode(instance, descriptor, claimed ?? findHydrationAnchor(parent, descriptor));
     return;
   }
 
   if (descriptor.kind === "element") {
     const namespace = parent
-      ? getChildDOMNamespace(parent.namespaceURI, parentDescriptor!.tag, descriptor.tag)
+      ? getChildDOMNamespace(parent.namespaceURI, parent.localName, descriptor.tag)
       : getElementNamespace(descriptor.tag);
     const existing = getTemplateNode(instance, descriptor);
     const isHeadMetadata =
-      parentDescriptor?.tag === "head" &&
+      parentDescriptor?.kind === "element" && parentDescriptor.tag === "head" &&
       ["title", "meta", "link"].includes(descriptor.tag.toLowerCase());
 
     // Metadata is deliberately excluded from the global hydration queue.
@@ -750,7 +854,7 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
     if (
       isHeadMetadata &&
       existing instanceof Element &&
-      (!parent || existing.parentNode === parent)
+      (!parentChildren || existing.parentNode === parentChildren)
     ) {
       registerTemplateNode(instance, descriptor, existing);
       return;
@@ -758,7 +862,7 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
 
     const claimed = claimHydrationElement<Element>();
 
-    if (!claimed && existing instanceof Element && (!parent || existing.parentNode === parent)) {
+    if (!claimed && existing instanceof Element && (!parentChildren || existing.parentNode === parentChildren)) {
       registerTemplateNode(instance, descriptor, existing);
       return;
     }
@@ -785,17 +889,21 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
         );
       } else if (parent) {
         const current = existing instanceof Element ? existing : undefined;
-        if (current && current.parentNode === parent) current.remove();
+        if (current && current.parentNode === parentChildren) current.remove();
         insertHydratedNode(parent, descriptor, element, instance);
       }
     }
 
     const current = existing instanceof Element ? existing : undefined;
-    if (current && current !== element && current.parentNode === parent) {
-      current.remove();
+    if (current && current !== element && (
+      (parentChildren && current.parentNode === parentChildren) ||
+      parentDescriptor?.kind === "fragment"
+    )) {
+      if (parentDescriptor?.kind === "fragment") replaceFragmentRoot(instance, descriptor, element);
+      else current.remove();
     }
 
-    if (parent && element.parentNode !== parent) {
+    if (parent && element.parentNode !== parentChildren) {
       insertHydratedNode(parent, descriptor, element, instance);
     }
 
@@ -808,9 +916,9 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
   // The hydration scanner skips <title> contents together with the metadata
   // element, so static title text must not consume a body text claim.
   if (
-    parentDescriptor?.tag === "title" &&
+    parentDescriptor?.kind === "element" && parentDescriptor.tag === "title" &&
     existing instanceof Text &&
-    (!parent || existing.parentNode === parent)
+    (!parentChildren || existing.parentNode === parentChildren)
   ) {
     registerTemplateNode(instance, descriptor, existing);
     return;
@@ -821,7 +929,7 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
   const claimedNext = claimed?.nextSibling ?? null;
   let text: Text;
 
-  if (!claimed && existing instanceof Text && (!parent || existing.parentNode === parent)) {
+  if (!claimed && existing instanceof Text && (!parentChildren || existing.parentNode === parentChildren)) {
     synchronizeHydrationText(existing, descriptor.value);
     registerTemplateNode(instance, descriptor, existing);
     return;
@@ -838,17 +946,21 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
       );
     } else if (parent) {
       const current = existing instanceof Text ? existing : undefined;
-      if (current && current.parentNode === parent) current.remove();
+      if (current && current.parentNode === parentChildren) current.remove();
       insertHydratedNode(parent, descriptor, text, instance);
     }
   }
 
   const current = existing instanceof Text ? existing : undefined;
-  if (current && current !== text && current.parentNode === parent) {
-    current.remove();
+  if (current && current !== text && (
+    (parentChildren && current.parentNode === parentChildren) ||
+    parentDescriptor?.kind === "fragment"
+  )) {
+    if (parentDescriptor?.kind === "fragment") replaceFragmentRoot(instance, descriptor, text);
+    else current.remove();
   }
 
-  if (parent && text.parentNode !== parent) {
+  if (parent && text.parentNode !== parentChildren) {
     insertHydratedNode(parent, descriptor, text, instance);
   }
 
@@ -988,6 +1100,31 @@ function getStaticTemplateData(markup: string, namespace: string): StaticTemplat
   return data;
 }
 
+function getStaticFragmentTemplateData(
+  markup: string,
+  namespace: string,
+): StaticFragmentTemplateData {
+  const key = (import.meta.env.SSR ? "server-static-fragment:" : "client-static-fragment:") +
+    namespace + ":" + markup;
+  const cached = staticFragmentTemplateDataCache.get(key);
+  if (cached) return cached;
+
+  if (import.meta.env.SSR) {
+    const data: StaticFragmentTemplateData = {
+      descriptors: parseServerTemplateNodes(markup),
+    };
+    staticFragmentTemplateDataCache.set(key, data);
+    return data;
+  }
+
+  const template = document.createElement("template");
+  const svgWrapped = namespace === SVG_NAMESPACE;
+  template.innerHTML = svgWrapped ? "<svg>" + markup + "</svg>" : markup;
+  const data: StaticFragmentTemplateData = { template, svgWrapped };
+  staticFragmentTemplateDataCache.set(key, data);
+  return data;
+}
+
 function createSSRStaticTemplateNode(
   descriptor: TemplateNodeDescriptor,
   namespace: string,
@@ -1014,7 +1151,7 @@ function createSSRStaticTemplateNode(
  * Creates a reusable factory for JSX subtrees with no dynamic bindings.
  *
  * This path avoids hydration descriptors, node maps, and per-instance
- * template state. The compiler selects this path through $staticTemplate().
+ * template state. The unified $template() factory selects this path for static markup.
  */
 function createStaticTemplateFactory<T extends Element = Element>(
   markup: string,
@@ -1053,6 +1190,87 @@ function createStaticTemplateFactory<T extends Element = Element>(
     }
 
     return (staticTemplateHydrator?.(root) ?? root) as T;
+  };
+}
+
+/**
+ * Creates a rootless static template factory. It returns the authored sibling
+ * nodes directly, without inserting a wrapper element into the rendered DOM.
+ */
+function createStaticTemplateFragmentFactory(markup: string): () => JSX.Element[] {
+  return function staticTemplateFragment(): JSX.Element[] {
+    const namespace = getCurrentDOMNamespace();
+    const data = getStaticFragmentTemplateData(markup, namespace);
+
+    if (import.meta.env.SSR) {
+      return data.descriptors!.map((descriptor) =>
+        createSSRStaticTemplateNode(
+          descriptor,
+          descriptor.kind === "element" ? getElementNamespace(descriptor.tag) : namespace,
+        ),
+      ) as unknown as JSX.Element[];
+    }
+
+    const clone = data.template!.content.cloneNode(true) as DocumentFragment;
+    const container = data.svgWrapped ? clone.firstElementChild : clone;
+    const nodes = container ? Array.from(container.childNodes) : [];
+
+    for (const node of nodes) normalizeTemplateTextAnchors(node);
+    return (staticFragmentTemplateHydrator?.(nodes) ?? nodes) as unknown as JSX.Element[];
+  };
+}
+
+/**
+ * Creates a rootless dynamic template factory. Each element root owns its
+ * hydration blueprint, while all roots are returned as one logical fragment.
+ */
+function createDynamicTemplateFragmentFactory(markup: string): () => JSX.Element[] {
+  return function dynamicTemplateFragment(): JSX.Element[] {
+    const namespace = getCurrentDOMNamespace();
+    const data = getStaticFragmentTemplateData(markup, namespace);
+
+    if (import.meta.env.SSR) {
+      const fragmentDescriptor: TemplateFragmentDescriptor = {
+        kind: "fragment",
+        children: data.descriptors!,
+      };
+      const instance = createTemplateInstance(createTemplateBlueprint(fragmentDescriptor));
+      const roots = fragmentDescriptor.children.map((descriptor) => {
+        const rootNamespace = descriptor.kind === "element"
+          ? getElementNamespace(descriptor.tag)
+          : namespace;
+        return createSSRTemplateNode(descriptor, instance, rootNamespace);
+      }) as unknown as JSX.Element[];
+
+      instance.fragmentRoots = roots;
+      templateInstances.set(roots, instance);
+      fragmentDescriptors.set(roots, fragmentDescriptor);
+      return roots;
+    }
+
+    const clone = data.template!.content.cloneNode(true) as DocumentFragment;
+    const container = data.svgWrapped ? clone.firstElementChild : clone;
+    const roots = container ? Array.from(container.childNodes) : [];
+    const descriptors = roots.map((node) => {
+      if (node.nodeType === Node.ELEMENT_NODE) normalizeTemplateTextAnchors(node);
+      return describeDOMNode(node);
+    });
+    const fragmentDescriptor: TemplateFragmentDescriptor = {
+      kind: "fragment",
+      children: descriptors,
+    };
+    const instance = createTemplateInstance(createTemplateBlueprint(fragmentDescriptor));
+    const rootValues = roots as unknown as JSX.Element[];
+    instance.fragmentRoots = rootValues;
+    instance.hydrating = isHydrationClaimActive();
+    templateInstances.set(rootValues, instance);
+    fragmentDescriptors.set(rootValues, fragmentDescriptor);
+
+    for (let index = 0; index < descriptors.length; index++) {
+      registerTemplateSubtree(descriptors[index], roots[index], instance);
+    }
+
+    return rootValues;
   };
 }
 
@@ -1129,9 +1347,13 @@ function hydrateDynamicTemplate(
     hydratedRoot = root;
 
     if (claimed) {
-      hydratedRoot.replaceChildren();
-      while (claimed.firstChild) {
-        hydratedRoot.appendChild(claimed.firstChild);
+      const hydratedChildren = getElementChildContainer(hydratedRoot);
+      const claimedChildren = getElementChildContainer(claimed);
+      while (hydratedChildren.firstChild) {
+        hydratedChildren.removeChild(hydratedChildren.firstChild);
+      }
+      while (claimedChildren.firstChild) {
+        hydratedChildren.appendChild(claimedChildren.firstChild);
       }
     }
 
@@ -1198,7 +1420,7 @@ function claimHydratedTemplateAnchor(parent: Element, id: string): Node | undefi
   return findHydrationAnchor(parent, descriptor);
 }
 
-function finishHydratedTemplate(root: Element): void {
+function finishHydratedTemplate(root: Element | readonly JSX.Element[]): void {
   const instance = templateInstances.get(root as object);
   if (!instance?.hydrating) return;
 
@@ -1216,20 +1438,71 @@ function finishHydratedTemplate(root: Element): void {
   }
 
   instance.nodes.length = 0;
+  templateInstances.delete(root as object);
 }
 
-/** Creates a reusable factory for a JSX subtree with no runtime bindings. */
-export function $staticTemplate<T extends Element = Element>(markup: string): () => T {
-  return createStaticTemplateFactory<T>(markup);
-}
+export type TemplateFactoryOptions = {
+  /** Force hydration-aware setup for dynamic attributes without child anchors. */
+  dynamic?: boolean;
+  /** Force a rootless template whose result is an array of sibling nodes. */
+  fragment?: boolean;
+};
 
-/** Creates a reusable factory for a JSX template with runtime bindings. */
-export function $template<T extends Element = Element>(markup: string): () => T {
-  return createDynamicTemplateFactory<T>(markup);
+export function $template(
+  markup: string,
+  options: TemplateFactoryOptions & { fragment: true },
+): () => JSX.Element[];
+export function $template<T extends Element = Element>(
+  markup: string,
+  options?: TemplateFactoryOptions,
+): () => T;
+
+/**
+ * Creates a reusable template factory. Static roots use a lightweight clone
+ * path; dynamic element and fragment roots use hydration-aware paths. Rootless
+ * templates return their siblings without creating a wrapper element.
+ */
+export function $template<T extends Element = Element>(
+  markup: string,
+  options: TemplateFactoryOptions = {},
+): (() => T) | (() => JSX.Element[]) {
+  const rootTag = /^<([A-Za-z][A-Za-z0-9:._-]*)/.exec(markup)?.[1]?.toLowerCase();
+  const documentTemplate =
+    rootTag === "html" || rootTag === "head" || rootTag === "body" ||
+    rootTag === "title" || rootTag === "meta" || rootTag === "link";
+  const hasDynamicAnchors = /<!--(?:[$]v|vynn:slot:)/.test(markup);
+  const inferredFragment = markup.length > 0 && !/^<[A-Za-z][A-Za-z0-9:._-]*(?:[\s/>])/.test(markup);
+  const fragment = options.fragment ?? inferredFragment;
+  const dynamic = options.dynamic ?? (documentTemplate || hasDynamicAnchors);
+
+  if (fragment) {
+    return dynamic
+      ? createDynamicTemplateFragmentFactory(markup)
+      : createStaticTemplateFragmentFactory(markup);
+  }
+
+  return dynamic
+    ? createDynamicTemplateFactory<T>(markup)
+    : createStaticTemplateFactory<T>(markup);
 }
 
 /** Gets the first child in a template's authored child sequence. */
-export function $child<E extends Element = Element>(parent: Element | SSR_ELEMENT): E {
+export function $child<E extends Element = Element>(
+  parent: Element | SSR_ELEMENT | readonly JSX.Element[],
+): E {
+  if (Array.isArray(parent)) {
+    const roots = parent as readonly JSX.Element[];
+    const instance = templateInstances.get(roots as object);
+    const descriptor = fragmentDescriptors.get(roots as object)?.children[0];
+    if (instance && descriptor) {
+      const child = getTemplateNode(instance, descriptor);
+      if (child) return (dynamicTemplateNodeResolver?.(child as Node) ?? child) as E;
+    }
+    const first = roots[0];
+    if (first !== undefined) return first as E;
+    throw new Error("[vynn]: A compiled template child is missing from the DOM.");
+  }
+
   if (!import.meta.env.SSR && dynamicTemplateNodeResolver) {
     const instance = templateInstances.get(parent as object);
     const parentDescriptor = templateDescriptors.get(parent as object);
@@ -1241,7 +1514,9 @@ export function $child<E extends Element = Element>(parent: Element | SSR_ELEMEN
     }
   }
 
-  const node = parent.firstChild;
+  const node = import.meta.env.SSR
+    ? (parent as SSR_ELEMENT).firstChild
+    : getElementChildContainer(parent as Element).firstChild;
   if (!node) {
     throw new Error("[vynn]: A compiled template child is missing from the DOM.");
   }
@@ -1256,16 +1531,24 @@ export function $sibling<E extends Element = Element>(node: Node | SSR_NODE, cou
     throw new RangeError("[vynn]: $sibling() expects a non-negative integer count.");
   }
 
-  if (!import.meta.env.SSR && dynamicTemplateNodeResolver) {
-    const instance = templateInstances.get(node as object);
-    const descriptor = templateDescriptors.get(node as object);
-    const parentDescriptor = descriptor ? descriptor.parent : undefined;
+  // A template's authored sibling order is available before the nodes are
+  // attached to a parent. This is essential for rootless SSR fragments, whose
+  // SSR_NODE roots are returned as an array and therefore have no nextSibling.
+  const instance = templateInstances.get(node as object);
+  const descriptor = templateDescriptors.get(node as object);
+  const parentDescriptor = descriptor ? descriptor.parent : undefined;
 
-    if (instance && descriptor && parentDescriptor) {
-      const index = parentDescriptor.children.indexOf(descriptor);
+  if (instance && descriptor && parentDescriptor) {
+    const index = parentDescriptor.children.indexOf(descriptor);
+
+    if (index >= 0) {
       const nextDescriptor = parentDescriptor.children[index + count];
       const next = nextDescriptor ? getTemplateNode(instance, nextDescriptor) : undefined;
-      if (next) return (dynamicTemplateNodeResolver?.(next as Node) ?? next) as E;
+
+      if (next) {
+        if (import.meta.env.SSR) return next as E;
+        return (dynamicTemplateNodeResolver?.(next as Node) ?? next) as E;
+      }
     }
   }
 
@@ -1287,7 +1570,27 @@ export function $sibling<E extends Element = Element>(node: Node | SSR_NODE, cou
  * the marker lets generated sibling walks continue from marker.nextSibling,
  * after any server-rendered dynamic children that precede it.
  */
-export function $claimTemplateAnchor(parent: Element | SSR_ELEMENT, id: string): Node | SSR_NODE {
+export function $claimTemplateAnchor(
+  parent: Element | SSR_ELEMENT | readonly JSX.Element[],
+  id: string,
+): Node | SSR_NODE {
+  if (Array.isArray(parent)) {
+    const roots = parent as readonly JSX.Element[];
+    const instance = templateInstances.get(roots as object);
+    const fragment = fragmentDescriptors.get(roots as object);
+    const descriptor = fragment?.children.find(
+      (child): child is TemplateAnchorDescriptor => child.kind === "anchor" && child.id === id,
+    );
+    if (instance && descriptor) {
+      if (instance.hydrating) claimTemplateThrough(instance, descriptor);
+      const node = getTemplateNode(instance, descriptor);
+      if (node) return node as Node | SSR_NODE;
+    }
+    const marker = getTemplateAnchorMarker(id);
+    const fallback = roots.find((node) => node instanceof Node && node.nodeType === Node.COMMENT_NODE && getTemplateAnchorId((node as Comment).data) === id);
+    if (fallback) return fallback as unknown as Node;
+    throw new Error("[vynn]: Missing dynamic child anchor " + JSON.stringify(marker) + ".");
+  }
   if (import.meta.env.SSR) {
     const serverParent = parent as SSR_ELEMENT;
     const anchor = serverParent.children.find(
@@ -1304,7 +1607,7 @@ export function $claimTemplateAnchor(parent: Element | SSR_ELEMENT, id: string):
   if (hydrated) return hydrated;
 
   const marker = getTemplateAnchorMarker(id);
-  let child = element.firstChild;
+  let child = getElementChildContainer(element).firstChild;
 
   while (child) {
     if (child.nodeType === Node.COMMENT_NODE && (child as Comment).data === marker) {
@@ -1317,8 +1620,16 @@ export function $claimTemplateAnchor(parent: Element | SSR_ELEMENT, id: string):
   throw new Error("[vynn]: Missing dynamic child anchor " + JSON.stringify(marker) + ".");
 }
 
-/** Completes remaining static hydration claims after the template bindings. */
-export function $finishTemplate(root: Element | SSR_ELEMENT): void {
+/** Completes remaining static hydration claims after template bindings. */
+export function $finishTemplate(
+  root: Element | SSR_ELEMENT | readonly JSX.Element[],
+): void {
   if (import.meta.env.SSR) return;
-  dynamicTemplateFinisher?.(root as Element);
+
+  if (Array.isArray(root)) {
+    dynamicTemplateFinisher?.(root);
+    return;
+  }
+
+  if (root instanceof Element) dynamicTemplateFinisher?.(root);
 }

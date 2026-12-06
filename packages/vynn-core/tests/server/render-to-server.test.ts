@@ -31,6 +31,20 @@ describe("server/render-to-server.ts", () => {
     );
   });
 
+  it("preserves raw-text element contents in string rendering", async () => {
+    const script = createSSRNode("script");
+    script.appendChild(createSSRText('const markup = "<div>&</div>";'));
+
+    const result = await renderToServer(
+      () => script as unknown as JSX.Element,
+      "string",
+    );
+
+    expect(result.body).toBe(
+      '<script>const markup = "<div>&</div>";</script>',
+    );
+  });
+
   it("inherits an active request context when no Request argument is supplied", async () => {
     const request = new Request("https://app.test/");
     const context = createServerFunctionContext({

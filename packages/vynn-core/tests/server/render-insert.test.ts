@@ -4,6 +4,7 @@ import { $insert } from "../../src/render/$insert";
 import {
   createSSRComment,
   createSSRNode,
+  createSSRText,
   SSR_TEXT,
 } from "../../src/render/resolve-node";
 import { renderToServer } from "../../src/server/render-to-server";
@@ -18,6 +19,18 @@ describe("server render/$insert.ts", () => {
     }, "string");
 
     expect(result.body).toBe("<title>Vynn framework</title>");
+  });
+
+  it("serializes children inserted into an SSR template element", async () => {
+    const result = await renderToServer(() => {
+      const template = createSSRNode("template");
+      const child = createSSRNode("span");
+      child.appendChild(createSSRText("inert content"));
+      $insert(template as unknown as Element, child as unknown as JSX.Element);
+      return template as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe("<template><span>inert content</span></template>");
   });
 
   it("inserts SSR children before an existing slot marker", async () => {

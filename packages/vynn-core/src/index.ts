@@ -15,6 +15,7 @@ export { Await } from "./components/await";
 export { Catch } from "./components/catch";
 export { lazy } from "./components/lazy";
 export { Portal } from "./components/portal";
+export { Fragment } from "./components/fragment";
 
 export * from "./types/common-attributes";
 export * from "./types/dom-attributes";

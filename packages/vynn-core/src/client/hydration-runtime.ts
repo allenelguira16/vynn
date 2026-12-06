@@ -23,6 +23,7 @@ type HydrationRuntime = {
   isHydrating: (waitForLazy?: boolean) => boolean;
   claimElement: <T extends Element>() => T | undefined;
   claimText: () => Text | undefined;
+  claimAnchor: (marker: string) => Comment | undefined;
   isElementCompatible: (
     node: Element | undefined,
     expectedTag: string,
@@ -75,6 +76,11 @@ export function claimHydrationElement<T extends Element>(): T | undefined {
 
 export function claimHydrationText(): Text | undefined {
   return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimText();
+}
+
+/** Claims a Vynn template marker from the active hydration range. */
+export function claimHydrationAnchor(marker: string): Comment | undefined {
+  return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimAnchor(marker);
 }
 
 export function isHydrationElementCompatible(

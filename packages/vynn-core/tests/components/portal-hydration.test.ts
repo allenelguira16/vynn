@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "../../src/const";
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
 import { Portal } from "../../src/components/portal";
-import { $staticTemplate } from "../../src/render/$template";
+import { $template } from "../../src/render/$template";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -22,7 +22,7 @@ describe("components/portal.ts hydration", () => {
       "</aside></main>";
     document.body.append(container);
 
-    const createRoot = $staticTemplate<HTMLElement>(
+    const createRoot = $template<HTMLElement>(
       "<main><aside>" +
       "<!--" + PORTAL_START_SSR_MARKER + ":0.-->First from server<!--" + PORTAL_END_SSR_MARKER + ":0.-->" +
       "<!--" + PORTAL_START_SSR_MARKER + ":01-->Second from server<!--" + PORTAL_END_SSR_MARKER + ":01-->" +

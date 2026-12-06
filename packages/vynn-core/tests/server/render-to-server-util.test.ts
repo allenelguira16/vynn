@@ -44,6 +44,64 @@ describe("server/render-to-server.util.ts", () => {
     expect(renderErrorBoundaryRange(3, "content")).toContain("content");
   });
 
+  it("preserves raw-text contents without entity escaping", () => {
+    for (const tag of ["script", "style", "xmp", "iframe", "noembed", "noframes", "noscript"]) {
+      const element = createSSRNode(tag);
+      const text = createSSRText('const marker = "<tag>&";');
+      element.appendChild(text);
+
+      expect(renderText(text)).toBe(text.value);
+      expect(renderElement(element, renderText(text))).toBe(
+        `<${tag}>const marker = "<tag>&";</${tag}>`,
+      );
+    }
+  });
+
+  it("compensates for the initial newline dropped from pre and listing contents", () => {
+    const lf = String.fromCharCode(10);
+    const cr = String.fromCharCode(13);
+
+    for (const [tag, content] of [
+      ["pre", lf + "first line"],
+      ["pre", cr + lf + "first line"],
+      ["listing", cr + "first line"],
+    ] as const) {
+      expect(renderNode({ type: tag, attributes: {}, children: content })).toBe(
+        "<" + tag + ">" + lf + content + "</" + tag + ">",
+      );
+    }
+
+    expect(renderNode({ type: "pre", attributes: {}, children: "first line" }))
+      .toBe("<pre>first line</pre>");
+    expect(renderNode({ type: "pre", attributes: {}, children: "<!--marker-->" + lf + "next" }))
+      .toBe("<pre><!--marker-->" + lf + "next</pre>");
+  });
+
+  it("does not emit empty-text hydration comments inside raw-text elements", () => {
+    const script = createSSRNode("script");
+    const text = createSSRText("");
+    script.appendChild(text);
+
+    expect(renderText(text)).toBe("");
+  });
+
+  it("rejects raw-text content that could terminate its parent element", () => {
+    for (const [tag, value] of [
+      ["script", 'const value = "</ScRiPt><main>unsafe</main>";'],
+      ["style", 'body::after { content: "</style>"; }'],
+      ["xmp", "text </xmp> after"],
+      ["iframe", "fallback </iframe> text"],
+    ] as const) {
+      const element = createSSRNode(tag);
+      const text = createSSRText(value);
+      element.appendChild(text);
+
+      expect(() => renderText(text)).toThrow(
+        `Raw-text content cannot contain its closing </${tag}> tag.`,
+      );
+    }
+  });
+
   it("flattens nested SSR children and ignores empty entries", () => {
     const first = createSSRText("first");
     const second = createSSRComment("middle");

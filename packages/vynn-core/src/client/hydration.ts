@@ -22,6 +22,7 @@ import {
   installHydrationRuntime,
 } from "./hydration-runtime";
 import { installDynamicTemplateHydration } from "../render/$template";
+import { getElementChildContainer } from "../render/template-content";
 
 import { removeInternalRangeMarkers } from "../dom/internal-range";
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
@@ -34,12 +35,14 @@ import {
 
 let serverRenderedElements: Element[] = [];
 let serverRenderedTexts: Text[] = [];
+let serverRenderedAnchors = new Map<string, Comment[]>();
 let serverRenderedLazy = new Map<string, LazyHydrationNodes>();
 let serverRenderedScopes = new Map<string, LazyHydrationNodes>();
 let pendingHydrationScopes = new Set<string>();
 
 let hydrationElementIndex = 0;
 let hydrationTextIndex = 0;
+let hydrationAnchorIndices = new Map<string, number>();
 let rootHydrationDepth = 0;
 
 const LAZY_HYDRATION = Symbol("vynn.lazy-hydration");
@@ -58,6 +61,7 @@ export type HydrationClaimSnapshot = {
   scope: LazyHydrationNodes | undefined;
   elementIndex: number;
   textIndex: number;
+  anchorIndices: Map<string, number>;
 };
 
 const afterHydrationTasks = new Set<AfterHydrationTask>();
@@ -65,11 +69,17 @@ let hydrationCheckScheduled = false;
 
 export function withHydration(callback: () => void, root: Node) {
   installDynamicTemplateHydration();
-  [serverRenderedElements, serverRenderedTexts, serverRenderedLazy, serverRenderedScopes] =
-    getServerRenderedNodes(root);
+  [
+    serverRenderedElements,
+    serverRenderedTexts,
+    serverRenderedLazy,
+    serverRenderedScopes,
+    serverRenderedAnchors,
+  ] = getServerRenderedNodes(root);
 
   hydrationElementIndex = 0;
   hydrationTextIndex = 0;
+  hydrationAnchorIndices = new Map();
 
   pendingLazyHydration = new Set(serverRenderedLazy.keys());
   pendingHydrationScopes = new Set(serverRenderedScopes.keys());
@@ -85,10 +95,18 @@ export function withHydration(callback: () => void, root: Node) {
   }
 }
 
+function hasUnclaimedAnchorNodes(anchors: Map<string, Comment[]>, indices: Map<string, number>): boolean {
+  for (const [marker, comments] of anchors) {
+    if ((indices.get(marker) ?? 0) < comments.length) return true;
+  }
+  return false;
+}
+
 function hasUnclaimedHydrationNodes(): boolean {
   return (
     hydrationElementIndex < serverRenderedElements.length ||
-    hydrationTextIndex < serverRenderedTexts.length
+    hydrationTextIndex < serverRenderedTexts.length ||
+    hasUnclaimedAnchorNodes(serverRenderedAnchors, hydrationAnchorIndices)
   );
 }
 
@@ -101,8 +119,10 @@ function releaseRootHydrationNodes(): void {
 
   serverRenderedElements = [];
   serverRenderedTexts = [];
+  serverRenderedAnchors = new Map();
   hydrationElementIndex = 0;
   hydrationTextIndex = 0;
+  hydrationAnchorIndices = new Map();
 }
 
 /**
@@ -199,7 +219,8 @@ function finishIfClaimed(scope: LazyHydrationNodes): void {
     scope.id !== undefined &&
     scope.finished &&
     scope.elementIndex >= scope.elements.length &&
-    scope.textIndex >= scope.texts.length
+    scope.textIndex >= scope.texts.length &&
+    !hasUnclaimedAnchorNodes(scope.anchors, scope.anchorIndices)
   ) {
     const id = scope.id;
     scope.hydrating = false;
@@ -208,6 +229,8 @@ function finishIfClaimed(scope: LazyHydrationNodes): void {
     // longer needs to retain the server DOM through its hydration scope.
     scope.elements = [];
     scope.texts = [];
+    scope.anchors.clear();
+    scope.anchorIndices.clear();
     scope.start = undefined;
     scope.end = undefined;
 
@@ -222,12 +245,15 @@ function finishHydrationScopeIfClaimed(scope: LazyHydrationNodes): void {
     scope.id !== undefined &&
     scope.finished &&
     scope.elementIndex >= scope.elements.length &&
-    scope.textIndex >= scope.texts.length
+    scope.textIndex >= scope.texts.length &&
+    !hasUnclaimedAnchorNodes(scope.anchors, scope.anchorIndices)
   ) {
     const id = scope.id;
     scope.hydrating = false;
     scope.elements = [];
     scope.texts = [];
+    scope.anchors.clear();
+    scope.anchorIndices.clear();
     scope.start = undefined;
     scope.end = undefined;
 
@@ -308,6 +334,32 @@ export function claimHydrationElement<T extends Element>() {
   }
 }
 
+export function claimHydrationAnchor(marker: string): Comment | undefined {
+  if (areHydrationClaimsDisabled()) return undefined;
+
+  const identityScope = getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE);
+  const lazyScope = getOwnerContext<LazyHydrationNodes>(LAZY_HYDRATION);
+  const scope = identityScope ?? lazyScope;
+  if (scope && !scope.hydrating) return undefined;
+
+  try {
+    if (scope) {
+      return scope.anchors.get(marker)?.[scope.anchorIndices.get(marker) ?? 0];
+    }
+    return serverRenderedAnchors.get(marker)?.[hydrationAnchorIndices.get(marker) ?? 0];
+  } finally {
+    if (scope) {
+      scope.anchorIndices.set(marker, (scope.anchorIndices.get(marker) ?? 0) + 1);
+      if (identityScope) finishHydrationScopeIfClaimed(scope);
+      else finishIfClaimed(scope);
+    } else {
+      hydrationAnchorIndices.set(marker, (hydrationAnchorIndices.get(marker) ?? 0) + 1);
+      releaseRootHydrationNodes();
+      scheduleAfterHydrationCheck();
+    }
+  }
+}
+
 export function claimHydrationText() {
   if (areHydrationClaimsDisabled()) return undefined;
 
@@ -380,6 +432,7 @@ export function beginHydrationClaim(): HydrationClaimSnapshot {
     scope,
     elementIndex: scope?.elementIndex ?? hydrationElementIndex,
     textIndex: scope?.textIndex ?? hydrationTextIndex,
+    anchorIndices: new Map(scope?.anchorIndices ?? hydrationAnchorIndices),
   };
 }
 
@@ -392,11 +445,13 @@ export function rollbackHydrationClaim(snapshot: HydrationClaimSnapshot): void {
   if (snapshot.scope) {
     snapshot.scope.elementIndex = snapshot.elementIndex;
     snapshot.scope.textIndex = snapshot.textIndex;
+    snapshot.scope.anchorIndices = new Map(snapshot.anchorIndices);
     return;
   }
 
   hydrationElementIndex = snapshot.elementIndex;
   hydrationTextIndex = snapshot.textIndex;
+  hydrationAnchorIndices = new Map(snapshot.anchorIndices);
 }
 
 /**
@@ -469,6 +524,8 @@ type LazyHydrationNodes = {
   texts: Text[];
   elementIndex: number;
   textIndex: number;
+  anchors: Map<string, Comment[]>;
+  anchorIndices: Map<string, number>;
   hydrating: boolean;
   finished: boolean;
   start?: Text;
@@ -482,6 +539,8 @@ function createLazyHydrationNodes(id?: string, hydrating = true): LazyHydrationN
     texts: [],
     elementIndex: 0,
     textIndex: 0,
+    anchors: new Map(),
+    anchorIndices: new Map(),
     hydrating,
     finished: false,
   };
@@ -497,6 +556,10 @@ function isTextNode(node: Node): node is Text {
 
 function isCommentNode(node: Node): node is Comment {
   return node.nodeType === 8;
+}
+
+function isTemplateAnchorMarker(value: string): boolean {
+  return /^(?:\$v(?:~[A-Za-z0-9_-]+|s?[A-Za-z0-9_-]+)|vynn:slot:(?:start-)?[A-Za-z0-9_-]+)$/.test(value);
 }
 
 function findInternalRangeEnd(start: Comment): Comment | undefined {
@@ -544,6 +607,20 @@ function getServerRenderedNodes(root: Node) {
     }
 
     return nodes;
+  }
+
+  const anchors = new Map<string, Comment[]>();
+
+  function addAnchor(node: Comment): void {
+    const activeBoundary = boundaryStack.at(-1);
+    const target = activeBoundary
+      ? activeBoundary.kind === "scope"
+        ? getOrCreateScopeNodes(activeBoundary.id).anchors
+        : getOrCreateLazyNodes(activeBoundary.id).anchors
+      : anchors;
+    const comments = target.get(node.data) ?? [];
+    comments.push(node);
+    target.set(node.data, comments);
   }
 
   function addNode(node: Node) {
@@ -618,12 +695,13 @@ function getServerRenderedNodes(root: Node) {
     }
 
     if (isElement(node)) {
-      // Head metadata and inert fallback templates are managed outside the
-      // document's ordinary DOM walk and must not shift body hydration claims.
+      // Head metadata, inert fallback templates, and streamed patch envelopes
+      // are managed outside the document's ordinary DOM hydration walk.
       if (
         (node.parentElement?.localName === "head" &&
           (node.localName === "title" || node.localName === "meta" || node.localName === "link")) ||
-        (node.localName === "template" && node.hasAttribute("data-vynn-head-fallback"))
+        (node.localName === "template" &&
+          (node.hasAttribute("data-vynn-head-fallback") || node.hasAttribute("data-patch")))
       ) {
         return nextSibling;
       }
@@ -738,6 +816,11 @@ function getServerRenderedNodes(root: Node) {
         node.parentNode?.removeChild(node);
         return nextSibling;
       }
+
+      if (isTemplateAnchorMarker(value)) {
+        addAnchor(node);
+        return nextSibling;
+      }
     }
 
     if (isElement(node) || isTextNode(node)) {
@@ -746,7 +829,8 @@ function getServerRenderedNodes(root: Node) {
 
     // Walk sibling links directly. Reading childNodes creates and caches a
     // live NodeList for every node visited by this scanner in Chromium.
-    let child: Node | null = node.firstChild;
+    const childContainer = isElement(node) ? getElementChildContainer(node) : node;
+    let child: Node | null = childContainer.firstChild;
     while (child) {
       child = flattenNode(child);
     }
@@ -754,12 +838,13 @@ function getServerRenderedNodes(root: Node) {
     return nextSibling;
   }
 
-  let child: Node | null = root.firstChild;
+  const rootContainer = isElement(root) ? getElementChildContainer(root) : root;
+  let child: Node | null = rootContainer.firstChild;
   while (child) {
     child = flattenNode(child);
   }
 
-  return [doms.filter(isElement), doms.filter(isTextNode), lazy, scopes] as const;
+  return [doms.filter(isElement), doms.filter(isTextNode), lazy, scopes, anchors] as const;
 }
 
 // Make the real implementation available only to bundles that include the
@@ -769,6 +854,7 @@ installHydrationRuntime({
   isHydrating,
   claimElement: <T extends Element>() => claimHydrationElement<T>(),
   claimText: claimHydrationText,
+  claimAnchor: claimHydrationAnchor,
   isElementCompatible: isHydrationElementCompatible,
   synchronizeText: synchronizeHydrationText,
   diagnoseAttribute: diagnoseHydrationAttribute,

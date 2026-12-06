@@ -4,7 +4,11 @@ import { initializeAsyncHydrationRuntime } from "../runtime/async/hydration";
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
 import { addUnmountListener } from "../render/$cmpnt";
-import { setStaticTemplateHydrator } from "../render/$template";
+import {
+  setStaticFragmentTemplateHydrator,
+  setStaticTemplateHydrator,
+} from "../render/$template";
+import { getElementChildContainer } from "../render/template-content";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
 import {
@@ -33,7 +37,11 @@ function hydrateStaticTemplate(root: Element): Element {
   );
 
   const claimChildren = (expectedParent: Node): void => {
-    let child = expectedParent.firstChild;
+    const childContainer =
+      expectedParent.nodeType === Node.ELEMENT_NODE
+        ? getElementChildContainer(expectedParent as Element)
+        : expectedParent;
+    let child = childContainer.firstChild;
 
     while (child) {
       const next = child.nextSibling;
@@ -86,9 +94,48 @@ function hydrateStaticTemplate(root: Element): Element {
   return root;
 }
 
+function hydrateStaticTemplateFragment(roots: Node[]): Node[] {
+  if (!isHydrationClaimActive()) return roots;
+
+  const hydrated: Node[] = [];
+  for (const root of roots) {
+    if (root.nodeType === Node.ELEMENT_NODE) {
+      hydrated.push(hydrateStaticTemplate(root as Element));
+      continue;
+    }
+
+    if (root.nodeType === Node.TEXT_NODE) {
+      const claimed = claimHydrationText();
+      hydrated.push(
+        synchronizeHydrationText(claimed, root.nodeValue ?? "")
+          ? (claimed as Node)
+          : root,
+      );
+      continue;
+    }
+
+    if (
+      root.nodeType === Node.COMMENT_NODE &&
+      (root as Comment).data === EMPTY_TEXT_SSR_MARKER
+    ) {
+      // SSR serializes an empty text node as a marker comment. Hydration claims
+      // the corresponding client Text node, so the marker must not remain in
+      // the live DOM as an authored fragment root.
+      const claimed = claimHydrationText();
+      hydrated.push(claimed ?? root);
+      continue;
+    }
+
+    hydrated.push(root);
+  }
+
+  return hydrated;
+}
+
 // Installed only in client bundles that include hydrateToDOM. It remains
 // inert outside an active root or lazy-boundary hydration pass.
 setStaticTemplateHydrator(hydrateStaticTemplate);
+setStaticFragmentTemplateHydrator(hydrateStaticTemplateFragment);
 
 /**
  * Render the app to the dom
