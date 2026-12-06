@@ -1,4 +1,5 @@
 import type { Node, NodeOfType } from "../ast.ts";
+import { ComponentPropReferenceRewriter } from "./component-prop-reference-rewriter.ts";
 import {
   arrowFunctionExpression,
   binaryExpression,
@@ -9,7 +10,6 @@ import {
   forEachChild,
   generatedNode,
   getNodeProperty,
-  getVisitorKeys,
   identifier,
   inheritSourceLocation,
   isArrayPattern,
@@ -19,13 +19,10 @@ import {
   isFunctionDeclaration,
   isFunctionLike,
   isIdentifier,
-  isMemberExpression,
   isNode,
-  isNodeArray,
   isObjectPattern,
   isRestElement,
   isType,
-  isUpdateExpression,
   isVariableDeclaration,
   memberExpression,
   objectProperty,
@@ -55,18 +52,26 @@ export type ComponentPropsLowererOptions = {
 
 /**
  * Rewrites destructured component parameters into lazy property access.
- * This pass owns parameter pattern conversion, lexical-scope handling,
- * writable binding analysis, and prop-reference rewriting.
+ * This pass owns parameter-pattern conversion and lazy accessor generation.
+ * Scope-aware rewriting is delegated to ComponentPropReferenceRewriter.
  */
 export class ComponentPropsLowerer {
   private readonly usedNames: Set<string>;
   private readonly generateUidIdentifier: ComponentPropsLowererOptions["generateUidIdentifier"];
   private readonly getRuntimeHelper: ComponentPropsLowererOptions["getRuntimeHelper"];
+  private readonly referenceRewriter: ComponentPropReferenceRewriter;
 
   constructor(options: ComponentPropsLowererOptions) {
     this.usedNames = options.usedNames;
     this.generateUidIdentifier = options.generateUidIdentifier;
     this.getRuntimeHelper = options.getRuntimeHelper;
+    this.referenceRewriter = new ComponentPropReferenceRewriter({
+      collectBindingNames: (node, names) => this.collectBindingNames(node, names),
+      collectDirectBlockBindings: (block, names) => this.collectDirectBlockBindings(block, names),
+      collectSwitchBindings: (statement, names) => this.collectSwitchBindings(statement, names),
+      collectFunctionVarBindings: (node, names) => this.collectFunctionVarBindings(node, names),
+      isTypeOnlyPropRewriteKey: (key) => this.isTypeOnlyPropRewriteKey(key),
+    });
   }
 
   isSupportedComponentPropPattern(pattern: Node): boolean {
@@ -135,7 +140,7 @@ export class ComponentPropsLowerer {
     // binding is written, keep that binding local instead of turning e.g.
     // `count++` into `props.count++`.
     const writes = new Set<string>();
-    this.collectWritableComponentPropReferences(
+    this.referenceRewriter.collectWritableComponentPropReferences(
       body,
       new Set(replacements.keys()),
       writes,
@@ -165,11 +170,11 @@ export class ComponentPropsLowerer {
         body,
         "body",
         body.body.map((statement: Node) =>
-          this.rewriteComponentPropReferences(statement, replacements, shadowed),
+          this.referenceRewriter.rewriteComponentPropReferences(statement, replacements, shadowed),
         ),
       );
     } else {
-      body = this.rewriteComponentPropReferences(body, replacements, shadowed);
+      body = this.referenceRewriter.rewriteComponentPropReferences(body, replacements, shadowed);
     }
 
     // Keep the original TS annotation on the replacement props identifier.
@@ -241,7 +246,7 @@ export class ComponentPropsLowerer {
     if (isAssignmentPattern(pattern)) {
       if (path.length === 0) return false;
 
-      const fallbackExpression = this.rewriteComponentPropReferences(
+      const fallbackExpression = this.referenceRewriter.rewriteComponentPropReferences(
         cloneNode(pattern.right),
         replacements,
         new Set(),
@@ -317,7 +322,7 @@ export class ComponentPropsLowerer {
         const computed = !!property.computed;
 
         if (computed && !isType(key, "Literal")) {
-          key = this.rewriteComponentPropReferences(key, replacements, new Set());
+          key = this.referenceRewriter.rewriteComponentPropReferences(key, replacements, new Set());
 
           const cachedKey = this.generateUidIdentifier("propKey");
 
@@ -502,7 +507,7 @@ export class ComponentPropsLowerer {
     for (const property of excludedProperties) {
       if (!isType(property, "Property")) continue;
       const key = property.computed
-        ? this.rewriteComponentPropReferences(cloneNode(property.key), replacements, new Set())
+        ? this.referenceRewriter.rewriteComponentPropReferences(cloneNode(property.key), replacements, new Set())
         : cloneNode(property.key);
       properties.push(
         objectProperty(key, this.generateUidIdentifier("excluded"), {
@@ -605,543 +610,5 @@ export class ComponentPropsLowerer {
     );
   }
 
-  private isComponentPropReference(parent: Node | undefined, key: string | undefined): boolean {
-    if (!parent || !key) return true;
-    if (isMemberExpression(parent) && key === "property" && !parent.computed) return false;
-    if (isType(parent, "Property") && key === "key" && !parent.computed) return false;
-    if (isType(parent, "MethodDefinition") && key === "key" && !parent.computed) return false;
-    if (
-      (isType(parent, "LabeledStatement") ||
-        isType(parent, "BreakStatement") ||
-        isType(parent, "ContinueStatement")) &&
-      key === "label"
-    )
-      return false;
-    if (
-      isType(parent, "ImportSpecifier") ||
-      isType(parent, "ExportSpecifier") ||
-      isType(parent, "MetaProperty")
-    )
-      return false;
-    return true;
-  }
-
-  /** Rewrite default expressions and computed keys inside a binding pattern. */
-  private rewriteComponentPropPatternExpressions(
-    pattern: Node,
-    replacements: Map<string, Node>,
-    shadowed: Set<string>,
-  ): Node {
-    if (isAssignmentPattern(pattern)) {
-      setNodeProperty(
-        pattern,
-        "left",
-        this.rewriteComponentPropPatternExpressions(pattern.left, replacements, shadowed),
-      );
-      setNodeProperty(
-        pattern,
-        "right",
-        this.rewriteComponentPropReferences(pattern.right, replacements, shadowed),
-      );
-      return pattern;
-    }
-    if (isRestElement(pattern)) {
-      setNodeProperty(
-        pattern,
-        "argument",
-        this.rewriteComponentPropPatternExpressions(pattern.argument, replacements, shadowed),
-      );
-      return pattern;
-    }
-    if (isArrayPattern(pattern)) {
-      setNodeProperty(
-        pattern,
-        "elements",
-        pattern.elements.map((element: Node | null) =>
-          element
-            ? this.rewriteComponentPropPatternExpressions(element, replacements, shadowed)
-            : null,
-        ),
-      );
-      return pattern;
-    }
-    if (isObjectPattern(pattern)) {
-      for (const property of pattern.properties) {
-        if (isRestElement(property)) {
-          this.rewriteComponentPropPatternExpressions(property, replacements, shadowed);
-          continue;
-        }
-        if (!isType(property, "Property")) continue;
-        if (property.computed) {
-          setNodeProperty(
-            property,
-            "key",
-            this.rewriteComponentPropReferences(
-              property.key,
-              replacements,
-              shadowed,
-              property,
-              "key",
-            ),
-          );
-        }
-        setNodeProperty(
-          property,
-          "value",
-          this.rewriteComponentPropPatternExpressions(property.value, replacements, shadowed),
-        );
-      }
-    }
-    return pattern;
-  }
-
-  /** Find writes to prop bindings before rewriting reads to props.property. */
-  private collectWritableComponentPropReferences(
-    node: Node,
-    propNames: Set<string>,
-    writes: Set<string>,
-    shadowed: Set<string>,
-    writeTarget = false,
-  ): void {
-    if (!isNode(node)) return;
-
-    if (isIdentifier(node)) {
-      if (writeTarget && propNames.has(node.name) && !shadowed.has(node.name))
-        writes.add(node.name);
-      return;
-    }
-
-    if (isFunctionLike(node)) {
-      // Parameter initializers execute in the parameter environment, before
-      // body-scoped var bindings are created.
-      const parameterScope = new Set(shadowed);
-      if (node.id && isIdentifier(node.id)) parameterScope.add(node.id.name);
-      for (const parameter of node.params ?? [])
-        this.collectBindingNames(parameter, parameterScope);
-      for (const parameter of node.params ?? [])
-        this.collectWritablePatternExpressions(parameter, propNames, writes, parameterScope);
-
-      const local = new Set(parameterScope);
-      if (isBlockStatement(node.body)) {
-        this.collectDirectBlockBindings(node.body, local);
-        this.collectFunctionVarBindings(node.body, local);
-      }
-      if (isNode(node.body))
-        this.collectWritableComponentPropReferences(node.body, propNames, writes, local);
-      return;
-    }
-
-    if (isBlockStatement(node)) {
-      const local = new Set(shadowed);
-      this.collectDirectBlockBindings(node, local);
-      node.body.forEach((statement: Node) =>
-        this.collectWritableComponentPropReferences(statement, propNames, writes, local),
-      );
-      return;
-    }
-
-    if (isType(node, "AssignmentExpression")) {
-      this.collectWritableComponentPropReferences(node.left, propNames, writes, shadowed, true);
-      this.collectWritableComponentPropReferences(node.right, propNames, writes, shadowed);
-      return;
-    }
-    if (isUpdateExpression(node)) {
-      this.collectWritableComponentPropReferences(node.argument, propNames, writes, shadowed, true);
-      return;
-    }
-
-    if (
-      isType(node, "ForStatement") ||
-      isType(node, "ForInStatement") ||
-      isType(node, "ForOfStatement")
-    ) {
-      const local = new Set(shadowed);
-      const binding = getNodeProperty(node, "init") ?? getNodeProperty(node, "left");
-      const isDeclaration = isVariableDeclaration(binding);
-      if (isDeclaration && binding.kind !== "var") {
-        for (const declaration of binding.declarations)
-          this.collectBindingNames(declaration.id, local);
-      }
-      for (const key of getVisitorKeys(node)) {
-        const value = getNodeProperty(node, key);
-        if (key === "left" && isDeclaration) {
-          if (isVariableDeclaration(value)) {
-            for (const declaration of value.declarations) {
-              if (declaration.init)
-                this.collectWritableComponentPropReferences(
-                  declaration.init,
-                  propNames,
-                  writes,
-                  local,
-                );
-            }
-          }
-          continue;
-        }
-        if (isNodeArray(value)) {
-          for (const child of value)
-            if (isNode(child))
-              this.collectWritableComponentPropReferences(
-                child,
-                propNames,
-                writes,
-                local,
-                key === "left",
-              );
-        } else if (isNode(value)) {
-          this.collectWritableComponentPropReferences(
-            value,
-            propNames,
-            writes,
-            local,
-            key === "left",
-          );
-        }
-      }
-      return;
-    }
-
-    if (isType(node, "VariableDeclarator")) {
-      if (node.init)
-        this.collectWritableComponentPropReferences(node.init, propNames, writes, shadowed);
-      return;
-    }
-
-    if (isType(node, "CatchClause")) {
-      const local = new Set(shadowed);
-      if (node.param) this.collectBindingNames(node.param, local);
-      if (node.body)
-        this.collectWritableComponentPropReferences(node.body, propNames, writes, local);
-      return;
-    }
-
-    if (isType(node, "SwitchStatement")) {
-      // The discriminant runs outside the switch's lexical case scope.
-      this.collectWritableComponentPropReferences(node.discriminant, propNames, writes, shadowed);
-      const local = new Set(shadowed);
-      this.collectSwitchBindings(node, local);
-      for (const switchCase of node.cases) {
-        if (switchCase.test)
-          this.collectWritableComponentPropReferences(switchCase.test, propNames, writes, local);
-        for (const statement of switchCase.consequent)
-          this.collectWritableComponentPropReferences(statement, propNames, writes, local);
-      }
-      return;
-    }
-
-    if (isType(node, "Property")) {
-      if (node.computed)
-        this.collectWritableComponentPropReferences(node.key, propNames, writes, shadowed);
-      this.collectWritableComponentPropReferences(
-        node.value,
-        propNames,
-        writes,
-        shadowed,
-        writeTarget,
-      );
-      return;
-    }
-    if (isType(node, "MemberExpression") && writeTarget) {
-      // `value.field = x` mutates the referenced object, not the value binding.
-      this.collectWritableComponentPropReferences(node.object, propNames, writes, shadowed);
-      if (node.computed)
-        this.collectWritableComponentPropReferences(node.property, propNames, writes, shadowed);
-      return;
-    }
-    if (writeTarget && isType(node, "ObjectPattern")) {
-      for (const property of node.properties)
-        this.collectWritableComponentPropReferences(property, propNames, writes, shadowed, true);
-      return;
-    }
-    if (writeTarget && isArrayPattern(node)) {
-      for (const element of node.elements as Array<Node | null>)
-        if (element)
-          this.collectWritableComponentPropReferences(element, propNames, writes, shadowed, true);
-      return;
-    }
-    if (writeTarget && isRestElement(node)) {
-      this.collectWritableComponentPropReferences(node.argument, propNames, writes, shadowed, true);
-      return;
-    }
-    if (writeTarget && isAssignmentPattern(node)) {
-      this.collectWritableComponentPropReferences(node.left, propNames, writes, shadowed, true);
-      this.collectWritableComponentPropReferences(node.right, propNames, writes, shadowed);
-      return;
-    }
-
-    for (const key of getVisitorKeys(node)) {
-      if (this.isTypeOnlyPropRewriteKey(key)) continue;
-      const value = getNodeProperty(node, key);
-      if (isNodeArray(value)) {
-        for (const child of value)
-          if (isNode(child))
-            this.collectWritableComponentPropReferences(child, propNames, writes, shadowed);
-      } else if (isNode(value)) {
-        this.collectWritableComponentPropReferences(value, propNames, writes, shadowed);
-      }
-    }
-  }
-
-  private collectWritablePatternExpressions(
-    pattern: Node,
-    propNames: Set<string>,
-    writes: Set<string>,
-    shadowed: Set<string>,
-  ): void {
-    if (isAssignmentPattern(pattern)) {
-      this.collectWritableComponentPropReferences(pattern.right, propNames, writes, shadowed);
-      this.collectWritablePatternExpressions(pattern.left, propNames, writes, shadowed);
-    } else if (isRestElement(pattern)) {
-      this.collectWritablePatternExpressions(pattern.argument, propNames, writes, shadowed);
-    } else if (isArrayPattern(pattern)) {
-      for (const element of pattern.elements as Array<Node | null>)
-        if (element) this.collectWritablePatternExpressions(element, propNames, writes, shadowed);
-    } else if (isObjectPattern(pattern)) {
-      for (const property of pattern.properties) {
-        if (isRestElement(property)) {
-          this.collectWritablePatternExpressions(property, propNames, writes, shadowed);
-        } else if (isType(property, "Property")) {
-          if (property.computed)
-            this.collectWritableComponentPropReferences(property.key, propNames, writes, shadowed);
-          this.collectWritablePatternExpressions(property.value, propNames, writes, shadowed);
-        }
-      }
-    }
-  }
-
-  /** Rewrite references only; declaration/binding identifiers stay untouched. */
-  private rewriteComponentPropReferences(
-    node: Node,
-    replacements: Map<string, Node>,
-    shadowed: Set<string>,
-    parent?: Node,
-    parentKey?: string,
-  ): Node {
-    if (!isNode(node)) return node;
-
-    if (isIdentifier(node)) {
-      const replacement = replacements.get(node.name);
-      if (
-        replacement &&
-        !shadowed.has(node.name) &&
-        this.isComponentPropReference(parent, parentKey)
-      ) {
-        if (parent && isType(parent, "Property") && parentKey === "value" && parent.shorthand)
-          setNodeProperty(parent, "shorthand", false);
-        return inheritSourceLocation(cloneNode(replacement), node);
-      }
-      return node;
-    }
-
-    if (isFunctionLike(node)) {
-      const parameterScope = new Set(shadowed);
-      if (node.id && isIdentifier(node.id)) parameterScope.add(node.id.name);
-      for (const parameter of node.params ?? [])
-        this.collectBindingNames(parameter, parameterScope);
-      for (const parameter of node.params ?? [])
-        this.rewriteComponentPropPatternExpressions(parameter, replacements, parameterScope);
-
-      const local = new Set(parameterScope);
-      if (isBlockStatement(node.body)) {
-        this.collectDirectBlockBindings(node.body, local);
-        this.collectFunctionVarBindings(node.body, local);
-      }
-
-      for (const key of getVisitorKeys(node)) {
-        if (key === "id" || key === "params" || this.isTypeOnlyPropRewriteKey(key)) continue;
-        const value = getNodeProperty(node, key);
-        if (isNodeArray(value)) {
-          setNodeProperty(
-            node,
-            key,
-            value.map((child) =>
-              isNode(child)
-                ? this.rewriteComponentPropReferences(child, replacements, local, node, key)
-                : child,
-            ),
-          );
-        } else if (isNode(value)) {
-          setNodeProperty(
-            node,
-            key,
-            this.rewriteComponentPropReferences(value, replacements, local, node, key),
-          );
-        }
-      }
-      return node;
-    }
-
-    if (isType(node, "VariableDeclarator")) {
-      if (isNode(node.init))
-        setNodeProperty(
-          node,
-          "init",
-          this.rewriteComponentPropReferences(node.init, replacements, shadowed, node, "init"),
-        );
-      return node;
-    }
-
-    if (isType(node, "Property")) {
-      if (node.computed && isNode(node.key))
-        setNodeProperty(
-          node,
-          "key",
-          this.rewriteComponentPropReferences(node.key, replacements, shadowed, node, "key"),
-        );
-      const oldValue = node.value;
-      if (isNode(oldValue))
-        setNodeProperty(
-          node,
-          "value",
-          this.rewriteComponentPropReferences(oldValue, replacements, shadowed, node, "value"),
-        );
-      if (node.shorthand && node.value !== oldValue) node.shorthand = false;
-      return node;
-    }
-
-    if (isBlockStatement(node)) {
-      const local = new Set(shadowed);
-      this.collectDirectBlockBindings(node, local);
-      setNodeProperty(
-        node,
-        "body",
-        node.body.map((statement: Node) =>
-          this.rewriteComponentPropReferences(statement, replacements, local, node, "body"),
-        ),
-      );
-      return node;
-    }
-
-    if (isType(node, "CatchClause")) {
-      const local = new Set(shadowed);
-      if (node.param) this.collectBindingNames(node.param, local);
-      if (isNode(node.body))
-        setNodeProperty(
-          node,
-          "body",
-          this.rewriteComponentPropReferences(node.body, replacements, local, node, "body"),
-        );
-      return node;
-    }
-
-    if (isType(node, "SwitchStatement")) {
-      setNodeProperty(
-        node,
-        "discriminant",
-        this.rewriteComponentPropReferences(
-          node.discriminant,
-          replacements,
-          shadowed,
-          node,
-          "discriminant",
-        ),
-      );
-      const local = new Set(shadowed);
-      this.collectSwitchBindings(node, local);
-      setNodeProperty(
-        node,
-        "cases",
-        node.cases.map((switchCase: Node) =>
-          this.rewriteComponentPropReferences(switchCase, replacements, local, node, "cases"),
-        ),
-      );
-      return node;
-    }
-
-    if (isType(node, "ClassDeclaration") || isType(node, "ClassExpression")) {
-      const local = new Set(shadowed);
-      if (node.id && isIdentifier(node.id)) local.add(node.id.name);
-      for (const key of getVisitorKeys(node)) {
-        if (key === "id" || this.isTypeOnlyPropRewriteKey(key)) continue;
-        const value = getNodeProperty(node, key);
-        if (isNodeArray(value)) {
-          setNodeProperty(
-            node,
-            key,
-            value.map((child) =>
-              isNode(child)
-                ? this.rewriteComponentPropReferences(child, replacements, local, node, key)
-                : child,
-            ),
-          );
-        } else if (isNode(value)) {
-          setNodeProperty(
-            node,
-            key,
-            this.rewriteComponentPropReferences(value, replacements, local, node, key),
-          );
-        }
-      }
-      return node;
-    }
-
-    if (
-      isType(node, "ForStatement") ||
-      isType(node, "ForInStatement") ||
-      isType(node, "ForOfStatement")
-    ) {
-      const local = new Set(shadowed);
-      const binding = getNodeProperty(node, "init") ?? getNodeProperty(node, "left");
-      if (isVariableDeclaration(binding) && binding.kind !== "var") {
-        for (const declaration of binding.declarations)
-          this.collectBindingNames(declaration.id, local);
-      }
-      for (const key of getVisitorKeys(node)) {
-        if (this.isTypeOnlyPropRewriteKey(key)) continue;
-        const value = getNodeProperty(node, key);
-        if (isNodeArray(value)) {
-          setNodeProperty(
-            node,
-            key,
-            value.map((child) =>
-              isNode(child)
-                ? this.rewriteComponentPropReferences(child, replacements, local, node, key)
-                : child,
-            ),
-          );
-        } else if (isNode(value)) {
-          setNodeProperty(
-            node,
-            key,
-            this.rewriteComponentPropReferences(value, replacements, local, node, key),
-          );
-        }
-      }
-      return node;
-    }
-
-    for (const key of getVisitorKeys(node)) {
-      if (
-        this.isTypeOnlyPropRewriteKey(key) ||
-        ((isType(node, "LabeledStatement") ||
-          isType(node, "BreakStatement") ||
-          isType(node, "ContinueStatement")) &&
-          key === "label") ||
-        ((isType(node, "ImportSpecifier") || isType(node, "ExportSpecifier")) &&
-          (key === "local" || key === "imported" || key === "exported"))
-      )
-        continue;
-
-      const value = getNodeProperty(node, key);
-      if (isNodeArray(value)) {
-        setNodeProperty(
-          node,
-          key,
-          value.map((child) =>
-            isNode(child)
-              ? this.rewriteComponentPropReferences(child, replacements, shadowed, node, key)
-              : child,
-          ),
-        );
-      } else if (isNode(value)) {
-        setNodeProperty(
-          node,
-          key,
-          this.rewriteComponentPropReferences(value, replacements, shadowed, node, key),
-        );
-      }
-    }
-    return node;
-  }
 
 }
