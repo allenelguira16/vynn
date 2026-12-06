@@ -32,7 +32,6 @@ export type TemplateLowererAllocator = {
 };
 
 export type TemplateRuntimeHelperName =
-  | "$staticTemplate"
   | "$template"
   | "$finishTemplate"
   | "$sibling"
@@ -44,6 +43,7 @@ export type TemplateLowererOptions = {
   templateFactories: Map<string, NodeOfType<"Identifier">>;
   generateUidIdentifier(hint: string): NodeOfType<"Identifier">;
   getRuntimeHelper(name: TemplateRuntimeHelperName): NodeOfType<"Identifier">;
+  markPureTemplateCall(node: ExpressionNode): void;
   transformEmbeddedExpression(
     expression: ExpressionNode,
     allocator: TemplateLowererAllocator,
@@ -82,26 +82,25 @@ export class TemplateLowerer {
 
     const { markup, bindings } = serialized;
     const isDocumentTemplate = /^<(?:html|head|body|title|meta|link)(?:\s|>)/i.test(markup);
-    const useStaticTemplate = bindings.length === 0 && !isDocumentTemplate;
-    const templateKey = (useStaticTemplate ? "static:" : "dynamic:") + markup;
-    const existingTemplate = this.options.templateFactories.get(templateKey);
+    const existingTemplate = this.options.templateFactories.get(markup);
     const templateName = existingTemplate ?? this.options.generateUidIdentifier("tmpl");
-    const templateHelper = useStaticTemplate ? "$staticTemplate" : "$template";
 
     if (!existingTemplate) {
+      const templateCall = callExpression(this.options.getRuntimeHelper("$template"), [
+        stringLiteral(markup),
+      ]);
+      this.options.markPureTemplateCall(templateCall);
+
       this.options.templateStatements.push(
         variableDeclaration("const", [
-          variableDeclarator(
-            templateName,
-            callExpression(this.options.getRuntimeHelper(templateHelper), [stringLiteral(markup)]),
-          ),
+          variableDeclarator(templateName, templateCall),
         ]),
       );
-      this.options.templateFactories.set(templateKey, templateName);
+      this.options.templateFactories.set(markup, templateName);
     }
 
     if (bindings.length === 0) {
-      if (useStaticTemplate) {
+      if (!isDocumentTemplate) {
         return inheritSourceLocation(callExpression(cloneNode(templateName), []), node);
       }
 

@@ -17,7 +17,6 @@ export type RuntimeHelperName =
   | "$scope"
   | "$text"
   | "$template"
-  | "$staticTemplate"
   | "$child"
   | "$sibling"
   | "$finishTemplate"

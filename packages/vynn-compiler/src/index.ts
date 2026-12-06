@@ -121,7 +121,8 @@ function compileVynnOxc(
   }
   if (!programContainsJSX(program)) return { code: source, map: null };
   addSourceLocations(program, source);
-  const state = new TransformState(program, filename);
+  const pureTemplateCalls = new WeakSet<object>();
+  const state = new TransformState(program, filename, pureTemplateCalls);
   state.transformProgram();
 
   // Oxc exposes comment spans as offsets. esrap accepts ESTree-style comment
@@ -135,10 +136,18 @@ function compileVynnOxc(
       end: positionAt(comment.end),
     },
   }));
-  const output = print(program, tsx({ comments }), {
-    sourceMapSource: filename,
-    sourceMapContent: source,
-  });
+  const output = print(
+    program,
+    tsx({
+      comments,
+      getLeadingComments: (node) =>
+        pureTemplateCalls.has(node) ? [{ type: "Block", value: " @__PURE__ " }] : undefined,
+    }),
+    {
+      sourceMapSource: filename,
+      sourceMapContent: source,
+    },
+  );
   // esrap currently exposes its generated map as `unknown`. The generated
   // object follows the standard source-map shape consumed by build tools.
   const map = output.map as VynnSourceMap | undefined;
@@ -182,7 +191,11 @@ class TransformState {
   private readonly elementLowerer: ElementLowerer;
   private readonly fragmentLowerer: FragmentLowerer;
 
-  constructor(program: NodeOfType<"Program">, filename: string) {
+  constructor(
+    program: NodeOfType<"Program">,
+    filename: string,
+    private readonly pureTemplateCalls: WeakSet<object>,
+  ) {
     this.program = program;
     this.filename = filename;
     this.bindingAnalyzer = new BindingAnalyzer();
@@ -232,6 +245,7 @@ class TransformState {
       templateFactories: this.templateFactories,
       generateUidIdentifier: (hint) => this.nameAllocator.generateUidIdentifier(hint),
       getRuntimeHelper: (name) => this.runtimeImportManager.getRuntimeHelper(name),
+      markPureTemplateCall: (node) => this.pureTemplateCalls.add(node),
       transformEmbeddedExpression: (expression, allocator) =>
         this.expressionLowerer.transform(expression, allocator),
       createComponentCall: (node, allocator) => this.elementLowerer.createComponentCall(node, allocator),

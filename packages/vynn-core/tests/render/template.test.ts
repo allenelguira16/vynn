@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $insert } from "../../src/render/$insert";
-import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $staticTemplate, $template } from "../../src/render/$template";
+import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $template } from "../../src/render/$template";
 import { $state } from "../../src/reactivity/state";
 
 describe("render/$template.ts", () => {
   it("creates independent instances from a static template", () => {
-    const createCard = $staticTemplate<HTMLDivElement>(
+    const createCard = $template<HTMLDivElement>(
       '<div class="card"><span>Vynn</span></div>',
     );
 
@@ -53,7 +53,7 @@ describe("render/$template.ts", () => {
   });
 
   it("creates SVG templates in the SVG namespace", () => {
-    const createIcon = $staticTemplate<SVGSVGElement>(
+    const createIcon = $template<SVGSVGElement>(
       '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle></svg>',
     );
 
@@ -80,7 +80,7 @@ describe("render/$template.ts", () => {
   });
 
   it("supports document templates and returns independent document roots", () => {
-    const createDocument = $staticTemplate<HTMLHtmlElement>(
+    const createDocument = $template<HTMLHtmlElement>(
       '<html lang="en"><head><title>Vynn</title></head><body><main>Content</main></body></html>',
     );
 
@@ -170,8 +170,8 @@ describe("render/$template.ts", () => {
   });
 
   it("uses direct element factories for empty and void static templates", () => {
-    const createEmpty = $staticTemplate<HTMLDivElement>("<div></div>");
-    const createImage = $staticTemplate<HTMLImageElement>("<img>");
+    const createEmpty = $template<HTMLDivElement>("<div></div>");
+    const createImage = $template<HTMLImageElement>("<img>");
 
     const empty = createEmpty();
     const image = createImage();
