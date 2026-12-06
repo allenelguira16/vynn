@@ -10,7 +10,7 @@ describe("JSX embedded expression transforms", () => {
     );
 
     expect(code).toContain("new Widget(");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
     expect(code).toContain("Constructed");
     expect(code).not.toContain("new Widget(<span>");
   });
@@ -22,7 +22,7 @@ describe("JSX embedded expression transforms", () => {
     );
 
     expect(code).toContain("tag`prefix ${");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
     expect(code).toContain("Tagged");
     expect(code).not.toContain("${<span>");
   });
@@ -34,7 +34,7 @@ describe("JSX embedded expression transforms", () => {
     );
 
     expect(code).toContain("class {");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
     expect(code).toContain("Class field");
     expect(code).not.toContain("child = <span>");
   });
@@ -175,7 +175,7 @@ describe("JSX embedded expression transforms", () => {
 
     expect(code).toContain("function render()");
     expect(code).toContain("Rendered");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
   });
 
   it("keeps update expressions intact inside dynamic bindings", () => {
@@ -358,7 +358,7 @@ describe("JSX embedded expression transforms", () => {
     expect(code).toContain("switch (props.mode)");
     expect(code).toContain("Ready");
     expect(code).toContain("Pending");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
   });
 
   it("transforms JSX returned from a loop body", () => {
@@ -376,7 +376,7 @@ describe("JSX embedded expression transforms", () => {
     expect(code).toContain("while (hasMore())");
     expect(code).toContain("Ready");
     expect(code).toContain("Done");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
   });
 
   it("transforms JSX in exported nested declarations", () => {
@@ -393,6 +393,6 @@ describe("JSX embedded expression transforms", () => {
     expect(code).toContain("function createRenderer");
     expect(code).toContain("function render");
     expect(code).toContain("Nested export");
-    expect(code).toContain("_$staticTemplate");
+    expect(code).toContain("_$template");
   });
 });

@@ -5,7 +5,6 @@ import {
   $claimTemplateAnchor,
   $finishTemplate,
   $sibling,
-  $staticTemplate,
   $template,
 } from "../../src/render/$template";
 import {
@@ -19,7 +18,7 @@ import type { JSX } from "../../src/types/jsx";
 describe("server template factories", () => {
   it("serializes parsed static markup with decoded attributes and nested elements", async () => {
     const result = await renderToServer(() => {
-      const createCard = $staticTemplate(
+      const createCard = $template(
         '<section class="a &amp; b"><img src="/cover.png"/><p>Text &lt;Vynn&gt;</p></section>',
       );
       return createCard() as unknown as JSX.Element;
@@ -58,7 +57,7 @@ describe("server template factories", () => {
 
   it("uses the simple-tag path for empty and void templates", async () => {
     const result = await renderToServer(() => {
-      const empty = $staticTemplate("<div></div>")();
+      const empty = $template("<div></div>")();
       const input = $template("<input>")();
 
       return [empty, input] as unknown as JSX.Element;
@@ -148,7 +147,7 @@ describe("server template factories", () => {
 
   it("serializes static SVG templates with the correct child namespaces", async () => {
     const result = await renderToServer(() => {
-      const createIcon = $staticTemplate(
+      const createIcon = $template(
         '<svg viewBox="0 0 12 12"><foreignObject><div>HTML</div><svg><circle cx="1"></circle></svg></foreignObject></svg>',
       );
       const root = createIcon() as unknown as SSR_ELEMENT;

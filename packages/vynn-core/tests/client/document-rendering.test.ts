@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $registerHead } from "../../src/render/head-runtime";
-import { $staticTemplate } from "../../src/render/$template";
+import { $template } from "../../src/render/$template";
 import type { JSX } from "../../src/types/jsx";
 
 afterEach(() => {
@@ -52,7 +52,7 @@ describe("client document rendering", () => {
     shellBodyNode.textContent = "Persistent shell content";
     previousBody.replaceChildren(shellBodyNode);
 
-    const createDocument = $staticTemplate<HTMLHtmlElement>(
+    const createDocument = $template<HTMLHtmlElement>(
       '<html lang="en"><head><title>Template title</title><meta name="viewport" content="width=device-width"></head><body><main>Application content</main></body></html>',
     );
 
@@ -141,7 +141,7 @@ describe("client document rendering", () => {
 
     originalHead.append(oldTitle, fallback, ogImage);
 
-    const createDocument = $staticTemplate<HTMLHtmlElement>(
+    const createDocument = $template<HTMLHtmlElement>(
       '<html><head><title>App title</title><meta name="viewport" content="width=device-width"><meta property="og:image" content="/app-image.png"></head><body>App</body></html>',
     );
 
@@ -166,7 +166,7 @@ describe("client document rendering", () => {
     fallback.innerHTML = "<title>Old title</title>";
     document.head.replaceChildren(fallback);
 
-    const createDocument = $staticTemplate<HTMLHtmlElement>(
+    const createDocument = $template<HTMLHtmlElement>(
       "<html><head><title>New title</title></head><body>App</body></html>",
     );
 
@@ -240,7 +240,7 @@ describe("client document rendering", () => {
       shellLocale,
     );
 
-    const createDocument = $staticTemplate<HTMLHtmlElement>(
+    const createDocument = $template<HTMLHtmlElement>(
       '<html><head><link rel="canonical" href="/app"><link rel="stylesheet" href="/app.css"><link rel="alternate" href="/app-language"><link href="/app-asset"><meta name="theme-color" content="#app"><meta property="og:video:width" content="1920"></head><body>App</body></html>',
     );
 
