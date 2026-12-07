@@ -13,6 +13,7 @@ pnpm bench
 pnpm --filter ./benchmarking/runtime bench
 pnpm --filter ./benchmarking/ssr bench
 pnpm --filter ./benchmarking/compiler bench
+pnpm profile:memory
 ```
 
 The runtime suite builds a client-runtime benchmark artifact with Vite, then runs
@@ -34,6 +35,65 @@ the suites measure:
 The compiler suite lives in `benchmarking/compiler/` and measures large JSX
 module transformation and source-map generation with the module runner disabled.
 This avoids counting Vitest's export-getter wrappers as compiler work.
+
+## Memory profiling
+
+Run `pnpm profile:memory` to render an actual Vynn component at 100, 500, 1,000,
+2,000, and 5,000 rows. Each size uses five measured samples by default. The
+component lives in `benchmarking/runtime/src/RowsPage.tsx` and follows an
+application-style structure: an `INITIAL_ROW_COUNT` of 1,000,
+`createRows()`, `$store(createRows(rowCount))`, and a keyed
+`rows.map((row) => <RowItem key={row.id} row={row} />)` list. Each
+`RowItem` is a separate component that returns its own `<tr>` with dynamic
+cells. The optional `rowCount` prop defaults to 1,000 and lets the profiler
+exercise different list sizes. Vynn's Oxc JSX compiler transforms the components
+before the runtime bundle is built, so the workload exercises the normal
+component, keyed-list, owner, and template paths. There are no list mutations
+or interactions, and the page returns plain JSX without a `Template` wrapper.
+
+The row component's compiled `$template(markup)` factory is hoisted to module
+scope and created once. Each `RowItem` instance invokes that factory to clone a
+fresh row template, then resolves its cells through `$child()` and
+`$sibling()` and establishes dynamic bindings through `$insert()`. The
+profiler reports two additional startup measurements: runtime module import
+(which includes the hoisted template-factory closures and bundle initialization)
+and the cold first component mount (which includes the lazy parsing and caching
+of template markup). Those values are reported separately from the warmed
+row-count sweep. The module-import measurement is not an isolated measurement
+of `$template()` alone.
+
+The profiler also runs a DOM-only control with the same table structure, row
+data shape, classes, and visible cell text, but without Vynn's component,
+`$store`, keyed list, owners, template factories, or render effects. Both
+workloads keep their source row data alive during the mounted sample. The
+difference between their median heap deltas estimates the additional JavaScript
+heap used by the compiled Vynn component. It is an approximation, not an exact
+per-object allocation cost.
+
+After the row-count comparison, the script mounts and unmounts the 1,000-row
+Vynn component ten times by default. It records the heap delta after each
+forced-GC cleanup and compares the median residual heap from the first three
+cycles with the last three. A persistent upward trend is a reason to investigate
+retained references; it is not, by itself, proof of a leak.
+
+Each workload records a forced-GC baseline, memory while mounted, and memory
+after unmounting and forcing GC again. The report includes V8 heap usage and
+process RSS deltas. Heap measurements are the primary signal for JavaScript
+retention. RSS can remain elevated after disposal because of V8 and native
+allocator behavior, so it should not be treated as a direct leak indicator.
+
+The row sizes, sample count, repeated-cycle row count, and cycle count can be
+changed from the package directory:
+
+```sh
+pnpm --filter ./benchmarking/runtime profile:memory --rows=1000,2000 --samples=3 --cycle-rows=1000 --cycles=20
+```
+
+This is a Node + jsdom profile, not a real-browser memory benchmark. V8 heap
+measurements include JavaScript objects and jsdom's DOM wrappers; process RSS
+also includes Node, jsdom, and allocator overhead. Neither value isolates
+browser-native DOM memory or maps directly to Chrome Task Manager's tab-memory
+figure. Use a browser-specific profiling run for those measurements.
 
 ## Compare against a local baseline
 

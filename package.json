@@ -8,7 +8,8 @@
     "lint": "oxlint",
     "format": "oxfmt",
     "test": "pnpm -r --if-present test",
-    "bench": "pnpm --filter=\"./benchmarking\" bench"
+    "bench": "pnpm --filter=\"./benchmarking\" bench",
+    "profile:memory": "pnpm --filter=./benchmarking/runtime profile:memory"
   },
   "devDependencies": {
     "oxfmt": "^0.81.0",

@@ -237,6 +237,46 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$for");
     expect(code).toContain("Row(");
     expect(code).toContain("item");
+    expect(code).toMatch(/,\s*true,\s*false,\s*false\s*\)/);
+  });
+
+  it("uses the stable keyed-row path for a direct component root", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => <Row key={item.id} item={item} />)}</>;
+      }`,
+      "keyed-component-root.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain("Row(");
+    expect(code).toMatch(/,\s*true,\s*true,\s*false\s*\)/);
+  });
+
+  it("keeps direct component rows with refs on the reactive row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => <Row key={item.id} item={item} ref={register} />)}</>;
+      }`,
+      "keyed-component-ref-row.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain("Row(");
+    expect(code).toMatch(/,\s*true,\s*false,\s*false\s*\)/);
+  });
+
+  it("keeps direct component rows with spread props on the reactive row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => <Row key={item.id} {...item} />)}</>;
+      }`,
+      "keyed-component-spread-row.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain("Row(");
+    expect(code).toMatch(/,\s*true,\s*false,\s*false\s*\)/);
   });
 
   it("registers metadata from a nested head group", () => {

@@ -23,6 +23,7 @@ import {
   isJSXElement,
   isJSXEmptyExpression,
   isJSXExpressionContainer,
+  isJSXSpreadAttribute,
   isLiteralString,
   isMemberExpression,
   isObjectPattern,
@@ -357,13 +358,31 @@ export class ListLowerer {
     // generated even though the call site points at a specialized variant.
     const callbackSource = this.options.namedMapCallbackSources.get(expression) ?? callback;
     const listKey = this.getMapCallbackKey(callbackSource);
-    // Determine this before transforming the callback body into runtime calls.
+    // A direct component root already owns its lifecycle, and its generated
+    // child effects track reactive prop reads. Avoid wrapping that component in
+    // a second per-row $nodes range. Component refs stay on the reactive path.
+    const stableComponentRow =
+      !!listKey &&
+      isArrowFunctionExpression(callbackSource) &&
+      isJSXElement(callbackSource.body) &&
+      isComponentElement(callbackSource.body) &&
+      !callbackSource.body.openingElement.attributes.some(
+        (attribute) =>
+          isJSXSpreadAttribute(attribute) ||
+          (isJSXAttribute(attribute) && getJSXAttributeName(attribute.name) === "ref"),
+      );
+
+    // A direct intrinsic JSX root has no callback-level reactive work outside
+    // its own compiled bindings. Those bindings already subscribe to keyed
+    // item state, so the runtime can render the row directly without allocating
+    // a second $nodes range, two marker nodes, and an extra render computation.
     const stableIntrinsicRow =
       !!listKey &&
       isArrowFunctionExpression(callbackSource) &&
       isJSXElement(callbackSource.body) &&
       !isComponentElement(callbackSource.body) &&
       !this.hasRowLifecycleBindings(callbackSource.body);
+    const stableRow = stableComponentRow || stableIntrinsicRow;
     // An omitted map index cannot be observed by the callback. Avoid creating
     // one reactive state cell per row when the callback has only an item arg.
     const trackIndex = !(
@@ -488,11 +507,9 @@ export class ListLowerer {
     // participate in the same development-only missing-key warning.
     args.push(booleanLiteral(true));
 
-    // A direct intrinsic JSX root has no callback-level reactive work outside
-    // its own compiled bindings. Those bindings already subscribe to keyed
-    // item state, so the runtime can render the row directly without allocating
-    // a second $nodes range, two marker nodes, and an extra render computation.
-    args.push(booleanLiteral(stableIntrinsicRow));
+    // Stable intrinsic and direct-component roots can manage their own
+    // reactive bindings and lifecycle without a per-row $nodes wrapper.
+    args.push(booleanLiteral(stableRow));
     args.push(booleanLiteral(trackIndex));
 
     const result = callExpression(this.options.getRuntimeHelper("$for"), args);

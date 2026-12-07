@@ -99,6 +99,7 @@ pnpm lint
 pnpm test
 pnpm format
 pnpm bench
+pnpm profile:memory
 ```
 
 `pnpm check` builds the framework packages, runs the package-owned TypeScript
@@ -114,9 +115,13 @@ fixture that exercises SSR output, generated assets, and the Node adapter.
 Use `pnpm format` to format files. Formatting is intentionally not part of
 `pnpm lint` yet because the repository has existing formatting drift.
 
-`pnpm bench` runs the runtime, SSR, and compiler benchmark suites. Benchmarks
-are kept out of required pull-request CI. To run one suite, use its workspace
-filter as documented in [the benchmark guide](benchmarking/README.md).
+`pnpm bench` runs the runtime, SSR, and compiler benchmark suites. Run
+`pnpm profile:memory` to compare an application-style Vynn component with a
+keyed `RowItem` component and per-row compiled `$template` factory against
+matching static DOM rows. It also measures module initialization, the first
+template materialization, and repeated mount/unmount cycles. See
+[the benchmark guide](benchmarking/README.md) for the methodology and its
+jsdom/browser-memory limitations.
 
 Run these commands from the repository root. Package-specific scripts and
 configuration remain in their package directories.
