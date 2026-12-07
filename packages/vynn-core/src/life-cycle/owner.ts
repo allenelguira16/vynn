@@ -2,6 +2,7 @@ import { getActiveOwner, runWithOwnerExecution } from "./owner-execution";
 import { assertNotInComputedGetter } from "../reactivity/graph";
 
 export type OwnerCleanup = () => void;
+export type OwnerContextRecord = Record<string | symbol, unknown>;
 
 export interface Owner {
   parent: Owner | null;
@@ -11,7 +12,7 @@ export interface Owner {
   cleanups?: OwnerCleanup | OwnerCleanup[];
   mount?: (() => void | (() => void))[];
   disposed?: boolean;
-  context?: Map<string | symbol, unknown>;
+  context: OwnerContextRecord;
   /** Stable hydration identity for this owner, when it owns an identity slot. */
   id: string | undefined;
   /** Nearest ancestor (or self) that owns the hydration ID sequence. */
@@ -87,11 +88,6 @@ export function removeOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
 /** Lazily creates mount callbacks only for owners that register onMount work. */
 export function getOwnerMounts(owner: Owner): (() => void | (() => void))[] {
   return (owner.mount ??= []);
-}
-
-/** Lazily creates a context map only for owners that actually provide context. */
-export function getOwnerContextMap(owner: Owner): Map<string | symbol, unknown> {
-  return (owner.context ??= new Map<string | symbol, unknown>());
 }
 
 export type OwnerOptions = {
@@ -358,6 +354,7 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
 
   const owner: Owner = {
     parent,
+    context: Object.create(parent?.context ?? null) as OwnerContextRecord,
     firstChild: null,
     nextSibling: null,
     previousSibling: null,
@@ -470,6 +467,7 @@ export function disposeOwner(owner: Owner): void {
 
   owner.parent = null;
   owner.identityOwner = null;
+  owner.context = Object.create(null) as OwnerContextRecord;
 
   // A sibling disposed from another child's cleanup keeps its next link until
   // the parent's current drain reaches it.

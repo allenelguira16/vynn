@@ -10,7 +10,6 @@ import {
   disposeOwner,
   enterOwnerIDTracker,
   getOwner,
-  getOwnerContextMap,
   removeOwnerCleanup,
   getOwnerMounts,
   reserveOwnerIDReservations,
@@ -110,6 +109,8 @@ describe("life-cycle/owner.ts", () => {
 
     expect(value).toBe("parent value");
     expect(child.parent).toBeNull();
+    expect(Object.getPrototypeOf(child.context)).toBeNull();
+    expect(Object.getPrototypeOf(parent.context)).toBeNull();
   });
 
   it("disposes children before parent cleanups", () => {
@@ -153,6 +154,20 @@ describe("life-cycle/owner.ts", () => {
     disposeOwner(owner);
   });
 
+  it("creates isolated inherited context records for owners", () => {
+    const owner = createOwner(null);
+    const child = createOwner(owner);
+
+    expect(Object.getPrototypeOf(owner.context)).toBeNull();
+    expect(Object.getPrototypeOf(child.context)).toBe(owner.context);
+    expect(child.context).not.toBe(owner.context);
+
+    disposeOwner(owner);
+
+    expect(Object.getPrototypeOf(owner.context)).toBeNull();
+    expect(Object.getPrototypeOf(child.context)).toBeNull();
+  });
+
   it("keeps cleanup storage compact until multiple callbacks are registered", () => {
     const owner = createOwner(null);
     const first = vi.fn();
@@ -161,7 +176,6 @@ describe("life-cycle/owner.ts", () => {
     expect(owner.firstChild).toBeNull();
     expect(owner.cleanups).toBeUndefined();
     expect(getOwnerMounts(owner)).toBe(owner.mount);
-    expect(getOwnerContextMap(owner)).toBe(owner.context);
 
     addOwnerCleanup(owner, first);
     expect(owner.cleanups).toBe(first);

@@ -29,7 +29,7 @@ describe("context/owner-context.ts", () => {
     disposeOwner(owner);
   });
 
-  it("reads values from the nearest ancestor", () => {
+  it("reads ancestor values written after the child was created", () => {
     const parent = createOwner(null);
     const child = runWithOwner(parent, () => createOwner());
     const key = Symbol("test");
@@ -53,6 +53,55 @@ describe("context/owner-context.ts", () => {
     expect(runWithOwner(parent, () => getOwnerContext(key))).toBe("parent");
 
     disposeOwner(parent);
+  });
+
+  it("updates only the nearest owner that provided a shadowed value", () => {
+    const root = createOwner(null);
+    const parent = createOwner(root);
+    const child = createOwner(parent);
+    const key = Symbol("test");
+
+    runWithOwner(root, () => setOwnerContext(key, "root"));
+    runWithOwner(parent, () => setOwnerContext(key, "parent"));
+
+    const updated = runWithOwner(child, () =>
+      modifyOwnerContext<string>(key, value => value + " updated"),
+    );
+
+    expect(updated).toBe(true);
+    expect(runWithOwner(child, () => getOwnerContext(key))).toBe("parent updated");
+    expect(runWithOwner(parent, () => getOwnerContext(key))).toBe("parent updated");
+    expect(runWithOwner(root, () => getOwnerContext(key))).toBe("root");
+
+    disposeOwner(root);
+  });
+
+  it("can modify an explicitly undefined context value", () => {
+    const parent = createOwner(null);
+    const child = createOwner(parent);
+    const key = Symbol("test");
+
+    runWithOwner(parent, () => setOwnerContext(key, undefined));
+
+    const updated = runWithOwner(child, () =>
+      modifyOwnerContext<string | undefined>(key, () => "initialized"),
+    );
+
+    expect(updated).toBe(true);
+    expect(runWithOwner(child, () => getOwnerContext(key))).toBe("initialized");
+
+    disposeOwner(parent);
+  });
+
+  it("treats prototype-sensitive string keys as ordinary context keys", () => {
+    const owner = createOwner(null);
+
+    runWithOwner(owner, () => setOwnerContext("__proto__", "safe"));
+
+    expect(runWithOwner(owner, () => getOwnerContext<string>("__proto__"))).toBe("safe");
+    expect(Object.getPrototypeOf(owner.context)).toBeNull();
+
+    disposeOwner(owner);
   });
 
   it("updates the nearest existing context value", () => {
