@@ -1,10 +1,14 @@
 import { getActiveOwner, runWithOwnerExecution } from "./owner-execution";
 import { assertNotInComputedGetter } from "../reactivity/graph";
 
+export type OwnerCleanup = () => void;
+
 export interface Owner {
   parent: Owner | null;
-  children?: Owner[];
-  cleanups?: (() => void)[];
+  firstChild: Owner | null;
+  nextSibling: Owner | null;
+  previousSibling: Owner | null;
+  cleanups?: OwnerCleanup | OwnerCleanup[];
   mount?: (() => void | (() => void))[];
   disposed?: boolean;
   context?: Map<string | symbol, unknown>;
@@ -16,14 +20,68 @@ export interface Owner {
   nodeCount: number;
 }
 
-/** Lazily creates a child list only for owners that actually acquire children. */
-export function getOwnerChildren(owner: Owner): Owner[] {
-  return (owner.children ??= []);
+/** Links a child at the head of its parent's owner list. */
+function linkOwnerChild(parent: Owner, child: Owner): void {
+  const firstChild = parent.firstChild;
+
+  child.previousSibling = null;
+  child.nextSibling = firstChild;
+
+  if (firstChild) firstChild.previousSibling = child;
+  parent.firstChild = child;
 }
 
-/** Lazily creates a cleanup list only for owners that register cleanup work. */
-export function getOwnerCleanups(owner: Owner): (() => void)[] {
-  return (owner.cleanups ??= []);
+/** Unlinks one child without searching or shifting sibling entries. */
+function unlinkOwnerChild(parent: Owner, child: Owner): void {
+  const previousSibling = child.previousSibling;
+  const nextSibling = child.nextSibling;
+
+  if (previousSibling) previousSibling.nextSibling = nextSibling;
+  else parent.firstChild = nextSibling;
+
+  if (nextSibling) nextSibling.previousSibling = previousSibling;
+
+  child.previousSibling = null;
+  child.nextSibling = null;
+}
+
+// A parent in this set is currently walking its detached child list. A child
+// disposed re-entrantly must keep its sibling link until that walk reaches it.
+const disposingOwners = new WeakSet<Owner>();
+
+/** Registers a cleanup without allocating an array for the common single-item case. */
+export function addOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
+  const current = owner.cleanups;
+
+  if (!current) {
+    owner.cleanups = cleanup;
+  } else if (Array.isArray(current)) {
+    current.push(cleanup);
+  } else {
+    owner.cleanups = [current, cleanup];
+  }
+}
+
+/** Removes a registered cleanup and collapses storage when only one remains. */
+export function removeOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
+  const current = owner.cleanups;
+
+  if (!current) return;
+
+  if (current === cleanup) {
+    owner.cleanups = undefined;
+    return;
+  }
+
+  if (!Array.isArray(current)) return;
+
+  const index = current.indexOf(cleanup);
+  if (index === -1) return;
+
+  current.splice(index, 1);
+
+  if (current.length === 0) owner.cleanups = undefined;
+  else if (current.length === 1) owner.cleanups = current[0];
 }
 
 /** Lazily creates mount callbacks only for owners that register onMount work. */
@@ -300,6 +358,9 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
 
   const owner: Owner = {
     parent,
+    firstChild: null,
+    nextSibling: null,
+    previousSibling: null,
     id,
     identityOwner: null,
     nodeCount: id ? (reservations?.get(id) ?? 0) : 0,
@@ -311,7 +372,7 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
     ownerIDReservations.set(owner, new Map<string, number>());
   }
 
-  if (parent) getOwnerChildren(parent).push(owner);
+  if (parent) linkOwnerChild(parent, owner);
 
   return owner;
 }
@@ -345,25 +406,44 @@ export function disposeOwner(owner: Owner): void {
   owner.disposed = true;
   const errors: unknown[] = [];
 
-  // Child disposal unlinks each child from this array. Walking from the end
-  // avoids allocating a copy of the whole child list.
-  const children = owner.children;
-  if (children) {
-    while (children.length > 0) {
-      const child = children[children.length - 1];
+  // Drain one child at a time. Detaching the head before disposing it keeps
+  // re-entrant sibling disposal safe and lets child owners created by a
+  // descendant cleanup join the pending list without allocating a snapshot.
+  disposingOwners.add(owner);
+
+  try {
+    while (owner.firstChild) {
+      const child = owner.firstChild;
+      const nextSibling = child.nextSibling;
+
+      owner.firstChild = nextSibling;
+      if (nextSibling) nextSibling.previousSibling = null;
+
+      child.previousSibling = null;
+      child.nextSibling = null;
+
       try {
         disposeOwner(child);
       } catch (error) {
         errors.push(error);
       }
     }
+  } finally {
+    disposingOwners.delete(owner);
   }
 
-  // Detach the list before running callbacks, matching splice(0)'s behavior:
-  // cleanup work registered by a cleanup is not part of this disposal pass.
+  // Detach storage before callbacks run. Cleanup registered by a cleanup is
+  // deliberately left out of this disposal pass.
   const cleanups = owner.cleanups;
   owner.cleanups = undefined;
-  if (cleanups) {
+
+  if (typeof cleanups === "function") {
+    try {
+      cleanups();
+    } catch (error) {
+      errors.push(error);
+    }
+  } else if (cleanups) {
     for (const cleanup of cleanups) {
       try {
         cleanup();
@@ -384,13 +464,19 @@ export function disposeOwner(owner: Owner): void {
   }
 
   const parent = owner.parent;
-  if (parent?.children) {
-    const index = parent.children.indexOf(owner);
-    if (index !== -1) parent.children.splice(index, 1);
+  if (parent && !disposingOwners.has(parent)) {
+    unlinkOwnerChild(parent, owner);
   }
 
   owner.parent = null;
   owner.identityOwner = null;
+
+  // A sibling disposed from another child's cleanup keeps its next link until
+  // the parent's current drain reaches it.
+  if (!parent || !disposingOwners.has(parent)) {
+    owner.previousSibling = null;
+    owner.nextSibling = null;
+  }
 
   if (errors.length === 1) {
     throw errors[0];
@@ -400,4 +486,3 @@ export function disposeOwner(owner: Owner): void {
     throw new AggregateError(errors, "[Vynn] Multiple owner cleanups failed.");
   }
 }
-

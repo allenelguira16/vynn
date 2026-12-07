@@ -13,8 +13,8 @@ import {
 } from "./graph";
 import { runWithOwnerContext } from "../context/owner-context";
 import {
+  addOwnerCleanup,
   getOwner,
-  getOwnerCleanups,
   runWithOwner,
 } from "../life-cycle/owner";
 import {
@@ -534,7 +534,7 @@ export function $computed<T>(
     },
   );
 
-  if (owner) getOwnerCleanups(owner).push(() => {
+  if (owner) addOwnerCleanup(owner, () => {
     version++;
     controllerSlot.abort();
     generatorController?.abort();

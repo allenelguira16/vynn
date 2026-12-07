@@ -1,5 +1,5 @@
 import { bindRuntimeContext } from "../runtime/context";
-import { getOwner, getOwnerCleanups } from "./owner";
+import { addOwnerCleanup, getOwner } from "./owner";
 
 export type DestroyFn = () => void;
 
@@ -17,5 +17,5 @@ export function onDestroy(callback: DestroyFn): void {
     throw new Error("onDestroy must be called within a component");
   }
 
-  getOwnerCleanups(owner).push(bindRuntimeContext(callback));
+  addOwnerCleanup(owner, bindRuntimeContext(callback));
 }

@@ -3,7 +3,7 @@ import type { JSX } from "../jsx-runtime";
 
 import { runAfterHydration } from "../client/hydration-runtime";
 
-import { createOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import { addOwnerCleanup, createOwner, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import {
   addUnmountListener,
@@ -59,7 +59,7 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
               const cleanup = mount();
 
               if (typeof cleanup === "function") {
-                getOwnerCleanups(owner).push(bindRuntimeContext(cleanup));
+                addOwnerCleanup(owner, bindRuntimeContext(cleanup));
               }
             }
           });

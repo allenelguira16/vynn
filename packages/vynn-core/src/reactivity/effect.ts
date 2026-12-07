@@ -1,6 +1,6 @@
 import { getRuntimeContext, runWithRuntimeContext } from "../runtime/context";
 import { getErrorBoundary } from "../context/error-boundary";
-import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import { addOwnerCleanup, getOwner, removeOwnerCleanup, runWithOwner } from "../life-cycle/owner";
 import {
   areHydrationClaimsDisabled,
   withHydrationClaimsDisabled,
@@ -148,13 +148,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
     if (stopped) return;
     stopped = true;
 
-    if (owner) {
-      const cleanups = owner.cleanups;
-      if (cleanups) {
-        const index = cleanups.indexOf(stop);
-        if (index !== -1) cleanups.splice(index, 1);
-      }
-    }
+    if (owner) removeOwnerCleanup(owner, stop);
 
     const finalCleanup = cleanup;
     cleanup = undefined;
@@ -173,7 +167,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
     }
   };
 
-  if (owner) getOwnerCleanups(owner).push(stop);
+  if (owner) addOwnerCleanup(owner, stop);
 
   try {
     runComputation(computation);

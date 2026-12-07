@@ -1,4 +1,4 @@
-import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import { addOwnerCleanup, getOwner, removeOwnerCleanup, runWithOwner } from "../life-cycle/owner";
 import { bindRuntimeContext } from "../runtime/context";
 import {
   allocateAsyncResourceID,
@@ -182,11 +182,7 @@ export function $state<T>(
 
   const releaseOwnerCleanup = () => {
     if (!owner || !ownerCleanup) return;
-    const cleanups = owner.cleanups;
-    if (cleanups) {
-      const index = cleanups.indexOf(ownerCleanup);
-      if (index !== -1) cleanups.splice(index, 1);
-    }
+    removeOwnerCleanup(owner, ownerCleanup);
     ownerCleanup = undefined;
   };
 
@@ -205,7 +201,7 @@ export function $state<T>(
       disposeComputation();
       ownerCleanup = undefined;
     };
-    getOwnerCleanups(owner).push(ownerCleanup);
+    addOwnerCleanup(owner, ownerCleanup);
   };
 
   const cellValue = cell<T>(

@@ -1,15 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { getOwnerContext, setOwnerContext } from "../../src/context/owner-context";
+
 import {
   allocateOwnerIdentityID,
   appendOwnerIdentityID,
+  addOwnerCleanup,
   createOwner,
   disposeOwner,
   enterOwnerIDTracker,
   getOwner,
-  getOwnerChildren,
-  getOwnerCleanups,
   getOwnerContextMap,
+  removeOwnerCleanup,
   getOwnerMounts,
   reserveOwnerIDReservations,
   runWithOwner,
@@ -45,9 +47,69 @@ describe("life-cycle/owner.ts", () => {
     const child = runWithOwner(parent, () => createOwner());
 
     expect(child.parent).toBe(parent);
-    expect(parent.children).toContain(child);
+    expect(parent.firstChild).toBe(child);
 
     disposeOwner(parent);
+  });
+
+  it("unlinks an individually disposed child without disturbing its siblings", () => {
+    const parent = createOwner(null);
+    const oldest = createOwner(parent);
+    const middle = createOwner(parent);
+    const newest = createOwner(parent);
+
+    expect(parent.firstChild).toBe(newest);
+    expect(newest.nextSibling).toBe(middle);
+    expect(middle.previousSibling).toBe(newest);
+
+    disposeOwner(middle);
+
+    expect(parent.firstChild).toBe(newest);
+    expect(newest.nextSibling).toBe(oldest);
+    expect(oldest.previousSibling).toBe(newest);
+
+    disposeOwner(parent);
+    expect(parent.firstChild).toBeNull();
+  });
+
+  it("keeps sibling traversal intact when a cleanup disposes a pending sibling", () => {
+    const parent = createOwner(null);
+    const oldest = createOwner(parent);
+    const middle = createOwner(parent);
+    const newest = createOwner(parent);
+    const calls: string[] = [];
+
+    addOwnerCleanup(newest, () => {
+      calls.push("newest");
+      disposeOwner(middle);
+    });
+    addOwnerCleanup(middle, () => calls.push("middle"));
+    addOwnerCleanup(oldest, () => calls.push("oldest"));
+
+    disposeOwner(parent);
+
+    expect(calls).toEqual(["newest", "middle", "oldest"]);
+    expect(parent.firstChild).toBeNull();
+    expect(oldest.disposed).toBe(true);
+    expect(middle.disposed).toBe(true);
+    expect(newest.disposed).toBe(true);
+  });
+
+  it("keeps inherited owner context available while child cleanups run", () => {
+    const parent = createOwner(null);
+    const child = createOwner(parent);
+    const key = Symbol("owner-context");
+    let value: string | undefined;
+
+    runWithOwner(parent, () => setOwnerContext(key, "parent value"));
+    addOwnerCleanup(child, () => {
+      value = runWithOwner(child, () => getOwnerContext<string>(key));
+    });
+
+    disposeOwner(parent);
+
+    expect(value).toBe("parent value");
+    expect(child.parent).toBeNull();
   });
 
   it("disposes children before parent cleanups", () => {
@@ -91,15 +153,27 @@ describe("life-cycle/owner.ts", () => {
     disposeOwner(owner);
   });
 
-  it("lazily creates and reuses owner metadata collections", () => {
+  it("keeps cleanup storage compact until multiple callbacks are registered", () => {
     const owner = createOwner(null);
+    const first = vi.fn();
+    const second = vi.fn();
 
-    expect(getOwnerChildren(owner)).toBe(owner.children);
-    expect(getOwnerCleanups(owner)).toBe(owner.cleanups);
+    expect(owner.firstChild).toBeNull();
+    expect(owner.cleanups).toBeUndefined();
     expect(getOwnerMounts(owner)).toBe(owner.mount);
     expect(getOwnerContextMap(owner)).toBe(owner.context);
 
+    addOwnerCleanup(owner, first);
+    expect(owner.cleanups).toBe(first);
+
+    addOwnerCleanup(owner, second);
+    expect(owner.cleanups).toEqual([first, second]);
+
+    removeOwnerCleanup(owner, first);
+    expect(owner.cleanups).toBe(second);
+
     disposeOwner(owner);
+    expect(second).toHaveBeenCalledOnce();
   });
 
   it("supports transparent owners without consuming an identity slot", () => {
@@ -222,7 +296,7 @@ describe("life-cycle/owner.ts", () => {
     expect(calls).toEqual(["child", "parent first", "parent last"]);
     expect(parent.disposed).toBe(true);
     expect(child.disposed).toBe(true);
-    expect(parent.children).toHaveLength(0);
+    expect(parent.firstChild).toBeNull();
   });
 
   it("runs cleanup callbacks only from the list captured at disposal start", () => {
@@ -230,13 +304,13 @@ describe("life-cycle/owner.ts", () => {
     const lateCleanup = vi.fn();
 
     owner.cleanups = [() => {
-      getOwnerCleanups(owner).push(lateCleanup);
+      addOwnerCleanup(owner, lateCleanup);
     }];
 
     disposeOwner(owner);
 
     expect(lateCleanup).not.toHaveBeenCalled();
-    expect(owner.cleanups).toEqual([lateCleanup]);
+    expect(owner.cleanups).toBe(lateCleanup);
 
     disposeOwner(owner);
     expect(lateCleanup).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
 import { bindRuntimeContext } from "../runtime/context";
 
-import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import { addOwnerCleanup, getOwner, runWithOwner } from "../life-cycle/owner";
 
 type VynnHTMLElementEventMap = Omit<
   HTMLElementEventMap,
@@ -59,7 +59,7 @@ export function $on<E extends Element, K extends keyof VynnHTMLElementEventMap>(
 
   element.addEventListener(event, handle, capture);
 
-  getOwnerCleanups(owner).push(() => {
+  addOwnerCleanup(owner, () => {
     element.removeEventListener(event, handle, capture);
   });
 }
