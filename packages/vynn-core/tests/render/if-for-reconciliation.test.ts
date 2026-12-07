@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
+import { $cmpnt } from "../../src/render/$cmpnt";
 import { $for } from "../../src/render/$for";
 import { $if } from "../../src/render/$if";
 import { $insert } from "../../src/render/$insert";
+import { $nodes } from "../../src/render/$nodes";
 import { $state } from "../../src/reactivity/state";
 
 type Item = { id: string; label: string };
@@ -42,6 +44,156 @@ describe("render conditionals and keyed list reconciliation", () => {
     visible.value = true;
     expect(section.firstElementChild).toBe(cached);
     expect(section.textContent).toBe("preserved");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("disposes a conditional branch owner synchronously when the branch changes", () => {
+    const container = document.createElement("div");
+    const visible = $state(true);
+    const destroyed: string[] = [];
+    const Child = $cmpnt(() => {
+      onDestroy(() => destroyed.push("child"));
+      return document.createElement("span");
+    });
+    let section!: HTMLElement;
+
+    const unmount = renderToDOM(() => {
+      section = document.createElement("section");
+      $insert(section, () => $if(() => visible.value, () => Child()));
+      return section;
+    }, container);
+
+    expect(section.querySelector("span")).not.toBeNull();
+    expect(destroyed).toEqual([]);
+
+    visible.value = false;
+
+    expect(section.querySelector("span")).toBeNull();
+    expect(destroyed).toEqual(["child"]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["child"]);
+  });
+
+  it("disposes a replaced dynamic range and its component owners synchronously", () => {
+    const container = document.createElement("div");
+    const show = $state(true);
+    const destroyed: string[] = [];
+    const Child = $cmpnt(() => {
+      onDestroy(() => destroyed.push("child"));
+      return document.createElement("span");
+    });
+    let section!: HTMLElement;
+
+    const unmount = renderToDOM(() => {
+      section = document.createElement("section");
+      $insert(
+        section,
+        () => show.value
+          ? $nodes(() => Child())
+          : document.createTextNode("hidden"),
+      );
+      return section;
+    }, container);
+
+    expect(section.querySelector("span")).not.toBeNull();
+    expect(destroyed).toEqual([]);
+
+    show.value = false;
+
+    expect(section.querySelector("span")).toBeNull();
+    expect(section.textContent).toBe("hidden");
+    expect(destroyed).toEqual(["child"]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["child"]);
+  });
+
+  it("retains a conditional branch owner while keepAlive is enabled", () => {
+    const container = document.createElement("div");
+    const visible = $state(true);
+    const destroyed: string[] = [];
+    const Child = $cmpnt(() => {
+      onDestroy(() => destroyed.push("child"));
+      const span = document.createElement("span");
+      span.textContent = "preserved";
+      return span;
+    });
+    let section!: HTMLElement;
+
+    const unmount = renderToDOM(() => {
+      section = document.createElement("section");
+      $insert(
+        section,
+        () => $if(
+          () => visible.value,
+          () => Child(),
+          undefined,
+          { keepAlive: true },
+        ),
+      );
+      return section;
+    }, container);
+
+    const original = section.querySelector("span");
+    expect(original?.textContent).toBe("preserved");
+
+    visible.value = false;
+    expect(section.querySelector("span")).toBeNull();
+    expect(destroyed).toEqual([]);
+
+    visible.value = true;
+    expect(section.querySelector("span")).toBe(original);
+    expect(destroyed).toEqual([]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["child"]);
+  });
+
+  it("stops list reconciliation when its containing range is removed", () => {
+    const container = document.createElement("div");
+    const visible = $state(true);
+    const items = $state([1, 2]);
+    let itemReads = 0;
+    let section!: HTMLElement;
+
+    const unmount = renderToDOM(() => {
+      section = document.createElement("section");
+      $insert(section, () =>
+        visible.value
+          ? $for(
+              () => {
+                itemReads++;
+                return items.value;
+              },
+              (item) => {
+                const row = document.createElement("span");
+                row.textContent = String(item);
+                return row;
+              },
+            )
+          : document.createTextNode("hidden"),
+      );
+      return section;
+    }, container);
+
+    expect(section.textContent).toBe("12");
+    expect(itemReads).toBeGreaterThan(0);
+
+    visible.value = false;
+
+    expect(section.textContent).toBe("hidden");
+    const readsAfterRemoval = itemReads;
+
+    items.value = [3, 4, 5];
+
+    expect(itemReads).toBe(readsAfterRemoval);
+    expect(section.textContent).toBe("hidden");
 
     unmount();
     expect(container.childNodes).toHaveLength(0);

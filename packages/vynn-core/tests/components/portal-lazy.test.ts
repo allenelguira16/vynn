@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import { lazy } from "../../src/components/lazy";
 import { Portal } from "../../src/components/portal";
+import { onDestroy } from "../../src/life-cycle/on-destroy";
+import { $cmpnt } from "../../src/render/$cmpnt";
 import { renderToDOM } from "../../src/client/render-to-dom";
 import type { JSX } from "../../src/types/jsx";
 
@@ -42,6 +44,41 @@ describe("components/portal and lazy", () => {
 
     expect(mount.textContent).toBe("Outside");
     expect(mount.childNodes).toHaveLength(1);
+  });
+
+  it("keeps Portal Owners alive when their mount is detached externally", () => {
+    const appRoot = document.createElement("div");
+    const mount = document.createElement("aside");
+    document.body.append(appRoot, mount);
+
+    let cleanupCount = 0;
+    const Child = $cmpnt(() => {
+      onDestroy(() => cleanupCount++);
+      return document.createTextNode("Portal child");
+    });
+
+    const unmount = renderToDOM(
+      () => Portal({
+        mount,
+        children: Child(),
+      }),
+      appRoot,
+    );
+
+    expect(mount.textContent).toBe("Portal child");
+    expect(cleanupCount).toBe(0);
+
+    mount.remove();
+
+    // External DOM edits do not implicitly dispose the Portal Owner.
+    expect(cleanupCount).toBe(0);
+    expect(mount.textContent).toBe("Portal child");
+
+    unmount();
+
+    expect(cleanupCount).toBe(1);
+    expect(mount.childNodes).toHaveLength(0);
+    appRoot.remove();
   });
 
   it("shares one module load across lazy component instances", async () => {

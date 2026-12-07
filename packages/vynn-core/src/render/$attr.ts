@@ -9,6 +9,7 @@ import { $renderEffect } from "../reactivity/effect";
 import { assertSafeAttributeName } from "./attribute-name";
 import { assertSafeURLAttribute } from "./safe-url";
 import { HTML_NAMESPACE, SVG_NAMESPACE } from "./namespace";
+import { disposeDescendantNodeOwners } from "./$cmpnt.util";
 
 export type AttributeValue =
   | string
@@ -292,7 +293,14 @@ export function setDOMAttributeValue<E extends Element>(
     }
 
     const html = next == null ? "" : String(next);
-    if (element.innerHTML !== html) element.innerHTML = html;
+
+    if (element.innerHTML !== html) {
+      try {
+        disposeDescendantNodeOwners(element);
+      } finally {
+        element.innerHTML = html;
+      }
+    }
 
     if (next == null) {
       rawHTMLContentElements.delete(element);
