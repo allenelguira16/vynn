@@ -1,4 +1,10 @@
-import { addOwnerCleanup, getOwner, removeOwnerCleanup, runWithOwner } from "../life-cycle/owner";
+import {
+  addOwnerCleanupHandle,
+  getOwner,
+  removeOwnerCleanup,
+  runWithOwner,
+  type OwnerCleanupHandle,
+} from "../life-cycle/owner";
 import { bindRuntimeContext } from "../runtime/context";
 import {
   allocateAsyncResourceID,
@@ -163,7 +169,7 @@ export function $state<T>(
   let resourceReadID: string | undefined;
   let version = 0;
   let updatePending = (_notifyObservers?: boolean) => {};
-  let ownerCleanup: (() => void) | undefined;
+  let ownerCleanup: OwnerCleanupHandle | undefined;
   let resolveState = (_value: T) => {};
   let reactive = false;
   let generatorController: AbortController | undefined;
@@ -189,7 +195,7 @@ export function $state<T>(
   const registerOwnerCleanup = () => {
     if (!owner || ownerCleanup) return;
 
-    ownerCleanup = () => {
+    ownerCleanup = addOwnerCleanupHandle(owner, () => {
       version++;
       controllerSlot.abort();
       generatorController?.abort();
@@ -200,8 +206,7 @@ export function $state<T>(
       updatePending(false);
       disposeComputation();
       ownerCleanup = undefined;
-    };
-    addOwnerCleanup(owner, ownerCleanup);
+    });
   };
 
   const cellValue = cell<T>(

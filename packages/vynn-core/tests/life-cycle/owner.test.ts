@@ -6,6 +6,7 @@ import {
   allocateOwnerIdentityID,
   appendOwnerIdentityID,
   addOwnerCleanup,
+  addOwnerCleanupHandle,
   createOwner,
   disposeOwner,
   enterOwnerIDTracker,
@@ -218,7 +219,7 @@ describe("life-cycle/owner.ts", () => {
     expect(Object.getPrototypeOf(child.context)).toBeNull();
   });
 
-  it("keeps cleanup storage compact until multiple callbacks are registered", () => {
+  it("keeps cleanup storage compact and supports removable handles", () => {
     const owner = createOwner(null);
     const first = vi.fn();
     const second = vi.fn();
@@ -230,14 +231,87 @@ describe("life-cycle/owner.ts", () => {
     addOwnerCleanup(owner, first);
     expect(owner.cleanups).toBe(first);
 
-    addOwnerCleanup(owner, second);
-    expect(owner.cleanups).toEqual([first, second]);
+    const secondHandle = addOwnerCleanupHandle(owner, second);
+    expect(Array.isArray(owner.cleanups)).toBe(true);
 
-    removeOwnerCleanup(owner, first);
-    expect(owner.cleanups).toBe(second);
+    removeOwnerCleanup(owner, secondHandle);
+    expect(owner.cleanups).toBe(first);
+    expect(secondHandle.cleanup).toBeUndefined();
 
     disposeOwner(owner);
-    expect(second).toHaveBeenCalledOnce();
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it("removes only the selected cleanup handle and preserves FIFO order", () => {
+    const owner = createOwner(null);
+    const calls: string[] = [];
+    const first = addOwnerCleanupHandle(owner, () => calls.push("first"));
+    const removed = addOwnerCleanupHandle(owner, () => calls.push("removed"));
+    const last = addOwnerCleanupHandle(owner, () => calls.push("last"));
+
+    removeOwnerCleanup(owner, removed);
+    removeOwnerCleanup(owner, removed);
+
+    disposeOwner(owner);
+
+    expect(calls).toEqual(["first", "last"]);
+    expect(first.active).toBe(false);
+    expect(last.active).toBe(false);
+    expect(removed.active).toBe(false);
+  });
+
+  it("does not cancel captured callbacks when a cleanup removes a pending handle", () => {
+    const owner = createOwner(null);
+    const pendingCleanup = vi.fn();
+    let pendingHandle!: ReturnType<typeof addOwnerCleanupHandle>;
+
+    addOwnerCleanup(owner, () => {
+      removeOwnerCleanup(owner, pendingHandle);
+    });
+    pendingHandle = addOwnerCleanupHandle(owner, pendingCleanup);
+
+    disposeOwner(owner);
+
+    expect(pendingCleanup).toHaveBeenCalledOnce();
+  });
+
+  it("compacts removable cleanup tombstones on later registration", () => {
+    const owner = createOwner(null);
+    const calls: number[] = [];
+    const handles = Array.from({ length: 18 }, (_, index) =>
+      addOwnerCleanupHandle(owner, () => calls.push(index)),
+    );
+
+    for (const handle of handles.slice(0, 9)) {
+      removeOwnerCleanup(owner, handle);
+    }
+
+    expect(Array.isArray(owner.cleanups)).toBe(true);
+    expect(owner.cleanups).toHaveLength(18);
+
+    addOwnerCleanup(owner, () => calls.push(18));
+
+    expect(Array.isArray(owner.cleanups)).toBe(true);
+    expect(owner.cleanups).toHaveLength(10);
+
+    disposeOwner(owner);
+
+    expect(calls).toEqual([9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+  });
+
+  it("does not remove a cleanup handle from a different owner", () => {
+    const owner = createOwner(null);
+    const otherOwner = createOwner(null);
+    const cleanup = vi.fn();
+    const handle = addOwnerCleanupHandle(owner, cleanup);
+
+    removeOwnerCleanup(otherOwner, handle);
+
+    disposeOwner(owner);
+    disposeOwner(otherOwner);
+
+    expect(cleanup).toHaveBeenCalledOnce();
   });
 
   it("supports transparent owners without consuming an identity slot", () => {

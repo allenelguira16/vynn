@@ -4,12 +4,24 @@ import { assertNotInComputedGetter } from "../reactivity/graph";
 export type OwnerCleanup = () => void;
 export type OwnerContextRecord = Record<string | symbol, unknown>;
 
+export interface OwnerCleanupHandle {
+  owner: Owner | null;
+  cleanup: OwnerCleanup | undefined;
+  active: boolean;
+  generation: number;
+}
+
+type OwnerCleanupEntry = OwnerCleanup | OwnerCleanupHandle;
+
 export interface Owner {
   parent: Owner | null;
   firstChild: Owner | null;
   nextSibling: Owner | null;
   previousSibling: Owner | null;
-  cleanups?: OwnerCleanup | OwnerCleanup[];
+  cleanups?: OwnerCleanupEntry | OwnerCleanupEntry[];
+  cleanupCount?: number;
+  cleanupTombstones?: number;
+  cleanupGeneration?: number;
   mount?: (() => void | (() => void))[];
   disposed?: boolean;
   context: OwnerContextRecord;
@@ -46,9 +58,53 @@ function unlinkOwnerChild(parent: Owner, child: Owner): void {
   child.nextSibling = null;
 }
 
-/** Registers a cleanup without allocating an array for the common single-item case. */
-export function addOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
-  const current = owner.cleanups;
+const OWNER_CLEANUP_COMPACTION_THRESHOLD = 8;
+
+function getOwnerCleanupCount(
+  owner: Owner,
+  current: OwnerCleanupEntry | OwnerCleanupEntry[] | undefined,
+): number {
+  return owner.cleanupCount ??
+    (Array.isArray(current) ? current.length : current ? 1 : 0);
+}
+
+/** Compacts inactive removable entries while preserving callback order. */
+function compactOwnerCleanups(owner: Owner, current: OwnerCleanupEntry[]): void {
+  const compacted: OwnerCleanupEntry[] = [];
+
+  for (const entry of current) {
+    if (typeof entry === "function" || entry.active) {
+      compacted.push(entry);
+    }
+  }
+
+  owner.cleanups =
+    compacted.length === 1
+      ? compacted[0]
+      : compacted.length
+        ? compacted
+        : undefined;
+  owner.cleanupCount = compacted.length;
+  owner.cleanupTombstones = 0;
+}
+
+/** Appends either a plain callback or a removable cleanup handle. */
+function appendOwnerCleanup(owner: Owner, cleanup: OwnerCleanupEntry): void {
+  let current = owner.cleanups;
+  const tombstones = owner.cleanupTombstones ?? 0;
+
+  // Removal stays O(1). Reclaim tombstone slots amortized when later work is
+  // appended, rather than shifting the remaining callbacks during removal.
+  if (
+    Array.isArray(current) &&
+    tombstones >= OWNER_CLEANUP_COMPACTION_THRESHOLD &&
+    tombstones * 2 >= current.length
+  ) {
+    compactOwnerCleanups(owner, current);
+    current = owner.cleanups;
+  }
+
+  const count = getOwnerCleanupCount(owner, current);
 
   if (!current) {
     owner.cleanups = cleanup;
@@ -57,28 +113,76 @@ export function addOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
   } else {
     owner.cleanups = [current, cleanup];
   }
+
+  owner.cleanupCount = count + 1;
 }
 
-/** Removes a registered cleanup and collapses storage when only one remains. */
-export function removeOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
+/** Registers a cleanup without allocating an array for the common single-item case. */
+export function addOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
+  appendOwnerCleanup(owner, cleanup);
+}
+
+/**
+ * Registers a cleanup that can later be removed in O(1) without searching or
+ * shifting the owner's cleanup queue.
+ */
+export function addOwnerCleanupHandle(
+  owner: Owner,
+  cleanup: OwnerCleanup,
+): OwnerCleanupHandle {
+  const generation = owner.cleanupGeneration ?? 0;
+  owner.cleanupGeneration = generation;
+
+  const handle: OwnerCleanupHandle = {
+    owner,
+    cleanup,
+    active: true,
+    generation,
+  };
+
+  appendOwnerCleanup(owner, handle);
+  return handle;
+}
+
+/** Removes a cleanup registered with addOwnerCleanupHandle in O(1). */
+export function removeOwnerCleanup(
+  owner: Owner,
+  handle: OwnerCleanupHandle,
+): void {
   const current = owner.cleanups;
 
-  if (!current) return;
+  if (
+    handle.owner !== owner ||
+    !handle.active ||
+    handle.generation !== (owner.cleanupGeneration ?? 0) ||
+    !current ||
+    (!Array.isArray(current) && current !== handle)
+  ) {
+    return;
+  }
 
-  if (current === cleanup) {
+  handle.active = false;
+  handle.cleanup = undefined;
+  handle.owner = null;
+
+  const count = getOwnerCleanupCount(owner, current) - 1;
+  owner.cleanupCount = count;
+
+  if (count === 0) {
     owner.cleanups = undefined;
+    owner.cleanupTombstones = 0;
     return;
   }
 
   if (!Array.isArray(current)) return;
 
-  const index = current.indexOf(cleanup);
-  if (index === -1) return;
+  owner.cleanupTombstones = (owner.cleanupTombstones ?? 0) + 1;
 
-  current.splice(index, 1);
-
-  if (current.length === 0) owner.cleanups = undefined;
-  else if (current.length === 1) owner.cleanups = current[0];
+  // Keep the common two-entry -> one-entry transition compact without a scan.
+  if (current.length === 2 && count === 1) {
+    owner.cleanups = current[0] === handle ? current[1] : current[0];
+    owner.cleanupTombstones = 0;
+  }
 }
 
 /** Lazily creates mount callbacks only for owners that register onMount work. */
@@ -427,23 +531,40 @@ export function disposeOwner(owner: Owner): void {
   }
 
   // Detach storage before callbacks run. Cleanup registered by a cleanup is
-  // deliberately left out of this disposal pass.
+  // deliberately left out of this disposal pass. Advancing the generation
+  // makes every outstanding handle inert before user callbacks execute.
   const cleanups = owner.cleanups;
   owner.cleanups = undefined;
+  if (owner.cleanupCount !== undefined || cleanups) owner.cleanupCount = 0;
+  if (owner.cleanupTombstones !== undefined) owner.cleanupTombstones = 0;
+  if (owner.cleanupGeneration !== undefined) owner.cleanupGeneration++;
 
-  if (typeof cleanups === "function") {
+  const runCleanup = (entry: OwnerCleanupEntry): void => {
+    let cleanup: OwnerCleanup | undefined;
+
+    if (typeof entry === "function") {
+      cleanup = entry;
+    } else {
+      cleanup = entry.active ? entry.cleanup : undefined;
+      entry.active = false;
+      entry.cleanup = undefined;
+      entry.owner = null;
+    }
+
+    if (!cleanup) return;
+
     try {
-      cleanups();
+      cleanup();
     } catch (error) {
       errors.push(error);
     }
-  } else if (cleanups) {
-    for (const cleanup of cleanups) {
-      try {
-        cleanup();
-      } catch (error) {
-        errors.push(error);
-      }
+  };
+
+  if (cleanups) {
+    if (Array.isArray(cleanups)) {
+      for (const cleanup of cleanups) runCleanup(cleanup);
+    } else {
+      runCleanup(cleanups);
     }
   }
 
