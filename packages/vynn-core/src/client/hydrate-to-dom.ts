@@ -3,7 +3,6 @@ import { EMPTY_TEXT_SSR_MARKER } from "../const";
 import { initializeAsyncHydrationRuntime } from "../runtime/async/hydration";
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
-import { addUnmountListener } from "../render/$cmpnt";
 import { setStaticTemplateHydrator } from "../render/$template";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
@@ -91,10 +90,13 @@ function hydrateStaticTemplate(root: Element): Element {
 setStaticTemplateHydrator(hydrateStaticTemplate);
 
 /**
- * Render the app to the dom
+ * Hydrates an app into an existing DOM host.
  *
- * @param App The root component to render.
- * @returns An mounting mechanism.
+ * The returned function explicitly disposes the root Owner and removes the
+ * hydrated nodes. Removing DOM nodes externally does not unmount the app.
+ *
+ * @param App The root component to hydrate.
+ * @returns A function that unmounts the hydrated app.
  */
 export function hydrateToDOM(
   App: () => JSX.Element,
@@ -102,7 +104,6 @@ export function hydrateToDOM(
 ) {
   let cleanup: (() => void) | undefined;
   let mountedNodes: Node[] = [];
-  let releaseUnmountListener: (() => void) | undefined;
 
   let node: Document | DocumentFragment | Element | null;
 
@@ -130,16 +131,17 @@ export function hydrateToDOM(
           );
         }, node);
 
-        releaseUnmountListener = addUnmountListener();
       }));
     } catch (error) {
       // A failed initial hydration is not a mounted tree. Dispose the partial
       // owner before rethrowing so registered lifecycle cleanup still runs.
       try {
         disposeOwner(owner);
-      } finally {
-        releaseUnmountListener?.();
-        releaseUnmountListener = undefined;
+      } catch (cleanupError) {
+        throw new AggregateError(
+          [error, cleanupError],
+          "[Vynn] Hydration failed and cleanup of the partial tree also failed.",
+        );
       }
 
       throw error;
@@ -149,18 +151,15 @@ export function hydrateToDOM(
       try {
         disposeOwner(owner);
       } finally {
-        try {
-          if (node instanceof Document) {
-            // Keep the document shell valid while removing the hydrated app body.
-            while (node.body?.firstChild) node.body.removeChild(node.body.firstChild);
-          } else {
-            for (const mountedNode of mountedNodes) {
-              mountedNode.parentNode?.removeChild(mountedNode);
-            }
+        if (node instanceof Document) {
+          // Keep the document shell valid while removing the hydrated app body.
+          while (node.body?.firstChild) {
+            node.body.removeChild(node.body.firstChild);
           }
-        } finally {
-          releaseUnmountListener?.();
-          releaseUnmountListener = undefined;
+        } else {
+          for (const mountedNode of mountedNodes) {
+            mountedNode.parentNode?.removeChild(mountedNode);
+          }
         }
       }
     };

@@ -2,7 +2,7 @@ import { runWithRuntimeContextRoot } from "../runtime/context";
 import { captureHeadDocumentLifecycle } from "../render/head-document-lifecycle";
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
-import { addUnmountListener, isRootNode } from "../render/$cmpnt";
+import { isRootNode } from "../render/$cmpnt";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
 
@@ -92,10 +92,13 @@ function preserveDocumentHeadNodes(
 }
 
 /**
- * Render the app to the dom
+ * Renders the app into a DOM host.
+ *
+ * The returned function explicitly disposes the root Owner and removes the
+ * rendered nodes. Removing DOM nodes externally does not unmount the app.
  *
  * @param App The root component to render.
- * @returns An mounting mechanism.
+ * @returns A function that unmounts the rendered app.
  */
 export function renderToDOM(
   App: () => JSX.Element,
@@ -104,7 +107,6 @@ export function renderToDOM(
   let cleanup: (() => void) | undefined;
   let mountedNodes: Node[] = [];
   let restoreDocument: (() => void) | undefined;
-  let releaseUnmountListener: (() => void) | undefined;
   let headDocumentLifecycle: ReturnType<typeof captureHeadDocumentLifecycle> = undefined;
 
   let node: Document | DocumentFragment | Element | null;
@@ -171,9 +173,9 @@ export function renderToDOM(
         // identity as the previous client shell.
         preserveDocumentHeadNodes(previousHead, nextHead);
 
-        // Compiled root components return a lifecycle marker after the
-        // document element. Keep those markers in the body so the unmount
-        // observer can dispose the component without adding nodes to Document.
+        // Compiled root components return lifecycle markers after the
+        // document element. Keep those markers in the body so the root Owner
+        // remains represented in the mounted document tree.
         nextBody.append(...preservedBodyNodes, ...markers);
 
         if (previousRoot) documentNode.replaceChild(root, previousRoot);
@@ -185,7 +187,11 @@ export function renderToDOM(
         headDocumentLifecycle?.afterDocumentRootMounted();
 
         restoreDocument = () => {
-          for (const marker of markers) marker.parentNode?.removeChild(marker);
+          for (const marker of markers) {
+            if (marker.parentNode) {
+              marker.parentNode.removeChild(marker);
+            }
+          }
           if (previousRoot && documentNode.documentElement === root) {
             if (previousHead) previousHead.replaceChildren(...initialHeadNodes);
             if (previousBody) previousBody.append(...preservedBodyNodes);
@@ -198,7 +204,6 @@ export function renderToDOM(
         node.append(...nodes);
       }
 
-      releaseUnmountListener = addUnmountListener();
     }));
 
     cleanup = () => {
@@ -206,17 +211,12 @@ export function renderToDOM(
         if (restoreDocument) headDocumentLifecycle?.beforeDocumentRootUnmount();
         disposeOwner(owner);
       } finally {
-        try {
-          if (restoreDocument) {
-            restoreDocument();
-          } else {
-            for (const mountedNode of mountedNodes) {
-              mountedNode.parentNode?.removeChild(mountedNode);
-            }
+        if (restoreDocument) {
+          restoreDocument();
+        } else {
+          for (const mountedNode of mountedNodes) {
+            mountedNode.parentNode?.removeChild(mountedNode);
           }
-        } finally {
-          releaseUnmountListener?.();
-          releaseUnmountListener = undefined;
         }
       }
     };

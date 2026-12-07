@@ -1,5 +1,7 @@
 import { onMount } from "../life-cycle/on-mount";
-import { getOwner, getOwnerIdentityID } from "../life-cycle/owner";
+import { getOwner, getOwnerIdentityID, runWithOwner, type Owner } from "../life-cycle/owner";
+import { removeManagedNode } from "../render/$cmpnt.util";
+import { removeRenderedNode } from "../render/$nodes";
 import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "../const";
 import { $cmpnt, $insert } from "../render";
 import { createSSRComment, SSR_ELEMENT } from "../render/resolve-node";
@@ -52,13 +54,14 @@ function findPortalRange(
   return undefined;
 }
 
-function clearPortalContents(start: Node, end: Node): void {
-  let current = start.nextSibling;
+function clearPortalContents(start: Node, end: Node, owner: Owner): void {
+  const parent = start.parentNode;
+  if (!parent || end.parentNode !== parent) return;
 
-  while (current && current !== end) {
-    const next = current.nextSibling;
-    current.parentNode?.removeChild(current);
-    current = next;
+  // A nested range can detach several portal siblings. Re-read the start
+  // anchor after each removal instead of retaining a stale nextSibling.
+  while (start.nextSibling && start.nextSibling !== end) {
+    removeRenderedNode(parent, start.nextSibling, owner);
   }
 }
 
@@ -76,6 +79,11 @@ export const Portal = $cmpnt(function Portal<E extends Element>(
   props: PropsWithChildren<{ mount: E }>,
 ): JSX.Element {
   if (!props.mount) return null;
+
+  const owner = getOwner();
+  if (!owner) {
+    throw new Error("[vynn]: Portal must be rendered inside an active component owner.");
+  }
 
   const id = getPortalID();
 
@@ -102,28 +110,33 @@ export const Portal = $cmpnt(function Portal<E extends Element>(
     return null;
   }
 
-  onMount(() => {
-    const existingRange = findPortalRange(props.mount, id);
-    const start = existingRange?.[0] ?? document.createComment(getPortalMarkerValues(id)[0]);
-    const end = existingRange?.[1] ?? document.createComment(getPortalMarkerValues(id)[1]);
+  onMount(() =>
+    runWithOwner(owner, () => {
+      const existingRange = findPortalRange(props.mount, id);
+      const start = existingRange?.[0] ?? document.createComment(getPortalMarkerValues(id)[0]);
+      const end = existingRange?.[1] ?? document.createComment(getPortalMarkerValues(id)[1]);
 
-    if (existingRange) {
-      // Portal nodes are rendered on the server, but remounted on the client
-      // after the root hydration pass to keep hydration claims isolated.
-      clearPortalContents(start, end);
-    } else {
-      props.mount.append(start, end);
-    }
+      // Portal content lives outside the component's normal output. Its
+      // mount cleanup is registered with this component Owner.
 
-    const cleanup = $insert(props.mount, () => props.children, end);
+      if (existingRange) {
+        // Portal nodes are rendered on the server, but remounted on the client
+        // after the root hydration pass to keep hydration claims isolated.
+        clearPortalContents(start, end, owner);
+      } else {
+        props.mount.append(start, end);
+      }
 
-    return () => {
-      if (typeof cleanup === "function") cleanup();
-      clearPortalContents(start, end);
-      start.parentNode?.removeChild(start);
-      end.parentNode?.removeChild(end);
-    };
-  });
+      const cleanup = $insert(props.mount, () => props.children, end);
+
+      return () => {
+        if (typeof cleanup === "function") cleanup();
+        clearPortalContents(start, end, owner);
+        removeManagedNode(start, { scopeOwner: owner, disposeOwners: false });
+        removeManagedNode(end, { scopeOwner: owner, disposeOwners: false });
+      };
+    }),
+  );
 
   return null;
 });

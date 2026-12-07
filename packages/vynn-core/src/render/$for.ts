@@ -12,6 +12,7 @@ import {
 import { $computed } from "../reactivity/computed";
 import { untrack } from "../reactivity/effect";
 import { createStateValue, type State } from "../reactivity/state";
+import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
 import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
@@ -29,6 +30,19 @@ type ForBucket = {
   entries: number[];
   nextIndex: number;
 };
+
+function registerRenderedNodes(value: JSX.Element, owner: Owner): void {
+  if (Array.isArray(value)) {
+    for (const child of value) {
+      registerRenderedNodes(child as JSX.Element, owner);
+    }
+    return;
+  }
+
+  if (value && typeof value === "object" && "nodeType" in value) {
+    if (!hasRegisteredOwnerNode(value as Node)) registerOwnerNode(value as Node, owner);
+  }
+}
 
 function releaseForRow(owner: Owner): void {
   const entry = owner as ForRow<unknown>;
@@ -97,7 +111,7 @@ export function $for<T>(
 ): JSX.Element {
   const namespace = getCurrentDOMNamespace();
   const keyed = getKey !== undefined;
-  const parentOwner = getOwner();
+  let parentOwner = getOwner();
   let warnedAboutMissingKey = false;
 
   const warnAboutMissingKey = (length: number): void => {
@@ -120,7 +134,11 @@ export function $for<T>(
   const renderEach = (item: T | State<T>, index?: State<number>): JSX.Element =>
     withDOMNamespace(namespace, () => invokeEach(item, index as State<number>));
 
-  const createRowNode = (item: T | State<T>, index?: State<number>): JSX.Element =>
+  const createRowNode = (
+    item: T | State<T>,
+    index: State<number> | undefined,
+    owner: Owner,
+  ): JSX.Element =>
     $nodes(() => {
       // Keep each row associated with its matched item, not its current array
       // position. Reordering then moves the existing row without invoking its
@@ -130,7 +148,7 @@ export function $for<T>(
       // another object having the same key updates this cell while preserving
       // the row's component owner and local state.
       return renderEach(item, index);
-    });
+    }, undefined, owner);
 
   const createRow = (
     item: T,
@@ -158,11 +176,15 @@ export function $for<T>(
         entry[FOR_IDENTITY] = identity;
         entry[FOR_ITEM_STATE] = itemState;
         entry[FOR_INDEX_STATE] = indexState;
-        outputNodes.push(
-          stableRow
-            ? renderEach(renderedItem, indexState)
-            : createRowNode(renderedItem, indexState),
-        );
+        const rendered = stableRow
+          ? renderEach(renderedItem, indexState)
+          : createRowNode(renderedItem, indexState, owner);
+
+        if (stableRow) {
+          registerRenderedNodes(rendered, owner);
+        }
+
+        outputNodes.push(rendered);
 
         return entry;
       });
@@ -195,13 +217,16 @@ export function $for<T>(
     });
   }
 
+  const listOwner = createOwner(parentOwner, { identity: false });
+  parentOwner = listOwner;
+
   let result: JSX.Element[] = [];
   // These arrays stay aligned: row Owners retain lifecycle/key state, while
   // the output array retains their DOM/JSX nodes without duplicating references.
   let oldEntries: ForRow<T>[] = [];
   let initialized = false;
 
-  const value = $computed(() => {
+  const getListValue = () => {
     const newItems = items();
     warnAboutMissingKey(newItems.length);
 
@@ -348,7 +373,10 @@ export function $for<T>(
       const removedEntries: ForRow<T>[] = [];
       for (const bucket of oldByIdentity.values()) {
         for (let index = bucket.nextIndex; index < bucket.entries.length; index++) {
-          removedEntries.push(oldEntries[bucket.entries[index]]!);
+          const oldIndex = bucket.entries[index]!;
+          const entry = oldEntries[oldIndex]!;
+
+          removedEntries.push(entry);
         }
       }
 
@@ -374,9 +402,11 @@ export function $for<T>(
     });
 
     return result;
-  });
+  };
 
-  return $nodes(() => value.value);
+  const value = runWithOwner(listOwner, () => $computed(getListValue));
+
+  return $nodes(() => value.value, undefined, listOwner);
 }
 
 export function isEqual(a: unknown, b: unknown): boolean {

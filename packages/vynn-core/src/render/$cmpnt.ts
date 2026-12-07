@@ -5,14 +5,7 @@ import { runAfterHydration } from "../client/hydration-runtime";
 
 import { createOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
-import {
-  addUnmountListener,
-  isRootNode,
-  markParked,
-  parkedNodes,
-  rootNodes,
-  unmarkParked,
-} from "./$cmpnt.util";
+import { isRootNode, registerOwnerNode, rootNodes } from "./$cmpnt.util";
 
 /**
  * Creates a component function with its own reactive owner and lifecycle.
@@ -21,8 +14,9 @@ import {
  * track the component's lifetime. The component is evaluated within that
  * owner, and registered mount callbacks run after evaluation.
  *
- * The component's owner is automatically disposed when its marker is removed
- * from the DOM.
+ * The component's owner is disposed with its parent Owner or by explicitly
+ * unmounting the root rendered tree. Removing DOM nodes externally does not
+ * implicitly dispose their component Owners.
  *
  * @param Component The component function to wrap.
  * @returns A component function that creates and manages an owner for each invocation.
@@ -39,7 +33,7 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
 
     if (!import.meta.env.SSR) {
       marker = document.createTextNode("");
-      rootNodes.set(marker, owner);
+      registerOwnerNode(marker, owner);
     }
 
     // const result =
@@ -73,4 +67,4 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
   };
 }
 
-export { rootNodes, addUnmountListener, isRootNode, markParked, parkedNodes, unmarkParked };
+export { rootNodes, isRootNode };

@@ -8,14 +8,54 @@ import {
   allocateOwnerIdentityID,
   createOwner,
   getOwner,
+  getOwnerCleanups,
   runWithOwner,
 } from "../life-cycle/owner";
 import {
   getServerRenderedHydrationScopeRange,
   withServerRenderedHydrationScope,
 } from "../client/hydration-runtime";
-import { rootNodes } from "./$cmpnt.util";
+import {
+  hasRegisteredOwnerNode,
+  registerOwnerNode,
+  removeManagedNode,
+} from "./$cmpnt.util";
 import { createSSRComment } from "./resolve-node";
+
+function registerScopeNodes(value: JSX.Element, owner: ReturnType<typeof createOwner>): void {
+  if (Array.isArray(value)) {
+    for (const child of value) registerScopeNodes(child as JSX.Element, owner);
+    return;
+  }
+
+  if (value instanceof Node && !hasRegisteredOwnerNode(value)) {
+    registerOwnerNode(value, owner);
+  }
+}
+
+function removeScopeNodes(value: JSX.Element, owner: ReturnType<typeof createOwner>): void {
+  if (Array.isArray(value)) {
+    for (const child of value) removeScopeNodes(child as JSX.Element, owner);
+    return;
+  }
+
+  if (value instanceof Node) {
+    removeManagedNode(value, { scopeOwner: owner, disposeOwners: false });
+  }
+}
+
+function removeScopeRange(start: Node, end: Node, owner: ReturnType<typeof createOwner>): void {
+  const parent = start.parentNode;
+
+  if (parent && end.parentNode === parent) {
+    while (start.nextSibling && start.nextSibling !== end) {
+      removeManagedNode(start.nextSibling, { scopeOwner: owner, disposeOwners: false });
+    }
+  }
+
+  removeManagedNode(start, { scopeOwner: owner, disposeOwners: false });
+  removeManagedNode(end, { scopeOwner: owner, disposeOwners: false });
+}
 
 /**
  * Isolates JSX created outside the component's returned render tree.
@@ -36,7 +76,16 @@ export function $scope(render: () => JSX.Element): JSX.Element {
   const owner = createOwner(parent, { identity: false });
 
   if (id === undefined) {
-    return runWithOwner(owner, render);
+    return runWithOwner(owner, () => {
+      const content = render();
+
+      if (!import.meta.env.SSR) {
+        registerScopeNodes(content, owner);
+        getOwnerCleanups(owner).push(() => removeScopeNodes(content, owner));
+      }
+
+      return content;
+    });
   }
 
   if (import.meta.env.SSR) {
@@ -51,14 +100,16 @@ export function $scope(render: () => JSX.Element): JSX.Element {
   const start = range?.start ?? document.createTextNode("");
   const end = range?.end ?? document.createTextNode("");
 
-  // Treat the scope's start anchor as its lifecycle marker. Removing the
-  // rendered range then disposes its owner and all descendants just like a
-  // component marker does.
-  rootNodes.set(start, owner);
+  // Associate the complete range with this Owner. Removing any top-level
+  // node disposes the scope, while nested component/range owners keep priority.
+  registerOwnerNode(start, owner);
+  registerOwnerNode(end, owner);
 
-  return withServerRenderedHydrationScope(id, owner, () => [
-    start,
-    render(),
-    end,
-  ] as JSX.Element);
+  return withServerRenderedHydrationScope(id, owner, () => {
+    const content = render();
+    registerScopeNodes(content, owner);
+    getOwnerCleanups(owner).push(() => removeScopeRange(start, end, owner));
+
+    return [start, content, end] as JSX.Element;
+  });
 }

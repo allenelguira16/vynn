@@ -1,20 +1,80 @@
-import { Owner, disposeOwner } from "../life-cycle/owner";
+import { disposeOwner, getOwnerCleanups, type Owner } from "../life-cycle/owner";
 
 /**
- * Associates a component's DOM marker with its owner.
+ * Associates lifecycle markers and renderer anchors with their owning scopes.
  *
- * The marker is used to detect when the component is removed from the DOM so
- * its owner can be disposed.
+ * Renderer operations use these associations to dispose nested Owners
+ * synchronously. External DOM removal does not implicitly unmount an app.
  */
 export const rootNodes = new WeakMap<Node, Owner>();
+const nodeOwners = new WeakMap<Node, Set<Owner>>();
+const ownerNodes = new WeakMap<Owner, Set<Node>>();
 
 /**
- * Nodes that are temporarily detached by the renderer but still mounted.
+ * Registers an Owner for a DOM anchor or host node.
  *
- * Suspense uses this when moving rendered content into a DocumentFragment.
+ * rootNodes retains the first Owner for component marker lookups. nodeOwners
+ * tracks every scope associated with the same Node.
  */
-export const parkedNodes = new WeakSet<Node>();
+export function registerOwnerNode(node: Node, owner: Owner): void {
+  if (owner.disposed) return;
 
+  let nodes = ownerNodes.get(owner);
+
+  if (!nodes) {
+    nodes = new Set<Node>();
+    ownerNodes.set(owner, nodes);
+
+    // Release reverse references when this Owner is disposed. This matters
+    // when a renderer reuses a DOM node for a later list row or branch.
+    getOwnerCleanups(owner).push(() => {
+      for (const registeredNode of nodes!) {
+        unregisterOwnerNode(registeredNode, owner);
+      }
+
+      nodes!.clear();
+      ownerNodes.delete(owner);
+    });
+  }
+
+  if (nodes.has(node)) return;
+  nodes.add(node);
+
+  let owners = nodeOwners.get(node);
+
+  if (!owners) {
+    owners = new Set<Owner>();
+    nodeOwners.set(node, owners);
+  }
+
+  owners.add(owner);
+  if (!rootNodes.has(node)) rootNodes.set(node, owner);
+}
+
+/** Returns whether a DOM node already belongs to a more specific lifecycle scope. */
+export function hasRegisteredOwnerNode(node: Node): boolean {
+  return nodeOwners.has(node);
+}
+
+/** Removes one Owner association without affecting other Owners on the node. */
+export function unregisterOwnerNode(node: Node, owner: Owner): void {
+  const nodes = ownerNodes.get(owner);
+  if (!nodes?.delete(node)) return;
+
+  const owners = nodeOwners.get(node);
+  if (!owners) return;
+
+  owners.delete(owner);
+
+  if (owners.size === 0) {
+    nodeOwners.delete(node);
+    rootNodes.delete(node);
+  } else if (rootNodes.get(node) === owner) {
+    rootNodes.set(node, owners.values().next().value!);
+  }
+}
+
+/** Returns whether a node is a registered component or range marker. */
 export function isRootNode(node: Node): boolean {
   return rootNodes.has(node);
 }
@@ -24,7 +84,6 @@ function visitNodeTree(node: Node, callback: (node: Node) => void): void {
 
   while (stack.length > 0) {
     const current = stack.pop()!;
-
     callback(current);
 
     let child = current.firstChild;
@@ -35,102 +94,118 @@ function visitNodeTree(node: Node, callback: (node: Node) => void): void {
   }
 }
 
-export function markParked(node: Node): void {
-  visitNodeTree(node, (current) => {
-    if (rootNodes.has(current)) {
-      parkedNodes.add(current);
+function disposeOwners(owners: Set<Owner>): void {
+  const errors: unknown[] = [];
+
+  for (const owner of owners) {
+    try {
+      disposeOwner(owner);
+    } catch (error) {
+      errors.push(error);
     }
-  });
-}
-
-export function unmarkParked(node: Node): void {
-  visitNodeTree(node, (current) => {
-    if (rootNodes.has(current)) {
-      parkedNodes.delete(current);
-    }
-  });
-}
-
-type UnmountObserverState = {
-  observer: MutationObserver;
-  references: number;
-};
-
-const unmountObservers = new WeakMap<Document, UnmountObserverState>();
-
-/**
- * Shares one document observer between mounted roots and disconnects it when
- * the final root is unmounted.
- */
-export function addUnmountListener(): () => void {
-  const targetDocument = document;
-  let state = unmountObservers.get(targetDocument);
-
-  if (!state) {
-    const pendingDisposals = new Set<Node>();
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        for (const removedNode of mutation.removedNodes) {
-          // A removed element may contain many nested component markers.
-          visitNodeTree(removedNode, (node) => {
-            if (rootNodes.has(node)) {
-              pendingDisposals.add(node);
-            }
-          });
-        }
-      }
-
-      queueMicrotask(() => {
-        const errors: unknown[] = [];
-
-        for (const node of pendingDisposals) {
-          pendingDisposals.delete(node);
-
-          // The component is intentionally parked by $if.
-          if (parkedNodes.has(node)) continue;
-
-          // The component was reinserted before disposal.
-          if (node.isConnected) continue;
-
-          const owner = rootNodes.get(node);
-          if (!owner) continue;
-
-          try {
-            disposeOwner(owner);
-          } catch (error) {
-            errors.push(error);
-          }
-        }
-
-        if (errors.length === 1) throw errors[0];
-        if (errors.length > 1) {
-          throw new AggregateError(errors, "[Vynn] Multiple removed component cleanups failed.");
-        }
-      });
-    });
-
-    observer.observe(targetDocument, {
-      childList: true,
-      subtree: true,
-    });
-    state = { observer, references: 0 };
-    unmountObservers.set(targetDocument, state);
   }
 
-  state.references++;
-  let active = true;
+  if (errors.length === 1) throw errors[0];
 
-  return () => {
-    if (!active) return;
-    active = false;
+  if (errors.length > 1) {
+    throw new AggregateError(errors, "[Vynn] Multiple removed node cleanups failed.");
+  }
+}
 
-    const current = unmountObservers.get(targetDocument);
-    if (!current) return;
+/** Collects every Owner anchored in the supplied subtree. */
+function collectNodeOwners(node: Node, owners: Set<Owner>): void {
+  visitNodeTree(node, (current) => {
+    const associatedOwners = nodeOwners.get(current);
 
-    current.references--;
-    if (current.references === 0) {
-      current.observer.disconnect();
-      unmountObservers.delete(targetDocument);
+    if (associatedOwners) {
+      for (const owner of associatedOwners) owners.add(owner);
     }
-  };
+  });
+}
+
+function isOwnerOrAncestor(owner: Owner, scopeOwner: Owner): boolean {
+  let current: Owner | null = scopeOwner;
+
+  while (current) {
+    if (current === owner) return true;
+    current = current.parent;
+  }
+
+  return false;
+}
+
+/**
+ * Disposes all Owners anchored inside a subtree, except the given scope Owner
+ * and its ancestors. Those Owners own the range or host that is being updated.
+ */
+export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
+  const owners = new Set<Owner>();
+  collectNodeOwners(node, owners);
+
+  if (scopeOwner) {
+    for (const owner of owners) {
+      if (isOwnerOrAncestor(owner, scopeOwner)) owners.delete(owner);
+    }
+  }
+
+  disposeOwners(owners);
+}
+
+/** Disposes descendant Owners while preserving an element's own scope. */
+export function disposeDescendantNodeOwners(node: Node, scopeOwner?: Owner): void {
+  const owners = new Set<Owner>();
+  let child = node.firstChild;
+
+  while (child) {
+    collectNodeOwners(child, owners);
+    child = child.nextSibling;
+  }
+
+  if (scopeOwner) {
+    for (const owner of owners) {
+      if (isOwnerOrAncestor(owner, scopeOwner)) owners.delete(owner);
+    }
+  }
+
+  disposeOwners(owners);
+}
+
+export type ManagedNodeRemovalOptions = {
+  /** Preserve this Owner and its ancestors while disposing nested Owners. */
+  scopeOwner?: Owner;
+  /** Skip Owner disposal when the caller already disposed child scopes. */
+  disposeOwners?: boolean;
+};
+
+/**
+ * Removes one renderer-owned DOM node after synchronously disposing nested
+ * Owners. External DOM changes do not trigger lifecycle disposal; callers must
+ * unmount the owning root explicitly.
+ */
+export function removeManagedNode(
+  node: Node,
+  options: ManagedNodeRemovalOptions = {},
+): void {
+  const parent = node.parentNode;
+  if (!parent) return;
+
+  try {
+    if (options.disposeOwners !== false) {
+      disposeNodeOwners(node, options.scopeOwner);
+    }
+  } finally {
+    // A node removed during reconciliation no longer belongs to the preserved
+    // scope. Remove its reverse association so later reuse can claim a new Owner.
+    let scope = options.scopeOwner ?? null;
+
+    while (scope) {
+      unregisterOwnerNode(node, scope);
+      scope = scope.parent;
+    }
+
+    // A nested Owner finalizer may already have removed this node.
+    if (node.parentNode === parent) {
+      parent.removeChild(node);
+    }
+  }
 }

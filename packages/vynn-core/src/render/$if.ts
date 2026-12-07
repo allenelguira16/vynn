@@ -4,7 +4,20 @@ import { isHydrating } from "../client/hydration-runtime";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
 import { $renderEffect } from "../reactivity/effect";
 import { untrack } from "../reactivity/effect";
-import { markParked, unmarkParked } from "./$cmpnt.util";
+import {
+  createOwner,
+  disposeOwner,
+  getOwner,
+  getOwnerCleanups,
+  runWithOwner,
+  type Owner,
+} from "../life-cycle/owner";
+import {
+  hasRegisteredOwnerNode,
+  registerOwnerNode,
+  removeManagedNode,
+  unregisterOwnerNode,
+} from "./$cmpnt.util";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 
@@ -13,6 +26,7 @@ import { resolveNode, resolveSSRChild } from "./resolve-node";
  * keeping their content alive while a fallback is displayed.
  */
 type IfBranch = {
+  owner: Owner;
   start: Comment;
   end: Comment;
   fragment: DocumentFragment;
@@ -46,206 +60,297 @@ export function $if(
   }
 
   const marker = document.createTextNode("");
-  const keepAlive = options.keepAlive ?? false;
-  const branches = keepAlive ? new Map<boolean, IfBranch>() : undefined;
+  const owner = createOwner(getOwner(), { identity: false });
+  registerOwnerNode(marker, owner);
 
-  function isShortCircuitText(value: unknown): value is string | number {
-    return typeof value === "string" || typeof value === "number";
-  }
+  try {
+    return runWithOwner(owner, () => {
+      const keepAlive = options.keepAlive ?? false;
+      const branches = keepAlive ? new Map<boolean, IfBranch>() : undefined;
 
-  function renderShortCircuitValue(value: string | number): string {
-    return String(value);
-  }
+      function isShortCircuitText(value: unknown): value is string | number {
+        return typeof value === "string" || typeof value === "number";
+      }
 
-  function createBranch(
-    key: boolean,
-    value: unknown,
-    claimInitialText = false,
-    parkInFragment = true,
-  ): IfBranch {
-    const start = document.createTextNode("");
-    const end = document.createTextNode("");
+      function renderShortCircuitValue(value: string | number): string {
+        return String(value);
+      }
 
-    // With no alternate callback, the false branch represents the original
-    // left operand of an && expression. Only strings/numbers create text.
-    // Claim an SSR text node only during the initial render; later branch
-    // switches create new nodes rather than consuming unrelated hydration text.
-    const shortCircuitText =
-      !key && !alternate && isShortCircuitText(value)
-        ? claimInitialText
-          ? (renderInNamespace(() => resolveNode(() => renderShortCircuitValue(value)))[0] as Text)
-          : document.createTextNode(renderShortCircuitValue(value))
-        : undefined;
+      function removeBranchRange(
+        start: Node,
+        end: Node,
+        fragment: DocumentFragment,
+        branchOwner: Owner,
+      ): void {
+        const parent = start.parentNode;
 
-    const content = key
-      ? renderInNamespace(() => resolveNode(consequent))
-      : alternate
-        ? renderInNamespace(() => resolveNode(alternate))
-        : shortCircuitText
-          ? [shortCircuitText]
-          : [];
+        if (!parent || end.parentNode !== parent) {
+          while (fragment.firstChild) {
+            removeManagedNode(fragment.firstChild, {
+              scopeOwner: branchOwner,
+              disposeOwners: false,
+            });
+          }
 
-    const nodes = [start, ...content, end];
-    const fragment = document.createDocumentFragment();
-
-    // During hydration, the initial branch can contain SSR nodes that must
-    // stay in their original DOM positions. A fresh CSR branch still starts
-    // in a fragment, preserving the normal branch lifecycle.
-    if (parkInFragment) {
-      fragment.append(...nodes);
-    }
-
-    const branch: IfBranch = {
-      start,
-      end,
-      fragment,
-      nodes,
-      shortCircuitText,
-    };
-
-    branches?.set(key, branch);
-
-    return branch;
-  }
-
-  function updateShortCircuitValue(branch: IfBranch, value: unknown): void {
-    const shouldRenderText = isShortCircuitText(value);
-    const currentText = branch.shortCircuitText;
-
-    if (shouldRenderText) {
-      const text = renderShortCircuitValue(value);
-
-      if (currentText) {
-        currentText.data = text;
-      } else {
-        const nextText = document.createTextNode(text);
-        const endIndex = branch.nodes.indexOf(branch.end);
-
-        branch.end.parentNode?.insertBefore(nextText, branch.end);
-
-        if (endIndex !== -1) {
-          branch.nodes.splice(endIndex, 0, nextText);
+          removeManagedNode(start, { scopeOwner: branchOwner, disposeOwners: false });
+          removeManagedNode(end, { scopeOwner: branchOwner, disposeOwners: false });
+          return;
         }
 
-        branch.shortCircuitText = nextText;
+        while (start.nextSibling && start.nextSibling !== end) {
+          removeManagedNode(start.nextSibling, {
+            scopeOwner: branchOwner,
+            disposeOwners: false,
+          });
+        }
+
+        removeManagedNode(start, { scopeOwner: branchOwner, disposeOwners: false });
+        removeManagedNode(end, { scopeOwner: branchOwner, disposeOwners: false });
       }
 
-      return;
-    }
+      function createBranch(
+        key: boolean,
+        value: unknown,
+        claimInitialText = false,
+        parkInFragment = true,
+      ): IfBranch {
+        // Conditional scopes are transparent to hydration identity. They own
+        // branch effects/components without shifting descendant owner IDs.
+        const owner = createOwner(getOwner(), { identity: false });
 
-    if (currentText) {
-      currentText.parentNode?.removeChild(currentText);
+        try {
+          return runWithOwner(owner, () => {
+            const start = document.createTextNode("");
+            const end = document.createTextNode("");
 
-      const textIndex = branch.nodes.indexOf(currentText);
-      if (textIndex !== -1) {
-        branch.nodes.splice(textIndex, 1);
+            registerOwnerNode(start, owner);
+            registerOwnerNode(end, owner);
+
+            // With no alternate callback, the false branch represents the original
+            // left operand of an && expression. Only strings/numbers create text.
+            // Claim an SSR text node only during the initial render; later branch
+            // switches create new nodes rather than consuming unrelated hydration text.
+            const shortCircuitText =
+              !key && !alternate && isShortCircuitText(value)
+                ? claimInitialText
+                  ? (renderInNamespace(() => resolveNode(() => renderShortCircuitValue(value)))[0] as Text)
+                  : document.createTextNode(renderShortCircuitValue(value))
+                : undefined;
+
+            const content = key
+              ? renderInNamespace(() => resolveNode(consequent))
+              : alternate
+                ? renderInNamespace(() => resolveNode(alternate))
+                : shortCircuitText
+                  ? [shortCircuitText]
+                  : [];
+
+            for (const node of content) {
+              if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);
+            }
+
+            const nodes = [start, ...content, end];
+            const fragment = document.createDocumentFragment();
+
+            // During hydration, the initial branch can contain SSR nodes that must
+            // stay in their original DOM positions. A fresh CSR branch still starts
+            // in a fragment, preserving the normal branch lifecycle.
+            if (parkInFragment) {
+              fragment.append(...nodes);
+            }
+
+            const branch: IfBranch = {
+              owner,
+              start,
+              end,
+              fragment,
+              nodes,
+              shortCircuitText,
+            };
+
+            // Disposing the branch also removes its complete DOM range. This runs
+            // after descendant owners and branch effects have been cleaned up.
+            getOwnerCleanups(owner).push(() => {
+              if (branches?.get(key) === branch) branches.delete(key);
+              removeBranchRange(start, end, fragment, owner);
+            });
+            branches?.set(key, branch);
+
+            return branch;
+          });
+        } catch (error) {
+          try {
+            disposeOwner(owner);
+          } catch (cleanupError) {
+            throw new AggregateError(
+              [error, cleanupError],
+              "[Vynn] A conditional branch failed to render and cleanup also failed.",
+            );
+          }
+
+          throw error;
+        }
       }
 
-      branch.shortCircuitText = undefined;
-    }
-  }
+      function updateShortCircuitValue(branch: IfBranch, value: unknown): void {
+        const shouldRenderText = isShortCircuitText(value);
+        const currentText = branch.shortCircuitText;
 
-  function park(branch: IfBranch): void {
-    const parent = branch.start.parentNode;
+        if (shouldRenderText) {
+          const text = renderShortCircuitValue(value);
 
-    // The branch is already parked or hasn't been inserted yet.
-    if (!parent || parent === branch.fragment) {
-      return;
-    }
+          if (currentText) {
+            currentText.data = text;
+          } else {
+            const nextText = document.createTextNode(text);
+            const endIndex = branch.nodes.indexOf(branch.end);
 
-    // Walk the live range, not branch.nodes.
-    // Nested $nodes may have inserted siblings after that array was created.
-    let node: Node | null = branch.start;
+            branch.end.parentNode?.insertBefore(nextText, branch.end);
 
-    while (node) {
-      const next: Node | null = node.nextSibling;
+            if (endIndex !== -1) {
+              branch.nodes.splice(endIndex, 0, nextText);
+            }
 
-      if (keepAlive) markParked(node);
+            branch.shortCircuitText = nextText;
+          }
 
-      branch.fragment.appendChild(node);
+          return;
+        }
 
-      if (node === branch.end) {
-        break;
+        if (currentText) {
+          removeManagedNode(currentText, { scopeOwner: branch.owner });
+          unregisterOwnerNode(currentText, branch.owner);
+
+          const textIndex = branch.nodes.indexOf(currentText);
+          if (textIndex !== -1) {
+            branch.nodes.splice(textIndex, 1);
+          }
+
+          branch.shortCircuitText = undefined;
+        }
       }
 
-      node = next;
-    }
-  }
+      function park(branch: IfBranch): void {
+        const parent = branch.start.parentNode;
 
-  function activate(branch: IfBranch): void {
-    const parent = marker.parentNode;
+        // The branch is already parked or hasn't been inserted yet.
+        if (!parent || parent === branch.fragment) {
+          return;
+        }
 
-    if (!parent) {
-      // The containing JSX hasn't inserted the marker yet.
-      queueMicrotask(() => {
-        if (activeBranch === branch) {
-          activate(branch);
+        // Walk the live range, not branch.nodes.
+        // Nested $nodes may have inserted siblings after that array was created.
+        let node: Node | null = branch.start;
+
+        while (node) {
+          const next: Node | null = node.nextSibling;
+
+          branch.fragment.appendChild(node);
+
+          if (node === branch.end) {
+            break;
+          }
+
+          node = next;
+        }
+      }
+
+      function activate(branch: IfBranch): void {
+        // A queued activation must not reinsert a branch after its parent owner
+        // has already disposed it.
+        if (branch.owner.disposed) return;
+
+        const parent = marker.parentNode;
+
+        if (!parent) {
+          // The containing JSX hasn't inserted the marker yet.
+          queueMicrotask(() => {
+            if (activeBranch === branch) {
+              activate(branch);
+            }
+          });
+
+          return;
+        }
+
+        parent.insertBefore(branch.fragment, marker);
+      }
+
+      let initialValue: unknown;
+
+      try {
+        initialValue = untrack(condition);
+      } catch (error) {
+        // Async conditions can suspend on their first read. Start with the false
+        // branch and let the render effect retry when the resource settles.
+        if (!(error instanceof NotReadyError)) {
+          throw error;
+        }
+
+        initialValue = false;
+      }
+
+      const initialKey = !!initialValue;
+
+      let activeKey = initialKey;
+      // Don't detach claimed SSR nodes, but keep the original fragment behavior in CSR.
+      let activeBranch = createBranch(initialKey, initialValue, true, !isHydrating());
+
+      $renderEffect(() => {
+        const nextValue = condition();
+        const nextKey = !!nextValue;
+
+        if (nextKey === activeKey) {
+          if (!nextKey && !alternate) {
+            updateShortCircuitValue(activeBranch, nextValue);
+          }
+
+          return;
+        }
+
+        // Resolve/create before modifying the active branch.
+        // A thrown NotReadyError leaves the current branch untouched.
+        const nextBranch = branches?.get(nextKey) ?? createBranch(nextKey, nextValue);
+
+        if (!nextKey && !alternate) {
+          updateShortCircuitValue(nextBranch, nextValue);
+        }
+
+        const previousBranch = activeBranch;
+
+        activeKey = nextKey;
+        activeBranch = nextBranch;
+
+        if (keepAlive) {
+          park(previousBranch);
+          activate(nextBranch);
+        } else {
+          // The branch owner performs lifecycle cleanup synchronously and its
+          // finalizer removes the corresponding DOM range.
+          try {
+            disposeOwner(previousBranch.owner);
+          } finally {
+            activate(nextBranch);
+          }
         }
       });
 
-      return;
-    }
+      getOwnerCleanups(owner).push(() => {
+        removeManagedNode(marker, { scopeOwner: owner, disposeOwners: false });
+      });
 
-    if (keepAlive) {
-      let node = branch.fragment.firstChild;
-
-      while (node) {
-        const next = node.nextSibling;
-        unmarkParked(node);
-        node = next;
-      }
-    }
-
-    parent.insertBefore(branch.fragment, marker);
-  }
-
-  let initialValue: unknown;
-
-  try {
-    initialValue = untrack(condition);
+      return [...activeBranch.nodes, marker];
+    });
   } catch (error) {
-    // Async conditions can suspend on their first read. Start with the false
-    // branch and let the render effect retry when the resource settles.
-    if (!(error instanceof NotReadyError)) {
-      throw error;
+    try {
+      disposeOwner(owner);
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [error, cleanupError],
+        "[Vynn] A conditional render failed and its cleanup also failed.",
+      );
     }
 
-    initialValue = false;
+    throw error;
   }
-
-  const initialKey = !!initialValue;
-
-  let activeKey = initialKey;
-  // Don't detach claimed SSR nodes, but keep the original fragment behavior in CSR.
-  let activeBranch = createBranch(initialKey, initialValue, true, !isHydrating());
-
-  $renderEffect(() => {
-    const nextValue = condition();
-    const nextKey = !!nextValue;
-
-    if (nextKey === activeKey) {
-      if (!nextKey && !alternate) {
-        updateShortCircuitValue(activeBranch, nextValue);
-      }
-
-      return;
-    }
-
-    // Resolve/create before modifying the active branch.
-    // A thrown NotReadyError leaves the current branch untouched.
-    const nextBranch = branches?.get(nextKey) ?? createBranch(nextKey, nextValue);
-
-    if (!nextKey && !alternate) {
-      updateShortCircuitValue(nextBranch, nextValue);
-    }
-
-    park(activeBranch);
-
-    activeKey = nextKey;
-    activeBranch = nextBranch;
-
-    activate(nextBranch);
-  });
-
-  return [...activeBranch.nodes, marker];
 }

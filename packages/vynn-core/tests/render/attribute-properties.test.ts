@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
+import { onDestroy } from "../../src/life-cycle/on-destroy";
+import { $cmpnt } from "../../src/render/$cmpnt";
 import { $state } from "../../src/reactivity/state";
 import { $attr, hasRawHTMLContent, serializeStyleValue, setDOMAttributeValue } from "../../src/render/$attr";
 
@@ -176,6 +178,26 @@ describe("render/$attr.ts form controls and raw HTML", () => {
 
     expect(element.childNodes).toHaveLength(0);
     expect(hasRawHTMLContent(element)).toBe(false);
+  });
+
+  it("disposes nested Owners synchronously when raw HTML replaces their output", () => {
+    const host = document.createElement("div");
+    let cleanupCount = 0;
+
+    setDOMAttributeValue(host, "html", "<p>initial raw content</p>");
+
+    const Child = $cmpnt(() => {
+      onDestroy(() => cleanupCount++);
+      return document.createElement("span");
+    });
+
+    host.append(...(Child() as Node[]));
+    expect(host.querySelector("span")).not.toBeNull();
+
+    setDOMAttributeValue(host, "html", "<strong>replacement</strong>");
+
+    expect(cleanupCount).toBe(1);
+    expect(host.innerHTML).toBe("<strong>replacement</strong>");
   });
 
   it("rejects raw HTML when ordinary children are already present", () => {

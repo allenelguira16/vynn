@@ -11,7 +11,7 @@ import { withHeadElementCreation } from "./head-element-context";
 
 import { $renderEffect } from "../reactivity/effect";
 import { getOwner, getOwnerCleanups } from "../life-cycle/owner";
-import { removeRenderedNode } from "./$nodes";
+import { removeRenderedNode, replaceRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";
 import { getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import {
@@ -206,7 +206,7 @@ export function $insert<E extends Element>(
       const retainedSet = new Set(retained);
       for (const node of [...(oldNodes ?? []), ...initialTitleNodes]) {
         if (!retainedSet.has(node) && node.parentNode === element) {
-          element.removeChild(node);
+          removeRenderedNode(element, node, owner ?? undefined);
         }
       }
 
@@ -262,7 +262,7 @@ export function $insert<E extends Element>(
       // Retire a previous non-scalar child before switching to this Text node.
       for (const node of oldNodes ?? []) {
         if (node !== text && node.parentNode === element) {
-          element.removeChild(node);
+          removeRenderedNode(element, node, owner ?? undefined);
         }
       }
       oldNodes = undefined;
@@ -288,16 +288,26 @@ export function $insert<E extends Element>(
         // render effects may already have inserted nodes that need positioning.
         const reference = slotAnchor?.parentNode === element ? slotAnchor : null;
         for (const node of newNodes) {
-          element.insertBefore(node, reference);
+                element.insertBefore(node, reference);
         }
       }
     } else {
       const length = Math.min(previousNodes.length, newNodes.length);
 
-      // Replace existing nodes.
+      // Replace existing nodes. Reused nodes are moved without disposing
+      // their Owners; removed ranges are disposed as complete units.
+      const nextSet = new Set(newNodes);
+
       for (let i = 0; i < length; i++) {
-        if (previousNodes[i] !== newNodes[i]) {
-          element.replaceChild(newNodes[i], previousNodes[i]);
+        const previousNode = previousNodes[i]!;
+        const nextNode = newNodes[i]!;
+
+        if (previousNode === nextNode) continue;
+
+        if (nextSet.has(previousNode)) {
+          element.replaceChild(nextNode, previousNode);
+        } else {
+          replaceRenderedNode(element, previousNode, nextNode, owner ?? undefined);
         }
       }
 
@@ -308,10 +318,12 @@ export function $insert<E extends Element>(
         element.insertBefore(newNodes[i], reference);
       }
 
-      // Remove nodes that no longer exist.
+      // Remove nodes and complete nested ranges that no longer exist.
       for (let i = newNodes.length; i < previousNodes.length; i++) {
-        if (previousNodes[i].parentNode === element) {
-          element.removeChild(previousNodes[i]);
+        const previousNode = previousNodes[i]!;
+
+        if (previousNode.parentNode === element) {
+          removeRenderedNode(element, previousNode, owner ?? undefined);
         }
       }
     }
@@ -336,11 +348,11 @@ export function $insert<E extends Element>(
       dispose();
     } finally {
       for (const node of oldNodes ?? []) {
-        removeRenderedNode(element, node);
+        removeRenderedNode(element, node, owner ?? undefined);
       }
 
       if (oldText) {
-        removeRenderedNode(element, oldText);
+        removeRenderedNode(element, oldText, owner ?? undefined);
       }
 
       oldNodes = undefined;
