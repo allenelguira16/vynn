@@ -386,6 +386,66 @@ describe("life-cycle/owner.ts", () => {
     disposeOwner(root);
   });
 
+  it("shares identity reservations with owners created below transparent scopes", () => {
+    const root = createOwner(null);
+    const transparent = createOwner(root, { identity: false });
+
+    runWithOwner(transparent, () => {
+      reserveOwnerIDReservations({ "0.": 4 });
+    });
+
+    const child = createOwner(transparent);
+    const grandchild = createOwner(child);
+
+    expect(child.id).toBe("0.");
+    expect(child.nodeCount).toBe(4);
+    expect(grandchild.id).toBe("0.4");
+
+    disposeOwner(root);
+  });
+
+  it("updates tracker caches for existing descendants without crossing nested scopes", () => {
+    const root = createOwner(null);
+    const nestedScope = createOwner(root, { identity: false });
+    const nestedDescendant = createOwner(nestedScope);
+    const sibling = createOwner(root);
+    const outerTracker = new Map<string, number>();
+    const nestedTracker = new Map<string, number>();
+
+    // Register both trackers after their descendant Owners already exist.
+    runWithOwner(root, () => enterOwnerIDTracker(outerTracker));
+    runWithOwner(nestedScope, () => enterOwnerIDTracker(nestedTracker));
+
+    runWithOwner(nestedDescendant, () => allocateOwnerIdentityID());
+    runWithOwner(sibling, () => allocateOwnerIdentityID());
+
+    expect(outerTracker.get(nestedDescendant.id!)).toBe(1);
+    expect(nestedTracker.get(nestedDescendant.id!)).toBe(1);
+    expect(outerTracker.get(sibling.id!)).toBe(1);
+    expect(nestedTracker.has(sibling.id!)).toBe(false);
+
+    disposeOwner(root);
+  });
+
+  it("releases inherited identity registry and tracker references on disposal", () => {
+    const root = createOwner(null);
+    const child = createOwner(root);
+    const tracker = new Map<string, number>();
+
+    runWithOwner(root, () => enterOwnerIDTracker(tracker));
+
+    expect(child.identityReservations).toBe(root.identityReservations);
+    expect(child.identityTrackerOwner).toBe(root);
+
+    disposeOwner(root);
+
+    expect(root.identityReservations).toBeUndefined();
+    expect(root.identityTrackers).toBeUndefined();
+    expect(root.identityTrackerOwner).toBeNull();
+    expect(child.identityReservations).toBeUndefined();
+    expect(child.identityTrackerOwner).toBeNull();
+  });
+
   it("ignores owner ID reservations when there is no active owner", () => {
     expect(() => reserveOwnerIDReservations({ "0": 5 })).not.toThrow();
     expect(() => enterOwnerIDTracker(new Map())).not.toThrow();

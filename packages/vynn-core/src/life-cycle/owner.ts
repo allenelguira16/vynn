@@ -4,6 +4,9 @@ import { assertNotInComputedGetter } from "../reactivity/graph";
 export type OwnerCleanup = () => void;
 export type OwnerContextRecord = Record<string | symbol, unknown>;
 
+type OwnerIDReservations = Map<string, number>;
+type OwnerIDTracker = Map<string, number>;
+
 export interface OwnerCleanupHandle {
   owner: Owner | null;
   cleanup: OwnerCleanup | undefined;
@@ -31,6 +34,12 @@ export interface Owner {
   identityOwner: Owner | null;
   /** Number of identity slots allocated by this owner. */
   nodeCount: number;
+  /** Shared reservation registry inherited from the root identity scope. */
+  identityReservations?: OwnerIDReservations;
+  /** Nearest owner that installed the active owner-ID tracker stack. */
+  identityTrackerOwner?: Owner | null;
+  /** Tracker stack installed by this owner, including inherited trackers. */
+  identityTrackers?: OwnerIDTracker[];
 }
 
 /** Links a child at the head of its parent's owner list. */
@@ -198,13 +207,7 @@ export type OwnerOptions = {
   identity?: boolean;
 };
 
-type OwnerIDReservations = Map<string, number>;
-type OwnerIDTracker = Map<string, number>;
-
 const ROOT_OWNER_ID = "0";
-
-const ownerIDReservations = new WeakMap<Owner, OwnerIDReservations>();
-const ownerIDTrackers = new WeakMap<Owner, OwnerIDTracker[]>();
 
 const OWNER_DISPOSE_CALLBACK = Symbol("vynn.owner-dispose-callback");
 type OwnerWithDisposeCallback = Owner & {
@@ -307,21 +310,47 @@ export function appendOwnerIdentityID(parentID: string, index: number): string {
 }
 
 function getOwnerIDReservations(owner: Owner | null): OwnerIDReservations | undefined {
-  while (owner) {
-    const reservations = ownerIDReservations.get(owner);
-    if (reservations) return reservations;
-    owner = owner.parent;
-  }
-  return undefined;
+  return owner?.identityReservations;
 }
 
 function getOwnerIDTrackers(owner: Owner | null): OwnerIDTracker[] | undefined {
-  while (owner) {
-    const trackers = ownerIDTrackers.get(owner);
-    if (trackers) return trackers;
-    owner = owner.parent;
+  return owner?.identityTrackerOwner?.identityTrackers;
+}
+
+/**
+ * Updates cached tracker-owner references in descendants that inherited the
+ * previous tracker scope. Nested tracker scopes keep their own references.
+ *
+ * This traversal is only needed when a tracker is installed after descendants
+ * already exist. Normal boundary setup happens before child creation, leaving
+ * tracker lookup itself constant-time.
+ */
+function updateOwnerIDTrackerDescendants(
+  owner: Owner,
+  previousTrackerOwner: Owner | null,
+): void {
+  if (!owner.firstChild) return;
+
+  const pending: Owner[] = [];
+  let child = owner.firstChild;
+
+  while (child) {
+    const nextSibling = child.nextSibling;
+
+    if (child.identityTrackerOwner === previousTrackerOwner) {
+      child.identityTrackerOwner = owner;
+      if (child.firstChild) pending.push(child.firstChild);
+    }
+
+    if (nextSibling) {
+      child = nextSibling;
+      continue;
+    }
+
+    const nextChild = pending.pop();
+    if (!nextChild) break;
+    child = nextChild;
   }
-  return undefined;
 }
 
 /** Resolve an owner's committed hydration identity. */
@@ -376,8 +405,14 @@ function recordOwnerIDReservation(
 export function enterOwnerIDTracker(tracker: OwnerIDTracker): void {
   const owner = getOwner();
   if (!owner) return;
-  const inherited = getOwnerIDTrackers(owner) ?? [];
-  ownerIDTrackers.set(owner, [...inherited, tracker]);
+  const previousTrackerOwner = owner.identityTrackerOwner ?? null;
+  const inherited = previousTrackerOwner?.identityTrackers ?? [];
+  owner.identityTrackers = [...inherited, tracker];
+
+  if (previousTrackerOwner === owner) return;
+
+  owner.identityTrackerOwner = owner;
+  updateOwnerIDTrackerDescendants(owner, previousTrackerOwner);
 }
 
 /**
@@ -461,13 +496,14 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
     id,
     identityOwner: null,
     nodeCount: id ? (reservations?.get(id) ?? 0) : 0,
+    identityReservations:
+      parent?.identityReservations ??
+      (parent === null && hasIdentity ? new Map<string, number>() : undefined),
+    identityTrackerOwner: parent?.identityTrackerOwner ?? null,
+    identityTrackers: undefined,
   };
 
   owner.identityOwner = hasIdentity ? owner : identityParent;
-
-  if (parent === null && hasIdentity) {
-    ownerIDReservations.set(owner, new Map<string, number>());
-  }
 
   if (parent) linkOwnerChild(parent, owner);
 
@@ -590,6 +626,9 @@ export function disposeOwner(owner: Owner): void {
 
   owner.parent = null;
   owner.identityOwner = null;
+  owner.identityReservations = undefined;
+  owner.identityTrackerOwner = null;
+  owner.identityTrackers = undefined;
   owner.context = Object.create(null) as OwnerContextRecord;
   owner.previousSibling = null;
 
