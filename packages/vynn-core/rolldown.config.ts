@@ -1,0 +1,118 @@
+import { builtinModules } from "node:module";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { dts } from "rolldown-plugin-dts";
+import { defineConfig } from "rolldown";
+
+const nodeBuiltins = new Set([
+  ...builtinModules,
+  ...builtinModules.map((name) => `node:${name}`),
+]);
+
+const packageRoot = fileURLToPath(new URL(".", import.meta.url));
+const tsconfig = resolve(packageRoot, "tsconfig.json");
+
+const common = {
+  cwd: packageRoot,
+  platform: "neutral" as const,
+  tsconfig,
+  external: (id: string) => nodeBuiltins.has(id),
+  preserveEntrySignatures: "strict" as const,
+};
+
+const commonOutput = {
+  dir: resolve(packageRoot, "dist"),
+  format: "es" as const,
+  sourcemap: true,
+  preserveModules: true,
+  preserveModulesRoot: "src",
+};
+
+export default defineConfig([
+  {
+    ...common,
+    input: {
+      index: "src/index.ts",
+      "jsx-runtime": "src/jsx-runtime.ts",
+      render: "src/render/index.ts",
+      client: "src/client/index.ts",
+      "server-functions/client": "src/server-functions/client.ts",
+    },
+    transform: {
+      target: "es2022",
+      define: {
+        "import.meta.env.DEV": "false",
+        "import.meta.env.SSR": "false",
+      },
+    },
+    output: {
+      ...commonOutput,
+      // Clean the shared dist directory exactly once, before client output.
+      cleanDir: true,
+      entryFileNames: "client/[name].js",
+      chunkFileNames: "client/chunks/[name]-[hash].js",
+      assetFileNames: "client/assets/[name]-[hash][extname]",
+    },
+  },
+  {
+    ...common,
+    input: {
+      index: "src/index.ts",
+      "jsx-runtime": "src/jsx-runtime.ts",
+      render: "src/render/index.ts",
+      server: "src/server/index.ts",
+      "server/node": "src/server/node.ts",
+      "internal/server-response": "src/runtime/server-response.ts",
+      "server-functions/client": "src/server-functions/client.ts",
+      "server-functions/server": "src/server-functions/server.ts",
+    },
+    transform: {
+      target: "es2022",
+      define: {
+        "import.meta.env.DEV": "false",
+        "import.meta.env.SSR": "true",
+      },
+    },
+    output: {
+      ...commonOutput,
+      // This config shares dist with the client build and must not clean it.
+      entryFileNames: "server/[name].js",
+      chunkFileNames: "server/chunks/[name]-[hash].js",
+      assetFileNames: "server/assets/[name]-[hash][extname]",
+    },
+  },
+  {
+    cwd: packageRoot,
+    input: {
+      index: "src/index.ts",
+      "jsx-runtime": "src/jsx-runtime.ts",
+      "render/index": "src/render/index.ts",
+      "client/index": "src/client/index.ts",
+      "server/index": "src/server/index.ts",
+      "server/node": "src/server/node.ts",
+      "runtime/server-response": "src/runtime/server-response.ts",
+      "server-functions/client": "src/server-functions/client.ts",
+      "server-functions/server": "src/server-functions/server.ts",
+
+    },
+    platform: "neutral",
+    external: (id: string) => nodeBuiltins.has(id),
+    plugins: [
+      dts({
+        generator: "tsgo",
+        dtsOnly: true,
+        tsconfig: resolve(packageRoot, "tsconfig.json"),
+        tsgo: {
+          moduleUrl: import.meta.resolve("typescript"),
+        },
+      }),
+    ],
+    output: {
+      dir: resolve(packageRoot, "dist/types"),
+      format: "es",
+      entryFileNames: "[name].d.ts",
+      // The preceding JavaScript build already cleans the parent dist directory.
+      cleanDir: false,
+    },
+  }
+]);
