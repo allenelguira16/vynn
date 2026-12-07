@@ -46,10 +46,6 @@ function unlinkOwnerChild(parent: Owner, child: Owner): void {
   child.nextSibling = null;
 }
 
-// A parent in this set is currently walking its detached child list. A child
-// disposed re-entrantly must keep its sibling link until that walk reaches it.
-const disposingOwners = new WeakSet<Owner>();
-
 /** Registers a cleanup without allocating an array for the common single-item case. */
 export function addOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
   const current = owner.cleanups;
@@ -403,30 +399,31 @@ export function disposeOwner(owner: Owner): void {
   owner.disposed = true;
   const errors: unknown[] = [];
 
-  // Drain one child at a time. Detaching the head before disposing it keeps
-  // re-entrant sibling disposal safe and lets child owners created by a
-  // descendant cleanup join the pending list without allocating a snapshot.
-  disposingOwners.add(owner);
+  // Detach each pending sibling chain before running user cleanups. The
+  // current head points its previous link at itself as a sentinel: children
+  // disposed re-entrantly can still unlink from this detached chain without
+  // touching owner.firstChild. Read nextSibling after disposal because a
+  // cleanup may have spliced one or more pending siblings out of the chain.
+  //
+  // Descendant cleanups can create new children under this owner. Those are
+  // linked to the fresh owner.firstChild list and drained in a subsequent pass.
+  while (owner.firstChild) {
+    let child: Owner | null = owner.firstChild;
+    owner.firstChild = null;
 
-  try {
-    while (owner.firstChild) {
-      const child = owner.firstChild;
-      const nextSibling = child.nextSibling;
-
-      owner.firstChild = nextSibling;
-      if (nextSibling) nextSibling.previousSibling = null;
-
-      child.previousSibling = null;
-      child.nextSibling = null;
+    while (child) {
+      child.previousSibling = child;
 
       try {
         disposeOwner(child);
       } catch (error) {
         errors.push(error);
       }
+
+      const nextSibling: Owner | null = child.nextSibling;
+      child.nextSibling = null;
+      child = nextSibling;
     }
-  } finally {
-    disposingOwners.delete(owner);
   }
 
   // Detach storage before callbacks run. Cleanup registered by a cleanup is
@@ -461,18 +458,21 @@ export function disposeOwner(owner: Owner): void {
   }
 
   const parent = owner.parent;
-  if (parent && !disposingOwners.has(parent)) {
+  const isDetachedListHead = owner.previousSibling === owner;
+
+  // The current head of a batch-disposed sibling list carries a self-link
+  // sentinel. It is already detached from parent.firstChild, but its next
+  // pointer must survive until the parent's traversal advances past it.
+  if (parent && !isDetachedListHead) {
     unlinkOwnerChild(parent, owner);
   }
 
   owner.parent = null;
   owner.identityOwner = null;
   owner.context = Object.create(null) as OwnerContextRecord;
+  owner.previousSibling = null;
 
-  // A sibling disposed from another child's cleanup keeps its next link until
-  // the parent's current drain reaches it.
-  if (!parent || !disposingOwners.has(parent)) {
-    owner.previousSibling = null;
+  if (!isDetachedListHead) {
     owner.nextSibling = null;
   }
 

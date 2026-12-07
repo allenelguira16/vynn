@@ -94,6 +94,56 @@ describe("life-cycle/owner.ts", () => {
     expect(newest.disposed).toBe(true);
   });
 
+  it("preserves the detached sibling chain when a cleanup disposes a non-adjacent sibling", () => {
+    const parent = createOwner(null);
+    const oldest = createOwner(parent);
+    const middle = createOwner(parent);
+    const newest = createOwner(parent);
+    const calls: string[] = [];
+
+    addOwnerCleanup(newest, () => {
+      calls.push("newest");
+      disposeOwner(oldest);
+    });
+    addOwnerCleanup(middle, () => calls.push("middle"));
+    addOwnerCleanup(oldest, () => calls.push("oldest"));
+
+    disposeOwner(parent);
+
+    expect(calls).toEqual(["newest", "oldest", "middle"]);
+    expect(parent.firstChild).toBeNull();
+    expect(oldest.disposed).toBe(true);
+    expect(middle.disposed).toBe(true);
+    expect(newest.disposed).toBe(true);
+    expect(oldest.nextSibling).toBeNull();
+    expect(middle.nextSibling).toBeNull();
+    expect(newest.nextSibling).toBeNull();
+  });
+
+  it("disposes children created during descendant cleanups", () => {
+    const parent = createOwner(null);
+    const child = createOwner(parent);
+    const calls: string[] = [];
+    let lateChild!: ReturnType<typeof createOwner>;
+
+    addOwnerCleanup(child, () => {
+      lateChild = runWithOwner(parent, () => createOwner());
+      addOwnerCleanup(lateChild, () => calls.push("late child"));
+    });
+    addOwnerCleanup(child, () => calls.push("child"));
+
+    addOwnerCleanup(parent, () => calls.push("parent"));
+
+    disposeOwner(parent);
+
+    expect(calls).toEqual(["child", "late child", "parent"]);
+    expect(child.disposed).toBe(true);
+    expect(lateChild.disposed).toBe(true);
+    expect(parent.firstChild).toBeNull();
+    expect(lateChild.parent).toBeNull();
+    expect(lateChild.nextSibling).toBeNull();
+  });
+
   it("keeps inherited owner context available while child cleanups run", () => {
     const parent = createOwner(null);
     const child = createOwner(parent);
