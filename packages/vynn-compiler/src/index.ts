@@ -27,6 +27,7 @@ import { HeadLowerer } from "./compiler/head-lowerer.ts";
 import { ElementLowerer } from "./compiler/element-lowerer.ts";
 import { NameAllocator } from "./compiler/name-allocator.ts";
 import { RuntimeImportManager } from "./compiler/runtime-import-manager.ts";
+import { StateValueLowerer } from "./compiler/state-value-lowerer.ts";
 import { FragmentLowerer } from "./compiler/fragment-lowerer.ts";
 import { ComponentPropsLowerer } from "./compiler/component-props-lowerer.ts";
 import { ComponentPropReferenceRewriter } from "./compiler/component-prop-reference-rewriter.ts";
@@ -119,10 +120,16 @@ function compileVynnOxc(
   if (!isType(program, "Program")) {
     throw new Error(`Oxc returned an invalid program for ${filename}.`);
   }
-  if (!programContainsJSX(program)) return { code: source, map: null };
+  const containsJSX = programContainsJSX(program);
+  const loweredStateValues = new StateValueLowerer(program).transform();
+  if (!containsJSX && !loweredStateValues) return { code: source, map: null };
+
   addSourceLocations(program, source);
-  const state = new TransformState(program, filename);
-  state.transformProgram();
+
+  if (containsJSX) {
+    const state = new TransformState(program, filename);
+    state.transformProgram();
+  }
 
   // Oxc exposes comment spans as offsets. esrap accepts ESTree-style comment
   // locations, so convert them before printing to keep ordinary JS/TS comments.
