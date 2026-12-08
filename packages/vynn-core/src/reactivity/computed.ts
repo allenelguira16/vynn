@@ -1,15 +1,13 @@
 import {
   batch,
-  createComputation,
+  createComputedNode,
   execute,
   isPromiseLike,
   hasDependency,
-  node,
   notify,
   runComputation,
   track,
   assertNotInComputedGetter,
-  type Source,
 } from "./graph";
 import { runWithOwnerContext } from "../context/owner-context";
 import {
@@ -96,7 +94,6 @@ export function $computed<T>(
   const hydrationResourceID = lazyGetter ? undefined : peekAsyncResourceID(owner);
   let resourceID: string | undefined;
 
-  const source: Source = node();
   let value: T | undefined;
   let hasValue = false;
   let pending = false;
@@ -117,7 +114,7 @@ export function $computed<T>(
     return (options.equals ?? Object.is)(value as T, next);
   };
 
-  const computation = createComputation(() => withAsyncResourceReadOwner(owner, () => {
+  const computation = createComputedNode(() => withAsyncResourceReadOwner(owner, () => {
     dirty = false;
     const current = ++version;
     const controller = controllerSlot.start(getter.length > 0);
@@ -283,7 +280,7 @@ export function $computed<T>(
         }
 
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -300,7 +297,7 @@ export function $computed<T>(
         pending = false;
         pendingPromise = undefined;
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -328,7 +325,7 @@ export function $computed<T>(
             hasError = false;
             pending = false;
             updatePending();
-            if (changed) notify(source);
+            if (changed) notify(computation);
           })),
           reject: bindRuntimeContext(cause => batch(() => {
             controllerSlot.finish(controller);
@@ -340,7 +337,7 @@ export function $computed<T>(
             pending = false;
             pendingPromise = undefined;
             updatePending();
-            if (changed) notify(source);
+            if (changed) notify(computation);
           })),
         });
       } else {
@@ -357,7 +354,7 @@ export function $computed<T>(
         hasError = false;
         pending = false;
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -390,7 +387,7 @@ export function $computed<T>(
           hasError = false;
           pending = false;
           updatePending();
-          if (valueChanged) notify(source);
+          if (valueChanged) notify(computation);
         })),
         reject: bindRuntimeContext(cause => batch(() => {
           controllerSlot.finish(controller);
@@ -415,13 +412,13 @@ export function $computed<T>(
           }
 
           updatePending();
-          if (errorChanged) notify(source);
+          if (errorChanged) notify(computation);
         })),
       });
 
       batch(() => {
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -436,7 +433,7 @@ export function $computed<T>(
       hasError = false;
       pending = false;
       updatePending();
-      if (changed) notify(source);
+      if (changed) notify(computation);
     });
   }), 0);
 
@@ -490,17 +487,17 @@ export function $computed<T>(
           error = undefined;
           hasError = false;
           updatePending();
-          if (changed) notify(source);
+          if (changed) notify(computation);
         }
       }
 
-      track(source);
+      track(computation);
       if (dirty) runComputation(computation);
       if (hasError) throw error;
       if (pending && pendingPromise) {
         throw new PendingReadError(
           pendingPromise,
-          source,
+          computation,
           !(lazyGetter && import.meta.env.SSR),
         );
       }

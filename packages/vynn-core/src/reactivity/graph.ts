@@ -10,8 +10,8 @@ export type Source = {
 
 export type Computation = {
   dependencies: Source | Set<Source> | undefined;
-  callback: () => void;
-  runtimeContext: ReturnType<typeof getRuntimeContext>;
+  callback: (() => void) | undefined;
+  runtimeContext: ReturnType<typeof getRuntimeContext> | undefined;
   run: () => void;
   invalidate: () => void;
   dispose: () => void;
@@ -21,9 +21,13 @@ export type Computation = {
   priority: 0 | 1 | 2;
 };
 
+/** A derived computation whose node also serves as its output source. */
+export type ComputedNode = Source & Computation;
+
 export type ExecutionContext = {
   computation: Computation;
   runID: number;
+  runtimeContext: ReturnType<typeof getRuntimeContext>;
 };
 
 type AsyncContextVariable<T> = {
@@ -53,6 +57,8 @@ const renderQueue = new Set<Computation>();
 const effectQueue = new Set<Computation>();
 const unobservedStoreSources = new Set<Source>();
 let sourceUnobservedHandler: ((source: Source) => void) | undefined;
+
+const noop = (): void => {};
 
 export function setSourceUnobservedHandler(
   handler: (source: Source) => void,
@@ -403,7 +409,7 @@ function runInExecutionContext<T>(
   executionDepth++;
 
   try {
-    return runWithRuntimeContext(computation.runtimeContext, () =>
+    return runWithRuntimeContext(execution.runtimeContext, () =>
       asyncExecutionContext
         ? asyncExecutionContext.run(execution, callback)
         : callback(),
@@ -429,9 +435,15 @@ export function execute<T>(
 
   cleanup(computation, true);
 
+  const runtimeContext = computation.runtimeContext;
+  if (!runtimeContext) {
+    throw new Error("Cannot execute a disposed reactive computation.");
+  }
+
   const execution: ExecutionContext = {
     computation,
     runID: ++computation.runID,
+    runtimeContext,
   };
 
   return runInExecutionContext(execution, () => callback(execution));
@@ -471,7 +483,10 @@ export function runComputation(computation: Computation): void {
 }
 
 function runComputationInContext(this: Computation): void {
-  runWithRuntimeContext(this.runtimeContext, this.callback);
+  const callback = this.callback;
+  const runtimeContext = this.runtimeContext;
+  if (!callback || !runtimeContext) return;
+  runWithRuntimeContext(runtimeContext, callback);
 }
 
 function disposeComputation(this: Computation): void {
@@ -482,6 +497,13 @@ function disposeComputation(this: Computation): void {
   renderQueue.delete(this);
   effectQueue.delete(this);
   cleanup(this);
+
+  // A downstream observer may keep a computed node alive after its owner is
+  // disposed. Release closures and execution state that are no longer needed.
+  this.callback = undefined;
+  this.runtimeContext = undefined;
+  this.run = noop;
+  this.invalidate = noop;
 }
 
 export function createComputation(
@@ -489,6 +511,27 @@ export function createComputation(
   priority: 0 | 1 | 2 = 2,
 ): Computation {
   return {
+    dependencies: undefined,
+    callback,
+    runtimeContext: getRuntimeContext(),
+    run: runComputationInContext,
+    invalidate: runComputationInContext,
+    disposed: false,
+    running: false,
+    runID: 0,
+    priority,
+    dispose: disposeComputation,
+  };
+}
+
+/** Creates a derived computation and its output source as a single object. */
+export function createComputedNode(
+  callback: () => void,
+  priority: 0 | 1 | 2 = 0,
+): ComputedNode {
+  return {
+    firstObserver: null,
+    secondObserver: null,
     dependencies: undefined,
     callback,
     runtimeContext: getRuntimeContext(),
