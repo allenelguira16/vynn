@@ -9,7 +9,10 @@ export {
 } from "./computed";
 export { resolve } from "./async/resolve";
 export { $store, type Store, type StoreValue } from "./store";
-export { $effect, $renderEffect } from "./effect";
+export { $effect, $renderEffect, action } from "./effect";
 export { batch, transaction, untrack } from "./graph";
 
 export type Async<T> = StateValue<T>;
+
+export { createOptimistic, type OptimisticSetter } from "./optimistic";
+export { createOptimisticStore, type OptimisticStoreSetter } from "./store";

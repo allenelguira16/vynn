@@ -10,7 +10,12 @@ import { $claimTemplateAnchor } from "./$template";
 import { withHeadElementCreation } from "./head-element-context";
 
 import { $renderEffect } from "../reactivity/effect";
-import { getOwner, getOwnerCleanups } from "../life-cycle/owner";
+import {
+  addOwnerCleanupHandle,
+  getOwner,
+  removeOwnerCleanup,
+  type OwnerCleanupHandle,
+} from "../life-cycle/owner";
 import { removeRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";
 import { getChildDOMNamespace, withDOMNamespace } from "./namespace";
@@ -322,14 +327,15 @@ export function $insert<E extends Element>(
   });
 
   let disposed = false;
+  let ownerCleanupHandle: OwnerCleanupHandle | undefined;
 
   const cleanup = () => {
     if (disposed) return;
     disposed = true;
 
-    if (owner?.cleanups) {
-      const index = owner.cleanups.indexOf(cleanup);
-      if (index !== -1) owner.cleanups.splice(index, 1);
+    if (owner && ownerCleanupHandle) {
+      removeOwnerCleanup(owner, ownerCleanupHandle);
+      ownerCleanupHandle = undefined;
     }
 
     try {
@@ -349,7 +355,7 @@ export function $insert<E extends Element>(
   };
 
   if (owner) {
-    getOwnerCleanups(owner).push(cleanup);
+    ownerCleanupHandle = addOwnerCleanupHandle(owner, cleanup);
   }
 
   return typeof before === "string" ? slotAnchor! : cleanup;

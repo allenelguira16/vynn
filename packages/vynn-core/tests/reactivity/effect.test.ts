@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { enterErrorBoundary } from "../../src/context/error-boundary";
+import { createOwner, disposeOwner, getOwner, runWithOwner, type Owner } from "../../src/life-cycle/owner";
 import { $computed } from "../../src/reactivity/computed";
 import { $effect, $renderEffect, batch } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
@@ -25,6 +27,38 @@ describe("reactivity/effect.ts", () => {
     expect(values).toEqual([0, 1]);
 
     stop();
+  });
+
+  it("registers the effect computation in its parent's Owner lifecycle", async () => {
+    const owner = createOwner(null);
+    const count = $state(0);
+    const activeOwners: (Owner | null)[] = [];
+
+    const stop = runWithOwner(owner, () => $effect(() => {
+      activeOwners.push(getOwner());
+      void count.value;
+    }));
+
+    const computationOwner = owner.firstChild;
+    expect(computationOwner).not.toBeNull();
+    expect(computationOwner).not.toBe(owner);
+    expect(computationOwner?.parent).toBe(owner);
+    expect(activeOwners).toEqual([owner]);
+
+    count.value = 1;
+    await flushEffects();
+
+    expect(activeOwners).toEqual([owner, owner]);
+    expect(owner.firstChild).toBe(computationOwner);
+    expect(computationOwner?.disposed).toBe(false);
+
+    stop();
+
+    expect(computationOwner?.disposed).toBe(true);
+    expect(owner.firstChild).toBeNull();
+    expect(owner.lastChild).toBeNull();
+
+    disposeOwner(owner);
   });
 
   it("stops tracking after its disposer is called", async () => {
@@ -174,6 +208,49 @@ describe("reactivity/effect.ts", () => {
 
     stopEffect();
     stopRenderEffect();
+  });
+
+  it("keeps previous dependencies when an ErrorBoundary handles an effect error", async () => {
+    const owner = createOwner(null);
+    const previousSource = $state(0);
+    const sharedSource = $state(0);
+    const nextSource = $state(0);
+    const failure = new Error("effect failed");
+    const boundary = vi.fn();
+    const runs: number[] = [];
+    let shouldFail = false;
+
+    const stop = runWithOwner(owner, () => {
+      enterErrorBoundary(boundary);
+      return $effect(() => {
+        if (!shouldFail) {
+          runs.push(previousSource.value + sharedSource.value);
+          return;
+        }
+
+        void sharedSource.value;
+        void nextSource.value;
+        throw failure;
+      });
+    });
+
+    await flushEffects();
+    shouldFail = true;
+    previousSource.value++;
+    await flushEffects();
+
+    expect(boundary).toHaveBeenCalledTimes(1);
+
+    // This source was not read by the failed pass. It must remain linked so
+    // the next update retries the effect instead of silently losing it.
+    previousSource.value++;
+    await flushEffects();
+
+    expect(boundary).toHaveBeenCalledTimes(2);
+    expect(runs).toEqual([0]);
+
+    stop();
+    disposeOwner(owner);
   });
 
   it("reruns an effect when it invalidates itself during execution", () => {

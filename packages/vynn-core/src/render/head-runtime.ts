@@ -16,8 +16,8 @@ import {
 import {
   createOwner,
   disposeOwner,
+  addOwnerCleanup,
   getOwner,
-  getOwnerCleanups,
   runWithOwner,
 } from "../life-cycle/owner";
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
@@ -405,7 +405,7 @@ export function $registerHead<T extends HeadTag>(
   // adapter has serialized the final head snapshot.
   if (!import.meta.env.SSR) {
     const owner = getOwner();
-    if (owner) getOwnerCleanups(owner).push(() => removeHeadEntry(context, entry));
+    if (owner) addOwnerCleanup(owner, () => removeHeadEntry(context, entry));
   }
 
   return entry;
@@ -449,7 +449,7 @@ export function $registerHeadGroup(render: () => unknown): [] {
   // reactive branches, then disposes their declarations as one lifecycle unit.
   // SSR entries intentionally remain in the snapshot after owner disposal.
   if (!import.meta.env.SSR) {
-    getOwnerCleanups(groupOwner).push(() => {
+    addOwnerCleanup(groupOwner, () => {
       const index = context.groups.indexOf(group);
       if (index !== -1) context.groups.splice(index, 1);
 

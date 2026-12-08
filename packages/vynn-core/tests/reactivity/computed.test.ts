@@ -5,7 +5,8 @@ import { $computed, isAsyncComputed } from "../../src/reactivity/computed";
 import { isPendingInternal } from "../../src/reactivity/async/pending";
 import { $effect } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
-import { createOwner, disposeOwner, getOwner, runWithOwner } from "../../src/life-cycle/owner";
+import { isRef, isWritableRef } from "../../src/reactivity/ref";
+import { createOwner, disposeOwner, getOwner, runWithOwner, type Owner } from "../../src/life-cycle/owner";
 
 async function flushEffects(): Promise<void> {
   await Promise.resolve();
@@ -216,14 +217,34 @@ describe("reactivity/computed.ts", () => {
     expect(isAsyncComputed(asynchronous)).toBe(true);
   });
 
+  it("returns the computed graph node as a readonly ref without a wrapper", () => {
+    const value = $computed(() => 42);
+
+    expect(isRef(value)).toBe(true);
+    expect(isWritableRef(value)).toBe(false);
+    expect("subscribers" in value).toBe(true);
+
+    const descriptor = Object.getOwnPropertyDescriptor(value, "value");
+    expect(descriptor?.get).toBeTypeOf("function");
+    expect(descriptor?.enumerable).toBe(true);
+    expect(descriptor?.configurable).toBe(false);
+    expect(value.value).toBe(42);
+  });
+
   it("keeps an initialized value readable after its owner is disposed", () => {
     const owner = createOwner(null);
     const value = runWithOwner(owner, () => $computed(() => 42));
 
     expect(value.value).toBe(42);
+    expect(owner.firstChild).toBe(value);
+    expect((value as unknown as Owner).parent).toBe(owner);
+
     disposeOwner(owner);
 
     expect(value.value).toBe(42);
+    expect(owner.firstChild).toBeNull();
+    expect(owner.lastChild).toBeNull();
+    expect((value as unknown as Owner).parent).toBeNull();
   });
 
   it("rejects invalid getters and creation inside another computed getter", () => {
@@ -285,6 +306,185 @@ describe("reactivity/computed.ts", () => {
 
     expect(value.value).toBe(5);
     expect(isPendingInternal(value)).toBe(false);
+  });
+
+  it("streams AsyncIterable yields and retains the last value after completion", async () => {
+    let resolveSecond!: (step: IteratorResult<number>) => void;
+    let secondRequested = false;
+    let completed = false;
+    const stream: AsyncIterable<number> = {
+      [Symbol.asyncIterator]() {
+        let index = 0;
+        return {
+          next() {
+            index++;
+            if (index === 1) return Promise.resolve({ done: false, value: 1 });
+            if (index === 2) {
+              secondRequested = true;
+              return new Promise<IteratorResult<number>>(resolve => { resolveSecond = resolve; });
+            }
+            completed = true;
+            return Promise.resolve({ done: true, value: undefined });
+          },
+          return() {
+            return Promise.resolve({ done: true, value: undefined });
+          },
+        };
+      },
+    };
+
+    const value = $computed(() => stream);
+    const seen: number[] = [];
+    const stop = $effect(() => {
+      try {
+        seen.push(value.value);
+      } catch {
+        // The stream has not yielded its initial value yet.
+      }
+    });
+
+    expect(isPendingInternal(value)).toBe(true);
+    for (let index = 0; index < 10; index++) await Promise.resolve();
+    expect(value.value).toBe(1);
+    expect(isPendingInternal(value)).toBe(false);
+    expect(secondRequested).toBe(true);
+
+    resolveSecond({ done: false, value: 2 });
+    for (let index = 0; index < 10; index++) await Promise.resolve();
+
+    expect(value.value).toBe(2);
+    expect(isPendingInternal(value)).toBe(false);
+    expect(completed).toBe(true);
+    expect(seen).toEqual([1, 2]);
+    stop();
+  });
+
+  it("retains stream dependencies across yields and closes a superseded stream", async () => {
+    const revision = $state(0);
+    let resolveThird!: (step: IteratorResult<number>) => void;
+    let thirdRequested = false;
+    let closeCount = 0;
+
+    const value = $computed(() => {
+      const currentRevision = revision.value;
+      if (currentRevision > 0) return 99;
+
+      const stream: AsyncIterable<number> = {
+        [Symbol.asyncIterator]() {
+          let index = 0;
+          return {
+            next() {
+              index++;
+              if (index === 1) return Promise.resolve({ done: false, value: 1 });
+              if (index === 2) return Promise.resolve({ done: false, value: 2 });
+              if (index === 3) {
+                thirdRequested = true;
+                return new Promise<IteratorResult<number>>(resolve => { resolveThird = resolve; });
+              }
+              return Promise.resolve({ done: true, value: undefined });
+            },
+            return() {
+              closeCount++;
+              return Promise.resolve({ done: true, value: undefined });
+            },
+          };
+        },
+      };
+      return stream;
+    });
+
+    expect(isPendingInternal(value)).toBe(true);
+    for (let index = 0; index < 12; index++) await Promise.resolve();
+    expect(value.value).toBe(2);
+    expect(thirdRequested).toBe(true);
+
+    revision.value = 1;
+    expect(value.value).toBe(99);
+    expect(closeCount).toBe(1);
+
+    resolveThird({ done: false, value: 3 });
+    for (let index = 0; index < 10; index++) await Promise.resolve();
+    expect(value.value).toBe(99);
+    expect(isPendingInternal(value)).toBe(false);
+  });
+
+  it("surfaces an AsyncIterable rejection after the last committed yield", async () => {
+    const failure = new Error("stream failed");
+    const stream: AsyncIterable<number> = {
+      [Symbol.asyncIterator]() {
+        let index = 0;
+        return {
+          next() {
+            index++;
+            return index === 1
+              ? Promise.resolve({ done: false, value: 5 })
+              : Promise.reject(failure);
+          },
+          return() {
+            return Promise.resolve({ done: true, value: undefined });
+          },
+        };
+      },
+    };
+
+    const value = $computed(() => stream);
+    for (let index = 0; index < 12; index++) await Promise.resolve();
+
+    expect(isPendingInternal(value)).toBe(false);
+    expect(() => value.value).toThrow(failure);
+  });
+
+  it("turns malformed AsyncIterator results into computed errors", async () => {
+    let index = 0;
+    let closeCount = 0;
+    const stream: AsyncIterable<number> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            index++;
+            if (index === 1) {
+              return Promise.resolve({ done: false, value: 5 });
+            }
+            return Promise.resolve(null as unknown as IteratorResult<number>);
+          },
+          return() {
+            closeCount++;
+            return Promise.resolve({ done: true, value: undefined });
+          },
+        };
+      },
+    };
+
+    const value = $computed(() => stream);
+    for (let step = 0; step < 12; step++) await Promise.resolve();
+
+    expect(closeCount).toBe(1);
+    expect(isPendingInternal(value)).toBe(false);
+    expect(() => value.value).toThrow(
+      "AsyncIterator.next() must resolve to an iterator result object.",
+    );
+  });
+
+  it("closes an AsyncIterable when its owning Owner is disposed", async () => {
+    const owner = createOwner(null);
+    let closeCount = 0;
+    const value = runWithOwner(owner, () => $computed((): AsyncIterable<number> => ({
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            return new Promise<IteratorResult<number>>(() => {});
+          },
+          return() {
+            closeCount++;
+            return Promise.resolve({ done: true, value: undefined });
+          },
+        };
+      },
+    })));
+
+    expect(isPendingInternal(value)).toBe(true);
+    disposeOwner(owner);
+    expect(closeCount).toBe(1);
   });
 
   it("reports circular dependencies when a getter starts reading itself", () => {

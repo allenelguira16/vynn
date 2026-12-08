@@ -1,6 +1,10 @@
 import { getRuntimeContext, runWithRuntimeContext } from "../runtime/context";
 import { getErrorBoundary } from "../context/error-boundary";
-import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import {
+  attachOwnerToNode,
+  getOwner,
+  runWithOwner,
+} from "../life-cycle/owner";
 import {
   areHydrationClaimsDisabled,
   withHydrationClaimsDisabled,
@@ -10,10 +14,12 @@ import {
   assertNotInComputedGetter,
   batch,
   createComputation,
+  deferDependencyCommit,
   execute,
-  runComputation,
-  untrack,
   isPromiseLike,
+  runComputation,
+  settleDependencyCommit,
+  untrack,
 } from "./graph";
 import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 
@@ -50,6 +56,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
   // component's SSR output. Carry this flag into nested render effects so
   // deferred bindings cannot consume the component's hydration claims later.
   const suppressHydration = priority === 2 || areHydrationClaimsDisabled();
+  let computation!: ReturnType<typeof createComputation>;
   const runInEffectContext = <T>(callback: () => T): T =>
     runWithOwner(owner, () =>
       suppressHydration ? withHydrationClaimsDisabled(callback) : callback(),
@@ -59,7 +66,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
   let stopped = false;
   let cancelGenerator: (() => void) | undefined;
 
-  const computation = createComputation(() => {
+  computation = createComputation(() => {
     batch(() => {
       cancelGenerator?.();
       cancelGenerator = undefined;
@@ -98,8 +105,10 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
             cancelGenerator = generatorRun.cancel;
 
             if (isPromiseLike(generatorRun.result)) {
+              deferDependencyCommit(execution);
               void Promise.resolve(generatorRun.result).then(
                 nextCleanup => {
+                  settleDependencyCommit(execution, true);
                   if (
                     stopped ||
                     computation.disposed ||
@@ -113,6 +122,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
                     : undefined;
                 },
                 cause => {
+                  settleDependencyCommit(execution, false);
                   if (
                     stopped ||
                     computation.disposed ||
@@ -137,6 +147,11 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
               : undefined;
           });
         } catch (cause) {
+          // An ErrorBoundary may consume this error. Keep the previous
+          // dependency frame so sources skipped by the failed pass still
+          // have a chance to trigger the next retry.
+          deferDependencyCommit(execution);
+          settleDependencyCommit(execution, false);
           reportError(cause, owner);
           return undefined;
         }
@@ -144,28 +159,19 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
     });
   }, priority);
 
-  const stop = () => {
+  const finishEffect = (): void => {
     if (stopped) return;
     stopped = true;
-
-    if (owner) {
-      const cleanups = owner.cleanups;
-      if (cleanups) {
-        const index = cleanups.indexOf(stop);
-        if (index !== -1) cleanups.splice(index, 1);
-      }
-    }
 
     const finalCleanup = cleanup;
     cleanup = undefined;
     cancelGenerator?.();
     cancelGenerator = undefined;
-    computation.dispose();
 
     if (finalCleanup) {
       try {
         runWithRuntimeContext(runtimeContext, () =>
-          runInEffectContext(() => untrack(finalCleanup)),
+          runWithOwner(owner, () => untrack(finalCleanup)),
         );
       } catch (cause) {
         runWithRuntimeContext(runtimeContext, () => reportError(cause, owner));
@@ -173,7 +179,8 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
     }
   };
 
-  if (owner) getOwnerCleanups(owner).push(stop);
+  attachOwnerToNode(computation, owner, finishEffect);
+  const stop = () => computation.dispose();
 
   try {
     runComputation(computation);
@@ -195,3 +202,5 @@ export function $effect(callback: EffectCallback): () => void {
 }
 
 export { batch, transaction, untrack } from "./graph";
+
+export { action } from "./action";

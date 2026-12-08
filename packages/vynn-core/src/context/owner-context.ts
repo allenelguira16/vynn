@@ -1,81 +1,7 @@
-import { getOwner, getOwnerContextMap, type Owner } from "../life-cycle/owner";
+import { getActiveOwnerContext } from "../life-cycle/owner-execution";
+import { getOwner, type Owner } from "../life-cycle/owner";
 
-export interface OwnerContextExecutionStorage {
-  getStore(): Owner | null | undefined;
-  run<T>(owner: Owner | null, callback: () => T): T;
-}
-
-const OWNER_CONTEXT_EXECUTION_STORAGE_KEY = Symbol.for("vynn.owner-context-execution-storage.v1");
-const globalStorage = globalThis as unknown as Record<symbol, unknown>;
-
-function getOwnerContextExecutionStorage(): OwnerContextExecutionStorage | undefined {
-  return globalStorage[OWNER_CONTEXT_EXECUTION_STORAGE_KEY] as OwnerContextExecutionStorage | undefined;
-}
-
-type AsyncContextVariable<T> = {
-  get(): T | undefined;
-  run<R>(value: T, callback: () => R): R;
-};
-
-type AsyncContextRuntime = {
-  Variable: new <T>() => AsyncContextVariable<T>;
-};
-
-const AsyncContextAPI = (globalThis as typeof globalThis & {
-  AsyncContext?: AsyncContextRuntime;
-}).AsyncContext;
-
-const asyncOwnerContext = AsyncContextAPI
-  ? new AsyncContextAPI.Variable<Owner | null>()
-  : undefined;
-
-let activeOwnerContext: Owner | null = null;
-
-/** Installs the server-side asynchronous Owner-context storage adapter. */
-export function installOwnerContextExecutionStorage(
-  storage: OwnerContextExecutionStorage,
-): void {
-  const existing = getOwnerContextExecutionStorage();
-
-  if (existing && existing !== storage) {
-    throw new Error("[Vynn] Owner context execution storage has already been installed.");
-  }
-
-  if (!existing) {
-    Object.defineProperty(globalThis, OWNER_CONTEXT_EXECUTION_STORAGE_KEY, {
-      configurable: false,
-      enumerable: false,
-      value: storage,
-      writable: false,
-    });
-  }
-}
-
-function getActiveOwnerContext(): Owner | null {
-  const storage = getOwnerContextExecutionStorage();
-  if (storage) return storage.getStore() ?? null;
-
-  const contextOwner = asyncOwnerContext?.get();
-  return contextOwner === undefined ? activeOwnerContext : contextOwner;
-}
-
-/** Runs with an Owner available for context lookup, but not lifecycle ownership. */
-export function runWithOwnerContext<T>(owner: Owner | null, callback: () => T): T {
-  const storage = getOwnerContextExecutionStorage();
-  if (storage) return storage.run(owner, callback);
-
-  if (asyncOwnerContext) return asyncOwnerContext.run(owner, callback);
-
-  const previousOwner = activeOwnerContext;
-  activeOwnerContext = owner;
-
-  try {
-    return callback();
-  } finally {
-    activeOwnerContext = previousOwner;
-  }
-}
-
+export { runWithOwnerContext } from "../life-cycle/owner-execution";
 
 /**
  * Reads a value from the nearest Owner that defines the key.
@@ -85,21 +11,14 @@ export function runWithOwnerContext<T>(owner: Owner | null, callback: () => T): 
  * by a deferred render or callback.
  */
 export function getOwnerContext<T>(key: string | symbol): T | undefined {
-  let owner = getOwner() ?? getActiveOwnerContext();
-
-  while (owner) {
-    const context = owner.context;
-    if (context?.has(key)) return context.get(key) as T;
-    owner = owner.parent;
-  }
-
-  return undefined;
+  const owner = getOwner() ?? getActiveOwnerContext();
+  return owner?.context[key] as T | undefined;
 }
 
 /** Writes a value on the currently executing Owner. */
 export function setOwnerContext<T>(key: string | symbol, value: T): void {
   const owner = getOwner();
-  if (owner) getOwnerContextMap(owner).set(key, value);
+  if (owner) owner.context[key] = value;
 }
 
 /** Writes a feature context on the root owner so sibling components share it. */
@@ -108,7 +27,7 @@ export function setRootOwnerContext<T>(key: string | symbol, value: T): void {
   if (!owner) return;
 
   while (owner.parent) owner = owner.parent;
-  getOwnerContextMap(owner).set(key, value);
+  owner.context[key] = value;
 }
 
 /** Updates the nearest existing value without shadowing it on a descendant. */
@@ -120,8 +39,8 @@ export function modifyOwnerContext<T>(
 
   while (owner) {
     const context = owner.context;
-    if (context?.has(key)) {
-      getOwnerContextMap(owner).set(key, updater(context.get(key) as T));
+    if (Object.prototype.hasOwnProperty.call(context, key)) {
+      context[key] = updater(context[key] as T);
       return true;
     }
     owner = owner.parent;

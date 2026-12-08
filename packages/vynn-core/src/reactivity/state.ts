@@ -1,4 +1,10 @@
-import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import {
+  attachOwnerToNode,
+  disposeOwnerScope,
+  getOwner,
+  runWithOwner,
+  type Owner,
+} from "../life-cycle/owner";
 import { bindRuntimeContext } from "../runtime/context";
 import {
   allocateAsyncResourceID,
@@ -27,6 +33,7 @@ import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 import { PendingReadError } from "./async/pending-error";
 import { registerPending } from "./async/pending";
 import { markRef, type WritableReactiveRef } from "./ref";
+import { readActionState, stageActionState } from "./async/action-context";
 
 export type State<T> = WritableReactiveRef<T>;
 type StateInitializer<T> = (
@@ -52,6 +59,7 @@ function cell<T>(
   let error: unknown;
   let hasError = false;
   let pendingPromise: Promise<unknown> | undefined;
+  let state!: State<T>;
 
   const setValue = (next: T, manual: boolean) => {
     const changed = hasError || !hasValue || pendingPromise !== undefined || !Object.is(value, next);
@@ -69,17 +77,22 @@ function cell<T>(
     });
   };
 
-  const state = markRef<{ value: T }, T>(
+  state = markRef<{ value: T }, T>(
     {
       get value() {
         beforeRead();
         track(source);
-        if (hasError) throw error;
-        if (pendingPromise) throw new PendingReadError(pendingPromise, source);
-        onRead(value);
-        return value;
+        const staged = readActionState<T>(state);
+        if (!staged.found && hasError) throw error;
+        if (!staged.found && pendingPromise) {
+          throw new PendingReadError(pendingPromise, source);
+        }
+        const current = staged.found ? staged.value : value;
+        onRead(current);
+        return current;
       },
       set value(next: T) {
+        if (stageActionState(state, next, value => setValue(value, true))) return;
         setValue(next, true);
       },
     },
@@ -120,14 +133,21 @@ export function createStateValue<T>(value: T): State<T> {
   // the async-capable cell state machine and its pending/error closures.
   const source = node();
   let current = value;
+  let state!: State<T>;
 
-  return markRef<{ value: T }, T>(
+  state = markRef<{ value: T }, T>(
     {
       get value() {
         track(source);
-        return current;
+        const staged = readActionState<T>(state);
+        return staged.found ? staged.value : current;
       },
       set value(next: T) {
+        if (stageActionState(state, next, value => {
+          if (Object.is(current, value)) return;
+          current = value;
+          notify(source);
+        })) return;
         if (Object.is(current, next)) return;
         current = next;
         notify(source);
@@ -135,6 +155,8 @@ export function createStateValue<T>(value: T): State<T> {
     },
     true,
   ) as State<T>;
+
+  return state;
 }
 
 export function $state<T>(initializer: StateInitializer<T>): State<T>;
@@ -163,7 +185,6 @@ export function $state<T>(
   let resourceReadID: string | undefined;
   let version = 0;
   let updatePending = (_notifyObservers?: boolean) => {};
-  let ownerCleanup: (() => void) | undefined;
   let resolveState = (_value: T) => {};
   let reactive = false;
   let generatorController: AbortController | undefined;
@@ -171,41 +192,10 @@ export function $state<T>(
   let computation: ReturnType<typeof createComputation> | undefined;
 
   const disposeComputation = () => {
-    generatorController?.abort();
-    generatorController = undefined;
-    cancelGenerator?.();
-    cancelGenerator = undefined;
     if (!computation) return;
-    computation.dispose();
-    computation = undefined;
-  };
-
-  const releaseOwnerCleanup = () => {
-    if (!owner || !ownerCleanup) return;
-    const cleanups = owner.cleanups;
-    if (cleanups) {
-      const index = cleanups.indexOf(ownerCleanup);
-      if (index !== -1) cleanups.splice(index, 1);
-    }
-    ownerCleanup = undefined;
-  };
-
-  const registerOwnerCleanup = () => {
-    if (!owner || ownerCleanup) return;
-
-    ownerCleanup = () => {
-      version++;
-      controllerSlot.abort();
-      generatorController?.abort();
-      generatorController = undefined;
-      cancelGenerator?.();
-      cancelGenerator = undefined;
-      pending = false;
-      updatePending(false);
-      disposeComputation();
-      ownerCleanup = undefined;
-    };
-    getOwnerCleanups(owner).push(ownerCleanup);
+    const current = computation;
+    current.dispose();
+    if (computation === current) computation = undefined;
   };
 
   const cellValue = cell<T>(
@@ -225,9 +215,8 @@ export function $state<T>(
       // Keep an async initializer alive when it has reactive dependencies.
       // A manual write replaces the current value and invalidates in-flight work,
       // but a later dependency change should still be able to refresh the resource.
-      if (computation?.dependencies === undefined) {
+      if (!computation?.hasDependencies) {
         disposeComputation();
-        releaseOwnerCleanup();
       }
     },
     () => {
@@ -286,9 +275,8 @@ export function $state<T>(
   );
 
   const stopIfUnobserved = (): void => {
-    if (computation?.dependencies !== undefined) return;
+    if (computation?.hasDependencies) return;
     disposeComputation();
-    releaseOwnerCleanup();
   };
 
   const executeInitializer = (
@@ -307,7 +295,7 @@ export function $state<T>(
       activeComputation.priority = 1;
 
       try {
-        return runWithOwner(owner, () => runResourceScope(callback));
+        return runWithOwner(activeComputation as unknown as Owner, () => runResourceScope(callback));
       } finally {
         activeComputation.priority = previousPriority;
       }
@@ -336,7 +324,6 @@ export function $state<T>(
     reactive = true;
     if (computation) computation.priority = 0;
     controllerSlot.abort();
-    registerOwnerCleanup();
     const current = ++version;
 
     batch(() => {
@@ -384,6 +371,9 @@ export function $state<T>(
 
     let result: T | PromiseLike<T>;
     try {
+      runWithOwner(activeComputation as unknown as Owner, () =>
+        disposeOwnerScope(activeComputation as unknown as Owner),
+      );
       result = executeInitializer(controller?.signal as AbortSignal, current);
     } catch (cause) {
       controllerSlot.abortRun(controller);
@@ -393,8 +383,7 @@ export function $state<T>(
           asyncResource = true;
           reactive = true;
           activeComputation.priority = 0;
-          registerOwnerCleanup();
-
+    
           batch(() => {
             setPending(cause.promise);
             pending = true;
@@ -414,7 +403,6 @@ export function $state<T>(
       if (reactive) stopIfUnobserved();
       else {
         disposeComputation();
-        releaseOwnerCleanup();
       }
       return;
     }
@@ -432,7 +420,6 @@ export function $state<T>(
       if (reactive) stopIfUnobserved();
       else {
         disposeComputation();
-        releaseOwnerCleanup();
       }
       return;
     }
@@ -452,7 +439,6 @@ export function $state<T>(
         // A synchronous initializer remains a one-shot initializer. Its
         // reads are deliberately not retained as reactive dependencies.
         disposeComputation();
-        releaseOwnerCleanup();
       }
       return;
     }
@@ -462,7 +448,6 @@ export function $state<T>(
     activeComputation.priority = 0;
 
     const promise = Promise.resolve(result as PromiseLike<T>);
-    registerOwnerCleanup();
     batch(() => {
       setPending(promise);
       pending = true;
@@ -502,6 +487,17 @@ export function $state<T>(
   };
 
   const initialComputation = createComputation(start, 0);
+  attachOwnerToNode(initialComputation, owner, () => {
+    version++;
+    controllerSlot.abort();
+    generatorController?.abort();
+    generatorController = undefined;
+    cancelGenerator?.();
+    cancelGenerator = undefined;
+    pending = false;
+    updatePending(false);
+    computation = undefined;
+  });
   computation = initialComputation;
 
   // Recreate nested resource slots without repeating async side effects,
@@ -536,14 +532,12 @@ export function $state<T>(
         cancelGenerator = undefined;
 
         if (computation) computation.priority = 0;
-        registerOwnerCleanup();
-        resolve(hydrated.value as T);
+          resolve(hydrated.value as T);
         stopIfUnobserved();
         return state;
       }
 
       if (computation) computation.priority = 0;
-      registerOwnerCleanup();
       resolve(hydrated.value as T);
 
       if (probeIsGenerator && isPromiseLike<T>(probeResult)) {

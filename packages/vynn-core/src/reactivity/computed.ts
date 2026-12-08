@@ -1,20 +1,23 @@
 import {
   batch,
   createComputation,
+  createComputedNode,
   execute,
+  resumeExecution,
+  deferDependencyCommit,
+  settleDependencyCommit,
   isPromiseLike,
   hasDependency,
-  node,
   notify,
   runComputation,
+  refreshComputationHeight,
   track,
   assertNotInComputedGetter,
-  type Source,
 } from "./graph";
 import { runWithOwnerContext } from "../context/owner-context";
 import {
+  attachOwnerToNode,
   getOwner,
-  getOwnerCleanups,
   runWithOwner,
 } from "../life-cycle/owner";
 import {
@@ -35,8 +38,93 @@ import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 import { registerPending } from "./async/pending";
 import { PendingReadError } from "./async/pending-error";
 import { markRef, type ReactiveRef } from "./ref";
+import { getActiveActionContext } from "./async/action-context";
 
 export type Computed<T> = ReactiveRef<T>;
+
+type AsyncStream<T> = {
+  iterator: AsyncIterator<T>;
+  execution: import("./graph").ExecutionContext;
+  done: boolean;
+  closed: boolean;
+  close(): void;
+};
+
+function assertAsyncIteratorResult<T>(value: unknown): asserts value is IteratorResult<T> {
+  if (value === null || typeof value !== "object") {
+    throw new TypeError("[vynn]: AsyncIterator.next() must resolve to an iterator result object.");
+  }
+}
+
+function getAsyncIterator<T>(value: unknown): AsyncIterator<T> | undefined {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) {
+    return undefined;
+  }
+  const method = (value as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator];
+  if (method == null) return undefined;
+  if (typeof method !== "function") {
+    throw new TypeError("[vynn]: AsyncIterable has a non-callable Symbol.asyncIterator.");
+  }
+  const iterator = method.call(value) as AsyncIterator<T>;
+  if (!iterator || typeof iterator.next !== "function") {
+    throw new TypeError("[vynn]: Symbol.asyncIterator() must return an async iterator.");
+  }
+  return iterator;
+}
+
+/**
+ * Evaluate a synchronous computed getter against an action's staged inputs
+ * without mutating the shared computed node or publishing an intermediate value.
+ */
+function readComputedInAction<T>(
+  getter: (signal: AbortSignal) => unknown,
+  owner: ReturnType<typeof getOwner>,
+): T {
+  const temporary = createComputation(() => {}, 0);
+  const controller = new AbortController();
+
+  try {
+    const result = execute(temporary, () =>
+      runWithOwner(null, () =>
+        runWithOwnerContext(owner, () =>
+          withAsyncResourceReadOwner(owner, () => getter(controller.signal)),
+        ),
+      ),
+    );
+
+    if (isPromiseLike(result)) {
+      void Promise.resolve(result).catch(() => {});
+      throw new TypeError(
+        "[vynn]: Reading an asynchronous computed value inside action() is not supported. Yield its async input explicitly.",
+      );
+    }
+
+    if (isReactiveGenerator(result)) {
+      try {
+        result.return(undefined as never);
+      } catch {
+        // Close best-effort; the action read itself is already rejected.
+      }
+      throw new TypeError("[vynn]: Generator-backed computed reads are not supported inside action().");
+    }
+
+    const iterator = getAsyncIterator<T>(result);
+    if (iterator) {
+      try {
+        const returned = iterator.return?.();
+        if (returned) void Promise.resolve(returned).catch(() => {});
+      } catch {
+        // Close best-effort; the action read itself is already rejected.
+      }
+      throw new TypeError("[vynn]: Streaming computed reads are not supported inside action().");
+    }
+
+    return result as T;
+  } finally {
+    controller.abort();
+    temporary.dispose();
+  }
+}
 
 const asyncComputeds = new WeakSet<object>();
 
@@ -54,11 +142,19 @@ export function $computed<T>(
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
+  getter: (signal: AbortSignal) => AsyncIterable<T>,
+  options?: ComputedOptions<T>,
+): Computed<T>;
+export function $computed<T>(
   getter: (signal: AbortSignal) => PromiseLike<T>,
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
   getter: (signal: AbortSignal) => T,
+  options?: ComputedOptions<T>,
+): Computed<T>;
+export function $computed<T>(
+  getter: () => AsyncIterable<T>,
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
@@ -70,7 +166,11 @@ export function $computed<T>(
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
-  getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
+  getter: (signal: AbortSignal) =>
+    | T
+    | PromiseLike<T>
+    | AsyncIterable<T>
+    | Generator<unknown, T, unknown>,
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
@@ -78,7 +178,11 @@ export function $computed<T>(
   options?: ComputedOptions<T>,
 ): Computed<T>;
 export function $computed<T>(
-  getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
+  getter: (signal: AbortSignal) =>
+    | T
+    | PromiseLike<T>
+    | AsyncIterable<T>
+    | Generator<unknown, T, unknown>,
   options: ComputedOptions<T> = {},
 ): Computed<T> {
   assertNotInComputedGetter("$computed");
@@ -96,35 +200,165 @@ export function $computed<T>(
   const hydrationResourceID = lazyGetter ? undefined : peekAsyncResourceID(owner);
   let resourceID: string | undefined;
 
-  const source: Source = node();
-  let value: T | undefined;
-  let hasValue = false;
-  let pending = false;
-  let pendingPromise: Promise<unknown> | undefined;
-  let error: unknown;
-  let hasError = false;
-  let version = 0;
-  let dirty = true;
   let hydrationProbeComplete = false;
   let hydratedValue: { found: boolean; value: T | undefined } | undefined;
   const controllerSlot = createAbortControllerSlot();
   let generatorController: AbortController | undefined;
   let cancelGenerator: (() => void) | undefined;
+  let cancelStream: (() => void) | undefined;
+  const closeStream = (): void => {
+    const close = cancelStream as (() => void) | undefined;
+    cancelStream = undefined;
+    close?.();
+  };
   let updatePending = (_notifyObservers?: boolean) => {};
 
+  let computation!: ReturnType<typeof createComputedNode>;
   const isEqual = (next: T): boolean => {
-    if (!hasValue || options.equals === false) return false;
-    return (options.equals ?? Object.is)(value as T, next);
+    if (!computation.hasValue || options.equals === false) return false;
+    return (options.equals ?? Object.is)(computation.currentValue as T, next);
   };
 
-  const computation = createComputation(() => withAsyncResourceReadOwner(owner, () => {
-    dirty = false;
-    const current = ++version;
+  computation = createComputedNode(() => withAsyncResourceReadOwner(owner, () => {
+    computation.dirty = false;
+    const current = ++computation.version;
     const controller = controllerSlot.start(getter.length > 0);
     generatorController?.abort();
     generatorController = undefined;
     cancelGenerator?.();
     cancelGenerator = undefined;
+    closeStream();
+
+    const runInContext = <Value>(callback: () => Value): Value =>
+      runWithOwner(null, () =>
+        runWithOwnerContext(owner, () => withAsyncResourceReadOwner(owner, callback)),
+      );
+
+    let stream: AsyncStream<T> | undefined;
+    let streamController: AbortController | undefined;
+
+    const attachStream = (
+      iterator: AsyncIterator<T>,
+      execution: import("./graph").ExecutionContext,
+    ): AsyncStream<T> => {
+      const active: AsyncStream<T> = {
+        iterator,
+        execution,
+        done: false,
+        closed: false,
+        close() {
+          if (active.done || active.closed) return;
+          active.closed = true;
+          if (cancelStream === active.close) cancelStream = undefined;
+          try {
+            const result = active.iterator.return?.();
+            if (result) void Promise.resolve(result).catch(() => {});
+          } catch {
+            // Iterator teardown must not replace the current computation result.
+          }
+        },
+      };
+      stream = active;
+      cancelStream = active.close;
+      return active;
+    };
+
+    const finishStream = (active: AsyncStream<T>): void => {
+      active.done = true;
+      if (cancelStream === active.close) cancelStream = undefined;
+      settleDependencyCommit(active.execution, true);
+      if (streamController) {
+        controllerSlot.finish(streamController);
+        if (generatorController === streamController) generatorController = undefined;
+      }
+    };
+
+    const commitStreamValue = (next: T): void => {
+      batch(() => {
+        const changed = computation.pending || computation.hasError || !isEqual(next);
+        computation.currentValue = next;
+        computation.hasValue = true;
+        computation.pendingPromise = undefined;
+        computation.error = undefined;
+        computation.hasError = false;
+        computation.pending = false;
+        updatePending();
+        refreshComputationHeight(computation);
+        if (changed) notify(computation);
+      });
+    };
+
+    const handleAsyncError = (cause: unknown): void => {
+      if (stream && !stream.done) {
+        stream.close();
+        settleDependencyCommit(stream.execution, false);
+        if (streamController) {
+          controllerSlot.abortRun(streamController);
+          if (generatorController === streamController) generatorController = undefined;
+        }
+      }
+      batch(() => {
+        let changed: boolean;
+        if (cause instanceof PendingReadError && hasDependency(computation, cause.source)) {
+          changed = !computation.pending ||
+            computation.pendingPromise !== cause.promise ||
+            computation.hasError;
+          computation.error = undefined;
+          computation.hasError = false;
+          computation.pending = true;
+          computation.pendingPromise = cause.promise;
+        } else {
+          changed = !computation.hasError ||
+            computation.pending ||
+            !Object.is(computation.error, cause);
+          computation.error = cause;
+          computation.hasError = true;
+          computation.pending = false;
+          computation.pendingPromise = undefined;
+        }
+        updatePending();
+        if (changed) notify(computation);
+      });
+    };
+
+    const pumpStream = (active: AsyncStream<T>, runVersion: number): void => {
+      const current = (): boolean =>
+        runVersion === computation.version && !computation.disposed;
+      const pull = (): void => {
+        if (!current() || active.done || active.closed) return;
+        let step: IteratorResult<T> | PromiseLike<IteratorResult<T>>;
+        try {
+          step = resumeExecution(active.execution, () =>
+            runInContext(() => active.iterator.next()),
+          );
+        } catch (cause) {
+          if (current()) handleAsyncError(cause);
+          return;
+        }
+        void Promise.resolve(step).then(
+          bindRuntimeContext(result => {
+            if (!current() || active.closed) return;
+            try {
+              assertAsyncIteratorResult<T>(result);
+              if (result.done) {
+                finishStream(active);
+                return;
+              }
+              commitStreamValue(result.value);
+              pull();
+            } catch (cause) {
+              if (current()) handleAsyncError(cause);
+            }
+          }),
+          bindRuntimeContext(cause => {
+            if (current()) handleAsyncError(cause);
+          }),
+        ).catch(cause => {
+          queueMicrotask(() => { throw cause; });
+        });
+      };
+      pull();
+    };
 
     const executeGetter = (
       signal: AbortSignal,
@@ -132,18 +366,34 @@ export function $computed<T>(
       onCancel: (cancel: () => void) => void,
       probe: boolean,
       onGenerator?: () => void,
+      onAsyncIterable?: () => void,
+      executionController?: AbortController,
     ): T | PromiseLike<T> => execute(computation, execution => {
-      const runInContext = <Value>(callback: () => Value): Value =>
-        runWithOwner(null, () =>
-          runWithOwnerContext(owner, () => withAsyncResourceReadOwner(owner, callback)),
-        );
-
       const result = runInContext(() =>
         probe
           ? withAsyncHydrationProbe(() => getter(signal))
           : getter(signal),
       );
-      if (!isReactiveGenerator<T>(result)) return result;
+      if (!isReactiveGenerator<T>(result)) {
+        const iterator = runInContext(() => getAsyncIterator<T>(result));
+        if (!iterator) return result as T | PromiseLike<T>;
+        onAsyncIterable?.();
+        streamController = executionController;
+        deferDependencyCommit(execution);
+        const active = attachStream(iterator, execution);
+        return Promise.resolve(
+          resumeExecution(execution, () =>
+            runInContext(() => active.iterator.next()),
+          ),
+        ).then(bindRuntimeContext(step => {
+          assertAsyncIteratorResult<T>(step);
+          if (step.done) {
+            finishStream(active);
+            return undefined as T;
+          }
+          return step.value;
+        }));
+      }
 
       onGenerator?.();
 
@@ -151,7 +401,7 @@ export function $computed<T>(
         result,
         execution,
         runInContext,
-        () => runVersion === version && !computation.disposed,
+        () => runVersion === computation.version && !computation.disposed,
       );
       onCancel(generatorRun.cancel);
       return generatorRun.result;
@@ -171,6 +421,7 @@ export function $computed<T>(
         const probeController = new AbortController();
         let probeCancel: (() => void) | undefined;
         let probeIsGenerator = false;
+        let probeIsAsyncIterable = false;
         let probeResult: T | PromiseLike<T>;
 
         try {
@@ -184,6 +435,10 @@ export function $computed<T>(
             () => {
               probeIsGenerator = true;
             },
+            () => {
+              probeIsAsyncIterable = true;
+            },
+            probeController,
           );
         } catch (cause) {
           probeController.abort();
@@ -206,12 +461,10 @@ export function $computed<T>(
           resourceID ??= allocateAsyncResourceID(owner);
           const hydrated = readAsyncResourceValue<T>(resourceID, owner);
 
-          if (probeIsGenerator) {
-            // Generator execution starts only after the fake-async wrapper has
-            // restored native APIs. Keep the real run alive so reads after
-            // yield become dependencies, while the SSR value remains readable.
+          if (probeIsGenerator || probeIsAsyncIterable) {
+            // Keep the probed generator/stream alive so it can publish its result.
             generatorController = probeController;
-            cancelGenerator = probeCancel;
+            if (probeIsGenerator) cancelGenerator = probeCancel;
             if (hydrated.found) {
               hydratedValue = hydrated;
               result = probeResult;
@@ -258,10 +511,14 @@ export function $computed<T>(
             cancelGenerator = cancel;
           },
           false,
+          undefined,
+          undefined,
+          controller,
         );
       }
     } catch (cause) {
       controllerSlot.abortRun(controller);
+      closeStream();
       batch(() => {
         let changed: boolean;
 
@@ -269,21 +526,21 @@ export function $computed<T>(
           cause instanceof PendingReadError &&
           hasDependency(computation, cause.source)
         ) {
-          changed = !pending || pendingPromise !== cause.promise || hasError;
-          error = undefined;
-          hasError = false;
-          pending = true;
-          pendingPromise = cause.promise;
+          changed = !computation.pending || computation.pendingPromise !== cause.promise || computation.hasError;
+          computation.error = undefined;
+          computation.hasError = false;
+          computation.pending = true;
+          computation.pendingPromise = cause.promise;
         } else {
-          changed = !hasError || pending || !Object.is(error, cause);
-          error = cause;
-          hasError = true;
-          pending = false;
-          pendingPromise = undefined;
+          changed = !computation.hasError || computation.pending || !Object.is(computation.error, cause);
+          computation.error = cause;
+          computation.hasError = true;
+          computation.pending = false;
+          computation.pendingPromise = undefined;
         }
 
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -294,13 +551,13 @@ export function $computed<T>(
     } catch (cause) {
       controllerSlot.abortRun(controller);
       batch(() => {
-        const changed = !hasError || pending || !Object.is(error, cause);
-        error = cause;
-        hasError = true;
-        pending = false;
-        pendingPromise = undefined;
+        const changed = !computation.hasError || computation.pending || !Object.is(computation.error, cause);
+        computation.error = cause;
+        computation.hasError = true;
+        computation.pending = false;
+        computation.pendingPromise = undefined;
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -315,33 +572,30 @@ export function $computed<T>(
 
         void settleAsync({
           promise,
-          isCurrent: () => current === version && !computation.disposed,
-          resolve: bindRuntimeContext(nextValue => batch(() => {
+          isCurrent: () => current === computation.version && !computation.disposed,
+          resolve: bindRuntimeContext(nextValue => {
+            if (!stream || stream.done || streamController !== controller) {
+              controllerSlot.finish(controller);
+            }
+            if (!stream || stream.done) generatorController = undefined;
+            batch(() => {
+              const changed = computation.pending || computation.hasError || !isEqual(nextValue as T);
+              computation.currentValue = nextValue as T;
+              computation.hasValue = true;
+              computation.pendingPromise = undefined;
+              computation.error = undefined;
+              computation.hasError = false;
+              computation.pending = false;
+              updatePending();
+              if (changed) notify(computation);
+            });
+            if (stream && !stream.done && !stream.closed) pumpStream(stream, current);
+          }),
+          reject: bindRuntimeContext(cause => {
             controllerSlot.finish(controller);
             generatorController = undefined;
-
-            const changed = pending || hasError || !isEqual(nextValue as T);
-            value = nextValue as T;
-            hasValue = true;
-            pendingPromise = undefined;
-            error = undefined;
-            hasError = false;
-            pending = false;
-            updatePending();
-            if (changed) notify(source);
-          })),
-          reject: bindRuntimeContext(cause => batch(() => {
-            controllerSlot.finish(controller);
-            generatorController = undefined;
-
-            const changed = !hasError || pending || !Object.is(error, cause);
-            error = cause;
-            hasError = true;
-            pending = false;
-            pendingPromise = undefined;
-            updatePending();
-            if (changed) notify(source);
-          })),
+            handleAsyncError(cause);
+          }),
         });
       } else {
         controllerSlot.finish(controller);
@@ -349,15 +603,15 @@ export function $computed<T>(
       }
 
       batch(() => {
-        const changed = pending || hasError || !isEqual(next);
-        value = next;
-        hasValue = true;
-        pendingPromise = undefined;
-        error = undefined;
-        hasError = false;
-        pending = false;
+        const changed = computation.pending || computation.hasError || !isEqual(next);
+        computation.currentValue = next;
+        computation.hasValue = true;
+        computation.pendingPromise = undefined;
+        computation.error = undefined;
+        computation.hasError = false;
+        computation.pending = false;
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -369,93 +623,84 @@ export function $computed<T>(
       asyncComputeds.add(computed);
       const promise = Promise.resolve(result as PromiseLike<T>);
       if (lazyGetter) registerPromiseFromLazy(promise);
-      const changed = !pending || pendingPromise !== promise || hasError;
+      const changed = !computation.pending || computation.pendingPromise !== promise || computation.hasError;
 
-      pendingPromise = promise;
-      error = undefined;
-      hasError = false;
-      pending = true;
+      computation.pendingPromise = promise;
+      computation.error = undefined;
+      computation.hasError = false;
+      computation.pending = true;
 
       void settleAsync({
         promise,
-        isCurrent: () => current === version && !computation.disposed,
-        resolve: bindRuntimeContext(next => batch(() => {
-          controllerSlot.finish(controller);
-          generatorController = undefined;
-          const valueChanged = pending || hasError || !isEqual(next as T);
-          value = next as T;
-          hasValue = true;
-          pendingPromise = undefined;
-          error = undefined;
-          hasError = false;
-          pending = false;
-          updatePending();
-          if (valueChanged) notify(source);
-        })),
-        reject: bindRuntimeContext(cause => batch(() => {
-          controllerSlot.finish(controller);
-          generatorController = undefined;
-          let errorChanged: boolean;
-
-          if (
-            cause instanceof PendingReadError &&
-            hasDependency(computation, cause.source)
-          ) {
-            errorChanged = !pending || pendingPromise !== cause.promise || hasError;
-            error = undefined;
-            hasError = false;
-            pending = true;
-            pendingPromise = cause.promise;
-          } else {
-            errorChanged = !hasError || pending || !Object.is(error, cause);
-            error = cause;
-            hasError = true;
-            pending = false;
-            pendingPromise = undefined;
+        isCurrent: () => current === computation.version && !computation.disposed,
+        resolve: bindRuntimeContext(next => {
+          if (!stream || stream.done) {
+            controllerSlot.finish(controller);
+            generatorController = undefined;
           }
-
-          updatePending();
-          if (errorChanged) notify(source);
-        })),
+          batch(() => {
+            const valueChanged = computation.pending || computation.hasError || !isEqual(next as T);
+            computation.currentValue = next as T;
+            computation.hasValue = true;
+            computation.pendingPromise = undefined;
+            computation.error = undefined;
+            computation.hasError = false;
+            computation.pending = false;
+            updatePending();
+            if (valueChanged) notify(computation);
+          });
+          if (stream && !stream.done && !stream.closed) pumpStream(stream, current);
+        }),
+        reject: bindRuntimeContext(cause => {
+          controllerSlot.finish(controller);
+          generatorController = undefined;
+          handleAsyncError(cause);
+        }),
       });
 
       batch(() => {
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
 
     controllerSlot.finish(controller);
     batch(() => {
-      const changed = pending || hasError || !isEqual(result as T);
-      value = result as T;
-      hasValue = true;
-      pendingPromise = undefined;
-      error = undefined;
-      hasError = false;
-      pending = false;
+      const changed = computation.pending || computation.hasError || !isEqual(result as T);
+      computation.currentValue = result as T;
+      computation.hasValue = true;
+      computation.pendingPromise = undefined;
+      computation.error = undefined;
+      computation.hasError = false;
+      computation.pending = false;
       updatePending();
-      if (changed) notify(source);
+      if (changed) notify(computation);
     });
   }), 0);
 
   computation.invalidate = () => {
-    if (dirty || computation.disposed) return;
-    dirty = true;
+    if (computation.dirty || computation.disposed) return;
+    computation.dirty = true;
     computation.run();
   };
 
-  const computed = markRef<{ readonly value: T }, T>({
-    get value() {
+  const computed = markRef<typeof computation, T>(computation) as unknown as Computed<T>;
+  Object.defineProperty(computed, "value", {
+    enumerable: true,
+    get() {
       if (computation.disposed) {
-        if (!hasValue) {
+        if (!computation.hasValue) {
           throw new Error("[vynn]: Cannot read a computed value after its owner was disposed before initialization.");
         }
-        return value as T;
+        return computation.currentValue as T;
       }
       if (computation.running) {
         throw new Error("Circular computed dependency detected.");
+      }
+
+      if (getActiveActionContext()) {
+        return readComputedInAction<T>(getter, owner);
       }
 
       const readerOwner = getAsyncResourceReadOwner();
@@ -479,32 +724,32 @@ export function $computed<T>(
         const hydrated = readAsyncResourceValue<T>(readResourceID, readerOwner);
         if (hydrated.found) {
           const next = hydrated.value as T;
-          const changed = pending || hasError || !isEqual(next);
-          version++;
+          const changed = computation.pending || computation.hasError || !isEqual(next);
+          computation.version++;
           controllerSlot.abort();
-          dirty = false;
-          value = next;
-          hasValue = true;
-          pending = false;
-          pendingPromise = undefined;
-          error = undefined;
-          hasError = false;
+          computation.dirty = false;
+          computation.currentValue = next;
+          computation.hasValue = true;
+          computation.pending = false;
+          computation.pendingPromise = undefined;
+          computation.error = undefined;
+          computation.hasError = false;
           updatePending();
-          if (changed) notify(source);
+          if (changed) notify(computation);
         }
       }
 
-      track(source);
-      if (dirty) runComputation(computation);
-      if (hasError) throw error;
-      if (pending && pendingPromise) {
+      track(computation);
+      if (computation.dirty) runComputation(computation);
+      if (computation.hasError) throw computation.error;
+      if (computation.pending && computation.pendingPromise) {
         throw new PendingReadError(
-          pendingPromise,
-          source,
+          computation.pendingPromise,
+          computation,
           !(lazyGetter && import.meta.env.SSR),
         );
       }
-      if (!hasValue && pending) {
+      if (!computation.hasValue && computation.pending) {
         throw new Error("Async computation is pending without an associated Promise.");
       }
       if (
@@ -513,16 +758,16 @@ export function $computed<T>(
         readerOwner &&
         asyncComputeds.has(computed)
       ) {
-        writeAsyncResourceValue(readResourceID, value, readerOwner);
+        writeAsyncResourceValue(readResourceID, computation.currentValue as T, readerOwner);
       }
-      return value as T;
+      return computation.currentValue as T;
     },
-  }) as Computed<T>;
+  });
 
   updatePending = registerPending(
     computed,
-    () => pending,
-    () => pendingPromise,
+    () => computation.pending,
+    () => computation.pendingPromise,
     !(lazyGetter && import.meta.env.SSR),
     () => {
       try {
@@ -534,16 +779,16 @@ export function $computed<T>(
     },
   );
 
-  if (owner) getOwnerCleanups(owner).push(() => {
-    version++;
+  attachOwnerToNode(computation, owner, () => {
+    computation.version++;
     controllerSlot.abort();
     generatorController?.abort();
     generatorController = undefined;
     cancelGenerator?.();
     cancelGenerator = undefined;
-    pending = false;
-    pendingPromise = undefined;
-    computation.dispose();
+    closeStream();
+    computation.pending = false;
+    computation.pendingPromise = undefined;
     updatePending(false);
   });
 

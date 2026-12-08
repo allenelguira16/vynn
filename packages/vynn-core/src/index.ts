@@ -2,10 +2,11 @@ export { onMount } from "./life-cycle/on-mount";
 export { onDestroy } from "./life-cycle/on-destroy";
 
 export { type State, $state } from "./reactivity/state";
-export { $effect, $renderEffect, batch, transaction, untrack } from "./reactivity/effect";
+export { $effect, $renderEffect, batch, transaction, untrack, action } from "./reactivity/effect";
 export { $computed, type Computed, type ComputedOptions } from "./reactivity/computed";
 export { type Async, isPending, resolve } from "./reactivity";
-export { $store, type Store, type StoreValue } from "./reactivity/store";
+export { $store, createOptimisticStore, type Store, type StoreValue, type OptimisticStoreSetter } from "./reactivity/store";
+export { createOptimistic, type OptimisticSetter } from "./reactivity/optimistic";
 
 export { getOwner, runWithOwner, createOwner, disposeOwner } from "./life-cycle/owner";
 

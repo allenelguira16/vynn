@@ -1,39 +1,224 @@
 import { getActiveOwner, runWithOwnerExecution } from "./owner-execution";
 import { assertNotInComputedGetter } from "../reactivity/graph";
 
+export type OwnerCleanup = () => void;
+export type OwnerContextRecord = Record<string | symbol, unknown>;
+
+type OwnerIDReservations = Map<string, number>;
+type OwnerIDTracker = Map<string, number>;
+
+export interface OwnerCleanupHandle {
+  owner: Owner | null;
+  cleanup: OwnerCleanup | undefined;
+  active: boolean;
+  generation: number;
+}
+
+type OwnerCleanupEntry = OwnerCleanup | OwnerCleanupHandle;
+
 export interface Owner {
   parent: Owner | null;
-  children?: Owner[];
-  cleanups?: (() => void)[];
+  firstChild: Owner | null;
+  lastChild: Owner | null;
+  nextSibling: Owner | null;
+  previousSibling: Owner | null;
+  cleanups?: OwnerCleanupEntry | OwnerCleanupEntry[];
+  cleanupCount?: number;
+  cleanupTombstones?: number;
+  cleanupGeneration?: number;
   mount?: (() => void | (() => void))[];
   disposed?: boolean;
-  context?: Map<string | symbol, unknown>;
+  context: OwnerContextRecord;
   /** Stable hydration identity for this owner, when it owns an identity slot. */
   id: string | undefined;
   /** Nearest ancestor (or self) that owns the hydration ID sequence. */
   identityOwner: Owner | null;
   /** Number of identity slots allocated by this owner. */
   nodeCount: number;
+  /** Shared reservation registry inherited from the root identity scope. */
+  identityReservations?: OwnerIDReservations;
+  /** Nearest owner that installed the active owner-ID tracker stack. */
+  identityTrackerOwner?: Owner | null;
+  /** Tracker stack installed by this owner, including inherited trackers. */
+  identityTrackers?: OwnerIDTracker[];
 }
 
-/** Lazily creates a child list only for owners that actually acquire children. */
-export function getOwnerChildren(owner: Owner): Owner[] {
-  return (owner.children ??= []);
+/** Links an ordinary child Owner at the head of the shared sibling chain. */
+function linkOwnerChild(parent: Owner, child: Owner): void {
+  const firstChild = parent.firstChild;
+
+  child.previousSibling = null;
+  child.nextSibling = firstChild;
+
+  if (firstChild) firstChild.previousSibling = child;
+  else parent.lastChild = child;
+
+  parent.firstChild = child;
 }
 
-/** Lazily creates a cleanup list only for owners that register cleanup work. */
-export function getOwnerCleanups(owner: Owner): (() => void)[] {
-  return (owner.cleanups ??= []);
+/**
+ * Appends a computation Owner at the tail of the same sibling chain.
+ * Ordinary children are always prepended, so teardown visits all ordinary
+ * scopes first and computation nodes afterward, without maintaining a second
+ * set of sibling pointers.
+ */
+function linkOwnerComputation(parent: Owner, child: Owner): void {
+  const lastChild = parent.lastChild;
+
+  child.previousSibling = lastChild;
+  child.nextSibling = null;
+
+  if (lastChild) lastChild.nextSibling = child;
+  else parent.firstChild = child;
+
+  parent.lastChild = child;
+}
+
+/** Unlinks one child without searching or shifting sibling entries. */
+function unlinkOwnerChild(parent: Owner, child: Owner): void {
+  const previousSibling = child.previousSibling;
+  const nextSibling = child.nextSibling;
+
+  if (previousSibling) previousSibling.nextSibling = nextSibling;
+  else if (parent.firstChild === child) parent.firstChild = nextSibling;
+
+  if (nextSibling) nextSibling.previousSibling = previousSibling;
+  else if (parent.lastChild === child) parent.lastChild = previousSibling;
+
+  child.previousSibling = null;
+  child.nextSibling = null;
+}
+
+const OWNER_CLEANUP_COMPACTION_THRESHOLD = 8;
+
+function getOwnerCleanupCount(
+  owner: Owner,
+  current: OwnerCleanupEntry | OwnerCleanupEntry[] | undefined,
+): number {
+  return owner.cleanupCount ??
+    (Array.isArray(current) ? current.length : current ? 1 : 0);
+}
+
+/** Compacts inactive removable entries while preserving callback order. */
+function compactOwnerCleanups(owner: Owner, current: OwnerCleanupEntry[]): void {
+  const compacted: OwnerCleanupEntry[] = [];
+
+  for (const entry of current) {
+    if (typeof entry === "function" || entry.active) {
+      compacted.push(entry);
+    }
+  }
+
+  owner.cleanups =
+    compacted.length === 1
+      ? compacted[0]
+      : compacted.length
+        ? compacted
+        : undefined;
+  owner.cleanupCount = compacted.length;
+  owner.cleanupTombstones = 0;
+}
+
+/** Appends either a plain callback or a removable cleanup handle. */
+function appendOwnerCleanup(owner: Owner, cleanup: OwnerCleanupEntry): void {
+  let current = owner.cleanups;
+  const tombstones = owner.cleanupTombstones ?? 0;
+
+  // Removal stays O(1). Reclaim tombstone slots amortized when later work is
+  // appended, rather than shifting the remaining callbacks during removal.
+  if (
+    Array.isArray(current) &&
+    tombstones >= OWNER_CLEANUP_COMPACTION_THRESHOLD &&
+    tombstones * 2 >= current.length
+  ) {
+    compactOwnerCleanups(owner, current);
+    current = owner.cleanups;
+  }
+
+  const count = getOwnerCleanupCount(owner, current);
+
+  if (!current) {
+    owner.cleanups = cleanup;
+  } else if (Array.isArray(current)) {
+    current.push(cleanup);
+  } else {
+    owner.cleanups = [current, cleanup];
+  }
+
+  owner.cleanupCount = count + 1;
+}
+
+/** Registers a cleanup without allocating an array for the common single-item case. */
+export function addOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
+  appendOwnerCleanup(owner, cleanup);
+}
+
+/**
+ * Registers a cleanup that can later be removed in O(1) without searching or
+ * shifting the owner's cleanup queue.
+ */
+export function addOwnerCleanupHandle(
+  owner: Owner,
+  cleanup: OwnerCleanup,
+): OwnerCleanupHandle {
+  const generation = owner.cleanupGeneration ?? 0;
+  owner.cleanupGeneration = generation;
+
+  const handle: OwnerCleanupHandle = {
+    owner,
+    cleanup,
+    active: true,
+    generation,
+  };
+
+  appendOwnerCleanup(owner, handle);
+  return handle;
+}
+
+/** Removes a cleanup registered with addOwnerCleanupHandle in O(1). */
+export function removeOwnerCleanup(
+  owner: Owner,
+  handle: OwnerCleanupHandle,
+): void {
+  const current = owner.cleanups;
+
+  if (
+    handle.owner !== owner ||
+    !handle.active ||
+    handle.generation !== (owner.cleanupGeneration ?? 0) ||
+    !current ||
+    (!Array.isArray(current) && current !== handle)
+  ) {
+    return;
+  }
+
+  handle.active = false;
+  handle.cleanup = undefined;
+  handle.owner = null;
+
+  const count = getOwnerCleanupCount(owner, current) - 1;
+  owner.cleanupCount = count;
+
+  if (count === 0) {
+    owner.cleanups = undefined;
+    owner.cleanupTombstones = 0;
+    return;
+  }
+
+  if (!Array.isArray(current)) return;
+
+  owner.cleanupTombstones = (owner.cleanupTombstones ?? 0) + 1;
+
+  // Keep the common two-entry -> one-entry transition compact without a scan.
+  if (current.length === 2 && count === 1) {
+    owner.cleanups = current[0] === handle ? current[1] : current[0];
+    owner.cleanupTombstones = 0;
+  }
 }
 
 /** Lazily creates mount callbacks only for owners that register onMount work. */
 export function getOwnerMounts(owner: Owner): (() => void | (() => void))[] {
   return (owner.mount ??= []);
-}
-
-/** Lazily creates a context map only for owners that actually provide context. */
-export function getOwnerContextMap(owner: Owner): Map<string | symbol, unknown> {
-  return (owner.context ??= new Map<string | symbol, unknown>());
 }
 
 export type OwnerOptions = {
@@ -44,13 +229,7 @@ export type OwnerOptions = {
   identity?: boolean;
 };
 
-type OwnerIDReservations = Map<string, number>;
-type OwnerIDTracker = Map<string, number>;
-
 const ROOT_OWNER_ID = "0";
-
-const ownerIDReservations = new WeakMap<Owner, OwnerIDReservations>();
-const ownerIDTrackers = new WeakMap<Owner, OwnerIDTracker[]>();
 
 const OWNER_DISPOSE_CALLBACK = Symbol("vynn.owner-dispose-callback");
 type OwnerWithDisposeCallback = Owner & {
@@ -63,6 +242,142 @@ export function setOwnerDisposeCallback(
   callback: (owner: Owner) => void,
 ): void {
   (owner as OwnerWithDisposeCallback)[OWNER_DISPOSE_CALLBACK] = callback;
+}
+
+/** Initializes Owner metadata directly on an existing reactive node. */
+function initializeOwnerRecord(
+  owner: Owner,
+  parent: Owner | null,
+  options: OwnerOptions,
+  computationOwner = false,
+): Owner {
+  assertNotInComputedGetter("createOwner");
+
+  const hasIdentity = options.identity !== false;
+  const identityParent = parent?.identityOwner ?? null;
+  const identityParentID = getOwnerIdentityID(identityParent);
+  let id: string | undefined;
+
+  if (hasIdentity) {
+    if (parent === null) {
+      id = ROOT_OWNER_ID;
+    } else if (identityParent && identityParentID) {
+      const index = identityParent.nodeCount++;
+      id = appendOwnerIdentityID(identityParentID, index);
+      recordOwnerIDReservation(parent, identityParent, identityParent.nodeCount);
+    }
+  }
+
+  const reservations = getOwnerIDReservations(parent);
+
+  Object.assign(owner, {
+    parent,
+    context: Object.create(parent?.context ?? null) as OwnerContextRecord,
+    firstChild: null,
+    lastChild: null,
+    nextSibling: null,
+    previousSibling: null,
+    id,
+    identityOwner: hasIdentity ? owner : identityParent,
+    nodeCount: id ? (reservations?.get(id) ?? 0) : 0,
+    identityReservations:
+      parent?.identityReservations ??
+      (parent === null && hasIdentity ? new Map<string, number>() : undefined),
+    identityTrackerOwner: parent?.identityTrackerOwner ?? null,
+    identityTrackers: undefined,
+  });
+
+  if (parent) {
+    if (computationOwner) linkOwnerComputation(parent, owner);
+    else linkOwnerChild(parent, owner);
+  }
+  return owner;
+}
+
+/**
+ * Makes a reactive node itself an Owner. Its original disposer runs as the
+ * Owner's finalizer, after child scopes and registered cleanups are released.
+ */
+export function attachOwnerToNode<T extends { dispose: () => void }>(
+  node: T,
+  parent: Owner | null = getOwner(),
+  onDispose?: () => void,
+): T & Owner {
+  const owner = initializeOwnerRecord(
+    node as T & Owner,
+    parent,
+    { identity: false },
+    true,
+  );
+  const disposeNode = node.dispose;
+
+  setOwnerDisposeCallback(owner, () => {
+    try {
+      onDispose?.();
+    } finally {
+      disposeNode.call(node);
+    }
+  });
+
+  node.dispose = () => disposeOwner(owner);
+  return owner as T & Owner;
+}
+
+/**
+ * Tears down the child scopes and cleanup registrations created during one
+ * computation pass while keeping the computation's Owner alive for its next
+ * execution.
+ */
+export function disposeOwnerScope(owner: Owner): void {
+  const errors: unknown[] = [];
+
+  while (owner.firstChild) {
+    const child = owner.firstChild;
+    try {
+      disposeOwner(child);
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+
+  const cleanups = owner.cleanups;
+  owner.cleanups = undefined;
+  if (owner.cleanupCount !== undefined || cleanups) owner.cleanupCount = 0;
+  if (owner.cleanupTombstones !== undefined) owner.cleanupTombstones = 0;
+  if (owner.cleanupGeneration !== undefined) owner.cleanupGeneration++;
+
+  const runCleanup = (entry: OwnerCleanupEntry): void => {
+    let cleanup: OwnerCleanup | undefined;
+
+    if (typeof entry === "function") {
+      cleanup = entry;
+    } else {
+      cleanup = entry.active ? entry.cleanup : undefined;
+      entry.active = false;
+      entry.cleanup = undefined;
+      entry.owner = null;
+    }
+
+    if (!cleanup) return;
+    try {
+      cleanup();
+    } catch (error) {
+      errors.push(error);
+    }
+  };
+
+  if (cleanups) {
+    if (Array.isArray(cleanups)) {
+      for (const cleanup of cleanups) runCleanup(cleanup);
+    } else {
+      runCleanup(cleanups);
+    }
+  }
+
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) {
+    throw new AggregateError(errors, "[Vynn] Multiple computation-scope cleanups failed.");
+  }
 }
 
 /**
@@ -153,21 +468,38 @@ export function appendOwnerIdentityID(parentID: string, index: number): string {
 }
 
 function getOwnerIDReservations(owner: Owner | null): OwnerIDReservations | undefined {
-  while (owner) {
-    const reservations = ownerIDReservations.get(owner);
-    if (reservations) return reservations;
-    owner = owner.parent;
-  }
-  return undefined;
+  return owner?.identityReservations;
 }
 
 function getOwnerIDTrackers(owner: Owner | null): OwnerIDTracker[] | undefined {
-  while (owner) {
-    const trackers = ownerIDTrackers.get(owner);
-    if (trackers) return trackers;
-    owner = owner.parent;
+  return owner?.identityTrackerOwner?.identityTrackers;
+}
+
+/**
+ * Updates cached tracker-owner references in descendants that inherited the
+ * previous tracker scope. Nested tracker scopes keep their own references.
+ *
+ * This traversal is only needed when a tracker is installed after descendants
+ * already exist. Normal boundary setup happens before child creation, leaving
+ * tracker lookup itself constant-time.
+ */
+function updateOwnerIDTrackerDescendants(
+  owner: Owner,
+  previousTrackerOwner: Owner | null,
+): void {
+  const pending: Owner[] = [];
+  if (owner.firstChild) pending.push(owner.firstChild);
+
+  while (pending.length > 0) {
+    const child = pending.pop()!;
+
+    // A nested tracker scope blocks descent, not sibling traversal.
+    if (child.nextSibling) pending.push(child.nextSibling);
+    if (child.identityTrackerOwner !== previousTrackerOwner) continue;
+
+    child.identityTrackerOwner = owner;
+    if (child.firstChild) pending.push(child.firstChild);
   }
-  return undefined;
 }
 
 /** Resolve an owner's committed hydration identity. */
@@ -222,8 +554,14 @@ function recordOwnerIDReservation(
 export function enterOwnerIDTracker(tracker: OwnerIDTracker): void {
   const owner = getOwner();
   if (!owner) return;
-  const inherited = getOwnerIDTrackers(owner) ?? [];
-  ownerIDTrackers.set(owner, [...inherited, tracker]);
+  const previousTrackerOwner = owner.identityTrackerOwner ?? null;
+  const inherited = previousTrackerOwner?.identityTrackers ?? [];
+  owner.identityTrackers = [...inherited, tracker];
+
+  if (previousTrackerOwner === owner) return;
+
+  owner.identityTrackerOwner = owner;
+  updateOwnerIDTrackerDescendants(owner, previousTrackerOwner);
 }
 
 /**
@@ -279,41 +617,7 @@ export function getOwner(): Owner | null {
  * @returns The newly created owner.
  */
 export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Owner {
-  assertNotInComputedGetter("createOwner");
-
-  const hasIdentity = options.identity !== false;
-  const identityParent = parent?.identityOwner ?? null;
-  const identityParentID = getOwnerIdentityID(identityParent);
-  let id: string | undefined;
-
-  if (hasIdentity) {
-    if (parent === null) {
-      id = ROOT_OWNER_ID;
-    } else if (identityParent && identityParentID) {
-      const index = identityParent.nodeCount++;
-      id = appendOwnerIdentityID(identityParentID, index);
-      recordOwnerIDReservation(parent, identityParent, identityParent.nodeCount);
-    }
-  }
-
-  const reservations = getOwnerIDReservations(parent);
-
-  const owner: Owner = {
-    parent,
-    id,
-    identityOwner: null,
-    nodeCount: id ? (reservations?.get(id) ?? 0) : 0,
-  };
-
-  owner.identityOwner = hasIdentity ? owner : identityParent;
-
-  if (parent === null && hasIdentity) {
-    ownerIDReservations.set(owner, new Map<string, number>());
-  }
-
-  if (parent) getOwnerChildren(parent).push(owner);
-
-  return owner;
+  return initializeOwnerRecord({} as Owner, parent, options);
 }
 
 /**
@@ -345,31 +649,71 @@ export function disposeOwner(owner: Owner): void {
   owner.disposed = true;
   const errors: unknown[] = [];
 
-  // Child disposal unlinks each child from this array. Walking from the end
-  // avoids allocating a copy of the whole child list.
-  const children = owner.children;
-  if (children) {
-    while (children.length > 0) {
-      const child = children[children.length - 1];
+  // Detach the shared sibling chain before running user cleanups. The current
+  // head points its previous link at itself as a sentinel: re-entrant disposal
+  // can still unlink pending siblings from this detached chain without changing
+  // the fresh owner.firstChild/lastChild list. Read nextSibling after disposal
+  // because a cleanup may splice one or more pending siblings out of the chain.
+  //
+  // Ordinary Owners are prepended and computation Owners appended, so this
+  // chain preserves the established order: ordinary child scopes first, then
+  // computations in creation order. Descendant cleanups can create new
+  // children on the fresh chain, which is drained in a subsequent pass.
+  while (owner.firstChild) {
+    let child: Owner | null = owner.firstChild;
+    owner.firstChild = null;
+    owner.lastChild = null;
+
+    while (child) {
+      child.previousSibling = child;
+
       try {
         disposeOwner(child);
       } catch (error) {
         errors.push(error);
       }
+
+      const nextSibling: Owner | null = child.nextSibling;
+      child.nextSibling = null;
+      child = nextSibling;
     }
   }
 
-  // Detach the list before running callbacks, matching splice(0)'s behavior:
-  // cleanup work registered by a cleanup is not part of this disposal pass.
+  // Detach storage before callbacks run. Cleanup registered by a cleanup is
+  // deliberately left out of this disposal pass. Advancing the generation
+  // makes every outstanding handle inert before user callbacks execute.
   const cleanups = owner.cleanups;
   owner.cleanups = undefined;
+  if (owner.cleanupCount !== undefined || cleanups) owner.cleanupCount = 0;
+  if (owner.cleanupTombstones !== undefined) owner.cleanupTombstones = 0;
+  if (owner.cleanupGeneration !== undefined) owner.cleanupGeneration++;
+
+  const runCleanup = (entry: OwnerCleanupEntry): void => {
+    let cleanup: OwnerCleanup | undefined;
+
+    if (typeof entry === "function") {
+      cleanup = entry;
+    } else {
+      cleanup = entry.active ? entry.cleanup : undefined;
+      entry.active = false;
+      entry.cleanup = undefined;
+      entry.owner = null;
+    }
+
+    if (!cleanup) return;
+
+    try {
+      cleanup();
+    } catch (error) {
+      errors.push(error);
+    }
+  };
+
   if (cleanups) {
-    for (const cleanup of cleanups) {
-      try {
-        cleanup();
-      } catch (error) {
-        errors.push(error);
-      }
+    if (Array.isArray(cleanups)) {
+      for (const cleanup of cleanups) runCleanup(cleanup);
+    } else {
+      runCleanup(cleanups);
     }
   }
 
@@ -384,13 +728,24 @@ export function disposeOwner(owner: Owner): void {
   }
 
   const parent = owner.parent;
-  if (parent?.children) {
-    const index = parent.children.indexOf(owner);
-    if (index !== -1) parent.children.splice(index, 1);
-  }
+  const isDetachedListHead = owner.previousSibling === owner;
+
+  // All child and computation Owners share one intrusive sibling chain.
+  if (parent && !isDetachedListHead) unlinkOwnerChild(parent, owner);
 
   owner.parent = null;
   owner.identityOwner = null;
+  owner.identityReservations = undefined;
+  owner.identityTrackerOwner = null;
+  owner.identityTrackers = undefined;
+  owner.context = Object.create(null) as OwnerContextRecord;
+  owner.firstChild = null;
+  owner.lastChild = null;
+  owner.previousSibling = null;
+
+  if (!isDetachedListHead) {
+    owner.nextSibling = null;
+  }
 
   if (errors.length === 1) {
     throw errors[0];
@@ -400,4 +755,3 @@ export function disposeOwner(owner: Owner): void {
     throw new AggregateError(errors, "[Vynn] Multiple owner cleanups failed.");
   }
 }
-
