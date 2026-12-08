@@ -11,7 +11,8 @@ import {
 } from "../life-cycle/owner";
 import { $computed } from "../reactivity/computed";
 import { untrack } from "../reactivity/effect";
-import { createStateValue, type State } from "../reactivity/state";
+import { type State } from "../reactivity/state";
+import { createStateValue } from "../reactivity/state-value";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
 import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
