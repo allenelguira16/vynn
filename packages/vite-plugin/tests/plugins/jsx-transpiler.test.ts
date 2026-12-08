@@ -97,12 +97,7 @@ describe("Vynn Vite JSX adapter", () => {
       buildCounter(legacyEntry),
     ]);
 
-    console.info("Optimized consumer modules:", optimized.modules);
-    console.info("Legacy consumer modules:", legacy.modules);
-    console.info("Optimized bundle imports:", optimized.code.slice(0, 500));
-
-    expect(optimized.modules.some(module => module.includes("internal/state")) ||
-      optimized.code.includes("vynn/internal/state")).toBe(true);
+    expect(optimized.modules.some(module => module.includes("/chunks/state-value-"))).toBe(true);
     expect(optimized.modules.some(module => module.includes("/dist/client/index.js"))).toBe(false);
     expect(optimized.code).not.toContain("Cannot execute a disposed async state initializer.");
 
