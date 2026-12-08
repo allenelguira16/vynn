@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => {
   const entries = {
     index: source("index.ts"),
     "jsx-runtime": source("jsx-runtime.ts"),
+    "internal/state": source("reactivity/state-value.ts"),
     render: source("render/index.ts"),
     ...(ssr
       ? {
