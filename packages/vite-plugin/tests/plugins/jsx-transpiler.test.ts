@@ -23,6 +23,27 @@ describe("Vynn Vite JSX adapter", () => {
     });
   });
 
+  it("transforms modules containing synchronous state calls without JSX", () => {
+    const plugin = vynnOxcPlugin();
+    const transform = plugin.transform;
+
+    if (typeof transform !== "function") {
+      throw new Error("Expected the Vynn Oxc plugin to expose a transform hook.");
+    }
+
+    const result = transform.call(
+      {} as never,
+      'import { $state } from "vynn"; export const count = $state(0);',
+      "/project/src/state.ts",
+    );
+
+    expect(result).toMatchObject({
+      code: expect.stringContaining('from "vynn/internal/state"'),
+      map: expect.any(Object),
+    });
+    expect(result?.code).not.toMatch(/\\$state\\s*\\(0\\)/);
+  });
+
   it("ignores dependencies and modules without JSX", () => {
     const plugin = vynnOxcPlugin();
     const transform = plugin.transform;
