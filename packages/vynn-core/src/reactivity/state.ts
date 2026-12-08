@@ -108,34 +108,7 @@ function cell<T>(
   };
 }
 
-/**
- * Creates a plain state cell for an already-evaluated value.
- *
- * Unlike $state(value), this does not interpret function values as
- * initializers or promise values as asynchronous resources. It is intended
- * for runtime internals that need to store arbitrary user values.
- */
-export function createStateValue<T>(value: T): State<T> {
-  // List item/index cells are always synchronous values. Avoid constructing
-  // the async-capable cell state machine and its pending/error closures.
-  const source = node();
-  let current = value;
-
-  return markRef<{ value: T }, T>(
-    {
-      get value() {
-        track(source);
-        return current;
-      },
-      set value(next: T) {
-        if (Object.is(current, next)) return;
-        current = next;
-        notify(source);
-      },
-    },
-    true,
-  ) as State<T>;
-}
+export { createStateValue } from "./state-value";
 
 export function $state<T>(initializer: StateInitializer<T>): State<T>;
 export function $state<T>(initializer: () => PromiseLike<T>): State<T>;
