@@ -53,14 +53,21 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
         return nodes;
       } finally {
         const mounts = owner.mount;
+        owner.mount = undefined;
+
         if (!import.meta.env.SSR && mounts?.length) {
           runAfterHydration(() => {
-            for (const mount of mounts) {
-              const cleanup = mount();
+            if (owner.disposed) return;
 
-              if (typeof cleanup === "function") {
-                addOwnerCleanup(owner, bindRuntimeContext(cleanup));
-              }
+            for (const mount of mounts) {
+              if (owner.disposed) break;
+
+              const cleanup = mount();
+              if (typeof cleanup !== "function") continue;
+
+              const boundCleanup = bindRuntimeContext(cleanup);
+              if (owner.disposed) boundCleanup();
+              else addOwnerCleanup(owner, boundCleanup);
             }
           });
         }

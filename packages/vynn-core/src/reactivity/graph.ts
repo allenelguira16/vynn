@@ -1,18 +1,22 @@
 import { getRuntimeContext, runWithRuntimeContext } from "../runtime/context";
 
 export type Source = {
-  subscribers: DependencyLink | null;
-  subscribersTail: DependencyLink | null;
+  subscribers: Computation | null;
+  secondSubscriber: Computation | null;
+  observers?: Set<Computation>;
   storeTarget?: object;
   storeKey?: unknown;
   transactions?: Set<ReactiveTransaction>;
 };
 
+type DependencySet = Source | Set<Source> | undefined;
+
 export type Computation = {
-  dependencies: DependencyLink | null;
-  dependenciesTail: DependencyLink | null;
+  /** All currently subscribed sources, retained across failed or pending runs. */
+  dependencies: DependencySet;
+  /** Sources visited by the active or most recently completed generation. */
+  trackingDependencies: DependencySet;
   dependencyGeneration: number;
-  hasDependencies: boolean;
   callback: (() => void) | undefined;
   runtimeContext: ReturnType<typeof getRuntimeContext> | undefined;
   run: () => void;
@@ -30,16 +34,6 @@ export type Computation = {
   previousQueued: Computation | null;
   transactions?: Set<ReactiveTransaction>;
   pendingRunID?: number;
-};
-
-/** One edge belongs to both its source's subscriber list and its computation's dependency list. */
-export type DependencyLink = {
-  source: Source;
-  computation: Computation;
-  nextDependency: DependencyLink | null;
-  previousSubscriber: DependencyLink | null;
-  nextSubscriber: DependencyLink | null;
-  generation: number;
 };
 
 /** State stored directly on a computed graph node. */
@@ -271,7 +265,9 @@ function flushUnobservedStoreSources(): void {
 
   for (const source of unobservedStoreSources) {
     if (
-      source.subscribers === null
+      source.subscribers === null &&
+      source.secondSubscriber === null &&
+      source.observers === undefined
     ) {
       sourceUnobservedHandler?.(source);
     }
@@ -282,8 +278,8 @@ function flushUnobservedStoreSources(): void {
 
 export function node(storeTarget?: object, storeKey?: unknown): Source {
   return storeTarget === undefined
-    ? { subscribers: null, subscribersTail: null }
-    : { subscribers: null, subscribersTail: null, storeTarget, storeKey };
+    ? { subscribers: null, secondSubscriber: null }
+    : { subscribers: null, secondSubscriber: null, storeTarget, storeKey };
 }
 
 function getActiveExecution(): ExecutionContext | undefined {
@@ -315,6 +311,121 @@ export function assertNotInComputedGetter(primitive: string): void {
   }
 }
 
+function hasSource(dependencies: DependencySet, source: Source): boolean {
+  return dependencies === source ||
+    (dependencies instanceof Set && dependencies.has(source));
+}
+
+function addSource(dependencies: DependencySet, source: Source): DependencySet {
+  if (dependencies === undefined) return source;
+  if (dependencies === source) return dependencies;
+  if (dependencies instanceof Set) {
+    dependencies.add(source);
+    return dependencies;
+  }
+  return new Set([dependencies, source]);
+}
+
+function mergeSources(previous: DependencySet, next: DependencySet): DependencySet {
+  if (next === undefined || previous === next) return previous;
+  if (previous === undefined) return next;
+
+  if (previous instanceof Set) {
+    if (next instanceof Set) {
+      for (const source of next) previous.add(source);
+    } else {
+      previous.add(next);
+    }
+    return previous;
+  }
+
+  if (next instanceof Set) {
+    next.add(previous);
+    return next;
+  }
+
+  return new Set([previous, next]);
+}
+
+function forEachSource(
+  dependencies: DependencySet,
+  callback: (source: Source) => void,
+): void {
+  if (dependencies instanceof Set) {
+    for (const source of dependencies) callback(source);
+  } else if (dependencies) {
+    callback(dependencies);
+  }
+}
+
+function forEachObserver(
+  source: Source,
+  callback: (computation: Computation) => void,
+): void {
+  const observers = source.observers;
+  if (observers) {
+    for (const observer of observers) callback(observer);
+    return;
+  }
+
+  const first = source.subscribers;
+  const second = source.secondSubscriber;
+  if (first) callback(first);
+  if (second) callback(second);
+}
+
+function addObserver(source: Source, computation: Computation): void {
+  const observers = source.observers;
+  if (observers) {
+    observers.add(computation);
+    return;
+  }
+
+  if (source.subscribers === computation || source.secondSubscriber === computation) {
+    return;
+  }
+
+  if (!source.subscribers) {
+    source.subscribers = computation;
+    return;
+  }
+
+  if (!source.secondSubscriber) {
+    source.secondSubscriber = computation;
+    return;
+  }
+
+  source.observers = new Set([
+    source.subscribers,
+    source.secondSubscriber,
+    computation,
+  ]);
+  source.subscribers = null;
+  source.secondSubscriber = null;
+}
+
+function removeObserver(source: Source, computation: Computation): void {
+  const observers = source.observers;
+  if (observers) {
+    observers.delete(computation);
+
+    if (observers.size <= 2) {
+      const remaining = observers.values();
+      source.subscribers = remaining.next().value ?? null;
+      source.secondSubscriber = remaining.next().value ?? null;
+      source.observers = undefined;
+    }
+    return;
+  }
+
+  if (source.subscribers === computation) {
+    source.subscribers = source.secondSubscriber;
+    source.secondSubscriber = null;
+  } else if (source.secondSubscriber === computation) {
+    source.secondSubscriber = null;
+  }
+}
+
 export function track(source: Source): void {
   const execution = getActiveExecution();
   if (
@@ -329,56 +440,18 @@ export function track(source: Source): void {
   for (const transaction of source.transactions ?? []) {
     associateComputationWithTransaction(computation, transaction);
   }
-  const previousDependency = computation.dependenciesTail;
 
-  if (previousDependency?.source === source) {
-    computation.hasDependencies = true;
-    return;
+  const tracked = computation.trackingDependencies;
+  if (hasSource(tracked, source)) return;
+
+  computation.trackingDependencies = addSource(tracked, source);
+
+  // Keep prior dependencies subscribed until this generation commits. Failed
+  // and pending computations retain their retry dependencies without a link
+  // object for every tracked source.
+  if (!hasSource(computation.dependencies, source)) {
+    addObserver(source, computation);
   }
-
-  // Reuse the next link from the previous run when reads preserve their order.
-  // The generation stamp makes an old link distinguishable from one already
-  // visited in this run without scanning the dependency list.
-  const nextDependency = previousDependency
-    ? previousDependency.nextDependency
-    : computation.dependencies;
-
-  if (nextDependency?.source === source) {
-    nextDependency.generation = computation.dependencyGeneration;
-    computation.dependenciesTail = nextDependency;
-    computation.hasDependencies = true;
-    return;
-  }
-
-  // A repeated read can be non-consecutive (A, B, A). Its current-generation
-  // link is already in this computation's dependency list, so don't add a
-  // duplicate edge.
-  const previousSubscriber = source.subscribersTail;
-  if (
-    previousSubscriber?.computation === computation &&
-    previousSubscriber.generation === computation.dependencyGeneration
-  ) {
-    computation.hasDependencies = true;
-    return;
-  }
-
-  const link: DependencyLink = {
-    source,
-    computation,
-    nextDependency: nextDependency ?? null,
-    previousSubscriber,
-    nextSubscriber: null,
-    generation: computation.dependencyGeneration,
-  };
-
-  if (previousDependency) previousDependency.nextDependency = link;
-  else computation.dependencies = link;
-  computation.dependenciesTail = link;
-
-  if (previousSubscriber) previousSubscriber.nextSubscriber = link;
-  else source.subscribers = link;
-  source.subscribersTail = link;
-  computation.hasDependencies = true;
 }
 
 function getQueue(priority: QueuePriority): ComputationQueue {
@@ -605,59 +678,46 @@ function flush(): void {
   flushSynchronous();
 }
 
-function unlinkDependency(link: DependencyLink, deferStoreSources: boolean): void {
-  const { source, previousSubscriber, nextSubscriber } = link;
-
-  if (previousSubscriber) previousSubscriber.nextSubscriber = nextSubscriber;
-  else source.subscribers = nextSubscriber;
-
-  if (nextSubscriber) nextSubscriber.previousSubscriber = previousSubscriber;
-  else source.subscribersTail = previousSubscriber;
-
-  if (source.storeTarget !== undefined && source.subscribers === null) {
-    if (deferStoreSources) unobservedStoreSources.add(source);
-    else sourceUnobservedHandler?.(source);
+function releaseUnobservedSource(
+  source: Source,
+  deferStoreSources: boolean,
+): void {
+  if (
+    source.storeTarget === undefined ||
+    source.subscribers !== null ||
+    source.secondSubscriber !== null ||
+    source.observers !== undefined
+  ) {
+    return;
   }
+
+  if (deferStoreSources) unobservedStoreSources.add(source);
+  else sourceUnobservedHandler?.(source);
 }
 
-/**
- * Removes the old dependency-list tail that this run did not visit.
- *
- * Reused links form a validated prefix ending at dependenciesTail. Any links
- * after that point belong to dependencies no longer read by the computation.
- */
-function trimStaleDependencies(
+function unlinkDependency(
+  source: Source,
   computation: Computation,
   deferStoreSources: boolean,
 ): void {
-  const tail = computation.dependenciesTail;
-  let stale = tail ? tail.nextDependency : computation.dependencies;
-
-  if (tail) tail.nextDependency = null;
-  else computation.dependencies = null;
-
-  while (stale) {
-    const next = stale.nextDependency;
-    unlinkDependency(stale, deferStoreSources);
-    stale = next;
-  }
-
-  computation.hasDependencies = computation.dependencies !== null;
+  removeObserver(source, computation);
+  releaseUnobservedSource(source, deferStoreSources);
 }
 
 function calculateComputationHeight(computation: Computation): number {
   let height = 0;
 
-  for (
-    let dependency = computation.dependencies;
-    dependency;
-    dependency = dependency.nextDependency
-  ) {
-    const sourceHeight = (dependency.source as Source & { height?: number }).height;
-    if (sourceHeight !== undefined && sourceHeight + 1 > height) {
-      height = sourceHeight + 1;
-    }
-  }
+  const updateFrom = (dependencies: DependencySet): void => {
+    forEachSource(dependencies, source => {
+      const sourceHeight = (source as Source & { height?: number }).height;
+      if (sourceHeight !== undefined && sourceHeight + 1 > height) {
+        height = sourceHeight + 1;
+      }
+    });
+  };
+
+  updateFrom(computation.dependencies);
+  updateFrom(computation.trackingDependencies);
 
   return height;
 }
@@ -685,14 +745,12 @@ function updateComputationHeights(start: Computation): void {
     computation.height = nextHeight;
     repositionQueuedComputation(computation);
 
-    const subscribers = (computation as ComputedNode).subscribers;
-    for (let link = subscribers; link; link = link.nextSubscriber) {
-      const dependent = link.computation;
+    forEachObserver(computation as ComputedNode, dependent => {
       if (!queued.has(dependent)) {
         queued.add(dependent);
         pending.push(dependent);
       }
-    }
+    });
   }
 }
 
@@ -713,15 +771,22 @@ function finishDependencyExecution(
     return;
   }
 
+  const previous = computation.dependencies;
+  const current = computation.trackingDependencies;
+
   if (successful) {
-    // Defer store-slot release until every stale edge has been unlinked.
-    trimStaleDependencies(computation, true);
+    forEachSource(previous, source => {
+      if (!hasSource(current, source)) {
+        unlinkDependency(source, computation, true);
+      }
+    });
+    computation.dependencies = current;
     updateComputationHeights(computation);
     if (executionDepth === 0) flushUnobservedStoreSources();
   } else {
-    // Failed and pending passes keep the previous committed dependency tail.
-    // Newly-read links remain attached too until a later successful pass.
-    computation.hasDependencies = computation.dependencies !== null;
+    // Keep the union subscribed for retry safety, but use only the current
+    // generation's set for hasDependency() checks.
+    computation.dependencies = mergeSources(previous, current);
   }
 }
 
@@ -733,7 +798,6 @@ export function deferDependencyCommit(execution: ExecutionContext): void {
   }
 
   execution.deferredDependencyCommit = true;
-  computation.hasDependencies = computation.dependencies !== null;
 }
 
 /** Completes a dependency pass managed by a caller rather than its return value. */
@@ -753,17 +817,16 @@ export function notify(source: Source): void {
     associateSourceWithTransaction(source, activeReactiveTransaction);
   }
 
-  for (const transaction of source.transactions ?? []) {
-    for (let link = source.subscribers; link; link = link.nextSubscriber) {
-      associateComputationWithTransaction(link.computation, transaction);
-      enqueueComputation(link.computation);
+  const transactions = source.transactions;
+  if (transactions?.size) {
+    for (const transaction of transactions) {
+      forEachObserver(source, computation => {
+        associateComputationWithTransaction(computation, transaction);
+        enqueueComputation(computation);
+      });
     }
-  }
-
-  if (!source.transactions?.size) {
-    for (let link = source.subscribers; link; link = link.nextSubscriber) {
-      enqueueComputation(link.computation);
-    }
+  } else {
+    forEachObserver(source, enqueueComputation);
   }
 
   flush();
@@ -807,17 +870,17 @@ export function untrack<T>(callback: () => T): T {
 }
 
 export function cleanup(computation: Computation, deferStoreSources = false): void {
-  let dependency = computation.dependencies;
+  const dependencies = mergeSources(
+    computation.dependencies,
+    computation.trackingDependencies,
+  );
 
-  while (dependency) {
-    const next = dependency.nextDependency;
-    unlinkDependency(dependency, deferStoreSources);
-    dependency = next;
-  }
+  forEachSource(dependencies, source => {
+    unlinkDependency(source, computation, deferStoreSources);
+  });
 
-  computation.dependencies = null;
-  computation.dependenciesTail = null;
-  computation.hasDependencies = false;
+  computation.dependencies = undefined;
+  computation.trackingDependencies = undefined;
 }
 
 function runInExecutionContext<T>(
@@ -871,10 +934,13 @@ export function execute<T>(
     runtimeContext,
   };
 
-  // Keep the previous dependency list available for link reuse during this
-  // pass. Only its prefix is known to be current until the result commits.
-  computation.dependenciesTail = null;
-  computation.hasDependencies = false;
+  // A failed or pending prior pass may still own subscriptions. Fold its
+  // sources into the retained set before starting a new generation.
+  computation.dependencies = mergeSources(
+    computation.dependencies,
+    computation.trackingDependencies,
+  );
+  computation.trackingDependencies = undefined;
 
   let result: T;
 
@@ -885,9 +951,7 @@ export function execute<T>(
     throw cause;
   }
 
-  if (execution.deferredDependencyCommit) {
-    computation.hasDependencies = computation.dependencies !== null;
-  } else {
+  if (!execution.deferredDependencyCommit) {
     let asyncResult: boolean;
 
     try {
@@ -900,7 +964,6 @@ export function execute<T>(
     if (asyncResult) {
       // Keep the old suffix linked while an asynchronous pass is in flight.
       // A newer generation owns the graph if this result is superseded.
-      computation.hasDependencies = computation.dependencies !== null;
       registerPendingTransactions(computation, runID);
       void Promise.resolve(result as PromiseLike<unknown>)
         .then(
@@ -993,10 +1056,9 @@ export function createComputation(
   priority: 0 | 1 | 2 = 2,
 ): Computation {
   return {
-    dependencies: null,
-    dependenciesTail: null,
+    dependencies: undefined,
+    trackingDependencies: undefined,
     dependencyGeneration: 0,
-    hasDependencies: false,
     callback,
     runtimeContext: getRuntimeContext(),
     run: runComputationInContext,
@@ -1024,11 +1086,10 @@ export function createComputedNode(
 ): ComputedNode {
   return {
     subscribers: null,
-    subscribersTail: null,
-    dependencies: null,
-    dependenciesTail: null,
+    secondSubscriber: null,
+    dependencies: undefined,
+    trackingDependencies: undefined,
     dependencyGeneration: 0,
-    hasDependencies: false,
     callback,
     runtimeContext: getRuntimeContext(),
     run: runComputationInContext,
@@ -1066,18 +1127,5 @@ export function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
 
 /** Returns whether a computation currently tracks a source. */
 export function hasDependency(computation: Computation, source: Source): boolean {
-  for (
-    let dependency = computation.dependencies;
-    dependency;
-    dependency = dependency.nextDependency
-  ) {
-    if (
-      dependency.generation === computation.dependencyGeneration &&
-      dependency.source === source
-    ) {
-      return true;
-    }
-  }
-
-  return false;
+  return hasSource(computation.trackingDependencies, source);
 }

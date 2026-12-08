@@ -27,5 +27,6 @@ export function onMount(callback: () => void | (() => void)): void {
     throw new Error("onMount must be called within a component");
   }
 
+  if (owner.disposed) return;
   getOwnerMounts(owner).push(bindRuntimeContext(callback));
 }

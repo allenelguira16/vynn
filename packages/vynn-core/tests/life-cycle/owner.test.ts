@@ -161,8 +161,8 @@ describe("life-cycle/owner.ts", () => {
 
     expect(value).toBe("parent value");
     expect(child.parent).toBeNull();
-    expect(Object.getPrototypeOf(child.context)).toBeNull();
-    expect(Object.getPrototypeOf(parent.context)).toBeNull();
+    expect(child.context).toBeUndefined();
+    expect(parent.context).toBeUndefined();
   });
 
   it("keeps ordinary child Owners before computations in one sibling chain", () => {
@@ -271,18 +271,80 @@ describe("life-cycle/owner.ts", () => {
     disposeOwner(owner);
   });
 
-  it("creates isolated inherited context records for owners", () => {
+  it("lazily allocates context and observes ancestor writes made after child creation", () => {
     const owner = createOwner(null);
     const child = createOwner(owner);
+    const key = Symbol("late-owner-context");
 
-    expect(Object.getPrototypeOf(owner.context)).toBeNull();
-    expect(Object.getPrototypeOf(child.context)).toBe(owner.context);
-    expect(child.context).not.toBe(owner.context);
+    expect(owner.context).toBeUndefined();
+    expect(child.context).toBeUndefined();
+
+    runWithOwner(owner, () => setOwnerContext(key, "late ancestor value"));
+    expect(runWithOwner(child, () => getOwnerContext<string>(key))).toBe("late ancestor value");
+
+    runWithOwner(child, () => setOwnerContext(key, "child value"));
+    expect(Object.prototype.hasOwnProperty.call(child.context, key)).toBe(true);
+    expect(runWithOwner(child, () => getOwnerContext<string>(key))).toBe("child value");
+    expect(runWithOwner(owner, () => getOwnerContext<string>(key))).toBe("late ancestor value");
+
+    disposeOwner(owner);
+    expect(owner.context).toBeUndefined();
+    expect(child.context).toBeUndefined();
+  });
+
+  it("does not add hydration metadata fields to transparent computation Owners", () => {
+    const node = attachOwnerToNode({ dispose: () => {} }, null);
+
+    expect(Object.hasOwn(node, "id")).toBe(false);
+    expect(Object.hasOwn(node, "nodeCount")).toBe(false);
+    expect(Object.hasOwn(node, "identityReservations")).toBe(false);
+    expect(Object.hasOwn(node, "identityTrackerOwner")).toBe(false);
+    expect(Object.hasOwn(node, "identityTrackers")).toBe(false);
+    expect(node.identityOwner).toBeNull();
+
+    node.dispose();
+  });
+
+  it("does not attach new child Owners after disposal has completed", () => {
+    const owner = createOwner(null);
 
     disposeOwner(owner);
 
-    expect(Object.getPrototypeOf(owner.context)).toBeNull();
-    expect(Object.getPrototypeOf(child.context)).toBeNull();
+    expect(() => createOwner(owner)).toThrow(
+      "Cannot create an owner under an already disposed owner.",
+    );
+    expect(owner.firstChild).toBeNull();
+    expect(owner.lastChild).toBeNull();
+  });
+
+  it("does not retain cleanup registrations made after owner disposal", () => {
+    const owner = createOwner(null);
+    const cleanup = vi.fn();
+
+    disposeOwner(owner);
+
+    addOwnerCleanup(owner, cleanup);
+    const handle = addOwnerCleanupHandle(owner, cleanup);
+
+    expect(owner.cleanups).toBeUndefined();
+    expect(handle.owner).toBeNull();
+    expect(handle.cleanup).toBeUndefined();
+    expect(handle.active).toBe(false);
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it("releases mount callbacks when owner is disposed", () => {
+    const owner = createOwner(null);
+    const mount = vi.fn();
+
+    getOwnerMounts(owner).push(mount);
+    expect(owner.mount).toContain(mount);
+
+    disposeOwner(owner);
+
+    expect(owner.mount).toBeUndefined();
+    expect(getOwnerMounts(owner)).toEqual([]);
+    expect(owner.mount).toBeUndefined();
   });
 
   it("keeps cleanup storage compact and supports removable handles", () => {
@@ -392,6 +454,9 @@ describe("life-cycle/owner.ts", () => {
 
     expect(transparent.id).toBeUndefined();
     expect(transparent.identityOwner).toBe(root);
+    expect(Object.hasOwn(transparent, "id")).toBe(false);
+    expect(Object.hasOwn(transparent, "nodeCount")).toBe(false);
+    expect(Object.hasOwn(transparent, "identityReservations")).toBe(false);
     expect(child.id).toBe("0.");
     expect(root.nodeCount).toBe(1);
 
@@ -493,6 +558,21 @@ describe("life-cycle/owner.ts", () => {
     disposeOwner(root);
   });
 
+  it("releases an identity owner's reservation entry when the owner is disposed", () => {
+    const root = createOwner(null);
+    const child = createOwner(root);
+
+    createOwner(child);
+
+    expect(root.identityReservations?.has(child.id!)).toBe(true);
+
+    disposeOwner(child);
+
+    expect(root.identityReservations?.has(child.id!)).toBe(false);
+
+    disposeOwner(root);
+  });
+
   it("releases inherited identity registry and tracker references on disposal", () => {
     const root = createOwner(null);
     const child = createOwner(root);
@@ -500,16 +580,17 @@ describe("life-cycle/owner.ts", () => {
 
     runWithOwner(root, () => enterOwnerIDTracker(tracker));
 
-    expect(child.identityReservations).toBe(root.identityReservations);
+    expect(root.identityReservations).toBeInstanceOf(Map);
+    expect(child.identityReservations).toBeUndefined();
     expect(child.identityTrackerOwner).toBe(root);
 
     disposeOwner(root);
 
     expect(root.identityReservations).toBeUndefined();
     expect(root.identityTrackers).toBeUndefined();
-    expect(root.identityTrackerOwner).toBeNull();
+    expect(root.identityTrackerOwner).toBeUndefined();
     expect(child.identityReservations).toBeUndefined();
-    expect(child.identityTrackerOwner).toBeNull();
+    expect(child.identityTrackerOwner).toBeUndefined();
   });
 
   it("ignores owner ID reservations when there is no active owner", () => {
@@ -574,7 +655,7 @@ describe("life-cycle/owner.ts", () => {
     disposeOwner(owner);
 
     expect(lateCleanup).not.toHaveBeenCalled();
-    expect(owner.cleanups).toBe(lateCleanup);
+    expect(owner.cleanups).toBeUndefined();
 
     disposeOwner(owner);
     expect(lateCleanup).not.toHaveBeenCalled();

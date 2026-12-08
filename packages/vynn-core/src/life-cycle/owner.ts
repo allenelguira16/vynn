@@ -28,14 +28,16 @@ export interface Owner {
   cleanupGeneration?: number;
   mount?: (() => void | (() => void))[];
   disposed?: boolean;
-  context: OwnerContextRecord;
+  /** Temporarily accepts re-entrant children while descendant cleanups are drained. */
+  acceptingChildren?: boolean;
+  context?: OwnerContextRecord | undefined;
   /** Stable hydration identity for this owner, when it owns an identity slot. */
-  id: string | undefined;
+  id?: string | undefined;
   /** Nearest ancestor (or self) that owns the hydration ID sequence. */
   identityOwner: Owner | null;
   /** Number of identity slots allocated by this owner. */
-  nodeCount: number;
-  /** Shared reservation registry inherited from the root identity scope. */
+  nodeCount?: number;
+  /** Reservation registry owned by the root identity scope. */
   identityReservations?: OwnerIDReservations;
   /** Nearest owner that installed the active owner-ID tracker stack. */
   identityTrackerOwner?: Owner | null;
@@ -121,6 +123,8 @@ function compactOwnerCleanups(owner: Owner, current: OwnerCleanupEntry[]): void 
 
 /** Appends either a plain callback or a removable cleanup handle. */
 function appendOwnerCleanup(owner: Owner, cleanup: OwnerCleanupEntry): void {
+  if (owner.disposed) return;
+
   let current = owner.cleanups;
   const tombstones = owner.cleanupTombstones ?? 0;
 
@@ -161,6 +165,15 @@ export function addOwnerCleanupHandle(
   owner: Owner,
   cleanup: OwnerCleanup,
 ): OwnerCleanupHandle {
+  if (owner.disposed) {
+    return {
+      owner: null,
+      cleanup: undefined,
+      active: false,
+      generation: owner.cleanupGeneration ?? 0,
+    };
+  }
+
   const generation = owner.cleanupGeneration ?? 0;
   owner.cleanupGeneration = generation;
 
@@ -218,6 +231,7 @@ export function removeOwnerCleanup(
 
 /** Lazily creates mount callbacks only for owners that register onMount work. */
 export function getOwnerMounts(owner: Owner): (() => void | (() => void))[] {
+  if (owner.disposed) return [];
   return (owner.mount ??= []);
 }
 
@@ -253,6 +267,10 @@ function initializeOwnerRecord(
 ): Owner {
   assertNotInComputedGetter("createOwner");
 
+  if (parent?.disposed && !parent.acceptingChildren) {
+    throw new Error("[vynn]: Cannot create an owner under an already disposed owner.");
+  }
+
   const hasIdentity = options.identity !== false;
   const identityParent = parent?.identityOwner ?? null;
   const identityParentID = getOwnerIdentityID(identityParent);
@@ -262,9 +280,10 @@ function initializeOwnerRecord(
     if (parent === null) {
       id = ROOT_OWNER_ID;
     } else if (identityParent && identityParentID) {
-      const index = identityParent.nodeCount++;
+      const index = identityParent.nodeCount ?? 0;
+      identityParent.nodeCount = index + 1;
       id = appendOwnerIdentityID(identityParentID, index);
-      recordOwnerIDReservation(parent, identityParent, identityParent.nodeCount);
+      recordOwnerIDReservation(parent, identityParent, index + 1);
     }
   }
 
@@ -272,20 +291,29 @@ function initializeOwnerRecord(
 
   Object.assign(owner, {
     parent,
-    context: Object.create(parent?.context ?? null) as OwnerContextRecord,
     firstChild: null,
     lastChild: null,
     nextSibling: null,
     previousSibling: null,
-    id,
     identityOwner: hasIdentity ? owner : identityParent,
-    nodeCount: id ? (reservations?.get(id) ?? 0) : 0,
-    identityReservations:
-      parent?.identityReservations ??
-      (parent === null && hasIdentity ? new Map<string, number>() : undefined),
-    identityTrackerOwner: parent?.identityTrackerOwner ?? null,
-    identityTrackers: undefined,
   });
+
+  // Only identity-bearing Owners need these own properties. In particular,
+  // Computed/Effect Owners are transparent and omit their unused ID fields.
+  if (hasIdentity) {
+    owner.id = id;
+    owner.nodeCount = id ? (reservations?.get(id) ?? 0) : 0;
+  }
+
+  // The reservation registry lives on the identity root, not as a duplicated
+  // pointer on every descendant.
+  if (parent === null && hasIdentity) {
+    owner.identityReservations = new Map<string, number>();
+  }
+
+  // Avoid storing null tracker pointers on the overwhelmingly common path.
+  const trackerOwner = parent?.identityTrackerOwner;
+  if (trackerOwner) owner.identityTrackerOwner = trackerOwner;
 
   if (parent) {
     if (computationOwner) linkOwnerComputation(parent, owner);
@@ -468,7 +496,13 @@ export function appendOwnerIdentityID(parentID: string, index: number): string {
 }
 
 function getOwnerIDReservations(owner: Owner | null): OwnerIDReservations | undefined {
-  return owner?.identityReservations;
+  while (owner) {
+    const reservations = owner.identityReservations;
+    if (reservations) return reservations;
+    owner = owner.parent;
+  }
+
+  return undefined;
 }
 
 function getOwnerIDTrackers(owner: Owner | null): OwnerIDTracker[] | undefined {
@@ -495,7 +529,7 @@ function updateOwnerIDTrackerDescendants(
 
     // A nested tracker scope blocks descent, not sibling traversal.
     if (child.nextSibling) pending.push(child.nextSibling);
-    if (child.identityTrackerOwner !== previousTrackerOwner) continue;
+    if ((child.identityTrackerOwner ?? null) !== previousTrackerOwner) continue;
 
     child.identityTrackerOwner = owner;
     if (child.firstChild) pending.push(child.firstChild);
@@ -520,8 +554,9 @@ export function allocateOwnerIdentityID(owner = getOwner()): string | undefined 
   const parentID = getOwnerIdentityID(identityOwner);
   if (parentID === undefined) return undefined;
 
-  const index = identityOwner.nodeCount++;
-  recordOwnerIDReservation(owner, identityOwner, identityOwner.nodeCount);
+  const index = identityOwner.nodeCount ?? 0;
+  identityOwner.nodeCount = index + 1;
+  recordOwnerIDReservation(owner, identityOwner, index + 1);
 
   return appendOwnerIdentityID(parentID, index);
 }
@@ -588,7 +623,7 @@ export function reserveOwnerIDReservations(reservations?: Record<string, number>
     if (
       activeIdentityOwner &&
       activeIdentityOwnerID === id &&
-      next > activeIdentityOwner.nodeCount
+      next > (activeIdentityOwner.nodeCount ?? 0)
     ) {
       activeIdentityOwner.nodeCount = next;
     }
@@ -647,6 +682,8 @@ export function disposeOwner(owner: Owner): void {
   }
 
   owner.disposed = true;
+  owner.acceptingChildren = true;
+  owner.mount = undefined;
   const errors: unknown[] = [];
 
   // Detach the shared sibling chain before running user cleanups. The current
@@ -678,6 +715,11 @@ export function disposeOwner(owner: Owner): void {
       child = nextSibling;
     }
   }
+
+  // No new child scope may be attached after the descendant drain completes.
+  // The temporary flag preserves re-entrant child creation from descendant
+  // cleanups without allowing orphan Owners after this disposal pass.
+  delete owner.acceptingChildren;
 
   // Detach storage before callbacks run. Cleanup registered by a cleanup is
   // deliberately left out of this disposal pass. Advancing the generation
@@ -727,6 +769,11 @@ export function disposeOwner(owner: Owner): void {
     }
   }
 
+  // Reservations are scoped to the identity root. Remove this Owner's entry
+  // so repeated subtree mount/unmount does not grow the root Map forever.
+  const reservations = getOwnerIDReservations(owner);
+  if (owner.id !== undefined) reservations?.delete(owner.id);
+
   const parent = owner.parent;
   const isDetachedListHead = owner.previousSibling === owner;
 
@@ -736,9 +783,9 @@ export function disposeOwner(owner: Owner): void {
   owner.parent = null;
   owner.identityOwner = null;
   owner.identityReservations = undefined;
-  owner.identityTrackerOwner = null;
+  owner.identityTrackerOwner = undefined;
   owner.identityTrackers = undefined;
-  owner.context = Object.create(null) as OwnerContextRecord;
+  owner.context = undefined;
   owner.firstChild = null;
   owner.lastChild = null;
   owner.previousSibling = null;

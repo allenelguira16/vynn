@@ -215,7 +215,7 @@ export function $state<T>(
       // Keep an async initializer alive when it has reactive dependencies.
       // A manual write replaces the current value and invalidates in-flight work,
       // but a later dependency change should still be able to refresh the resource.
-      if (!computation?.hasDependencies) {
+      if (!computation?.trackingDependencies) {
         disposeComputation();
       }
     },
@@ -275,7 +275,7 @@ export function $state<T>(
   );
 
   const stopIfUnobserved = (): void => {
-    if (computation?.hasDependencies) return;
+    if (computation?.trackingDependencies) return;
     disposeComputation();
   };
 

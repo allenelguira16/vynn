@@ -15,6 +15,7 @@ import {
   settleDependencyCommit,
   track,
   type ExecutionContext,
+  type Source,
 } from "../../src/reactivity/graph";
 
 describe("reactivity graph nodes", () => {
@@ -42,8 +43,8 @@ describe("reactivity graph nodes", () => {
 
     execute(consumer, () => track(computed));
 
-    expect(computed.subscribers?.computation).toBe(consumer);
-    expect(consumer.dependencies?.source).toBe(computed);
+    expect(computed.subscribers).toBe(consumer);
+    expect(consumer.dependencies).toBe(computed);
 
     notify(computed);
 
@@ -51,6 +52,7 @@ describe("reactivity graph nodes", () => {
 
     consumer.dispose();
     expect(computed.subscribers).toBeNull();
+    expect(computed.secondSubscriber).toBeNull();
     computed.dispose();
   });
 
@@ -74,7 +76,7 @@ describe("reactivity graph nodes", () => {
   });
 
 
-  it("clears hasDependencies when a rerun no longer reads any sources", () => {
+  it("keeps a single dependency inline and removes stale subscriptions", () => {
     const source = node();
     let shouldTrack = true;
     let computation!: ReturnType<typeof createComputation>;
@@ -86,20 +88,20 @@ describe("reactivity graph nodes", () => {
     }, 1);
 
     runComputation(computation);
-    expect(computation.hasDependencies).toBe(true);
-    expect(source.subscribers?.computation).toBe(computation);
+    expect(computation.dependencies).toBe(source);
+    expect(source.subscribers).toBe(computation);
 
     shouldTrack = false;
     runComputation(computation);
 
-    expect(computation.hasDependencies).toBe(false);
-    expect(computation.dependencies).toBeNull();
+    expect(computation.dependencies).toBeUndefined();
     expect(source.subscribers).toBeNull();
+    expect(source.secondSubscriber).toBeNull();
 
     computation.dispose();
   });
 
-  it("reuses dependency links when a computation reruns with the same sources", () => {
+  it("keeps the single dependency inline across reruns", () => {
     const source = node();
     let computation!: ReturnType<typeof createComputation>;
 
@@ -108,23 +110,20 @@ describe("reactivity graph nodes", () => {
     }, 1);
 
     runComputation(computation);
-    const firstLink = computation.dependencies;
-
-    expect(firstLink?.source).toBe(source);
-    expect(source.subscribers).toBe(firstLink);
+    expect(computation.dependencies).toBe(source);
+    expect(source.subscribers).toBe(computation);
 
     runComputation(computation);
 
-    expect(computation.dependencies).toBe(firstLink);
-    expect(computation.dependenciesTail).toBe(firstLink);
-    expect(source.subscribers).toBe(firstLink);
-    expect(source.subscribersTail).toBe(firstLink);
+    expect(computation.dependencies).toBe(source);
+    expect(source.subscribers).toBe(computation);
 
     computation.dispose();
     expect(source.subscribers).toBeNull();
+    expect(source.secondSubscriber).toBeNull();
   });
 
-  it("reuses stable dependencies and removes stale edges after a branch changes", () => {
+  it("uses a Set for multiple dependencies and removes stale sources after a branch changes", () => {
     const stable = node();
     const previous = node();
     const next = node();
@@ -140,30 +139,29 @@ describe("reactivity graph nodes", () => {
     }, 1);
 
     runComputation(computation);
-    const stableLink = computation.dependencies;
-    const previousLink = stableLink?.nextDependency;
-
-    expect(previousLink?.source).toBe(previous);
-    expect(previous.subscribers).toBe(previousLink);
+    expect(computation.dependencies).toBeInstanceOf(Set);
+    expect((computation.dependencies as Set<Source>).has(stable)).toBe(true);
+    expect((computation.dependencies as Set<Source>).has(previous)).toBe(true);
+    expect(previous.subscribers).toBe(computation);
 
     usePrevious = false;
     runComputation(computation);
 
-    const nextLink = stableLink?.nextDependency;
-    expect(computation.dependencies).toBe(stableLink);
-    expect(computation.dependenciesTail).toBe(nextLink);
-    expect(nextLink?.source).toBe(next);
+    expect(computation.dependencies).toBeInstanceOf(Set);
+    expect((computation.dependencies as Set<Source>).has(stable)).toBe(true);
+    expect((computation.dependencies as Set<Source>).has(next)).toBe(true);
+    expect((computation.dependencies as Set<Source>).has(previous)).toBe(false);
     expect(previous.subscribers).toBeNull();
-    expect(next.subscribers).toBe(nextLink);
-    expect(stable.subscribers).toBe(stableLink);
-    expect(stable.subscribersTail).toBe(stableLink);
+    expect(next.subscribers).toBe(computation);
+    expect(stable.subscribers).toBe(computation);
     expect(hasDependency(computation, stable)).toBe(true);
     expect(hasDependency(computation, next)).toBe(true);
     expect(hasDependency(computation, previous)).toBe(false);
 
     runComputation(computation);
-    expect(computation.dependencies).toBe(stableLink);
-    expect(computation.dependenciesTail).toBe(nextLink);
+    expect(computation.dependencies).toBeInstanceOf(Set);
+    expect((computation.dependencies as Set<Source>).has(stable)).toBe(true);
+    expect((computation.dependencies as Set<Source>).has(next)).toBe(true);
 
     computation.dispose();
   });
@@ -181,17 +179,17 @@ describe("reactivity graph nodes", () => {
       throw failure;
     })).toThrow(failure);
 
-    expect(oldSource.subscribers?.computation).toBe(computation);
-    expect(currentSource.subscribers?.computation).toBe(computation);
-    expect(computation.hasDependencies).toBe(true);
+    expect(oldSource.subscribers).toBe(computation);
+    expect(currentSource.subscribers).toBe(computation);
+    expect(computation.dependencies).not.toBeUndefined();
     expect(hasDependency(computation, currentSource)).toBe(true);
     expect(hasDependency(computation, oldSource)).toBe(false);
 
     execute(computation, () => track(currentSource));
 
     expect(oldSource.subscribers).toBeNull();
-    expect(currentSource.subscribers?.computation).toBe(computation);
-    expect(computation.hasDependencies).toBe(true);
+    expect(currentSource.subscribers).toBe(computation);
+    expect(computation.dependencies).not.toBeUndefined();
 
     computation.dispose();
   });
@@ -211,17 +209,17 @@ describe("reactivity graph nodes", () => {
       return pending;
     });
 
-    expect(oldSource.subscribers?.computation).toBe(computation);
-    expect(currentSource.subscribers?.computation).toBe(computation);
-    expect(computation.hasDependencies).toBe(true);
+    expect(oldSource.subscribers).toBe(computation);
+    expect(currentSource.subscribers).toBe(computation);
+    expect(computation.dependencies).not.toBeUndefined();
 
     resolve();
     await pending;
     await Promise.resolve();
 
     expect(oldSource.subscribers).toBeNull();
-    expect(currentSource.subscribers?.computation).toBe(computation);
-    expect(computation.hasDependencies).toBe(true);
+    expect(currentSource.subscribers).toBe(computation);
+    expect(computation.dependencies).not.toBeUndefined();
 
     computation.dispose();
   });
@@ -246,9 +244,9 @@ describe("reactivity graph nodes", () => {
     await expect(pending).rejects.toBe(failure);
     await Promise.resolve();
 
-    expect(oldSource.subscribers?.computation).toBe(computation);
-    expect(currentSource.subscribers?.computation).toBe(computation);
-    expect(computation.hasDependencies).toBe(true);
+    expect(oldSource.subscribers).toBe(computation);
+    expect(currentSource.subscribers).toBe(computation);
+    expect(computation.dependencies).not.toBeUndefined();
 
     computation.dispose();
   });
@@ -272,14 +270,14 @@ describe("reactivity graph nodes", () => {
 
     expect(oldSource.subscribers).toBeNull();
     expect(pendingSource.subscribers).toBeNull();
-    expect(currentSource.subscribers?.computation).toBe(computation);
+    expect(currentSource.subscribers).toBe(computation);
 
     resolve();
     await pending;
     await Promise.resolve();
 
-    expect(currentSource.subscribers?.computation).toBe(computation);
-    expect(computation.dependencies?.source).toBe(currentSource);
+    expect(currentSource.subscribers).toBe(computation);
+    expect(computation.dependencies).toBe(currentSource);
 
     computation.dispose();
   });
@@ -300,15 +298,38 @@ describe("reactivity graph nodes", () => {
       deferDependencyCommit(current);
     });
 
-    expect(oldSource.subscribers?.computation).toBe(computation);
-    expect(currentSource.subscribers?.computation).toBe(computation);
+    expect(oldSource.subscribers).toBe(computation);
+    expect(currentSource.subscribers).toBe(computation);
 
     settleDependencyCommit(execution, true);
 
     expect(oldSource.subscribers).toBeNull();
-    expect(currentSource.subscribers?.computation).toBe(computation);
+    expect(currentSource.subscribers).toBe(computation);
 
     computation.dispose();
+  });
+
+  it("uses inline observer slots before allocating a subscriber Set", () => {
+    const source = node();
+    const computations = [0, 1, 2].map(() => createComputation(() => {}, 1));
+
+    for (const computation of computations) execute(computation, () => track(source));
+
+    expect(source.subscribers).toBeNull();
+    expect(source.secondSubscriber).toBeNull();
+    expect(source.observers).toBeInstanceOf(Set);
+    expect(source.observers?.size).toBe(3);
+
+    computations[0]!.dispose();
+
+    expect(source.observers).toBeUndefined();
+    expect([source.subscribers, source.secondSubscriber]).toContain(computations[1]);
+    expect([source.subscribers, source.secondSubscriber]).toContain(computations[2]);
+
+    computations[1]!.dispose();
+    computations[2]!.dispose();
+    expect(source.subscribers).toBeNull();
+    expect(source.secondSubscriber).toBeNull();
   });
 
   it("schedules same-priority work by graph height, not notification order", () => {
@@ -476,7 +497,8 @@ describe("reactivity graph nodes", () => {
 
     expect(hasDependency(computation, beforeYield)).toBe(true);
     expect(hasDependency(computation, afterYield)).toBe(true);
-    expect(computation.dependenciesTail?.source).toBe(afterYield);
+    expect(computation.trackingDependencies).toBeInstanceOf(Set);
+    expect((computation.trackingDependencies as Set<Source>).has(afterYield)).toBe(true);
 
     computation.dispose();
   });

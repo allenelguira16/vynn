@@ -160,7 +160,7 @@ export function peekAsyncResourceID(owner = getOwner()): string | undefined {
   const identityID = getOwnerIdentityID(identityOwner);
   return identityID === undefined
     ? undefined
-    : appendOwnerIdentityID(identityID, identityOwner.nodeCount);
+    : appendOwnerIdentityID(identityID, identityOwner.nodeCount ?? 0);
 }
 
 /**
