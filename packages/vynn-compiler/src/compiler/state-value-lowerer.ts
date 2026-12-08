@@ -186,12 +186,15 @@ export class StateValueLowerer {
     let insertionIndex = 0;
 
     // Preserve the directive prologue before inserting the new static import.
-    while (
-      insertionIndex < body.length &&
-      isType(body[insertionIndex], "ExpressionStatement") &&
-      isType(body[insertionIndex].expression, "Literal") &&
-      typeof body[insertionIndex].expression.value === "string"
-    ) {
+    while (insertionIndex < body.length) {
+      const statement = body[insertionIndex];
+      if (
+        !isType(statement, "ExpressionStatement") ||
+        !isType(statement.expression, "Literal") ||
+        typeof statement.expression.value !== "string"
+      ) {
+        break;
+      }
       insertionIndex++;
     }
 
