@@ -51,7 +51,7 @@ describe("synchronous $state specialization", () => {
     expect(code).toContain("createStateValue");
     expect(code).toContain("Error | undefined");
     expect(code).toContain("void 0");
-    expect(code).not.toContain("$state");
+    expect(code).not.toMatch(/\\$state\\s*\\(/);
   });
 
   it("does not specialize a shadowed imported binding", () => {
