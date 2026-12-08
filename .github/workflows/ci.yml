@@ -39,4 +39,4 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Validate workspace
-        run: pnpm check && pnpm lint && pnpm test
+        run: pnpm check && pnpm lint && pnpm test && pnpm --filter @vynn/core test:coverage

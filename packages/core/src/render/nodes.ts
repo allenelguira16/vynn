@@ -1,0 +1,234 @@
+import type { JSX } from "../types/jsx";
+import {
+  createOwner,
+  getOwner,
+  registerOwnerCleanup,
+  runWithOwner,
+  type Owner
+} from "../life-cycle/owner";
+import { $renderEffect } from "../reactivity/effect";
+import { beginDOMCommit, endDOMCommit } from "./commit";
+import { disposeNodeOwner, registerNodeOwner } from "./component";
+import { resolveSSRChild } from "../server/nodes";
+import {
+  moveRenderedRangeBefore,
+  registerRenderedRange,
+  unregisterRenderedRange,
+  getRenderedRangeEnd
+} from "./range";
+
+export interface RenderedLazyRange {
+  start: Text;
+  end: Text;
+  nodes?: Node[];
+}
+
+type ChildAccessor = () => unknown;
+
+function isNode(value: unknown): value is Node {
+  return value !== null &&
+    typeof value === "object" &&
+    typeof (value as Node).nodeType === "number";
+}
+
+function collectNodes(
+  value: unknown,
+  previous: Node[],
+  document: Document,
+  output: Node[],
+  cursor: { value: number }
+): void {
+  if (value === null || value === undefined || typeof value === "boolean") return;
+
+  if (typeof value === "function") {
+    collectNodes((value as ChildAccessor)(), previous, document, output, cursor);
+    return;
+  }
+
+  if (Array.isArray(value)) {
+    for (const child of value) {
+      collectNodes(child, previous, document, output, cursor);
+    }
+    return;
+  }
+
+  if (isNode(value)) {
+    if (value.nodeType === 11) {
+      for (const child of Array.from(value.childNodes)) {
+        collectNodes(child, previous, document, output, cursor);
+      }
+      return;
+    }
+
+    output.push(value);
+    cursor.value++;
+    return;
+  }
+
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "bigint"
+  ) {
+    const text = String(value);
+    const oldNode = previous[cursor.value];
+    const node = oldNode?.nodeType === 3
+      ? oldNode as Text
+      : document.createTextNode("");
+
+    if (node.data !== text) node.data = text;
+    output.push(node);
+    cursor.value++;
+  }
+}
+
+function reconcileRange(
+  parent: Node,
+  end: Node,
+  previous: Node[],
+  next: Node[]
+): void {
+  const nextSet = new Set(next);
+
+  for (const node of previous) {
+    if (nextSet.has(node)) continue;
+
+    disposeNodeOwner(node);
+    if (node.parentNode === parent) parent.removeChild(node);
+  }
+
+  const covered = new Set<Node>();
+
+  // A range is moved only when its start is reached. Mark its contents and end
+  // up front so the reverse pass does not detach those nodes one by one first.
+  for (let index = 0; index < next.length; index++) {
+    const rangeEnd = getRenderedRangeEnd(next[index]!);
+    const endIndex = rangeEnd ? next.indexOf(rangeEnd, index + 1) : -1;
+
+    if (rangeEnd && endIndex !== -1) {
+      for (let cursor = index + 1; cursor <= endIndex; cursor++) {
+        covered.add(next[cursor]!);
+      }
+    }
+  }
+
+  let cursor: Node | null = end;
+
+  for (let index = next.length - 1; index >= 0; index--) {
+    const node = next[index]!;
+    if (covered.has(node)) continue;
+
+    const rangeEnd = getRenderedRangeEnd(node);
+    const endIndex = rangeEnd ? next.indexOf(rangeEnd, index + 1) : -1;
+
+    if (rangeEnd && endIndex !== -1) {
+      const rangeNodes = next.slice(index, endIndex + 1);
+      moveRenderedRangeBefore(parent, node, rangeEnd, cursor, rangeNodes);
+      cursor = node;
+      continue;
+    }
+
+    if (node.parentNode !== parent || node.nextSibling !== cursor) {
+      parent.insertBefore(node, cursor);
+    }
+
+    cursor = node;
+  }
+}
+
+function removeRange(start: Node, end: Node): void {
+  const parent = start.parentNode;
+
+  if (parent && end.parentNode === parent) {
+    while (start.nextSibling && start.nextSibling !== end) {
+      const node = start.nextSibling;
+      disposeNodeOwner(node);
+
+      if (node.parentNode === parent) {
+        parent.removeChild(node);
+      }
+    }
+
+    if (start.parentNode === parent) parent.removeChild(start);
+    if (end.parentNode === parent) parent.removeChild(end);
+    return;
+  }
+
+  // The range may still be detached or parked in a DocumentFragment.
+  const detachedParent = start.parentNode;
+  if (detachedParent && end.parentNode === detachedParent) {
+    while (start.nextSibling && start.nextSibling !== end) {
+      const node = start.nextSibling;
+      disposeNodeOwner(node);
+      if (node.parentNode === detachedParent) detachedParent.removeChild(node);
+    }
+
+    detachedParent.removeChild(start);
+    detachedParent.removeChild(end);
+    return;
+  }
+
+  start.parentNode?.removeChild(start);
+  end.parentNode?.removeChild(end);
+}
+
+export function $nodes(
+  child: ChildAccessor,
+  existingRange?: RenderedLazyRange,
+  rangeOwner?: Owner
+): JSX.Element {
+  if (import.meta.env.SSR) {
+    return resolveSSRChild(child) as unknown as JSX.Element;
+  }
+
+  const document =
+    existingRange?.start.ownerDocument ??
+    getOwner()?.context?.get("vynn.core.document") as Document | undefined ??
+    globalThis.document;
+
+  if (!document) {
+    throw new Error("[vynn/core] $nodes() requires a DOM document.");
+  }
+
+  const start = existingRange?.start ?? document.createTextNode("");
+  const end = existingRange?.end ?? document.createTextNode("");
+  const owner = rangeOwner ?? createOwner(getOwner());
+  let current = existingRange?.nodes ? [...existingRange.nodes] : [];
+
+  registerRenderedRange(start, end);
+  registerNodeOwner(start, owner);
+  registerOwnerCleanup(owner, () => {
+    unregisterRenderedRange(start);
+    removeRange(start, end);
+  });
+
+  const update = () => {
+    beginDOMCommit(owner);
+    let committed = false;
+
+    try {
+      const next: Node[] = [];
+      collectNodes(child(), current, document, next, { value: 0 });
+
+      const parent = end.parentNode;
+      if (parent && start.parentNode === parent) {
+        reconcileRange(parent, end, current, next);
+      }
+
+      current = next;
+      committed = true;
+    } finally {
+      endDOMCommit(committed);
+    }
+  };
+
+  runWithOwner(owner, () => {
+    $renderEffect(update);
+  });
+
+  return [start, ...current, end] as JSX.Element;
+}
+
+export function $text(value: string): Text {
+  return document.createTextNode(value);
+}

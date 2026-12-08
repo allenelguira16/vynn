@@ -1,0 +1,231 @@
+/** @vitest-environment jsdom */
+
+import { describe, expect, it, vi } from "vitest";
+import { renderToDOM } from "../src/client/render-to-dom";
+import { onDestroy } from "../src/life-cycle/on-destroy";
+import { $cmpnt } from "../src/render/component";
+import { $for, $if } from "../src/render/flow";
+import { $insert } from "../src/render/insert";
+import { $state } from "../src/reactivity/state";
+
+describe("conditional and keyed range rendering", () => {
+  it("switches conditional content and disposes the previous branch", () => {
+    const target = document.createElement("main");
+    const visible = $state(true);
+    const destroyed: string[] = [];
+
+    const Child = $cmpnt(() => {
+      onDestroy(() => { destroyed.push("child"); });
+      const node = document.createElement("span");
+      node.textContent = "shown";
+      return node;
+    });
+
+    const App = () => {
+      const section = document.createElement("section");
+      $insert(section, () => $if(
+        () => visible.value,
+        () => Child(),
+        () => document.createTextNode("hidden")
+      ));
+      return section;
+    };
+
+    const dispose = renderToDOM(App, target);
+
+    expect(target.textContent).toBe("shown");
+    expect(destroyed).toEqual([]);
+
+    visible.value = false;
+
+    expect(target.textContent).toBe("hidden");
+    expect(destroyed).toEqual(["child"]);
+
+    dispose();
+    expect(target.childNodes).toHaveLength(0);
+  });
+
+  it("keeps inactive conditional branches alive when keepAlive is enabled", () => {
+    const target = document.createElement("main");
+    const visible = $state(true);
+    const destroyed: string[] = [];
+    let original: HTMLSpanElement | undefined;
+
+    const Child = $cmpnt(() => {
+      onDestroy(() => { destroyed.push("child"); });
+      original = document.createElement("span");
+      original.textContent = "preserved";
+      return original;
+    });
+
+    const App = () => {
+      const section = document.createElement("section");
+      $insert(section, () => $if(
+        () => visible.value,
+        () => Child(),
+        undefined,
+        { keepAlive: true }
+      ));
+      return section;
+    };
+
+    const dispose = renderToDOM(App, target);
+
+    expect(target.textContent).toBe("preserved");
+    visible.value = false;
+    expect(target.textContent).toBe("");
+    expect(destroyed).toEqual([]);
+
+    visible.value = true;
+    expect(target.querySelector("span")).toBe(original);
+    expect(target.textContent).toBe("preserved");
+    expect(destroyed).toEqual([]);
+
+    dispose();
+    expect(destroyed).toEqual(["child"]);
+    expect(target.childNodes).toHaveLength(0);
+  });
+
+  it("preserves non-boolean falsy values for short-circuit conditions", () => {
+    const target = document.createElement("main");
+    const value = $state<string | number | boolean>(0);
+
+    const App = () => {
+      const section = document.createElement("section");
+      $insert(section, () => $if(
+        () => value.value,
+        () => document.createTextNode("shown")
+      ));
+      return section;
+    };
+
+    const dispose = renderToDOM(App, target);
+    expect(target.textContent).toBe("0");
+
+    value.value = false;
+    expect(target.textContent).toBe("");
+
+    value.value = 7;
+    expect(target.textContent).toBe("shown");
+
+    dispose();
+  });
+
+  it("reuses keyed rows while moving them and updating their data and index", () => {
+    type Item = { id: string; label: string };
+    const target = document.createElement("main");
+    const items = $state<Item[]>([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" }
+    ]);
+    const rows = new Map<string, HTMLLIElement>();
+    let list!: HTMLUListElement;
+    let rowCreates = 0;
+
+    const App = () => {
+      list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items.value,
+        (item, index) => {
+          let row = rows.get(item.value.id);
+
+          if (!row) {
+            row = document.createElement("li");
+            rows.set(item.value.id, row);
+            rowCreates++;
+            $insert(row, () => item.value.label + ":" + index.value);
+          }
+
+          return row;
+        },
+        item => item.id
+      ));
+      return list;
+    };
+
+    const dispose = renderToDOM(App, target);
+    const alpha = rows.get("a")!;
+    const beta = rows.get("b")!;
+
+    expect(Array.from(list.children)).toEqual([alpha, beta]);
+    expect(list.textContent).toBe("Alpha:0Beta:1");
+
+    items.value = [
+      { id: "b", label: "Beta updated" },
+      { id: "a", label: "Alpha updated" }
+    ];
+
+    expect(Array.from(list.children)).toEqual([beta, alpha]);
+    expect(list.textContent).toBe("Beta updated:0Alpha updated:1");
+    expect(rowCreates).toBe(2);
+
+    items.value = [{ id: "a", label: "Alpha final" }];
+
+    expect(Array.from(list.children)).toEqual([alpha]);
+    expect(list.textContent).toBe("Alpha final:0");
+    expect(rowCreates).toBe(2);
+
+    dispose();
+    expect(target.childNodes).toHaveLength(0);
+  });
+
+  it("distinguishes negative zero and positive zero as list keys", () => {
+    const target = document.createElement("main");
+    const items = $state<number[]>([-0]);
+    const rows: HTMLLIElement[] = [];
+    const destroyed: number[] = [];
+
+    const App = () => {
+      const list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items.value,
+        item => {
+          const row = document.createElement("li");
+          rows.push(row);
+          onDestroy(() => { destroyed.push(item.value); });
+          return row;
+        },
+        item => item
+      ));
+      return list;
+    };
+
+    const dispose = renderToDOM(App, target);
+    const negative = rows[0]!;
+
+    items.value = [0];
+
+    const positive = rows[1]!;
+    expect(positive).not.toBe(negative);
+    expect(destroyed).toEqual([-0]);
+
+    dispose();
+    expect(destroyed).toEqual([-0, 0]);
+  });
+
+  it("warns once when an unkeyed list requests missing-key diagnostics", () => {
+    const target = document.createElement("main");
+    const items = $state([1, 2]);
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const App = () => {
+      const list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items.value,
+        item => document.createTextNode(String(item)),
+        undefined,
+        true
+      ));
+      return list;
+    };
+
+    const dispose = renderToDOM(App, target);
+
+    expect(warning).toHaveBeenCalledTimes(1);
+    items.value = [3, 4, 5];
+    expect(warning).toHaveBeenCalledTimes(1);
+
+    dispose();
+    warning.mockRestore();
+  });
+});
