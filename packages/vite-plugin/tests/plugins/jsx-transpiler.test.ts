@@ -48,48 +48,66 @@ describe("Vynn Vite JSX adapter", () => {
     expect(result?.code).not.toContain("$state(0)");
   });
 
-  it("tree-shakes the async state runtime from a direct-value counter bundle", async () => {
+  it("reduces the production counter bundle by dropping async state runtime", async () => {
     const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
-    const entry = fileURLToPath(new URL("../fixtures/sync-state-counter.tsx", import.meta.url));
-    const result = await build({
-      configFile: false,
-      root: packageRoot,
-      plugins: [vynnOxcPlugin()],
-      build: {
-        lib: {
-          entry,
-          formats: ["es"],
-          fileName: "counter",
+    const optimizedEntry = fileURLToPath(new URL("../fixtures/sync-state-counter.tsx", import.meta.url));
+    const legacyEntry = fileURLToPath(new URL("../fixtures/legacy-state-counter.tsx", import.meta.url));
+
+    const buildCounter = async (entry: string) => {
+      const result = await build({
+        configFile: false,
+        root: packageRoot,
+        plugins: [vynnOxcPlugin()],
+        build: {
+          lib: {
+            entry,
+            formats: ["es"],
+            fileName: "counter",
+          },
+          minify: true,
+          sourcemap: false,
+          write: false,
         },
-        minify: true,
-        sourcemap: false,
-        write: false,
-      },
-    });
+      });
 
-    const outputs = Array.isArray(result)
-      ? result.flatMap(buildResult => buildResult.output)
-      : result.output;
-    const modules: string[] = [];
-    const chunks: string[] = [];
+      const outputs = Array.isArray(result)
+        ? result.flatMap(buildResult => buildResult.output)
+        : result.output;
+      const modules: string[] = [];
+      const chunks: string[] = [];
 
-    for (const output of outputs) {
-      if (output.type !== "chunk") continue;
-      modules.push(...Object.keys(output.modules));
-      chunks.push(output.code);
-    }
+      for (const output of outputs) {
+        if (output.type !== "chunk") continue;
+        modules.push(...Object.keys(output.modules));
+        chunks.push(output.code);
+      }
 
-    const normalizedModules = modules.map(module => module.replaceAll("\\", "/"));
-    const bundleCode = chunks.join("\\n");
-    const gzipBytes = chunks.reduce(
-      (total, code) => total + gzipSync(Buffer.from(code)).byteLength,
-      0,
+      return {
+        modules: modules.map(module => module.replaceAll("\\", "/")),
+        code: chunks.join("\\n"),
+        gzipBytes: chunks.reduce(
+          (total, code) => total + gzipSync(Buffer.from(code)).byteLength,
+          0,
+        ),
+      };
+    };
+
+    const [optimized, legacy] = await Promise.all([
+      buildCounter(optimizedEntry),
+      buildCounter(legacyEntry),
+    ]);
+
+    expect(optimized.modules.some(module => module.endsWith("/dist/client/internal/state.js"))).toBe(true);
+    expect(optimized.modules.some(module => module.endsWith("/dist/client/index.js"))).toBe(false);
+    expect(optimized.code).not.toContain("Cannot execute a disposed async state initializer.");
+
+    expect(legacy.modules.some(module => module.endsWith("/dist/client/index.js"))).toBe(true);
+    expect(legacy.code).toContain("Cannot execute a disposed async state initializer.");
+    expect(optimized.gzipBytes).toBeLessThan(legacy.gzipBytes);
+
+    console.info(
+      `Counter bundle gzip: ${legacy.gzipBytes} B before, ${optimized.gzipBytes} B after`,
     );
-
-    expect(normalizedModules.some(module => module.endsWith("/dist/client/internal/state.js"))).toBe(true);
-    expect(normalizedModules.some(module => module.endsWith("/dist/client/index.js"))).toBe(false);
-    expect(bundleCode).not.toContain("Cannot execute a disposed async state initializer.");
-    expect(gzipBytes).toBeGreaterThan(0);
   });
 
   it("ignores dependencies and modules without JSX", () => {
