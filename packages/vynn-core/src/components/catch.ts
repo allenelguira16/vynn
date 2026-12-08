@@ -19,7 +19,7 @@ import {
   runWithOwner,
 } from "../life-cycle/owner";
 import { createRuntimeContext, runWithRuntimeContext } from "../runtime/context";
-import { $state } from "../reactivity/state";
+import { createStateValue } from "../reactivity/state-value";
 import { $cmpnt, $nodes } from "../render";
 import { createSSRErrorBoundary, resolveNode } from "../render/resolve-node";
 
@@ -125,7 +125,7 @@ export const Catch = $cmpnt(function Catch(props: {
     return boundary as unknown as JSX.Element;
   }
 
-  const error = $state<Error | undefined>();
+  const error = createStateValue<Error | undefined>(undefined);
   const parentErrorBoundary = getErrorBoundary();
   const handleError = (newError: Error) => {
     error.value = newError;
