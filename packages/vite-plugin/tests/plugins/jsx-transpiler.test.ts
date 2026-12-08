@@ -41,7 +41,7 @@ describe("Vynn Vite JSX adapter", () => {
       code: expect.stringContaining('from "vynn/internal/state"'),
       map: expect.any(Object),
     });
-    expect(result?.code).not.toMatch(/\\$state\\s*\\(0\\)/);
+    expect(result?.code).not.toContain("$state(0)");
   });
 
   it("ignores dependencies and modules without JSX", () => {
