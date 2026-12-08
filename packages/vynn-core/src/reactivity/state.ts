@@ -16,6 +16,7 @@ import {
   hasDependency,
   isPromiseLike,
   node,
+  valueNode,
   notify,
   runComputation,
   track,
@@ -39,6 +40,7 @@ function cell<T>(
   onWrite: () => void = () => {},
   beforeRead: () => void = () => {},
   onRead: (value: T) => void = () => {},
+  source: Source = node(),
 ): {
   state: State<T>;
   fail: (error: unknown) => void;
@@ -46,18 +48,17 @@ function cell<T>(
   getPendingPromise: () => Promise<unknown> | undefined;
   resolve: (value: T) => void;
 } {
-  const source: Source = node();
-  let value = initial;
+  source.value = initial;
   let hasValue = initialized;
   let error: unknown;
   let hasError = false;
   let pendingPromise: Promise<unknown> | undefined;
 
   const setValue = (next: T, manual: boolean) => {
-    const changed = hasError || !hasValue || pendingPromise !== undefined || !Object.is(value, next);
+    const changed = hasError || !hasValue || pendingPromise !== undefined || !Object.is(source.value, next);
     if (!changed) return;
 
-    value = next;
+    source.value = next;
     hasValue = true;
     error = undefined;
     hasError = false;
@@ -76,8 +77,8 @@ function cell<T>(
         track(source);
         if (hasError) throw error;
         if (pendingPromise) throw new PendingReadError(pendingPromise, source);
-        onRead(value);
-        return value;
+        onRead(source.value as T);
+        return source.value as T;
       },
       set value(next: T) {
         setValue(next, true);
@@ -116,21 +117,18 @@ function cell<T>(
  * for runtime internals that need to store arbitrary user values.
  */
 export function createStateValue<T>(value: T): State<T> {
-  // List item/index cells are always synchronous values. Avoid constructing
-  // the async-capable cell state machine and its pending/error closures.
-  const source = node();
-  let current = value;
+  const source = valueNode(value);
 
   return markRef<{ value: T }, T>(
     {
       get value() {
         track(source);
-        return current;
+        return source.value;
       },
       set value(next: T) {
-        if (Object.is(current, next)) return;
-        current = next;
-        notify(source);
+        if (Object.is(source.value, next)) return;
+        source.value = next;
+        batch(() => notify(source));
       },
     },
     true,
@@ -147,7 +145,7 @@ export function $state<T>(
 ): State<T> {
   assertNotInComputedGetter("$state");
 
-  if (typeof input !== "function") return cell(input as T).state;
+  if (typeof input !== "function") return createStateValue(input as T);
 
   const owner = getOwner();
   if (owner?.disposed) {
@@ -169,6 +167,8 @@ export function $state<T>(
   let generatorController: AbortController | undefined;
   let cancelGenerator: (() => void) | undefined;
   let computation: ReturnType<typeof createComputation> | undefined;
+  const initialComputation = createComputation(() => {}, 0);
+  computation = initialComputation;
 
   const disposeComputation = () => {
     generatorController?.abort();
@@ -265,6 +265,7 @@ export function $state<T>(
         writeAsyncResourceValue(resourceReadID, value, resourceReadOwner);
       }
     },
+    initialComputation,
   );
   const state = cellValue.state;
   const { fail, setPending, getPendingPromise, resolve } = cellValue;
@@ -319,11 +320,15 @@ export function $state<T>(
         if (!isReactiveGenerator<T>(result)) return result;
 
         onGenerator?.();
+        const firstStep = result.next();
+        if (firstStep.done) return firstStep.value;
+
         const generatorRun = runReactiveGenerator(
           result,
           execution,
           runInInitializerContext,
           () => current === version && !activeComputation.disposed,
+          firstStep,
         );
         cancelGenerator = generatorRun.cancel;
         return generatorRun.result;
@@ -501,8 +506,7 @@ export function $state<T>(
     });
   };
 
-  const initialComputation = createComputation(start, 0);
-  computation = initialComputation;
+  initialComputation.callback = start;
 
   // Recreate nested resource slots without repeating async side effects,
   // then use the server's resolved one-shot value. The probe also collects

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { PendingReadError } from "../../src/reactivity/async/pending-error";
 import { isPendingInternal } from "../../src/reactivity/async/pending";
-import { node } from "../../src/reactivity/graph";
+import { batch, node } from "../../src/reactivity/graph";
 import { $effect } from "../../src/reactivity/effect";
 import { $state, createStateValue } from "../../src/reactivity/state";
 import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
@@ -27,6 +27,31 @@ describe("reactivity/state.ts", () => {
     count.value++;
 
     expect(count.value).toBe(1);
+  });
+
+  it("stores a Promise passed directly as a plain value", () => {
+    const promise = Promise.resolve(3);
+    const state = $state(promise);
+
+    expect(state.value).toBe(promise);
+  });
+
+  it("batches notifications from repeated plain-state writes", async () => {
+    const state = $state(0);
+    const values: number[] = [];
+    const stop = $effect(() => {
+      values.push(state.value);
+    });
+
+    await flushEffects();
+    batch(() => {
+      state.value = 1;
+      state.value = 2;
+    });
+    await flushEffects();
+
+    expect(values).toEqual([0, 2]);
+    stop();
   });
 
   it("uses a function as an initializer", () => {

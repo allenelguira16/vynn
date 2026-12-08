@@ -87,6 +87,13 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
               );
             }
 
+            const firstStep = result.next();
+            if (firstStep.done) {
+              return typeof firstStep.value === "function"
+                ? firstStep.value as EffectCleanup
+                : undefined;
+            }
+
             const generatorRun = runReactiveGenerator(
               result,
               execution,
@@ -94,6 +101,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
               () => !stopped &&
                 !computation.disposed &&
                 computation.runID === execution.runID,
+              firstStep,
             );
             cancelGenerator = generatorRun.cancel;
 

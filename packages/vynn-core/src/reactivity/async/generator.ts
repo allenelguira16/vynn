@@ -29,6 +29,7 @@ export function runReactiveGenerator<T>(
   execution: ExecutionContext,
   runInContext: <Value>(callback: () => Value) => Value,
   isCurrent: () => boolean,
+  initialStep?: IteratorResult<unknown, T>,
 ): ReactiveGeneratorRun<T> {
   let completed = false;
   let cancelled = false;
@@ -127,12 +128,14 @@ export function runReactiveGenerator<T>(
     });
   };
 
-  let first: IteratorResult<unknown, T>;
-  try {
-    first = iterator.next();
-  } catch (cause) {
-    completed = true;
-    throw cause;
+  let first = initialStep;
+  if (first === undefined) {
+    try {
+      first = iterator.next();
+    } catch (cause) {
+      completed = true;
+      throw cause;
+    }
   }
 
   return { result: advance(first), cancel };

@@ -4,8 +4,9 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "check": "tsc --noEmit",
-    "bench": "pnpm build && vitest bench --run"
+    "check": "tsc --noEmit && pnpm size",
+    "bench": "pnpm build && vitest bench --run",
+    "size": "vite build --config vite.size.config.ts --mode baseline && vite build --config vite.size.config.ts --mode with-state && node ./scripts/report-size.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

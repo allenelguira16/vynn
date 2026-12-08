@@ -6,9 +6,10 @@ export type Source = {
   observers?: Set<Computation>;
   storeTarget?: object;
   storeKey?: unknown;
+  value: unknown;
 };
 
-export type Computation = {
+export type Computation = Source & {
   dependencies: Source | Set<Source> | undefined;
   callback: () => void;
   runtimeContext: ReturnType<typeof getRuntimeContext>;
@@ -78,8 +79,13 @@ function flushUnobservedStoreSources(): void {
 
 export function node(storeTarget?: object, storeKey?: unknown): Source {
   return storeTarget === undefined
-    ? { firstObserver: null, secondObserver: null }
-    : { firstObserver: null, secondObserver: null, storeTarget, storeKey };
+    ? { firstObserver: null, secondObserver: null, value: undefined }
+    : { firstObserver: null, secondObserver: null, storeTarget, storeKey, value: undefined };
+}
+
+/** Create a writable source node for a plain state value. */
+export function valueNode<T>(value: T): Source & { value: T } {
+  return { firstObserver: null, secondObserver: null, value };
 }
 
 function getActiveExecution(): ExecutionContext | undefined {
@@ -489,6 +495,9 @@ export function createComputation(
   priority: 0 | 1 | 2 = 2,
 ): Computation {
   return {
+    firstObserver: null,
+    secondObserver: null,
+    value: undefined,
     dependencies: undefined,
     callback,
     runtimeContext: getRuntimeContext(),

@@ -4,12 +4,10 @@ import {
   execute,
   isPromiseLike,
   hasDependency,
-  node,
   notify,
   runComputation,
   track,
   assertNotInComputedGetter,
-  type Source,
 } from "./graph";
 import { runWithOwnerContext } from "../context/owner-context";
 import {
@@ -96,8 +94,7 @@ export function $computed<T>(
   const hydrationResourceID = lazyGetter ? undefined : peekAsyncResourceID(owner);
   let resourceID: string | undefined;
 
-  const source: Source = node();
-  let value: T | undefined;
+  const computation = createComputation(() => {}, 0);
   let hasValue = false;
   let pending = false;
   let pendingPromise: Promise<unknown> | undefined;
@@ -114,10 +111,10 @@ export function $computed<T>(
 
   const isEqual = (next: T): boolean => {
     if (!hasValue || options.equals === false) return false;
-    return (options.equals ?? Object.is)(value as T, next);
+    return (options.equals ?? Object.is)(computation.value as T, next);
   };
 
-  const computation = createComputation(() => withAsyncResourceReadOwner(owner, () => {
+  computation.callback = () => withAsyncResourceReadOwner(owner, () => {
     dirty = false;
     const current = ++version;
     const controller = controllerSlot.start(getter.length > 0);
@@ -147,11 +144,15 @@ export function $computed<T>(
 
       onGenerator?.();
 
+      const firstStep = result.next();
+      if (firstStep.done) return firstStep.value;
+
       const generatorRun = runReactiveGenerator(
         result,
         execution,
         runInContext,
         () => runVersion === version && !computation.disposed,
+        firstStep,
       );
       onCancel(generatorRun.cancel);
       return generatorRun.result;
@@ -283,7 +284,7 @@ export function $computed<T>(
         }
 
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -300,7 +301,7 @@ export function $computed<T>(
         pending = false;
         pendingPromise = undefined;
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -321,14 +322,14 @@ export function $computed<T>(
             generatorController = undefined;
 
             const changed = pending || hasError || !isEqual(nextValue as T);
-            value = nextValue as T;
+            computation.value = nextValue as T;
             hasValue = true;
             pendingPromise = undefined;
             error = undefined;
             hasError = false;
             pending = false;
             updatePending();
-            if (changed) notify(source);
+            if (changed) notify(computation);
           })),
           reject: bindRuntimeContext(cause => batch(() => {
             controllerSlot.finish(controller);
@@ -340,7 +341,7 @@ export function $computed<T>(
             pending = false;
             pendingPromise = undefined;
             updatePending();
-            if (changed) notify(source);
+            if (changed) notify(computation);
           })),
         });
       } else {
@@ -350,14 +351,14 @@ export function $computed<T>(
 
       batch(() => {
         const changed = pending || hasError || !isEqual(next);
-        value = next;
+        computation.value = next;
         hasValue = true;
         pendingPromise = undefined;
         error = undefined;
         hasError = false;
         pending = false;
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -383,14 +384,14 @@ export function $computed<T>(
           controllerSlot.finish(controller);
           generatorController = undefined;
           const valueChanged = pending || hasError || !isEqual(next as T);
-          value = next as T;
+          computation.value = next as T;
           hasValue = true;
           pendingPromise = undefined;
           error = undefined;
           hasError = false;
           pending = false;
           updatePending();
-          if (valueChanged) notify(source);
+          if (valueChanged) notify(computation);
         })),
         reject: bindRuntimeContext(cause => batch(() => {
           controllerSlot.finish(controller);
@@ -415,13 +416,13 @@ export function $computed<T>(
           }
 
           updatePending();
-          if (errorChanged) notify(source);
+          if (errorChanged) notify(computation);
         })),
       });
 
       batch(() => {
         updatePending();
-        if (changed) notify(source);
+        if (changed) notify(computation);
       });
       return;
     }
@@ -429,16 +430,16 @@ export function $computed<T>(
     controllerSlot.finish(controller);
     batch(() => {
       const changed = pending || hasError || !isEqual(result as T);
-      value = result as T;
+      computation.value = result as T;
       hasValue = true;
       pendingPromise = undefined;
       error = undefined;
       hasError = false;
       pending = false;
       updatePending();
-      if (changed) notify(source);
+      if (changed) notify(computation);
     });
-  }), 0);
+  });
 
   computation.invalidate = () => {
     if (dirty || computation.disposed) return;
@@ -452,7 +453,7 @@ export function $computed<T>(
         if (!hasValue) {
           throw new Error("[vynn]: Cannot read a computed value after its owner was disposed before initialization.");
         }
-        return value as T;
+        return computation.value as T;
       }
       if (computation.running) {
         throw new Error("Circular computed dependency detected.");
@@ -483,24 +484,24 @@ export function $computed<T>(
           version++;
           controllerSlot.abort();
           dirty = false;
-          value = next;
+          computation.value = next;
           hasValue = true;
           pending = false;
           pendingPromise = undefined;
           error = undefined;
           hasError = false;
           updatePending();
-          if (changed) notify(source);
+          if (changed) notify(computation);
         }
       }
 
-      track(source);
+      track(computation);
       if (dirty) runComputation(computation);
       if (hasError) throw error;
       if (pending && pendingPromise) {
         throw new PendingReadError(
           pendingPromise,
-          source,
+          computation,
           !(lazyGetter && import.meta.env.SSR),
         );
       }
@@ -513,9 +514,9 @@ export function $computed<T>(
         readerOwner &&
         asyncComputeds.has(computed)
       ) {
-        writeAsyncResourceValue(readResourceID, value, readerOwner);
+        writeAsyncResourceValue(readResourceID, computation.value, readerOwner);
       }
-      return value as T;
+      return computation.value as T;
     },
   }) as Computed<T>;
 
