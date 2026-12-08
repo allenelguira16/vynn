@@ -6,7 +6,7 @@ import { enterAsyncBoundary } from "../context/async-boundary";
 import { isPromiseFromLazy } from "../runtime/lazy";
 import { getOwner, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
-import { $state } from "../reactivity/state";
+import { createStateValue } from "../reactivity/state-value";
 import { $cmpnt } from "../render/$cmpnt";
 import { $if } from "../render/$if";
 import { SSR_NODE, createSSRAsync, resolveNode } from "../render/resolve-node";
@@ -63,7 +63,7 @@ export const Await = $cmpnt(function Await(props: {
 
   return runWithRuntimeContext(runtimeContext, () => untrack(() => {
     let isResolved = false;
-    const isPending = $state(false);
+    const isPending = createStateValue(false);
     const pendingPromises = new Set<Promise<unknown>>();
 
     enterAsyncBoundary((promise) => {
