@@ -1,7 +1,6 @@
 import type { Node, NodeOfType } from "../ast.ts";
 import {
   forEachChild,
-  getNodeProperty,
   identifier,
   importDeclaration,
   importSpecifier,
@@ -87,9 +86,8 @@ function collectModuleBindings(program: NodeOfType<"Program">): Set<string> {
     ) {
       addPatternBindings(node.id, names);
     } else if (isImportDeclaration(node)) {
-      for (const specifier of node.specifiers ?? []) {
-        if (isImportSpecifier(specifier)) addPatternBindings(specifier.local, names);
-      }
+      // Imports establish the bindings being specialized; they are not local
+      // declarations that shadow those bindings.
       return;
     }
 
@@ -172,10 +170,11 @@ export class StateValueLowerer {
   transform(): boolean {
     if (this.stateImports.size === 0) return false;
 
-    for (const name of this.stateImports) {
-      if (this.shadowedBindings.has(name)) continue;
-      this.visit(this.program);
+    if (![...this.stateImports].some(name => !this.shadowedBindings.has(name))) {
+      return false;
     }
+
+    this.visit(this.program);
 
     if (!this.changed || !this.helperIdentifier) return false;
 
