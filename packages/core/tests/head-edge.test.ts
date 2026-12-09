@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToDOM } from "../src/client/render-to-dom";
 import { $registerHead, $registerHeadGroup } from "../src/render/head-runtime";
+import { createOwner, disposeOwner, runWithOwner } from "../src/life-cycle/owner";
 import { $state } from "../src/reactivity/state";
 
 afterEach(() => {
@@ -88,12 +89,13 @@ describe("document head runtime edge cases", () => {
     const link = document.createElement("link");
     link.rel = "icon";
     link.href = "/original.svg";
+    link.setAttribute("type", "image/x-icon");
     link.setAttribute("data-original", "yes");
     document.head.append(meta, link);
 
     const App = () => {
       $registerHead("meta", { name: "description", content: "App description" });
-      $registerHead("link", { rel: "icon", href: "/app.svg" });
+      $registerHead("link", { rel: "icon", href: "/original.svg", type: "image/svg+xml" });
       return document.createElement("main");
     };
 
@@ -104,13 +106,15 @@ describe("document head runtime edge cases", () => {
     expect(meta.content).toBe("App description");
     expect(meta.hasAttribute("data-original")).toBe(false);
     expect(document.querySelector('link[rel="icon"]')).toBe(link);
-    expect(link.getAttribute("href")).toBe("/app.svg");
+    expect(link.getAttribute("href")).toBe("/original.svg");
+    expect(link.getAttribute("type")).toBe("image/svg+xml");
 
     dispose();
 
     expect(meta.content).toBe("Original description");
     expect(meta.getAttribute("data-original")).toBe("yes");
     expect(link.getAttribute("href")).toBe("/original.svg");
+    expect(link.getAttribute("type")).toBe("image/x-icon");
     expect(link.getAttribute("data-original")).toBe("yes");
   });
 
@@ -144,25 +148,23 @@ describe("document head runtime edge cases", () => {
   });
 
   it("restores the earlier singleton declaration when a later owner is disposed", () => {
-    const first = $state(true);
-    const App = () => {
-      $registerHead("meta", { charset: "utf-8", content: "first" });
-      if (first.value) {
-        $registerHead("meta", { charset: "utf-8", content: "second" });
-      }
-      return document.createElement("main");
-    };
+    const parent = createOwner(null);
+    const child = createOwner(parent);
 
-    const target = document.createElement("div");
-    const dispose = renderToDOM(App, target);
+    runWithOwner(parent, () => {
+      $registerHead("meta", { charset: "utf-8", content: "first" });
+    });
+    runWithOwner(child, () => {
+      $registerHead("meta", { charset: "utf-8", content: "second" });
+    });
+
     const charset = document.querySelector<HTMLMetaElement>('meta[charset="utf-8"]')!;
     expect(charset.content).toBe("second");
 
-    first.value = false;
-    // The component body is structural, so this value only controls its
-    // initial declaration set. The active entry winner is covered on unmount.
-    dispose();
+    disposeOwner(child);
+    expect(charset.content).toBe("first");
 
+    disposeOwner(parent);
     expect(charset.parentNode).toBeNull();
   });
 });

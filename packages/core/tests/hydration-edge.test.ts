@@ -93,13 +93,19 @@ describe("hydrateToDOM fallback and slot edge cases", () => {
     const host = document.createElement("main");
     host.innerHTML = "<section><!--$0--></section>";
     const section = host.firstElementChild!;
-    const emptyText = section.firstChild;
+    const marker = section.firstChild;
+    let claimedText: Text | null = null;
 
-    const App = () => $template<HTMLElement>("<section><!--$0--></section>")();
+    const App = () => {
+      const root = $template<HTMLElement>("<section><!--$0--></section>")();
+      claimedText = root.firstChild as Text;
+      return root;
+    };
     const dispose = hydrateToDOM(App, host);
 
     expect(host.firstElementChild).toBe(section);
-    expect(section.firstChild).toBe(emptyText);
+    expect(section.firstChild).toBe(claimedText);
+    expect(section.firstChild).not.toBe(marker);
     expect(section.firstChild?.nodeType).toBe(Node.TEXT_NODE);
     expect(section.firstChild?.nodeValue).toBe("");
 
@@ -131,33 +137,35 @@ describe("hydrateToDOM fallback and slot edge cases", () => {
     expect(host.childNodes).toHaveLength(0);
   });
 
-  it("skips existing head metadata while hydrating remaining head children", () => {
+  it("skips metadata children of a head-named SVG element during hydration", () => {
     const host = document.createElement("main");
-    const main = document.createElement("section");
-    const head = document.createElement("head");
-    const title = document.createElement("title");
+    const namespace = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(namespace, "svg");
+    const head = document.createElementNS(namespace, "head");
+    const title = document.createElementNS(namespace, "title");
     title.textContent = "Server title";
-    const meta = document.createElement("meta");
-    meta.name = "description";
-    const link = document.createElement("link");
-    link.rel = "icon";
-    link.href = "/favicon.svg";
-    const content = document.createElement("div");
+    const meta = document.createElementNS(namespace, "meta");
+    meta.setAttribute("name", "description");
+    const link = document.createElementNS(namespace, "link");
+    link.setAttribute("rel", "icon");
+    link.setAttribute("href", "/favicon.svg");
+    const content = document.createElementNS(namespace, "g");
     content.textContent = "head body content";
     head.append(title, meta, link, content);
-    main.appendChild(head);
-    host.appendChild(main);
+    svg.appendChild(head);
+    host.appendChild(svg);
 
-    const App = () => $template<HTMLElement>(
-      "<section><head><title>Client title</title><meta name='description'><link rel='icon' href='/favicon.svg'><div>head body content</div></head></section>"
+    const App = () => $template<SVGSVGElement>(
+      "<svg xmlns='http://www.w3.org/2000/svg'><head><title>Client title</title><meta name='description'><link rel='icon' href='/favicon.svg'><g>head body content</g></head></svg>"
     )();
     const dispose = hydrateToDOM(App, host);
 
-    expect(host.firstElementChild).toBe(main);
+    expect(host.firstElementChild).toBe(svg);
+    expect(svg.firstElementChild).toBe(head);
     expect(head.querySelector("title")).toBe(title);
     expect(head.querySelector("meta")).toBe(meta);
     expect(head.querySelector("link")).toBe(link);
-    expect(head.querySelector("div")).toBe(content);
+    expect(head.querySelector("g")).toBe(content);
 
     dispose();
   });
