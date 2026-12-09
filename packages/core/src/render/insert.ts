@@ -275,49 +275,7 @@ export function $insert(
   };
 
   const update = () => {
-    // Once the initial client/hydration render has completed, most text slots
-    // only need to evaluate their accessor, patch one Text node, and verify
-    // its live position. Keep the commit boundary around the accessor because
-    // it may create nested components whose mount callbacks must wait until
-    // the parent render has finished.
-    if (rendered) {
-      beginDOMCommit(owner);
-      let committed = false;
-
-      try {
-        const childValue = renderChild();
-        const previous = current.length === 1 ? current[0] : undefined;
-
-        if (
-          (typeof childValue === "string" ||
-            typeof childValue === "number" ||
-            typeof childValue === "bigint") &&
-          previous?.nodeType === Node.TEXT_NODE
-        ) {
-          const node = previous as Text;
-          const text = String(childValue);
-
-          if (node.data !== text) node.data = text;
-
-          if (node.parentNode !== parentNode || node.nextSibling !== before) {
-            parentNode.insertBefore(node, before);
-          }
-        } else {
-          const next: Node[] = [];
-          collectNodes(childValue, current, document, next, { value: 0 });
-          reconcile(parentNode, current, next, before);
-          current = next;
-        }
-
-        committed = true;
-      } finally {
-        endDOMCommit(committed);
-      }
-
-      return;
-    }
-
-    const initialHydration = isHydrating();
+    const initialHydration = !rendered && isHydrating();
 
     beginDOMCommit(owner);
     let committed = false;

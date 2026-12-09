@@ -2,6 +2,7 @@ import { test } from "vitest";
 
 import * as vynnRuntime from "../.cache/vynn-core-bench/core-runtime.js";
 import * as solidRuntime from "../.cache/solidjs-bench/solid-runtime.js";
+import { beginDOMCommit, endDOMCommit } from "../../../packages/core/src/render/commit";
 
 // Vitest wraps built-artifact exports with getters. Snapshot them once so the
 // timed callbacks call local functions instead of repeatedly crossing the
@@ -360,6 +361,40 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     return { dispose, target, rows };
   });
 
+  const vynnCommitRows = vynnCreateRoot(dispose => {
+    const target = document.createElement("main");
+    const rows = Array.from({ length: 1_000 }, () => {
+      const state = vynnState("A-row");
+      const element = document.createElement("li");
+      const text = document.createTextNode(state.value);
+      element.appendChild(text);
+      target.appendChild(element);
+
+      vynnRenderEffect(() => {
+        beginDOMCommit(null);
+        let committed = false;
+
+        try {
+          const next = String(state.value);
+          if (text.data !== next) text.data = next;
+
+          if (text.parentNode !== element || text.nextSibling !== null) {
+            element.insertBefore(text, null);
+          }
+
+          committed = true;
+        } finally {
+          endDOMCommit(committed);
+        }
+      });
+
+      return state;
+    });
+
+    document.body.appendChild(target);
+    return { dispose, target, rows };
+  });
+
   const createVynnPatchRows = (validatePosition: boolean) =>
     vynnCreateRoot(dispose => {
       const target = document.createElement("main");
@@ -418,6 +453,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   let vynnDirectChanged = false;
   let vynnPatchChanged = false;
   let vynnPositionChanged = false;
+  let vynnCommitChanged = false;
   let vynnChanged = false;
   let solidChanged = false;
 
@@ -445,6 +481,17 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     });
 
     benchmarkSink = vynnDirectRows.target.firstElementChild?.textContent;
+  };
+
+  const updateVynnCommit = () => {
+    const prefix = vynnCommitChanged ? "A" : "B";
+    vynnCommitChanged = !vynnCommitChanged;
+
+    vynnBatch(() => {
+      for (const state of vynnCommitRows.rows) state.value = `${prefix}-row`;
+    });
+
+    benchmarkSink = vynnCommitRows.target.firstElementChild?.textContent;
   };
 
   const updateVynn = () => {
@@ -499,6 +546,14 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
     await runPair(
       bench,
+      "update 1,000 attached DOM text slots with position validation + DOM commit boundary",
+      updateVynnCommit,
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
+    );
+
+    await runPair(
+      bench,
       "update 1,000 attached DOM text slots through Vynn $insert",
       updateVynn,
       updateSolid,
@@ -508,11 +563,13 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnDirectRows.dispose();
     vynnPatchRows.dispose();
     vynnPositionRows.dispose();
+    vynnCommitRows.dispose();
     vynnRows.dispose();
     solidRows.dispose();
     vynnDirectRows.target.remove();
     vynnPatchRows.target.remove();
     vynnPositionRows.target.remove();
+    vynnCommitRows.target.remove();
     vynnRows.target.remove();
     solidRows.target.remove();
   }
