@@ -29,7 +29,7 @@ describe("template parser and helpers edge cases", () => {
   it("parses quoted and unquoted attributes containing greater-than characters", async () => {
     vi.stubEnv("SSR", true);
     const root = $template<HTMLElement>(
-      '<main title="left > right" data-note='one > two' data-id=unquoted disabled></main>'
+      "<main title=\"left > right\" data-note='one > two' data-id=unquoted disabled></main>"
     )() as unknown as SSR_ELEMENT;
 
     await expect(renderNodes([root])).resolves.toBe(
