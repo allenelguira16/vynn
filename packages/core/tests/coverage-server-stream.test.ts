@@ -42,7 +42,7 @@ describe("server stream serialization edge coverage", () => {
     const html = await readAll(renderToServerStream(() => main).body);
 
     expect(html).toContain('title="A &amp; &quot;B&quot;"');
-    expect(html).toContain("<!--$0-->one<!--/-->two<!--/-->");
+    expect(html).toContain("<!--$0--><!--/-->one<!--/-->two<!--/-->");
     expect(html).toContain("<!--unsafe- -tail- -->");
     expect(html).toContain('<img alt="A&amp;B">');
     expect(html).toContain('<section data-vynn-raw-html=""><strong>trusted</strong></section>');
