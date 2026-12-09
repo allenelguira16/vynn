@@ -6,7 +6,7 @@ import { onDestroy } from "../src/life-cycle/on-destroy";
 import { $cmpnt } from "../src/render/component";
 import { $for, $if } from "../src/render/flow";
 import { $insert } from "../src/render/insert";
-import { $state } from "../src/reactivity/state";
+import { $state, type State } from "../src/reactivity/state";
 
 describe("conditional and keyed range rendering", () => {
   it("switches conditional content and disposes the previous branch", () => {
@@ -184,7 +184,7 @@ describe("conditional and keyed range rendering", () => {
       list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        item => {
+        (item: State<{ id: string; label: string }>) => {
           const row = document.createElement("li");
           rows.set(item.value.id, row);
           creates++;
