@@ -100,11 +100,11 @@ describe("dynamic node range edge coverage", () => {
   it("uses the server-node resolver when SSR mode is enabled", () => {
     vi.stubEnv("SSR", true);
 
-    const nodes = $nodes(() => ["server", 42]);
+    const nodes = $nodes(() => ["server", 42]) as unknown as SSR_TEXT[];
     expect(nodes).toHaveLength(2);
     expect(nodes[0]).toBeInstanceOf(SSR_TEXT);
-    expect((nodes[0] as SSR_TEXT).value).toBe("server");
-    expect((nodes[1] as SSR_TEXT).value).toBe("42");
+    expect(nodes[0]!.value).toBe("server");
+    expect(nodes[1]!.value).toBe("42");
   });
 
   it("throws a clear error when no DOM document is available", () => {
