@@ -82,6 +82,22 @@ export function setDOMAttributeValue<E extends Element | SSR_ELEMENT>(
   const attribute = normalizeAttributeName(name, namespace ?? "");
   const normalized = attribute.toLowerCase();
 
+  if (name === "html") {
+    if (isServerElement) {
+      const serverElement = element as unknown as SSR_ELEMENT;
+      if (value == null) delete serverElement.innerHTML;
+      else {
+        if (serverElement.children.length) {
+          throw new Error("[vynn/core] An element cannot have both html and children.");
+        }
+        serverElement.innerHTML = String(value);
+      }
+    } else {
+      (element as Element).innerHTML = value == null ? "" : String(value);
+    }
+    return;
+  }
+
   if (value === null || value === undefined || (value === false && !BOOLEAN_ATTRIBUTES.has(normalized) && !normalized.startsWith("data-") && !normalized.startsWith("aria-"))) {
     if (isServerElement) delete (element as unknown as SSR_ELEMENT).attributes[attribute];
     else (element as Element).removeAttribute(attribute);
@@ -106,17 +122,6 @@ export function setDOMAttributeValue<E extends Element | SSR_ELEMENT>(
 
   if (isServerElement) {
     const serverElement = element as unknown as SSR_ELEMENT;
-    if (name === "html") {
-      if (value == null) delete serverElement.innerHTML;
-      else {
-        if (serverElement.children.length) {
-          throw new Error("[vynn/core] An element cannot have both html and children.");
-        }
-        serverElement.innerHTML = String(value);
-      }
-      return;
-    }
-
     if (BOOLEAN_ATTRIBUTES.has(normalized)) {
       if (value === true) serverElement.attributes[attribute] = "";
       else delete serverElement.attributes[attribute];
@@ -128,11 +133,6 @@ export function setDOMAttributeValue<E extends Element | SSR_ELEMENT>(
   }
 
   const domElement = element as Element;
-  if (name === "html") {
-    domElement.innerHTML = value == null ? "" : String(value);
-    return;
-  }
-
   if (BOOLEAN_ATTRIBUTES.has(normalized)) {
     (domElement as HTMLElement).toggleAttribute(attribute, value === true);
     if (attribute in domElement) {

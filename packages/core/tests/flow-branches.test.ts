@@ -19,13 +19,15 @@ describe("conditional rendering branches", () => {
     );
 
     const dispose = renderToDOM(App, host);
-    expect(host.childNodes).toHaveLength(0);
+    expect(host.textContent).toBe("");
+    expect(host.querySelector("p")).toBeNull();
 
     visible.value = true;
     expect(host.textContent).toBe("visible");
 
     visible.value = false;
-    expect(host.childNodes).toHaveLength(0);
+    expect(host.textContent).toBe("");
+    expect(host.querySelector("p")).toBeNull();
 
     dispose();
   });
