@@ -226,8 +226,18 @@ export function $insert(
   const before = resolveAnchor(parentNode, anchor as Node | string | null | undefined);
   const owner = getOwner();
   let current: Node[] = [];
+  let currentText: Text | undefined;
   let rendered = false;
   let disposed = false;
+
+  // Keep a direct reference to the single text child. Reconciliation updates
+  // this alongside current so stable primitive-text updates avoid array and
+  // node-type inspection in the hot path.
+  const setCurrent = (next: Node[]) => {
+    current = next;
+    const only = next.length === 1 ? next[0] : undefined;
+    currentText = only?.nodeType === TEXT_NODE_TYPE ? only as Text : undefined;
+  };
 
   // Keep the common primitive-text update path outside the render callback so
   // each signal update does not allocate another child-evaluation closure.
@@ -242,24 +252,26 @@ export function $insert(
       typeof childValue === "bigint";
 
     if (!initialHydration && isText) {
-      const previous = current.length === 1 ? current[0] : undefined;
+      const node = currentText ?? (
+        current.length === 0 ? undefined : null
+      );
 
-      if (current.length === 0 || previous?.nodeType === TEXT_NODE_TYPE) {
+      if (node !== null) {
         const text = String(childValue);
-        const node = previous
-          ? previous as Text
-          : document.createTextNode(text);
+        const textNode = node ?? document.createTextNode(text);
 
-        if (node.data !== text) node.data = text;
+        if (textNode.data !== text) textNode.data = text;
 
-        if (node.parentNode !== parentNode || node.nextSibling !== before) {
-          parentNode.insertBefore(node, before);
+        if (textNode.parentNode !== parentNode || textNode.nextSibling !== before) {
+          parentNode.insertBefore(textNode, before);
         }
 
-        // Retain the existing current array for stable text slots. Only the
-        // initial text node (or a restored node after an empty state) needs a
-        // new one-element array.
-        if (!previous) current = [node];
+        // Only the initial text node (or a restored node after an empty slot)
+        // needs a new one-element array. Stable updates retain both references.
+        if (!node) {
+          current = [textNode];
+          currentText = textNode;
+        }
         return undefined;
       }
     }
@@ -290,15 +302,13 @@ export function $insert(
 
       try {
         const childValue = renderChild();
-        const previous = current.length === 1 ? current[0] : undefined;
+        const isText =
+          typeof childValue === "string" ||
+          typeof childValue === "number" ||
+          typeof childValue === "bigint";
+        const node = currentText;
 
-        if (
-          (typeof childValue === "string" ||
-            typeof childValue === "number" ||
-            typeof childValue === "bigint") &&
-          previous?.nodeType === TEXT_NODE_TYPE
-        ) {
-          const node = previous as Text;
+        if (isText && node) {
           const text = String(childValue);
 
           if (node.data !== text) node.data = text;
@@ -310,7 +320,7 @@ export function $insert(
           const next: Node[] = [];
           collectNodes(childValue, current, document, next, { value: 0 });
           reconcile(parentNode, current, next, before);
-          current = next;
+          setCurrent(next);
         }
 
         committed = true;
@@ -345,7 +355,7 @@ export function $insert(
 
       if (next) {
         reconcile(parentNode, current, next, before);
-        current = next;
+        setCurrent(next);
       }
       rendered = true;
       committed = true;
@@ -368,6 +378,7 @@ export function $insert(
     }
 
     current = [];
+    currentText = undefined;
   };
 
   unregister = registerCleanup(dispose);

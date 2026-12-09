@@ -82,6 +82,48 @@ describe("$insert reconciliation and server branches", () => {
     expect(host.childNodes).toHaveLength(0);
   });
 
+  it("keeps the cached text reference aligned across child-shape transitions", () => {
+    vi.stubEnv("SSR", false);
+    const host = document.createElement("main");
+    const value = $state<unknown>("first");
+    const span = document.createElement("span");
+    span.textContent = "element";
+    const tail = document.createElement("i");
+    tail.textContent = "tail";
+
+    const dispose = $insert(host, () => value.value);
+    const firstText = host.firstChild as Text;
+
+    value.value = span;
+    expect(host.firstChild).toBe(span);
+    expect(host.textContent).toBe("element");
+
+    value.value = "second";
+    const secondText = host.firstChild as Text;
+    expect(secondText).not.toBe(firstText);
+    expect(secondText.data).toBe("second");
+
+    value.value = [span, tail];
+    expect(Array.from(host.childNodes)).toEqual([span, tail]);
+
+    value.value = "third";
+    const thirdText = host.firstChild as Text;
+    expect(thirdText).not.toBe(secondText);
+    expect(host.textContent).toBe("third");
+
+    value.value = "fourth";
+    expect(host.firstChild).toBe(thirdText);
+    expect(thirdText.data).toBe("fourth");
+
+    host.removeChild(thirdText);
+    value.value = "restored";
+    expect(host.firstChild).toBe(thirdText);
+    expect(thirdText.data).toBe("restored");
+
+    dispose();
+    expect(host.childNodes).toHaveLength(0);
+  });
+
   it("keeps nested mount flushing deferred when a stable text accessor throws", () => {
     vi.stubEnv("SSR", false);
     const host = document.createElement("main");
