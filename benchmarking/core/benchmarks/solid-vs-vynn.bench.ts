@@ -380,7 +380,6 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   const createVynnPatchRows = (stage: PatchStage) =>
     vynnCreateRoot(dispose => {
       const target = document.createElement("main");
-      const parentNode = document.createElement("li");
       const owner = vynnGetOwner() as DOMCommitOwner;
       const rows = Array.from({ length: 1_000 }, (_, index) => {
         const state = vynnState(`A-row-${index}`);
@@ -388,7 +387,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
         const renderChild = () => state.value;
         let current: Node[] = [];
         let rendered = false;
-        let text: Text;
+        let text!: Text;
 
         target.appendChild(element);
 
