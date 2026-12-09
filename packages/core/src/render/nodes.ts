@@ -91,6 +91,20 @@ function collectNodes(
   }
 }
 
+function hasCurrentNodeOrder(parent: Node, current: Node[], end: Node): boolean {
+  for (let index = 0; index < current.length; index++) {
+    const node = current[index]!;
+    if (
+      node.parentNode !== parent ||
+      node.nextSibling !== (current[index + 1] ?? end)
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function hasSameNodeOrder(
   parent: Node,
   previous: Node[],
@@ -250,7 +264,8 @@ function removeRange(start: Node, end: Node): void {
 export function $nodes(
   child: ChildAccessor,
   existingRange?: RenderedLazyRange,
-  rangeOwner?: Owner
+  rangeOwner?: Owner,
+  stableArray = false
 ): JSX.Element {
   if (import.meta.env.SSR) {
     return resolveSSRChild(child) as unknown as JSX.Element;
@@ -270,6 +285,8 @@ export function $nodes(
   const owner = rangeOwner ?? createOwner(getOwner());
   let current = existingRange?.nodes ? [...existingRange.nodes] : [];
   let renderedOwners: Owner[] = [];
+  let previousValue: unknown;
+  let hasPreviousValue = false;
 
   registerRenderedRange(start, end);
   registerNodeOwner(start, owner);
@@ -288,9 +305,31 @@ export function $nodes(
 
       try {
         const value = runWithOwner(nextOwner, child);
+        const parent = end.parentNode;
+
+        // Internal callers may promise that reusing the exact same array
+        // means its flattened node sequence is unchanged. $for uses this for
+        // its stable outputRows array after same-order item updates. Validate
+        // live DOM placement before skipping collection/reconciliation so
+        // externally detached or moved nodes are still repaired.
+        if (
+          stableArray &&
+          hasPreviousValue &&
+          Array.isArray(value) &&
+          value === previousValue &&
+          parent &&
+          start.parentNode === parent &&
+          hasCurrentNodeOrder(parent, current, end)
+        ) {
+          if (hasOwnerResources(nextOwner)) renderedOwners.push(nextOwner);
+          else disposeOwner(nextOwner);
+
+          committed = true;
+          return;
+        }
+
         collectNodes(value, current, document, next, { value: 0 });
 
-        const parent = end.parentNode;
         if (parent && start.parentNode === parent) {
           reconcileRange(parent, end, current, next);
         }
@@ -320,6 +359,8 @@ export function $nodes(
       }
 
       current = next;
+      previousValue = value;
+      hasPreviousValue = true;
       committed = true;
     } finally {
       endDOMCommit(committed);

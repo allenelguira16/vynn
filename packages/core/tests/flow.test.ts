@@ -216,6 +216,18 @@ describe("conditional and keyed range rendering", () => {
     expect(destroyed).toEqual([]);
     expect(insertBefore).not.toHaveBeenCalled();
 
+    // Reusing the stable output array may skip reconciliation only while
+    // every node remains in its expected live position.
+    list.removeChild(alpha);
+    items.value = [
+      { id: "a", label: "Alpha restored" },
+      { id: "b", label: "Beta restored" }
+    ];
+
+    expect(Array.from(list.children)).toEqual([alpha, beta]);
+    expect(list.textContent).toBe("Alpha restoredBeta restored");
+    expect(insertBefore).toHaveBeenCalledTimes(1);
+
     dispose();
     expect(destroyed).toEqual(["b", "a"]);
   });

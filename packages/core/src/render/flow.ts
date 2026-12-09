@@ -467,7 +467,8 @@ export function $for<T, K>(
   return runWithOwner(owner, () => $nodes(
     () => updateRows(),
     undefined,
-    owner
+    owner,
+    true
   ));
 }
 
