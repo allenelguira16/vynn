@@ -62,12 +62,14 @@ describe("scope and managed range behavior", () => {
   it("disposes a scope when its initial render throws", () => {
     vi.stubEnv("SSR", false);
     const target = document.createElement("main");
+    let cleaned = false;
     const App = $cmpnt(() => $scope(() => {
-      onDestroy(() => { throw new Error("scope cleanup"); });
+      onDestroy(() => { cleaned = true; });
       throw new Error("scope render failed");
     }));
 
     expect(() => renderToDOM(App, target)).toThrow("scope render failed");
+    expect(cleaned).toBe(true);
     expect(target.childNodes).toHaveLength(0);
   });
 
