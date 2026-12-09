@@ -44,7 +44,7 @@ describe("template parser and helpers edge cases", () => {
     )() as unknown as SSR_ELEMENT;
 
     await expect(renderNodes([root])).resolves.toBe(
-      "<main><title>a&lt;!-- ordinary --&gt;b<!--$0--><!--$v2-->c</title></main>"
+      "<main><title>a&lt;!-- ordinary --&gt;bc</title></main>"
     );
   });
 

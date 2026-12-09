@@ -70,10 +70,9 @@ export class SSR_ELEMENT extends SSR_NODE {
   }
 
   replaceChild<T extends SSR_NODE>(next: T, previous: SSR_NODE): SSR_NODE {
-    if (next === previous) return previous;
-
     const index = this.children.indexOf(previous);
     if (index === -1) throw new Error("[vynn/core] The SSR node is not a child of this element.");
+    if (next === previous) return previous;
 
     assertCanInsert(this, next);
     next.parent?.removeChild(next);

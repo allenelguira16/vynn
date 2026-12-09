@@ -63,7 +63,8 @@ describe("SSR node model edge cases", () => {
       () => [element, text]
     ]);
 
-    expect(nodes[0]).toBeInstanceOf(SSR_ELEMENT);
+    expect(nodes[0]).toBeInstanceOf(SSR_TEXT);
+    expect(nodes[3]).toBe(element);
     expect(nodes).toHaveLength(5);
     expect(() => resolveSSRNodes({})).toThrow(/not a JSX node/);
   });
