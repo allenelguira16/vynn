@@ -313,21 +313,14 @@ export function $nodes(
     let committed = false;
 
     try {
-      let next: Node[] | undefined;
-      const nextOwner = createOwner(owner);
-      let value: unknown;
-
-      try {
-        value = runWithOwner(nextOwner, child);
+      // $for owns row instances and their lifecycle scopes directly. Its
+      // stable-array path does not create dynamic children under this range,
+      // so it can update without allocating a throwaway child owner each run.
+      if (stableArray) {
+        const value = runWithOwner(owner, child);
         const parent = end.parentNode;
 
-        // Internal callers may promise that reusing the exact same array
-        // means its flattened node sequence is unchanged. $for uses this for
-        // its stable outputRows array after same-order item updates. Validate
-        // live DOM placement before skipping collection/reconciliation so
-        // externally detached or moved nodes are still repaired.
         if (
-          stableArray &&
           hasPreviousValue &&
           Array.isArray(value) &&
           value === previousValue &&
@@ -335,12 +328,30 @@ export function $nodes(
           current.length > 0 &&
           hasCurrentNodeOrder(parent, start, current, end)
         ) {
-          if (hasOwnerResources(nextOwner)) renderedOwners.push(nextOwner);
-          else disposeOwner(nextOwner);
-
           committed = true;
           return;
         }
+
+        const next: Node[] = [];
+        collectNodes(value, current, document, next, { value: 0 });
+
+        if (parent && start.parentNode === parent) {
+          reconcileRange(parent, end, current, next);
+        }
+
+        current = next;
+        previousValue = value;
+        hasPreviousValue = true;
+        committed = true;
+        return;
+      }
+
+      const nextOwner = createOwner(owner);
+      let value: unknown;
+
+      try {
+        value = runWithOwner(nextOwner, child);
+        const parent = end.parentNode;
 
         next = [];
         collectNodes(value, current, document, next, { value: 0 });
@@ -384,7 +395,6 @@ export function $nodes(
       endDOMCommit(committed);
     }
   };
-
   runWithOwner(owner, () => {
     $renderEffect(update);
   });
