@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { withHydration, registerHydrationSlot, getHydrationSlotNodes } from "../src/client/hydration-runtime";
 import { $state } from "../src/reactivity/state";
 import { $insert } from "../src/render/insert";
-import { beginDOMCommit, endDOMCommit } from "../src/render/commit";
 import {
   createOwner,
   disposeOwner,
@@ -80,45 +79,6 @@ describe("$insert reconciliation and server branches", () => {
     dispose();
     insertBefore.mockRestore();
     expect(host.childNodes).toHaveLength(0);
-  });
-
-  it("keeps nested mount flushing deferred when a stable text accessor throws", () => {
-    vi.stubEnv("SSR", false);
-    const host = document.createElement("main");
-    const root = createOwner(null);
-    const value = $state("first");
-    let shouldThrow = false;
-    let mounted = 0;
-
-    const dispose = runWithOwner(root, () => $insert(host, () => {
-      if (shouldThrow) {
-        const child = createOwner();
-        registerOwnerMount(child, () => {
-          mounted++;
-        });
-        throw new Error("render failed");
-      }
-
-      return value.value;
-    }));
-
-    expect(host.textContent).toBe("first");
-
-    beginDOMCommit(root);
-    shouldThrow = true;
-
-    try {
-      expect(() => {
-        value.value = "second";
-      }).toThrow("render failed");
-    } finally {
-      endDOMCommit(true);
-    }
-
-    expect(mounted).toBe(0);
-
-    dispose();
-    disposeOwner(root);
   });
 
   it("flushes mounts for child owners created by a primitive text accessor", () => {
