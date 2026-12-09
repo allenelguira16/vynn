@@ -1,28 +1,35 @@
 import { test } from "vitest";
 
-import {
-  $computed as vynnComputed,
-  $for as vynnFor,
-  $insert as vynnInsert,
-  $state as vynnState,
-  $renderEffect as vynnRenderEffect,
-  batch as vynnBatch,
-  createOwner as vynnCreateOwner,
-  createRoot as vynnCreateRoot,
-  disposeOwner as vynnDisposeOwner,
-  renderToDOM as vynnRenderToDOM,
-  runWithOwner as vynnRunWithOwner
-} from "../.cache/vynn-core-bench/core-runtime.js";
-import {
-  createComponent as solidCreateComponent,
-  createEffect as solidCreateEffect,
-  createMemo as solidCreateMemo,
-  createRoot as solidCreateRoot,
-  createSignal as solidCreateSignal,
-  flush as solidFlush,
-  For as solidFor,
-  render as solidRender
-} from "../.cache/solidjs-bench/solid-runtime.js";
+import * as vynnRuntime from "../.cache/vynn-core-bench/core-runtime.js";
+import * as solidRuntime from "../.cache/solidjs-bench/solid-runtime.js";
+
+// Vitest wraps built-artifact exports with getters. Snapshot them once so the
+// timed callbacks call local functions instead of repeatedly crossing the
+// module-runner proxy.
+const {
+  $computed: vynnComputed,
+  $for: vynnFor,
+  $insert: vynnInsert,
+  $state: vynnState,
+  $renderEffect: vynnRenderEffect,
+  batch: vynnBatch,
+  createOwner: vynnCreateOwner,
+  createRoot: vynnCreateRoot,
+  disposeOwner: vynnDisposeOwner,
+  renderToDOM: vynnRenderToDOM,
+  runWithOwner: vynnRunWithOwner
+} = vynnRuntime;
+
+const {
+  createComponent: solidCreateComponent,
+  createEffect: solidCreateEffect,
+  createMemo: solidCreateMemo,
+  createRoot: solidCreateRoot,
+  createSignal: solidCreateSignal,
+  flush: solidFlush,
+  For: solidFor,
+  render: solidRender
+} = solidRuntime;
 
 type Item = {
   id: number;
@@ -316,6 +323,122 @@ test("Vynn vs Solid 2.0 independent row-effect updates", async ({ bench }) => {
   }
 });
 
+
+test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
+  const vynnRows = vynnCreateRoot(dispose => {
+    const target = document.createElement("main");
+    const rows = Array.from({ length: 1_000 }, (_, index) => {
+      const state = vynnState(`A-row-${index}`);
+      const element = document.createElement("li");
+      target.appendChild(element);
+      vynnInsert(element, () => state.value);
+      return state;
+    });
+
+    document.body.appendChild(target);
+    return { dispose, target, rows };
+  });
+
+  const solidRows = solidCreateRoot(dispose => {
+    const target = document.createElement("main");
+    const rows = Array.from({ length: 1_000 }, (_, index) => {
+      const [read, write] = solidCreateSignal(`A-row-${index}`);
+      const element = document.createElement("li");
+      const text = document.createTextNode(read());
+      element.appendChild(text);
+      target.appendChild(element);
+      solidCreateEffect(
+        () => read(),
+        value => {
+          text.data = value;
+        }
+      );
+      return write;
+    });
+
+    document.body.appendChild(target);
+    return { dispose, target, rows };
+  });
+
+  let vynnChanged = false;
+  let solidChanged = false;
+
+  const updateVynn = () => {
+    const prefix = vynnChanged ? "A" : "B";
+    vynnChanged = !vynnChanged;
+
+    vynnBatch(() => {
+      for (const state of vynnRows.rows) state.value = `${prefix}-row`;
+    });
+
+    benchmarkSink = vynnRows.target.firstElementChild?.textContent;
+  };
+
+  const updateSolid = () => {
+    const prefix = solidChanged ? "A" : "B";
+    solidChanged = !solidChanged;
+
+    solidFlush(() => {
+      for (const setValue of solidRows.rows) setValue(`${prefix}-row`);
+    });
+
+    benchmarkSink = solidRows.target.firstElementChild?.textContent;
+  };
+
+  try {
+    updateVynn();
+    updateSolid();
+
+    await runPair(
+      bench,
+      "update 1,000 attached DOM text slots",
+      updateVynn,
+      updateSolid
+    );
+  } finally {
+    vynnRows.dispose();
+    solidRows.dispose();
+    vynnRows.target.remove();
+    solidRows.target.remove();
+  }
+});
+
+test("Vynn vs Solid 2.0 same-reference keyed list updates", async ({ bench }) => {
+  const items = createItems("A");
+  const firstCopy = [...items];
+  const secondCopy = [...items];
+  const vynn = mountVynnList(items);
+  const solidList = mountSolidList(items);
+  let vynnUseFirst = true;
+  let solidUseFirst = true;
+
+  const updateVynn = () => {
+    vynn.setItems(vynnUseFirst ? firstCopy : secondCopy);
+    vynnUseFirst = !vynnUseFirst;
+    benchmarkSink = vynn.target.firstElementChild?.textContent;
+  };
+
+  const updateSolid = () => {
+    solidList.setItems(solidUseFirst ? firstCopy : secondCopy);
+    solidUseFirst = !solidUseFirst;
+    benchmarkSink = solidList.target.firstElementChild?.textContent;
+  };
+
+  try {
+    updateVynn();
+    updateSolid();
+
+    await runPair(
+      bench,
+      "replace a 1,000-row array while preserving every item identity",
+      updateVynn,
+      updateSolid
+    );
+  } finally {
+    vynn.dispose();
+    solidList.dispose();
+  }
+});
 
 test("Vynn vs Solid 2.0 owner lifecycle", async ({ bench }) => {
   const vynnCreateAndDispose = () => {
