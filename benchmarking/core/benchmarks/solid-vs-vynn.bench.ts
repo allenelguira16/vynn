@@ -577,7 +577,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
                   ) {
                     const next = String(childValue);
                     if (node.data !== next) node.data = next;
-                    if (target.lastChild !== node) element.insertBefore(node, null);
+                    if (element.lastChild !== node) element.insertBefore(node, null);
                   }
 
                   return;
