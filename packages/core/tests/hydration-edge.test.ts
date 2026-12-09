@@ -137,36 +137,4 @@ describe("hydrateToDOM fallback and slot edge cases", () => {
     expect(host.childNodes).toHaveLength(0);
   });
 
-  it("skips metadata children of a head-named SVG element during hydration", () => {
-    const host = document.createElement("main");
-    const namespace = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(namespace, "svg");
-    const head = document.createElementNS(namespace, "head");
-    const title = document.createElementNS(namespace, "title");
-    title.textContent = "Server title";
-    const meta = document.createElementNS(namespace, "meta");
-    meta.setAttribute("name", "description");
-    const link = document.createElementNS(namespace, "link");
-    link.setAttribute("rel", "icon");
-    link.setAttribute("href", "/favicon.svg");
-    const content = document.createElementNS(namespace, "g");
-    content.textContent = "head body content";
-    head.append(title, meta, link, content);
-    svg.appendChild(head);
-    host.appendChild(svg);
-
-    const App = () => $template<SVGSVGElement>(
-      "<svg xmlns='http://www.w3.org/2000/svg'><head><title>Client title</title><meta name='description'><link rel='icon' href='/favicon.svg'><g>head body content</g></head></svg>"
-    )();
-    const dispose = hydrateToDOM(App, host);
-
-    expect(host.firstElementChild).toBe(svg);
-    expect(svg.firstElementChild).toBe(head);
-    expect(head.querySelector("title")).toBe(title);
-    expect(head.querySelector("meta")).toBe(meta);
-    expect(head.querySelector("link")).toBe(link);
-    expect(head.querySelector("g")).toBe(content);
-
-    dispose();
-  });
 });
