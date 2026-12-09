@@ -1,0 +1,142 @@
+/** @vitest-environment jsdom */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { withHydration, registerHydrationSlot, getHydrationSlotNodes } from "../src/client/hydration-runtime";
+import { $state } from "../src/reactivity/state";
+import { $insert } from "../src/render/insert";
+import { createSSRNode, createSSRText, SSR_TEXT } from "../src/server/nodes";
+import { renderNodes } from "../src/server/serialize";
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("$insert reconciliation and server branches", () => {
+  it("reuses text nodes, removes stale elements, and disposes committed nodes", () => {
+    vi.stubEnv("SSR", false);
+    const host = document.createElement("main");
+    const value = $state("first");
+    const span = document.createElement("span");
+    span.textContent = "child";
+    const visible = $state(true);
+
+    const dispose = $insert(host, () => [value.value, visible.value ? span : false]);
+    const originalText = host.firstChild;
+
+    expect(host.textContent).toBe("firstchild");
+    expect(originalText?.nodeType).toBe(Node.TEXT_NODE);
+
+    value.value = "updated";
+    expect(host.firstChild).toBe(originalText);
+    expect(host.textContent).toBe("updatedchild");
+
+    visible.value = false;
+    expect(host.textContent).toBe("updated");
+    expect(span.parentNode).toBeNull();
+
+    dispose();
+    dispose();
+    expect(host.childNodes).toHaveLength(0);
+  });
+
+  it("flattens nested arrays and DocumentFragments into their child nodes", () => {
+    vi.stubEnv("SSR", false);
+    const host = document.createElement("main");
+    const fragment = document.createDocumentFragment();
+    const first = document.createElement("b");
+    const second = document.createElement("i");
+    fragment.append(first, second);
+    const last = document.createElement("span");
+
+    const dispose = $insert(host, () => [null, [fragment, false, [last]]]);
+
+    expect(Array.from(host.childNodes)).toEqual([first, second, last]);
+    expect(fragment.childNodes).toHaveLength(0);
+    dispose();
+    expect(host.childNodes).toHaveLength(0);
+  });
+
+  it("inserts before node and comment anchors and treats missing anchors as append", () => {
+    vi.stubEnv("SSR", false);
+    const host = document.createElement("main");
+    const before = document.createElement("span");
+    const marker = document.createComment("slot:one");
+    host.append(before, marker);
+
+    const firstDispose = $insert(host, "first", before);
+    const secondDispose = $insert(host, "second", "slot:one");
+    const thirdDispose = $insert(host, "third", "missing");
+
+    expect(host.textContent).toBe("firstsecondthird");
+    expect(host.childNodes[1]).toBe(before);
+    expect(host.childNodes[2]).toBe(marker);
+
+    firstDispose();
+    secondDispose();
+    thirdDispose();
+    expect(host.childNodes).toEqual([before, marker]);
+  });
+
+  it("claims and reuses a hydration text node and consumes registered slot nodes", () => {
+    vi.stubEnv("SSR", false);
+    const host = document.createElement("main");
+    const text = document.createTextNode("server text");
+    host.appendChild(text);
+
+    withHydration(host, () => {
+      const dispose = $insert(host, () => "client text");
+      expect(host.firstChild).toBe(text);
+      expect(text.data).toBe("client text");
+      dispose();
+    });
+
+    host.innerHTML = "<span>server row</span><!--$v0-->";
+    const span = host.firstElementChild!;
+    const marker = host.childNodes[1] as Comment;
+
+    withHydration(host, () => {
+      registerHydrationSlot(marker, [span]);
+      expect(getHydrationSlotNodes(marker)).toEqual([span]);
+      const dispose = $insert(host, () => [span], "0");
+      expect(host.firstChild).toBe(span);
+      expect(host.textContent).toBe("server row");
+      expect(getHydrationSlotNodes(marker)).toBeUndefined();
+      dispose();
+    });
+  });
+
+  it("rejects raw-content parents in SSR and collapses title text into one node", async () => {
+    vi.stubEnv("SSR", true);
+    const raw = createSSRNode("div");
+    raw.innerHTML = "<b>raw</b>";
+    expect(() => $insert(raw, "child")).toThrow(/raw content and children/);
+
+    const title = createSSRNode("title");
+    const noop = $insert(title, () => ["Page ", [42, " title"]]);
+    expect(title.children).toHaveLength(1);
+    expect(title.children[0]).toBeInstanceOf(SSR_TEXT);
+    expect((title.children[0] as SSR_TEXT).value).toBe("Page 42 title");
+    expect(typeof noop).toBe("function");
+    await expect(renderNodes([title])).resolves.toBe("<title>Page 42 title</title>");
+  });
+
+  it("inserts SSR children before an element or template anchor", async () => {
+    vi.stubEnv("SSR", true);
+    const parent = createSSRNode("main");
+    const first = createSSRNode("span");
+    const marker = createSSRNode("unused");
+    const before = createSSRText("before");
+    parent.appendChild(first);
+    parent.appendChild(marker);
+
+    $insert(parent, () => before, marker);
+    expect(parent.children).toEqual([first, before, marker]);
+
+    const root = createSSRNode("section");
+    const anchor = await import("../src/server/nodes").then(({ createSSRComment }) => createSSRComment("$v1"));
+    root.appendChild(anchor);
+    const result = $insert(root, () => ["inserted", 2], "1");
+
+    expect(result).toBe(anchor);
+    expect(root.children[0]).toBeInstanceOf(SSR_TEXT);
+    await expect(renderNodes([root])).resolves.toBe("<section>inserted<!--/-->2<!--$v1--></section>");
+  });
+});
