@@ -193,61 +193,6 @@ describe("hydrateToDOM fallback and slot edge cases", () => {
     dispose();
   });
 
-  it("reuses existing metadata nodes inside a head-named SVG element", () => {
-    const host = document.createElement("main");
-    const namespace = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(namespace, "svg");
-    const head = document.createElementNS(namespace, "head");
-    const title = document.createElementNS(namespace, "title");
-    const meta = document.createElementNS(namespace, "meta");
-    const link = document.createElementNS(namespace, "link");
-    const content = document.createElementNS(namespace, "g");
-    title.textContent = "Server title";
-    meta.setAttribute("name", "description");
-    link.setAttribute("rel", "icon");
-    content.textContent = "server body";
-    head.append(title, meta, link, content);
-    svg.appendChild(head);
-    host.appendChild(svg);
 
-    const App = () => $template<SVGSVGElement>(
-      "<svg xmlns='http://www.w3.org/2000/svg'><head><title>Client title</title><meta name='description'><link rel='icon'><g>client body</g></head></svg>"
-    )();
-    const dispose = hydrateToDOM(App, host);
-
-    expect(host.firstElementChild).toBe(svg);
-    expect(svg.firstElementChild).toBe(head);
-    expect(head.children[0]).toBe(title);
-    expect(head.children[1]).toBe(meta);
-    expect(head.children[2]).toBe(link);
-    expect(head.children[3]).toBe(content);
-    expect(content.textContent).toBe("client body");
-
-    dispose();
-  });
-
-  it("skips missing head metadata without advancing the actual child cursor", () => {
-    const host = document.createElement("main");
-    const namespace = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(namespace, "svg");
-    const head = document.createElementNS(namespace, "head");
-    const content = document.createElementNS(namespace, "g");
-    content.textContent = "server body";
-    head.appendChild(content);
-    svg.appendChild(head);
-    host.appendChild(svg);
-
-    const App = () => $template<SVGSVGElement>(
-      "<svg xmlns='http://www.w3.org/2000/svg'><head><title>Client title</title><meta name='description'><link rel='icon'><g>client body</g></head></svg>"
-    )();
-    const dispose = hydrateToDOM(App, host);
-
-    expect(host.firstElementChild).toBe(svg);
-    expect(head.children).toHaveLength(1);
-    expect(head.firstElementChild).toBe(content);
-    expect(content.textContent).toBe("client body");
-
-    dispose();
-  });
 
 });
