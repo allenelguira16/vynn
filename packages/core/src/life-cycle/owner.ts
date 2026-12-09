@@ -1,6 +1,6 @@
 export interface Owner {
   parent: Owner | null;
-  children?: Owner[];
+  readonly children?: readonly Owner[];
   cleanups?: Array<() => void>;
   mounts?: Array<() => void | (() => void)>;
   context?: Map<string | symbol, unknown>;
@@ -23,7 +23,7 @@ type InternalOwner = Owner & {
   [CHILD_COUNT]: number;
 };
 
-function getChildren(this: InternalOwner): Owner[] | undefined {
+function getChildren(this: InternalOwner): readonly Owner[] | undefined {
   if (this[CHILD_COUNT] === 0) return undefined;
 
   const children: Owner[] = [];
