@@ -233,7 +233,10 @@ describe("render conditionals and keyed list reconciliation", () => {
           $insert(row, () => item.label);
           return row;
         },
-        item => item.id
+        item => item.id,
+        false,
+        true,
+        false
       ));
       return list;
     }, container);
