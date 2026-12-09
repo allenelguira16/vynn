@@ -5,6 +5,7 @@ import { renderToDOM } from "../src/client/render-to-dom";
 import { onDestroy } from "../src/life-cycle/on-destroy";
 import { $state, type State } from "../src/reactivity/state";
 import { $for, $if, $cache } from "../src/render/flow";
+import { hasNodeOwner } from "../src/render/component";
 import { $insert } from "../src/render/insert";
 import { renderToServer } from "../src/server/render-to-server";
 

@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { createOwner, createRoot, disposeOwner, flushOwnerMounts, getOwner, onCleanup, registerOwnerMount, onCleanup as registerCleanup, registerOwnerCleanup, runWithOwner, type Owner } from "../src/life-cycle/owner";
+import {
+  createOwner,
+  createRoot,
+  disposeOwner,
+  flushOwnerMounts,
+  getOwner,
+  onCleanup,
+  registerCleanup,
+  registerOwnerCleanup,
+  registerOwnerMount,
+  runWithOwner,
+  type Owner
+} from "../src/life-cycle/owner";
 import { $effect } from "../src/reactivity/effect";
 import { $state } from "../src/reactivity/state";
-import {
-  registerCleanup,
-  registerOwnerCleanup
-} from "../src/life-cycle/owner";
 
 describe("owner lifetimes", () => {
   it("disposes children before parent cleanups", () => {
