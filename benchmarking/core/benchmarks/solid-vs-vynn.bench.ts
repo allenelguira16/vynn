@@ -339,6 +339,26 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     return { dispose, target, rows };
   });
 
+  const vynnDirectRows = vynnCreateRoot(dispose => {
+    const target = document.createElement("main");
+    const rows = Array.from({ length: 1_000 }, (_, index) => {
+      const state = vynnState(`A-row-${index}`);
+      const element = document.createElement("li");
+      const text = document.createTextNode(state.value);
+      element.appendChild(text);
+      target.appendChild(element);
+
+      vynnRenderEffect(() => {
+        text.data = state.value;
+      });
+
+      return state;
+    });
+
+    document.body.appendChild(target);
+    return { dispose, target, rows };
+  });
+
   const solidRows = solidCreateRoot(dispose => {
     const target = document.createElement("main");
     const rows = Array.from({ length: 1_000 }, (_, index) => {
@@ -360,8 +380,20 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     return { dispose, target, rows };
   });
 
+  let vynnDirectChanged = false;
   let vynnChanged = false;
   let solidChanged = false;
+
+  const updateVynnDirect = () => {
+    const prefix = vynnDirectChanged ? "A" : "B";
+    vynnDirectChanged = !vynnDirectChanged;
+
+    vynnBatch(() => {
+      for (const state of vynnDirectRows.rows) state.value = `${prefix}-row`;
+    });
+
+    benchmarkSink = vynnDirectRows.target.firstElementChild?.textContent;
+  };
 
   const updateVynn = () => {
     const prefix = vynnChanged ? "A" : "B";
@@ -391,13 +423,22 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
     await runPair(
       bench,
-      "update 1,000 attached DOM text slots",
+      "update 1,000 attached DOM text slots with direct Vynn render effects",
+      updateVynnDirect,
+      updateSolid
+    );
+
+    await runPair(
+      bench,
+      "update 1,000 attached DOM text slots through Vynn $insert",
       updateVynn,
       updateSolid
     );
   } finally {
+    vynnDirectRows.dispose();
     vynnRows.dispose();
     solidRows.dispose();
+    vynnDirectRows.target.remove();
     vynnRows.target.remove();
     solidRows.target.remove();
   }
