@@ -71,8 +71,8 @@ function mountVynnList(initial: Item[], includeIndex = false): ListHarness {
   const dispose = vynnRenderToDOM(
     () =>
       vynnFor(
-        () => items.value,
-        (item, index) => {
+        () => items.value as unknown as Item[],
+        (item: Item, index) => {
           const row = document.createElement("li");
           row.dataset.id = String(item.id);
           vynnInsert(row, () =>
