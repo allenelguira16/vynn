@@ -19,6 +19,10 @@ import type { SSR_NODE } from "../server/nodes";
 type ChildAccessor = () => unknown;
 type RenderAnchor = Node | SSR_NODE | string | null;
 
+// TEXT_NODE_TYPE is the fixed DOM node-type value 3. Keep it outside the
+// per-update path instead of repeatedly resolving the static Node property.
+const TEXT_NODE_TYPE = 3;
+
 function getSSRTextContent(node: SSR_NODE): string {
   if (node instanceof SSR_TEXT) return node.value;
   if (node instanceof SSR_ELEMENT) return node.children.map(getSSRTextContent).join("");
@@ -240,7 +244,7 @@ export function $insert(
     if (!initialHydration && isText) {
       const previous = current.length === 1 ? current[0] : undefined;
 
-      if (current.length === 0 || previous?.nodeType === Node.TEXT_NODE) {
+      if (current.length === 0 || previous?.nodeType === TEXT_NODE_TYPE) {
         const text = String(childValue);
         const node = previous
           ? previous as Text
@@ -292,7 +296,7 @@ export function $insert(
           (typeof childValue === "string" ||
             typeof childValue === "number" ||
             typeof childValue === "bigint") &&
-          previous?.nodeType === Node.TEXT_NODE
+          previous?.nodeType === TEXT_NODE_TYPE
         ) {
           const node = previous as Text;
           const text = String(childValue);

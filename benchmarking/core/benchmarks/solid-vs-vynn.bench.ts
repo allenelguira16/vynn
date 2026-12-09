@@ -3,6 +3,8 @@ import { test } from "vitest";
 import * as vynnRuntime from "../.cache/vynn-core-bench/core-runtime.js";
 import * as solidRuntime from "../.cache/solidjs-bench/solid-runtime.js";
 
+const TEXT_NODE_TYPE = 3;
+
 
 // Vitest wraps built-artifact exports with getters. Snapshot them once so the
 // timed callbacks call local functions instead of repeatedly crossing the
@@ -373,6 +375,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     | "current"
     | "primitive"
     | "nodeType"
+    | "nodeTypeConstant"
     | "nodeTypeLiteral"
     | "stringNode"
     | "guards"
@@ -463,6 +466,22 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
                   const previous = current.length === 1 ? current[0] : undefined;
 
                   if (previous?.nodeType === Node.TEXT_NODE) {
+                    const node = previous as Text;
+                    const next = String(childValue);
+                    if (node.data !== next) node.data = next;
+                  }
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "nodeTypeConstant":
+              return () => {
+                if (rendered) {
+                  const childValue = renderChild();
+                  const previous = current.length === 1 ? current[0] : undefined;
+
+                  if (previous?.nodeType === TEXT_NODE_TYPE) {
                     const node = previous as Text;
                     const next = String(childValue);
                     if (node.data !== next) node.data = next;
@@ -654,6 +673,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   const vynnCurrentRows = createVynnPatchRows("current");
   const vynnPrimitiveRows = createVynnPatchRows("primitive");
   const vynnNodeTypeRows = createVynnPatchRows("nodeType");
+  const vynnNodeTypeConstantRows = createVynnPatchRows("nodeTypeConstant");
   const vynnNodeTypeLiteralRows = createVynnPatchRows("nodeTypeLiteral");
   const vynnStringNodeRows = createVynnPatchRows("stringNode");
   const vynnGuardRows = createVynnPatchRows("guards");
@@ -689,6 +709,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     current: false,
     primitive: false,
     nodeType: false,
+    nodeTypeConstant: false,
     nodeTypeLiteral: false,
     stringNode: false,
     guards: false,
@@ -793,6 +814,14 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
     await runPair(
       bench,
+      "update 1,000 attached DOM text slots with a module-level Text-node constant",
+      () => updateVynnPatch(vynnNodeTypeConstantRows, "nodeTypeConstant"),
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
+    );
+
+    await runPair(
+      bench,
       "update 1,000 attached DOM text slots with numeric Text-node checks",
       () => updateVynnPatch(vynnNodeTypeLiteralRows, "nodeTypeLiteral"),
       updateSolid,
@@ -860,6 +889,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnCurrentRows.dispose();
     vynnPrimitiveRows.dispose();
     vynnNodeTypeRows.dispose();
+    vynnNodeTypeConstantRows.dispose();
     vynnNodeTypeLiteralRows.dispose();
     vynnStringNodeRows.dispose();
     vynnGuardRows.dispose();
@@ -874,6 +904,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnCurrentRows.target.remove();
     vynnPrimitiveRows.target.remove();
     vynnNodeTypeRows.target.remove();
+    vynnNodeTypeConstantRows.target.remove();
     vynnNodeTypeLiteralRows.target.remove();
     vynnStringNodeRows.target.remove();
     vynnGuardRows.target.remove();
