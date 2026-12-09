@@ -3,7 +3,10 @@ import { test } from "vitest";
 
 import * as runtime from "../.cache/vynn-core-bench/core-runtime.js";
 
-const { $for, $insert, $state, renderToDOM } = runtime;
+type CoreFlowRuntime = typeof import("../../../packages/core/src/render/flow");
+
+const { $for: forExport, $insert, $state, renderToDOM } = runtime;
+const $for = forExport as unknown as CoreFlowRuntime["$for"];
 
 type ReactiveValue<T> = {
   value: T;
