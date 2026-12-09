@@ -142,4 +142,57 @@ describe("computed cancellation and equality branches", () => {
     await Promise.resolve();
     expect(asyncValue.value).toBe("thenable result");
   });
+
+  
+  it("uses memo scheduling for no-argument Promise getters and ignores stale results", async () => {
+    const source = $state(0);
+    const first = deferred<string>();
+    const second = deferred<string>();
+    let evaluations = 0;
+
+    const root = createRoot(dispose => ({
+      dispose,
+      value: $computed(() => {
+        evaluations++;
+        return source.value === 0 ? first.promise : second.promise;
+      })
+    }));
+
+    expect(evaluations).toBe(1);
+    expect(isPending(root.value)).toBe(true);
+    expect(getPendingPromise(root.value)).toBe(first.promise);
+
+    source.value = 1;
+    expect(evaluations).toBe(2);
+    expect(getPendingPromise(root.value)).toBe(second.promise);
+
+    first.resolve("stale");
+    await Promise.resolve();
+    expect(isPending(root.value)).toBe(true);
+
+    second.resolve("fresh");
+    await Promise.resolve();
+    expect(isPending(root.value)).toBe(false);
+    expect(root.value.value).toBe("fresh");
+
+    root.dispose();
+  });
+
+  it("retries a memo getter after a tracked pending read settles", () => {
+    const ready = $state(false);
+    const pending = deferred<void>();
+    const dependency = createSource();
+    const computed = $computed(() => {
+      if (!ready.value) throw new PendingReadError(pending.promise, dependency);
+      return "ready";
+    });
+
+    expect(isPending(computed)).toBe(true);
+    expect(getPendingPromise(computed)).toBe(pending.promise);
+
+    ready.value = true;
+
+    expect(isPending(computed)).toBe(false);
+    expect(computed.value).toBe("ready");
+  });
 });
