@@ -5,6 +5,8 @@ import {
   $for as vynnFor,
   $insert as vynnInsert,
   $state as vynnState,
+  $renderEffect as vynnRenderEffect,
+  batch as vynnBatch,
   createOwner as vynnCreateOwner,
   createRoot as vynnCreateRoot,
   disposeOwner as vynnDisposeOwner,
@@ -234,6 +236,86 @@ test("Vynn vs Solid 2.0 reactive graph propagation", async ({ bench }) => {
 });
 
 void benchmarkSink;
+
+test("Vynn vs Solid 2.0 independent row-effect updates", async ({ bench }) => {
+  const vynnRows = vynnCreateRoot(dispose => {
+    const rows = Array.from({ length: 1_000 }, (_, index) => {
+      const state = vynnState(`A-row-${index}`);
+      const text = document.createTextNode("");
+
+      vynnRenderEffect(() => {
+        text.data = state.value;
+      });
+
+      return { state, text };
+    });
+
+    return { dispose, rows };
+  });
+
+  const solidRows = solidCreateRoot(dispose => {
+    const rows = Array.from({ length: 1_000 }, (_, index) => {
+      const [read, write] = solidCreateSignal(`A-row-${index}`);
+      const text = document.createTextNode("");
+
+      solidCreateEffect(
+        () => read(),
+        value => {
+          text.data = value;
+        }
+      );
+
+      return { read, write, text };
+    });
+
+    return { dispose, rows };
+  });
+
+  let vynnUseNext = true;
+  let solidUseNext = true;
+
+  const updateVynn = () => {
+    const next = vynnUseNext ? "B" : "A";
+    vynnUseNext = !vynnUseNext;
+
+    vynnBatch(() => {
+      for (const row of vynnRows.rows) {
+        row.state.value = `${next}-row`;
+      }
+    });
+
+    benchmarkSink = vynnRows.rows[0]?.text.data;
+  };
+
+  const updateSolid = () => {
+    const next = solidUseNext ? "B" : "A";
+    solidUseNext = !solidUseNext;
+
+    solidFlush(() => {
+      for (const row of solidRows.rows) {
+        row.write(`${next}-row`);
+      }
+    });
+
+    benchmarkSink = solidRows.rows[0]?.text.data;
+  };
+
+  try {
+    updateVynn();
+    updateSolid();
+
+    await runPair(
+      bench,
+      "update 1,000 independent reactive row effects",
+      updateVynn,
+      updateSolid
+    );
+  } finally {
+    vynnRows.dispose();
+    solidRows.dispose();
+  }
+});
+
 
 test("Vynn vs Solid 2.0 owner lifecycle", async ({ bench }) => {
   const vynnCreateAndDispose = () => {
