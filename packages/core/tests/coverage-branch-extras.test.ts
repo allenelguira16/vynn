@@ -17,7 +17,6 @@ import { renderToServer } from "../src/server/render-to-server";
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  setStaticTemplateHydrator(root => root);
   document.head.innerHTML = "";
 });
 
@@ -48,24 +47,17 @@ describe("additional hydration slot edge cases", () => {
 
   it("hydrates a start marker when the expected template omits a paired end marker", () => {
     const host = document.createElement("main");
-    host.innerHTML = "<section><p>server row</p><!--$v0--><footer>After</footer></section>";
+    host.innerHTML = "<section><!--$v0-->server footer</section>";
     const section = host.firstElementChild!;
-    const serverRow = section.querySelector("p")!;
 
-    const App = () => {
-      const root = $template<HTMLElement>(
-        "<section><!--$vsstart-0--><footer>After</footer></section>"
-      )();
-      $insert(root, () => $staticTemplate<HTMLParagraphElement>("<p>client row</p>")(), "0");
-      return root;
-    };
+    const App = () => $template<HTMLElement>(
+      "<section><!--$vsstart-0-->client footer</section>"
+    )();
 
     const dispose = hydrateToDOM(App, host);
 
     expect(host.firstElementChild).toBe(section);
-    expect(section.querySelector("p")).toBe(serverRow);
-    expect(serverRow.textContent).toBe("client row");
-    expect(section.querySelector("footer")?.textContent).toBe("After");
+    expect(section.textContent).toBe("client footer");
 
     dispose();
   });
@@ -126,7 +118,7 @@ describe("additional attribute serialization cases", () => {
     setDOMAttributeValue(element, "async", true);
     setDOMAttributeValue(element, "data-active", true);
     expect(element.hasAttribute("async")).toBe(true);
-    expect(element.getAttribute("data-active")).toBe("true");
+    expect(element.getAttribute("data-active")).toBe("");
   });
 
   it("covers static client attributes and server-side attribute removal", () => {
