@@ -367,40 +367,6 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     return { dispose, target, rows };
   });
 
-  const vynnCommitRows = vynnCreateRoot(dispose => {
-    const target = document.createElement("main");
-    const rows = Array.from({ length: 1_000 }, () => {
-      const state = vynnState("A-row");
-      const element = document.createElement("li");
-      const text = document.createTextNode(state.value);
-      element.appendChild(text);
-      target.appendChild(element);
-
-      vynnRenderEffect(() => {
-        vynnBeginDOMCommit(null);
-        let committed = false;
-
-        try {
-          const next = String(state.value);
-          if (text.data !== next) text.data = next;
-
-          if (text.parentNode !== element || text.nextSibling !== null) {
-            element.insertBefore(text, null);
-          }
-
-          committed = true;
-        } finally {
-          vynnEndDOMCommit(committed);
-        }
-      });
-
-      return state;
-    });
-
-    document.body.appendChild(target);
-    return { dispose, target, rows };
-  });
-
   const createVynnPatchRows = (
     validation: "none" | "parent" | "sibling" | "both",
     includeCommitBoundary = false
