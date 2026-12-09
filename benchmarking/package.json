@@ -8,7 +8,8 @@
     "bench:core": "pnpm --filter benchmark-core bench",
     "bench:ssr": "pnpm --filter benchmark-ssr bench",
     "bench:compiler": "pnpm --filter benchmark-compiler bench",
-    "size:core": "pnpm --filter benchmark-core size"
+    "size:core": "pnpm --filter benchmark-core size",
+    "memory:core": "pnpm --filter benchmark-core memory"
   },
   "devEngines": {
     "packageManager": {

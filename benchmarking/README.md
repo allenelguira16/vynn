@@ -13,6 +13,7 @@ pnpm bench
 pnpm --filter ./benchmarking/runtime bench
 pnpm --filter ./benchmarking/core bench
 pnpm --filter ./benchmarking/core size
+pnpm --filter ./benchmarking/core memory
 pnpm --filter ./benchmarking/ssr bench
 pnpm --filter ./benchmarking/compiler bench
 ```
@@ -29,6 +30,11 @@ dependency tracking, owner/computation lifecycle, direct DOM insertion, initial
 1,000-row mounting, and keyed 1,000-row updates. The `size` command performs
 independent minified consumer builds for state-only, reactivity, DOM rendering,
 and the complete client API, then reports minified and gzip sizes.
+
+The `memory` command uses Node's `--expose-gc` flag and jsdom to report V8 heap
+deltas while 1,000 and 5,000 keyed rows are mounted, then the residual heap
+delta after disposal and forced garbage collection. It is a retained-heap
+diagnostic for owner and DOM cleanup, not a real-browser memory profile.
 
 The legacy runtime suite builds its own client-runtime benchmark artifact with
 Vite. The SSR suite builds a separate server artifact and uses native Node ESM
@@ -47,6 +53,7 @@ own artifact in the same way. Together, the suites measure:
 | Core store | Dynamic key churn and nested reads across 1,000 records |
 | Core lifecycle | Creating and disposing 64 owners × 16 state/computed pairs |
 | Core DOM | 1,000-node insertion, 1,000-row mount, and keyed 1,000-row reconciliation |
+| Core memory | V8 heap deltas for 1,000 and 5,000 mounted rows and post-disposal residual heap |
 | SSR | String serialization of 1,000 rows and async boundary resolution with 32 resolved promises |
 
 The compiler suite lives in `benchmarking/compiler/` and measures large JSX
