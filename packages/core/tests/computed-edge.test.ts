@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRoot } from "../src/life-cycle/owner";
 import { $computed } from "../src/reactivity/computed";
+import { createSource } from "../src/reactivity/graph";
 import { $renderEffect } from "../src/reactivity/effect";
 import { $state } from "../src/reactivity/state";
 import { getPendingPromise, isPending } from "../src/reactivity/async/pending";
@@ -74,7 +75,7 @@ describe("computed cancellation and equality branches", () => {
 
     const root = createRoot(dispose => ({
       dispose,
-      value: $computed(signal => {
+      value: $computed((signal: AbortSignal) => {
         signals.push(signal);
         return source.value === 0 ? first.promise : second.promise;
       })
@@ -112,10 +113,9 @@ describe("computed cancellation and equality branches", () => {
   });
 
   it("tracks pending reads thrown by a getter and reports its pending Promise", () => {
-    const source = $state(0);
+    const source = createSource();
     const promise = Promise.resolve();
     const computed = $computed(() => {
-      source.value;
       throw new PendingReadError(promise, source);
     });
 
@@ -138,6 +138,7 @@ describe("computed cancellation and equality branches", () => {
     } as unknown as PromiseLike<string>;
     const asyncValue = $computed(() => thenable);
 
+    await Promise.resolve();
     await Promise.resolve();
     expect(asyncValue.value).toBe("thenable result");
   });
