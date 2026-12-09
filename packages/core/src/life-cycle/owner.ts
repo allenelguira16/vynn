@@ -155,6 +155,13 @@ export function registerOwnerMount(
 export function flushOwnerMounts(owner: Owner | null): void {
   if (!owner || owner.disposed) return;
 
+  const internal = owner as InternalOwner;
+  // Once this owner is mounted, it cannot acquire pending mount callbacks of
+  // its own. With no children there is no unmounted descendant to visit either.
+  // This is the common case for text-slot updates, which otherwise enter the
+  // full mount traversal once per render effect.
+  if (owner.mounted && internal[CHILD_COUNT] === 0) return;
+
   pendingMountRoots.push(owner);
   if (mountFlushDepth > 0) return;
 
