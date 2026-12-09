@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 const benchmarkDir = fileURLToPath(new URL("..", import.meta.url));
-const projectRoot = resolve(benchmarkDir, "../..");
 const outputRoot = resolve(benchmarkDir, ".cache/size");
 
 const entries = [
