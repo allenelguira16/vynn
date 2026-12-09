@@ -82,6 +82,31 @@ describe("$insert reconciliation and server branches", () => {
     expect(host.childNodes).toHaveLength(0);
   });
 
+  it("restores a text slot to the end when an external sibling is appended after it", () => {
+    vi.stubEnv("SSR", false);
+    const host = document.createElement("main");
+    const value = $state("first");
+
+    const dispose = $insert(host, () => value.value);
+    const text = host.firstChild as Text;
+    const external = document.createElement("span");
+    host.appendChild(external);
+
+    expect(Array.from(host.childNodes)).toEqual([text, external]);
+
+    const insertBefore = vi.spyOn(host, "insertBefore");
+    value.value = "second";
+
+    expect(Array.from(host.childNodes)).toEqual([external, text]);
+    expect(host.lastChild).toBe(text);
+    expect(text.data).toBe("second");
+    expect(insertBefore).toHaveBeenCalledTimes(1);
+
+    dispose();
+    expect(host.childNodes).toEqual([external]);
+    insertBefore.mockRestore();
+  });
+
   it("keeps the cached text reference aligned across child-shape transitions", () => {
     vi.stubEnv("SSR", false);
     const host = document.createElement("main");

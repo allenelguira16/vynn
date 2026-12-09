@@ -257,7 +257,11 @@ export function $insert(
 
       if (textNode.data !== text) textNode.data = text;
 
-      if (textNode.parentNode !== parentNode || textNode.nextSibling !== before) {
+      if (
+        before === null
+          ? parentNode.lastChild !== textNode
+          : textNode.parentNode !== parentNode || textNode.nextSibling !== before
+      ) {
         parentNode.insertBefore(textNode, before);
       }
 
@@ -307,7 +311,11 @@ export function $insert(
 
           if (node.data !== text) node.data = text;
 
-          if (node.parentNode !== parentNode || node.nextSibling !== before) {
+          if (
+            before === null
+              ? parentNode.lastChild !== node
+              : node.parentNode !== parentNode || node.nextSibling !== before
+          ) {
             parentNode.insertBefore(node, before);
           }
         } else {
