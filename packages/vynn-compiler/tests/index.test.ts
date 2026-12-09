@@ -204,7 +204,8 @@ describe("Vynn JSX compiler", () => {
 
     expect(code).toContain("_$for");
     expect(code).toContain("return user.id;");
-    expect(code).toContain("user.value.name");
+    expect(code).toContain("user.name");
+    expect(code).not.toContain("user.value.name");
     expect(code).not.toContain('"key"');
     expect(code).not.toContain("key=");
   });

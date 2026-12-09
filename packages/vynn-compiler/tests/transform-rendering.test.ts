@@ -174,7 +174,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$for");
     expect(code).toContain("id");
     expect(code).toContain("name");
-    expect(code).toContain("value");
+    expect(code).not.toContain(".value");
   });
 
   it("uses the index when a keyed row key refers to the map index", () => {
@@ -207,7 +207,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("item.dateUpdated.toLocaleDateString()");
     expect(code).toContain("item.getTitle()");
     expect(code).toContain("item.name");
-    expect(code).toMatch(/=>\s*item\.value\.name/);
+    expect(code).toContain("() => item.name");
     expect(code).toContain("format(item.name)");
     // The key selector and the row callback both receive direct item values.
     expect(code).toContain("return item.id");
