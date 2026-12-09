@@ -98,7 +98,7 @@ describe("flow control edge cases", () => {
       const list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        item => {
+        (item: State<number>) => {
           const row = document.createElement("li");
           row.textContent = String(item.value);
           rows.push(row);
