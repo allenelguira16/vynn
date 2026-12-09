@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createContext } from "../src/components/provider-context";
 import { onDestroy } from "../src/life-cycle/on-destroy";
 import { createOwner, disposeOwner, getOwner, runWithOwner } from "../src/life-cycle/owner";
 import { onMount } from "../src/life-cycle/on-mount";
 
 describe("owner-only context and lifecycle APIs", () => {
+  afterEach(() => vi.unstubAllEnvs());
   it("requires an active owner for Provider and useContext", () => {
     const [Provider, useValue] = createContext<string>();
 
@@ -28,11 +29,13 @@ describe("owner-only context and lifecycle APIs", () => {
   });
 
   it("requires owners for client lifecycle registration", () => {
+    vi.stubEnv("SSR", false);
     expect(() => onDestroy(() => {})).toThrow(/inside a component owner/);
     expect(() => onMount(() => {})).toThrow(/inside a component owner/);
   });
 
   it("runs mount cleanup when a mounted owner is disposed", () => {
+    vi.stubEnv("SSR", false);
     const owner = createOwner(null);
     const calls: string[] = [];
 
