@@ -31,7 +31,7 @@ const {
   runWithOwner: vynnRunWithOwner
 } = vynnRuntime as typeof vynnRuntime & DOMCommitRuntime & OwnerRuntime;
 
-const vynnFor = vynnForExport as CoreFlowRuntime["$for"];
+const vynnFor = vynnForExport as unknown as CoreFlowRuntime["$for"];
 
 const {
   createComponent: solidCreateComponent,
