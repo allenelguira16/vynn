@@ -350,8 +350,8 @@ export function createEffectComputation(fn: () => unknown): Computation {
 }
 
 export function runComputation(computation: Computation): void {
-  if (computation.status === DISPOSED || computation.status === CLEAN) return;
   if (computation.running) throw new Error("[vynn/core] Circular reactive computation detected.");
+  if (computation.status === DISPOSED || computation.status === CLEAN) return;
 
   computation.running = true;
   computationDepth++;

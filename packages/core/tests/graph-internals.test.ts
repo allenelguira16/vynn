@@ -184,7 +184,7 @@ describe("reactive graph internals", () => {
     disposeComputation(second);
   });
 
-  it("cleans effect computations on rerun and on disposal", () => {
+  it("cleans effect computations on rerun and on disposal", async () => {
     const source = createSource();
     const cleaned: number[] = [];
     let value = 0;
@@ -197,6 +197,7 @@ describe("reactive graph internals", () => {
     runComputation(effect);
     value = 1;
     notify(source);
+    await Promise.resolve();
     expect(cleaned).toEqual([0]);
 
     disposeComputation(effect);

@@ -53,7 +53,7 @@ describe("hydration runtime queues", () => {
     const root = document.createElement("main");
     root.innerHTML = "<section><span>before</span><!--$v0--><p>after</p></section>";
     const section = root.firstElementChild!;
-    const marker = section.childNodes[2] as Comment;
+    const marker = section.childNodes[1] as Comment;
     const after = section.querySelector("p")!;
 
     withHydration(root, () => {
