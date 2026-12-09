@@ -348,23 +348,22 @@ export function $nodes(
 
       const nextOwner = createOwner(owner);
       let value: unknown;
+      const nextNodes: Node[] = [];
 
       try {
         value = runWithOwner(nextOwner, child);
         const parent = end.parentNode;
 
-        next = [];
-        collectNodes(value, current, document, next, { value: 0 });
+        collectNodes(value, current, document, nextNodes, { value: 0 });
 
         if (parent && start.parentNode === parent) {
-          reconcileRange(parent, end, current, next);
+          reconcileRange(parent, end, current, nextNodes);
         }
       } catch (error) {
         disposeOwner(nextOwner);
         throw error;
       }
 
-      const nextNodes = next!;
       const nextSet = new Set(nextNodes);
       const retainsPreviousNode = current.some(node => nextSet.has(node));
 
