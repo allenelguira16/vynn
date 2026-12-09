@@ -139,10 +139,11 @@ async function runPair(
   bench: (name: string, operation: () => void) => { run(): Promise<unknown> },
   label: string,
   vynnOperation: () => void,
-  solidOperation: () => void
+  solidOperation: () => void,
+  solidLabel = label
 ): Promise<void> {
   await bench(`Vynn: ${label}`, vynnOperation).run();
-  await bench(`Solid 2.0: ${label}`, solidOperation).run();
+  await bench(`Solid 2.0: ${solidLabel}`, solidOperation).run();
 }
 
 test("Vynn vs Solid 2.0 reactive graph propagation", async ({ bench }) => {
@@ -476,28 +477,32 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
       bench,
       "update 1,000 attached DOM text slots with direct Vynn render effects",
       updateVynnDirect,
-      updateSolid
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
     );
 
     await runPair(
       bench,
       "update 1,000 attached DOM text slots with accessor/string patch",
       () => updateVynnPatch(vynnPatchRows),
-      updateSolid
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
     );
 
     await runPair(
       bench,
       "update 1,000 attached DOM text slots with position validation",
       () => updateVynnPatch(vynnPositionRows),
-      updateSolid
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
     );
 
     await runPair(
       bench,
       "update 1,000 attached DOM text slots through Vynn $insert",
       updateVynn,
-      updateSolid
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
     );
   } finally {
     vynnDirectRows.dispose();
