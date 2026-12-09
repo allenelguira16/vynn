@@ -96,7 +96,7 @@ export function createRowItem<T>(initial: T): RowItem<T> | undefined {
       // The keyed-list fast path validates every replacement before calling
       // this method, so avoid repeating Object.getPrototypeOf per row.
       if (Object.is(current, next)) return;
-      current = next;
+      current = next as T & Record<PropertyKey, unknown>;
       notify(source);
     }
   };
