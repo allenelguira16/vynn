@@ -137,4 +137,42 @@ describe("hydrateToDOM fallback and slot edge cases", () => {
     expect(host.childNodes).toHaveLength(0);
   });
 
+  it("matches paired slot start/end markers and claims their server nodes", () => {
+    const host = document.createElement("main");
+    host.innerHTML = "<section><p>server row</p><!--$v0--><footer>After</footer></section>";
+    const section = host.firstElementChild!;
+    const serverRow = section.querySelector("p")!;
+
+    const App = () => {
+      const root = $template<HTMLElement>(
+        "<section><!--$vsstart-0--><!--$v0--><footer>After</footer></section>"
+      )();
+      $insert(root, () => $staticTemplate<HTMLParagraphElement>("<p>client row</p>")(), "0");
+      return root;
+    };
+
+    const dispose = hydrateToDOM(App, host);
+
+    expect(host.firstElementChild).toBe(section);
+    expect(section.querySelector("p")).toBe(serverRow);
+    expect(serverRow.textContent).toBe("client row");
+    expect(section.querySelector("footer")?.textContent).toBe("After");
+
+    dispose();
+  });
+
+  it("recognizes legacy Vynn slot markers at the end of the server tree", () => {
+    const host = document.createElement("main");
+    host.innerHTML = "<section><p>server</p><!--vynn:slot:stale--></section>";
+    const staleRoot = host.firstElementChild;
+
+    const App = () => $template<HTMLElement>("<section><p>client</p></section>")();
+    const dispose = hydrateToDOM(App, host);
+
+    expect(host.firstElementChild).not.toBe(staleRoot);
+    expect(host.textContent).toBe("client");
+
+    dispose();
+  });
+
 });

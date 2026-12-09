@@ -139,4 +139,18 @@ describe("SSR serializer edge cases", () => {
     controller.abort(new Error("cancelled pending render"));
     await expect(rendered).rejects.toThrow("cancelled pending render");
   });
+  it("escapes raw HTML and raw-text descendants while rendering RCDATA", async () => {
+    const title = createSSRNode("title");
+    const rawHTML = createSSRNode("div");
+    rawHTML.innerHTML = "<strong>raw</strong>";
+    const rawText = createSSRNode("script");
+    rawText.rawTextContent = "if (left < right) value = '&';";
+    title.appendChild(rawHTML);
+    title.appendChild(rawText);
+
+    await expect(renderNodes([title])).resolves.toBe(
+      "<title>&lt;strong&gt;raw&lt;/strong&gt;if (left &lt; right) value = '&amp;';</title>"
+    );
+  });
+
 });

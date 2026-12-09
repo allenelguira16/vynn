@@ -333,4 +333,33 @@ describe("renderToServerStream", () => {
 
     await expect(reader.read()).rejects.toThrow("stream aborted");
   });
+  it("serializes raw HTML and raw text under an RCDATA parent as text", async () => {
+    const title = createSSRNode("title");
+    const rawHTML = createSSRNode("div");
+    rawHTML.innerHTML = "<strong>raw</strong>";
+    const rawText = createSSRNode("script");
+    rawText.rawTextContent = "left < right";
+    title.appendChild(rawHTML);
+    title.appendChild(rawText);
+
+    const { body } = renderToServerStream(() => title);
+    const reader = body.getReader();
+    const initial = await reader.read();
+
+    expect(new TextDecoder().decode(initial.value)).toBe(
+      "<title>&lt;strong&gt;raw&lt;/strong&gt;left &lt; right</title>"
+    );
+    expect((await reader.read()).done).toBe(true);
+  });
+
+  it("errors the stream for an unknown nested SSR node", async () => {
+    const parent = createSSRNode("main");
+    parent.children.push({} as never);
+
+    const { body } = renderToServerStream(() => parent);
+    const reader = body.getReader();
+
+    await expect(reader.read()).rejects.toThrow(/Unknown SSR node in stream/);
+  });
+
 });

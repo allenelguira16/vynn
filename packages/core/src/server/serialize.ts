@@ -147,17 +147,11 @@ async function waitForPromises(promises: Promise<unknown>[], signal?: AbortSigna
     };
 
     signal.addEventListener("abort", onAbort, { once: true });
-    all.then(
-      () => {
-        cleanup();
-        if (signal.aborted) reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
-        else resolve();
-      },
-      error => {
-        cleanup();
-        reject(error);
-      }
-    );
+    all.then(() => {
+      cleanup();
+      if (signal.aborted) reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+      else resolve();
+    });
   });
 }
 

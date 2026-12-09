@@ -138,17 +138,11 @@ async function waitForPromises(
     };
 
     signal.addEventListener("abort", onAbort, { once: true });
-    all.then(
-      () => {
-        cleanup();
-        if (signal.aborted) reject(requestAbortReason(signal));
-        else resolve();
-      },
-      error => {
-        cleanup();
-        reject(error);
-      }
-    );
+    all.then(() => {
+      cleanup();
+      if (signal.aborted) reject(requestAbortReason(signal));
+      else resolve();
+    });
   });
 }
 
