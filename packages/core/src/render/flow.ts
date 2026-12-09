@@ -353,12 +353,28 @@ export function $for<T, K>(
 
       if (unchangedOrder) {
         return untrack(() => {
-          batch(() => {
-            for (let index = 0; index < values.length; index++) {
-              const row = rows[index]!;
-              if (row.item) row.item.value = values[index]!;
+          // A new array can still contain the exact same item references. In
+          // that case keyed rows are already current: avoid entering a batch
+          // and calling every row signal setter just to have Object.is reject
+          // all 1,000 writes.
+          let unchangedItems = true;
+
+          for (let index = 0; index < values.length; index++) {
+            const row = rows[index]!;
+            if (row.item && !Object.is(row.item.value, values[index])) {
+              unchangedItems = false;
+              break;
             }
-          });
+          }
+
+          if (!unchangedItems) {
+            batch(() => {
+              for (let index = 0; index < values.length; index++) {
+                const row = rows[index]!;
+                if (row.item) row.item.value = values[index]!;
+              }
+            });
+          }
 
           return outputRows;
         });
