@@ -260,6 +260,40 @@ test("Vynn vs Solid 2.0 independent row-effect updates", async ({ bench }) => {
     return { dispose, rows };
   });
 
+  const createVynnPatchRows = (validatePosition: boolean) =>
+    vynnCreateRoot(dispose => {
+      const target = document.createElement("main");
+      const rows = Array.from({ length: 1_000 }, (_, index) => {
+        const state = vynnState(`A-row-${index}`);
+        const element = document.createElement("li");
+        const text = document.createTextNode(state.value);
+        element.appendChild(text);
+        target.appendChild(element);
+
+        const updateText = validatePosition
+          ? () => {
+              const next = String(state.value);
+              if (text.data !== next) text.data = next;
+              if (text.parentNode !== element || text.nextSibling !== null) {
+                element.insertBefore(text, null);
+              }
+            }
+          : () => {
+              const next = String(state.value);
+              if (text.data !== next) text.data = next;
+            };
+
+        vynnRenderEffect(updateText);
+        return state;
+      });
+
+      document.body.appendChild(target);
+      return { dispose, target, rows };
+    });
+
+  const vynnPatchRows = createVynnPatchRows(false);
+  const vynnPositionRows = createVynnPatchRows(true);
+
   const solidRows = solidCreateRoot(dispose => {
     const rows = Array.from({ length: 1_000 }, (_, index) => {
       const [read, write] = solidCreateSignal(`A-row-${index}`);
@@ -381,8 +415,25 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   });
 
   let vynnDirectChanged = false;
+  let vynnPatchChanged = false;
+  let vynnPositionChanged = false;
   let vynnChanged = false;
   let solidChanged = false;
+
+  const updateVynnPatch = (rows: typeof vynnPatchRows) => {
+    const prefix = rows === vynnPatchRows
+      ? (vynnPatchChanged ? "A" : "B")
+      : (vynnPositionChanged ? "A" : "B");
+
+    if (rows === vynnPatchRows) vynnPatchChanged = !vynnPatchChanged;
+    else vynnPositionChanged = !vynnPositionChanged;
+
+    vynnBatch(() => {
+      for (const state of rows.rows) state.value = `${prefix}-row`;
+    });
+
+    benchmarkSink = rows.target.firstElementChild?.textContent;
+  };
 
   const updateVynnDirect = () => {
     const prefix = vynnDirectChanged ? "A" : "B";
@@ -430,15 +481,33 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
     await runPair(
       bench,
+      "update 1,000 attached DOM text slots with accessor/string patch",
+      () => updateVynnPatch(vynnPatchRows),
+      updateSolid
+    );
+
+    await runPair(
+      bench,
+      "update 1,000 attached DOM text slots with position validation",
+      () => updateVynnPatch(vynnPositionRows),
+      updateSolid
+    );
+
+    await runPair(
+      bench,
       "update 1,000 attached DOM text slots through Vynn $insert",
       updateVynn,
       updateSolid
     );
   } finally {
     vynnDirectRows.dispose();
+    vynnPatchRows.dispose();
+    vynnPositionRows.dispose();
     vynnRows.dispose();
     solidRows.dispose();
     vynnDirectRows.target.remove();
+    vynnPatchRows.target.remove();
+    vynnPositionRows.target.remove();
     vynnRows.target.remove();
     solidRows.target.remove();
   }

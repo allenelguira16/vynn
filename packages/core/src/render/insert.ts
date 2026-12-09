@@ -1,5 +1,5 @@
 import { $renderEffect } from "../reactivity/effect";
-import { getOwner, registerCleanup } from "../life-cycle/owner";
+import { getOwner, hasOwnerChildren, registerCleanup } from "../life-cycle/owner";
 import { disposeNodeOwner } from "./component";
 import { getRenderedRangeEnd, moveRenderedRangeBefore } from "./range";
 import { beginDOMCommit, endDOMCommit } from "./commit";
@@ -276,6 +276,58 @@ export function $insert(
 
   const update = () => {
     const initialHydration = !rendered && isHydrating();
+
+    // Once this insertion owns a single live Text node, a primitive value
+    // update cannot create owner resources or change the node range. Patch it
+    // before entering the DOM-commit lifecycle, whose only extra work here
+    // would be a mount-tree flush after every row text update.
+    if (
+      rendered &&
+      !initialHydration &&
+      current.length === 1 &&
+      current[0]!.nodeType === Node.TEXT_NODE
+    ) {
+      const childValue = renderChild();
+
+      if (
+        (
+          typeof childValue === "string" ||
+          typeof childValue === "number" ||
+          typeof childValue === "bigint"
+        ) &&
+        (!owner || !hasOwnerChildren(owner))
+      ) {
+        const node = current[0] as Text;
+        const text = String(childValue);
+
+        if (node.data !== text) node.data = text;
+
+        if (node.parentNode !== parentNode || node.nextSibling !== before) {
+          parentNode.insertBefore(node, before);
+        }
+
+        return;
+      }
+
+      // A non-text update, or a primitive update that created an owned
+      // child during evaluation, must still enter the commit lifecycle.
+      // Reuse the evaluated value so accessors are never invoked twice.
+      beginDOMCommit(owner);
+      let committed = false;
+
+      try {
+        const next = updateChild(childValue, false, false);
+        if (next) {
+          reconcile(parentNode, current, next, before);
+          current = next;
+        }
+        rendered = true;
+        committed = true;
+      } finally {
+        endDOMCommit(committed);
+      }
+      return;
+    }
 
     beginDOMCommit(owner);
     let committed = false;
