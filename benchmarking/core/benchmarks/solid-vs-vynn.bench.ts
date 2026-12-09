@@ -371,6 +371,10 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   type PatchStage =
     | "accessor"
     | "current"
+    | "primitive"
+    | "nodeType"
+    | "nodeTypeLiteral"
+    | "stringNode"
     | "guards"
     | "parent"
     | "sibling"
@@ -427,6 +431,77 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
                   const node = previous as Text;
                   const next = String(childValue);
                   if (node.data !== next) node.data = next;
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "primitive":
+              return () => {
+                if (rendered) {
+                  const childValue = renderChild();
+                  const previous = current.length === 1 ? current[0] : undefined;
+
+                  if (
+                    typeof childValue === "string" ||
+                    typeof childValue === "number" ||
+                    typeof childValue === "bigint"
+                  ) {
+                    const node = previous as Text;
+                    const next = String(childValue);
+                    if (node.data !== next) node.data = next;
+                  }
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "nodeType":
+              return () => {
+                if (rendered) {
+                  const childValue = renderChild();
+                  const previous = current.length === 1 ? current[0] : undefined;
+
+                  if (previous?.nodeType === Node.TEXT_NODE) {
+                    const node = previous as Text;
+                    const next = String(childValue);
+                    if (node.data !== next) node.data = next;
+                  }
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "nodeTypeLiteral":
+              return () => {
+                if (rendered) {
+                  const childValue = renderChild();
+                  const previous = current.length === 1 ? current[0] : undefined;
+
+                  if (previous?.nodeType === 3) {
+                    const node = previous as Text;
+                    const next = String(childValue);
+                    if (node.data !== next) node.data = next;
+                  }
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "stringNode":
+              return () => {
+                if (rendered) {
+                  const childValue = renderChild();
+                  const previous = current.length === 1 ? current[0] : undefined;
+
+                  if (
+                    typeof childValue === "string" &&
+                    previous?.nodeType === Node.TEXT_NODE
+                  ) {
+                    const node = previous as Text;
+                    const next = childValue;
+                    if (node.data !== next) node.data = next;
+                  }
                   return;
                 }
                 renderInitial();
@@ -577,6 +652,10 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
   const vynnPatchRows = createVynnPatchRows("accessor");
   const vynnCurrentRows = createVynnPatchRows("current");
+  const vynnPrimitiveRows = createVynnPatchRows("primitive");
+  const vynnNodeTypeRows = createVynnPatchRows("nodeType");
+  const vynnNodeTypeLiteralRows = createVynnPatchRows("nodeTypeLiteral");
+  const vynnStringNodeRows = createVynnPatchRows("stringNode");
   const vynnGuardRows = createVynnPatchRows("guards");
   const vynnParentRows = createVynnPatchRows("parent");
   const vynnSiblingRows = createVynnPatchRows("sibling");
@@ -608,6 +687,10 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   const vynnPatchChanged = {
     accessor: false,
     current: false,
+    primitive: false,
+    nodeType: false,
+    nodeTypeLiteral: false,
+    stringNode: false,
     guards: false,
     parent: false,
     sibling: false,
@@ -694,6 +777,38 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
     await runPair(
       bench,
+      "update 1,000 attached DOM text slots with primitive-type checks",
+      () => updateVynnPatch(vynnPrimitiveRows, "primitive"),
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
+    );
+
+    await runPair(
+      bench,
+      "update 1,000 attached DOM text slots with Text-node checks",
+      () => updateVynnPatch(vynnNodeTypeRows, "nodeType"),
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
+    );
+
+    await runPair(
+      bench,
+      "update 1,000 attached DOM text slots with numeric Text-node checks",
+      () => updateVynnPatch(vynnNodeTypeLiteralRows, "nodeTypeLiteral"),
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
+    );
+
+    await runPair(
+      bench,
+      "update 1,000 attached DOM text slots with string + Text-node checks",
+      () => updateVynnPatch(vynnStringNodeRows, "stringNode"),
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
+    );
+
+    await runPair(
+      bench,
       "update 1,000 attached DOM text slots with primitive and Text-node guards",
       () => updateVynnPatch(vynnGuardRows, "guards"),
       updateSolid,
@@ -743,6 +858,10 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnDirectRows.dispose();
     vynnPatchRows.dispose();
     vynnCurrentRows.dispose();
+    vynnPrimitiveRows.dispose();
+    vynnNodeTypeRows.dispose();
+    vynnNodeTypeLiteralRows.dispose();
+    vynnStringNodeRows.dispose();
     vynnGuardRows.dispose();
     vynnParentRows.dispose();
     vynnSiblingRows.dispose();
@@ -753,6 +872,10 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnDirectRows.target.remove();
     vynnPatchRows.target.remove();
     vynnCurrentRows.target.remove();
+    vynnPrimitiveRows.target.remove();
+    vynnNodeTypeRows.target.remove();
+    vynnNodeTypeLiteralRows.target.remove();
+    vynnStringNodeRows.target.remove();
     vynnGuardRows.target.remove();
     vynnParentRows.target.remove();
     vynnSiblingRows.target.remove();
