@@ -368,45 +368,205 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     return { dispose, target, rows };
   });
 
-  const createVynnPatchRows = (
-    validation: "none" | "parent" | "sibling" | "both",
-    includeCommitBoundary = false
-  ) =>
+  type PatchStage =
+    | "accessor"
+    | "current"
+    | "guards"
+    | "parent"
+    | "sibling"
+    | "position"
+    | "settled";
+
+  const createVynnPatchRows = (stage: PatchStage) =>
     vynnCreateRoot(dispose => {
       const target = document.createElement("main");
+      const parentNode = document.createElement("li");
       const owner = vynnGetOwner() as DOMCommitOwner;
       const rows = Array.from({ length: 1_000 }, (_, index) => {
         const state = vynnState(`A-row-${index}`);
         const element = document.createElement("li");
-        const text = document.createTextNode(state.value);
         const renderChild = () => state.value;
-        element.appendChild(text);
+        let current: Node[] = [];
+        let rendered = false;
+        let text: Text;
+
         target.appendChild(element);
 
-        const updateText = () => {
-          if (includeCommitBoundary) vynnBeginDOMCommit(owner);
+        const renderInitial = () => {
+          vynnBeginDOMCommit(owner);
           let committed = false;
 
           try {
-            const next = String(renderChild());
-            if (text.data !== next) text.data = next;
-
-            const parentMismatch =
-              (validation === "parent" || validation === "both") &&
-              text.parentNode !== element;
-            const siblingMismatch =
-              (validation === "sibling" || validation === "both") &&
-              text.nextSibling !== null;
-
-            if (parentMismatch || siblingMismatch) {
-              element.insertBefore(text, null);
-            }
-
+            const childValue = renderChild();
+            text = document.createTextNode(String(childValue));
+            element.insertBefore(text, null);
+            current = [text];
+            rendered = true;
             committed = true;
           } finally {
-            if (includeCommitBoundary) vynnEndDOMCommit(committed);
+            vynnEndDOMCommit(committed);
           }
         };
+
+        const updateText = (() => {
+          switch (stage) {
+            case "accessor":
+              return () => {
+                if (rendered) {
+                  const next = String(renderChild());
+                  if (text.data !== next) text.data = next;
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "current":
+              return () => {
+                if (rendered) {
+                  const childValue = renderChild();
+                  const previous = current.length === 1 ? current[0] : undefined;
+                  const node = previous as Text;
+                  const next = String(childValue);
+                  if (node.data !== next) node.data = next;
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "guards":
+              return () => {
+                if (rendered) {
+                  const childValue = renderChild();
+                  const previous = current.length === 1 ? current[0] : undefined;
+
+                  if (
+                    (typeof childValue === "string" ||
+                      typeof childValue === "number" ||
+                      typeof childValue === "bigint") &&
+                    previous?.nodeType === Node.TEXT_NODE
+                  ) {
+                    const node = previous as Text;
+                    const next = String(childValue);
+                    if (node.data !== next) node.data = next;
+                  }
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "parent":
+              return () => {
+                if (rendered) {
+                  const childValue = renderChild();
+                  const previous = current.length === 1 ? current[0] : undefined;
+
+                  if (
+                    (typeof childValue === "string" ||
+                      typeof childValue === "number" ||
+                      typeof childValue === "bigint") &&
+                    previous?.nodeType === Node.TEXT_NODE
+                  ) {
+                    const node = previous as Text;
+                    const next = String(childValue);
+                    if (node.data !== next) node.data = next;
+
+                    if (node.parentNode !== element) {
+                      element.insertBefore(node, null);
+                    }
+                  }
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "sibling":
+              return () => {
+                if (rendered) {
+                  const childValue = renderChild();
+                  const previous = current.length === 1 ? current[0] : undefined;
+
+                  if (
+                    (typeof childValue === "string" ||
+                      typeof childValue === "number" ||
+                      typeof childValue === "bigint") &&
+                    previous?.nodeType === Node.TEXT_NODE
+                  ) {
+                    const node = previous as Text;
+                    const next = String(childValue);
+                    if (node.data !== next) node.data = next;
+
+                    if (node.nextSibling !== null) {
+                      element.insertBefore(node, null);
+                    }
+                  }
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "position":
+              return () => {
+                if (rendered) {
+                  const childValue = renderChild();
+                  const previous = current.length === 1 ? current[0] : undefined;
+
+                  if (
+                    (typeof childValue === "string" ||
+                      typeof childValue === "number" ||
+                      typeof childValue === "bigint") &&
+                    previous?.nodeType === Node.TEXT_NODE
+                  ) {
+                    const node = previous as Text;
+                    const next = String(childValue);
+                    if (node.data !== next) node.data = next;
+
+                    if (node.parentNode !== element || node.nextSibling !== null) {
+                      element.insertBefore(node, null);
+                    }
+                  }
+                  return;
+                }
+                renderInitial();
+              };
+
+            case "settled":
+              return () => {
+                if (rendered) {
+                  vynnBeginDOMCommit(owner);
+                  let committed = false;
+
+                  try {
+                    const childValue = renderChild();
+                    const previous = current.length === 1 ? current[0] : undefined;
+
+                    if (
+                      (typeof childValue === "string" ||
+                        typeof childValue === "number" ||
+                        typeof childValue === "bigint") &&
+                      previous?.nodeType === Node.TEXT_NODE
+                    ) {
+                      const node = previous as Text;
+                      const next = String(childValue);
+
+                      if (node.data !== next) node.data = next;
+
+                      if (node.parentNode !== element || node.nextSibling !== null) {
+                        element.insertBefore(node, null);
+                      }
+                    }
+
+                    committed = true;
+                  } finally {
+                    vynnEndDOMCommit(committed);
+                  }
+
+                  return;
+                }
+
+                renderInitial();
+              };
+          }
+        })();
 
         vynnRenderEffect(updateText);
         return state;
@@ -416,11 +576,13 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
       return { dispose, target, rows };
     });
 
-  const vynnPatchRows = createVynnPatchRows("none");
+  const vynnPatchRows = createVynnPatchRows("accessor");
+  const vynnCurrentRows = createVynnPatchRows("current");
+  const vynnGuardRows = createVynnPatchRows("guards");
   const vynnParentRows = createVynnPatchRows("parent");
   const vynnSiblingRows = createVynnPatchRows("sibling");
-  const vynnPositionRows = createVynnPatchRows("both");
-  const vynnCommitRows = createVynnPatchRows("both", true);
+  const vynnPositionRows = createVynnPatchRows("position");
+  const vynnSettledRows = createVynnPatchRows("settled");
 
   const solidRows = solidCreateRoot(dispose => {
     const target = document.createElement("main");
@@ -445,12 +607,14 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
   let vynnDirectChanged = false;
   const vynnPatchChanged = {
-    patch: false,
+    accessor: false,
+    current: false,
+    guards: false,
     parent: false,
     sibling: false,
-    position: false
+    position: false,
+    settled: false
   };
-  let vynnCommitChanged = false;
   let vynnChanged = false;
   let solidChanged = false;
 
@@ -477,17 +641,6 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     });
 
     benchmarkSink = vynnDirectRows.target.firstElementChild?.textContent;
-  };
-
-  const updateVynnCommit = () => {
-    const prefix = vynnCommitChanged ? "A" : "B";
-    vynnCommitChanged = !vynnCommitChanged;
-
-    vynnBatch(() => {
-      for (const state of vynnCommitRows.rows) state.value = `${prefix}-row`;
-    });
-
-    benchmarkSink = vynnCommitRows.target.firstElementChild?.textContent;
   };
 
   const updateVynn = () => {
@@ -527,7 +680,23 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     await runPair(
       bench,
       "update 1,000 attached DOM text slots with accessor/string patch",
-      () => updateVynnPatch(vynnPatchRows, "patch"),
+      () => updateVynnPatch(vynnPatchRows, "accessor"),
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
+    );
+
+    await runPair(
+      bench,
+      "update 1,000 attached DOM text slots with current-node array lookup",
+      () => updateVynnPatch(vynnCurrentRows, "current"),
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
+    );
+
+    await runPair(
+      bench,
+      "update 1,000 attached DOM text slots with primitive and Text-node guards",
+      () => updateVynnPatch(vynnGuardRows, "guards"),
       updateSolid,
       "update 1,000 attached DOM text slots with direct effects"
     );
@@ -558,8 +727,8 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
     await runPair(
       bench,
-      "update 1,000 attached DOM text slots with position validation + DOM commit boundary",
-      updateVynnCommit,
+      "update 1,000 attached DOM text slots with the settled $insert callback shape",
+      () => updateVynnPatch(vynnSettledRows, "settled"),
       updateSolid,
       "update 1,000 attached DOM text slots with direct effects"
     );
@@ -574,18 +743,22 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   } finally {
     vynnDirectRows.dispose();
     vynnPatchRows.dispose();
+    vynnCurrentRows.dispose();
+    vynnGuardRows.dispose();
     vynnParentRows.dispose();
     vynnSiblingRows.dispose();
     vynnPositionRows.dispose();
-    vynnCommitRows.dispose();
+    vynnSettledRows.dispose();
     vynnRows.dispose();
     solidRows.dispose();
     vynnDirectRows.target.remove();
     vynnPatchRows.target.remove();
+    vynnCurrentRows.target.remove();
+    vynnGuardRows.target.remove();
     vynnParentRows.target.remove();
     vynnSiblingRows.target.remove();
     vynnPositionRows.target.remove();
-    vynnCommitRows.target.remove();
+    vynnSettledRows.target.remove();
     vynnRows.target.remove();
     solidRows.target.remove();
   }
