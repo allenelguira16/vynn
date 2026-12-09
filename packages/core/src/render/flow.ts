@@ -310,6 +310,7 @@ export function $for<T, K>(
     if (keyed && values.length === rows.length) {
       let unchangedOrder = true;
       let hasItemUpdates = false;
+      let canUpdateItemsInPlace = true;
 
       for (let index = 0; index < values.length; index++) {
         const item = values[index]!;
@@ -335,7 +336,12 @@ export function $for<T, K>(
           break;
         }
 
-        if (!Object.is(item, row.value)) hasItemUpdates = true;
+        if (!Object.is(item, row.value)) {
+          hasItemUpdates = true;
+          // Validate replacement shape during the key scan. The second pass
+          // can then update the row source without repeating this prototype check.
+          if (!row.item?.canUpdate(item)) canUpdateItemsInPlace = false;
+        }
       }
 
       if (unchangedOrder) {
@@ -364,33 +370,26 @@ export function $for<T, K>(
         // the array but preserve every item reference.
         if (!hasItemUpdates) return outputRows;
 
-        const stableItemsHandled = untrack(() => {
+        if (canUpdateItemsInPlace) {
           // Object rows use one transparent facade instead of a nested State<T>
           // cell. A facade can follow replacement objects while preserving the
           // identity of the row callback parameter.
-          for (let index = 0; index < values.length; index++) {
-            const row = rows[index]!;
-            const nextItem = values[index]!;
+          untrack(() => {
+            batch(() => {
+              for (let index = 0; index < values.length; index++) {
+                const row = rows[index]!;
+                const nextItem = values[index]!;
 
-            if (Object.is(row.value, nextItem)) continue;
-            if (!row.item?.canUpdate(nextItem)) return false;
-          }
-
-          batch(() => {
-            for (let index = 0; index < values.length; index++) {
-              const row = rows[index]!;
-              const nextItem = values[index]!;
-
-              if (Object.is(row.value, nextItem)) continue;
-              row.item!.update(nextItem);
-              row.value = nextItem;
-            }
+                if (Object.is(row.value, nextItem)) continue;
+                row.item!.updateKnownPlainObject(nextItem);
+                row.value = nextItem;
+              }
+            });
           });
 
-          return true;
-        });
+          return outputRows;
+        }
 
-        if (stableItemsHandled) return outputRows;
         // The key selectors already ran in the same-order check. Reuse the
         // identities when a primitive or non-plain object needs row rebuilding.
         identities = rows.map(row => row.identity);

@@ -4,6 +4,7 @@ export type RowItem<T> = {
   readonly item: T;
   canUpdate(next: T): boolean;
   update(next: T): boolean;
+  updateKnownPlainObject(next: T): void;
 };
 
 function isPlainObject(value: unknown): value is Record<PropertyKey, unknown> {
@@ -87,11 +88,16 @@ export function createRowItem<T>(initial: T): RowItem<T> | undefined {
 
     update(next) {
       if (!isPlainObject(next)) return false;
-      if (Object.is(current, next)) return true;
+      this.updateKnownPlainObject(next);
+      return true;
+    },
 
+    updateKnownPlainObject(next) {
+      // The keyed-list fast path validates every replacement before calling
+      // this method, so avoid repeating Object.getPrototypeOf per row.
+      if (Object.is(current, next)) return;
       current = next;
       notify(source);
-      return true;
     }
   };
 }
