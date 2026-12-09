@@ -99,6 +99,45 @@ function mountVynnList(initial: Item[], includeIndex = false): ListHarness {
   };
 }
 
+function mountVynnManualRows(initial: Item[]): ListHarness {
+  const target = document.createElement("main");
+  const states: Array<{ value: Item }> = [];
+
+  const dispose = vynnRenderToDOM(() => {
+    const list = document.createElement("ul");
+
+    for (const item of initial) {
+      const state = vynnState(item);
+      const row = document.createElement("li");
+      row.dataset.id = String(item.id);
+      vynnInsert(row, () => state.value.label);
+      list.appendChild(row);
+      states.push(state);
+    }
+
+    return list;
+  }, target);
+
+  return {
+    target,
+    setItems(next) {
+      if (next.length !== states.length) {
+        throw new Error("A manual stable-row update must preserve row count.");
+      }
+
+      vynnBatch(() => {
+        for (let index = 0; index < states.length; index++) {
+          states[index]!.value = next[index]!;
+        }
+      });
+    },
+    dispose() {
+      dispose();
+      target.remove();
+    }
+  };
+}
+
 function mountSolidList(initial: Item[], includeIndex = false): ListHarness {
   const target = document.createElement("main");
   const [items, setItems] = solidCreateSignal(initial);
@@ -1165,10 +1204,18 @@ test("Vynn vs Solid 2.0 stable keyed reorder", async ({ bench }) => {
 test("Vynn vs Solid 2.0 stable keyed row-data updates", async ({ bench }) => {
   const ascending = createItems("A");
   const updated = createItems("B");
+  const manual = mountVynnManualRows(ascending);
   const vynn = mountVynnList(ascending);
   const solidList = mountSolidList(ascending);
+  let manualChanged = false;
   let vynnChanged = false;
   let solidChanged = false;
+
+  const updateManual = () => {
+    manual.setItems(manualChanged ? ascending : updated);
+    manualChanged = !manualChanged;
+    benchmarkSink = manual.target.firstElementChild?.textContent ?? "";
+  };
 
   const updateVynn = () => {
     vynn.setItems(vynnChanged ? ascending : updated);
@@ -1183,9 +1230,14 @@ test("Vynn vs Solid 2.0 stable keyed row-data updates", async ({ bench }) => {
   };
 
   try {
+    updateManual();
     updateVynn();
     updateSolid();
 
+    await bench(
+      "Vynn: update 1,000 preallocated row states through $insert",
+      updateManual
+    ).run();
     await bench(
       "Vynn: update data in 1,000 stable keyed rows without reordering",
       updateVynn
@@ -1205,6 +1257,7 @@ test("Vynn vs Solid 2.0 stable keyed row-data updates", async ({ bench }) => {
       throw new Error("A stable keyed row-data benchmark did not update row text.");
     }
   } finally {
+    manual.dispose();
     vynn.dispose();
     solidList.dispose();
   }
