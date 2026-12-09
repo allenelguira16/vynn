@@ -138,7 +138,7 @@ describe("hydration runtime queues", () => {
 
     expect(isHydrationElementCompatible(section, "section", "http://www.w3.org/1999/xhtml")).toBe(true);
     expect(isHydrationElementCompatible(section, "div", "http://www.w3.org/1999/xhtml")).toBe(false);
-    expect(isHydrationElementCompatible(undefined, "section", (section.namespaceURI ?? ""))).toBe(false);
+    expect(isHydrationElementCompatible(undefined, "section", "http://www.w3.org/1999/xhtml")).toBe(false);
     expect(isHydrationElementCompatible(svg, "svg", "http://www.w3.org/1999/xhtml")).toBe(false);
 
     expect(synchronizeHydrationText(undefined, "client")).toBe(false);
