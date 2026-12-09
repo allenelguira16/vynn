@@ -96,4 +96,52 @@ describe("owner-inherited error boundaries", () => {
     expect(target.textContent).toBe("outer:inner fallback failed");
     dispose();
   });
+  it("evaluates nested child arrays and accessors in a Catch boundary", () => {
+    const target = document.createElement("main");
+    const App = $cmpnt(() => Catch({
+      children: (() => [
+        document.createTextNode("first"),
+        [() => document.createTextNode("second"), [document.createTextNode("third")]]
+      ]) as unknown as JSX.Element
+    }));
+
+    const dispose = renderToDOM(App, target);
+    expect(target.textContent).toBe("firstsecondthird");
+    dispose();
+  });
+
+  it("recreates the content and fallback owners after repeated reset cycles", () => {
+    const target = document.createElement("main");
+    const shouldThrow = $state(true);
+    let fallbackCalls = 0;
+
+    const App = $cmpnt(() => Catch({
+      fallback: (error, reset) => {
+        fallbackCalls++;
+        const button = document.createElement("button");
+        button.textContent = error.message;
+        button.addEventListener("click", reset);
+        return button;
+      },
+      children: (() => {
+        if (shouldThrow.value) throw new Error("cycle failed");
+        return document.createTextNode("cycle recovered");
+      }) as unknown as JSX.Element
+    }));
+
+    const dispose = renderToDOM(App, target);
+    expect(target.textContent).toBe("cycle failed");
+    expect(fallbackCalls).toBe(1);
+
+    shouldThrow.value = false;
+    target.querySelector("button")!.click();
+    expect(target.textContent).toBe("cycle recovered");
+
+    shouldThrow.value = true;
+    expect(target.textContent).toBe("cycle failed");
+    expect(fallbackCalls).toBe(2);
+
+    dispose();
+  });
+
 });

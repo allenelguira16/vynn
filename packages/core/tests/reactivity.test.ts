@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { $computed } from "../src/reactivity/computed";
 import { $effect, $renderEffect, batch, untrack } from "../src/reactivity/effect";
 import { $state } from "../src/reactivity/state";
+import { NotReadyError } from "../src/reactivity/async/not-ready-error";
 import { $store } from "../src/reactivity/store";
 
 describe("reactive graph", () => {
@@ -149,4 +150,15 @@ describe("reactive graph", () => {
     disposeValues();
     disposeLength();
   });
+  it("propagates non-Error and uncaught pending failures without a boundary", () => {
+    expect(() => $renderEffect(() => {
+      throw "non-error failure";
+    })).toThrow("non-error failure");
+
+    const pending = Promise.resolve();
+    expect(() => $renderEffect(() => {
+      throw new NotReadyError(pending);
+    })).toThrow(NotReadyError);
+  });
+
 });
