@@ -71,8 +71,8 @@ function mountSolidList(initial: Item[], includeIndex = false): ListHarness {
         get each() {
           return items();
         },
-        keyed: item => item.id,
-        children: (item, index) => {
+        keyed: (item: Item) => item.id,
+        children: (item: () => Item, index: () => number) => {
           const row = document.createElement("li");
           row.dataset.id = String(item().id);
 
@@ -213,6 +213,8 @@ test("Vynn vs Solid 2.0 reactive graph propagation", async ({ bench }) => {
     solidFanIn.dispose();
   }
 });
+
+void benchmarkSink;
 
 test("Vynn vs Solid 2.0 owner lifecycle", async ({ bench }) => {
   const vynnCreateAndDispose = () => {
