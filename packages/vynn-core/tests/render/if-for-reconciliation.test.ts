@@ -11,6 +11,7 @@ import { $insert } from "../../src/render/$insert";
 import { $nodes } from "../../src/render/$nodes";
 import { $state } from "../../src/reactivity/state";
 import { $store } from "../../src/reactivity/store";
+import { createRowItem } from "../../src/reactivity/row-item";
 
 type Item = { id: string; label: string };
 
@@ -198,6 +199,19 @@ describe("render conditionals and keyed list reconciliation", () => {
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("updates a transparent row facade when a $store object is replaced", () => {
+    const items = $store([{ id: "a", label: "Alpha" }]);
+    const row = createRowItem(items[0]!);
+
+    expect(row).toBeDefined();
+    expect(row!.item.label).toBe("Alpha");
+
+    items[0] = { id: "a", label: "Alpha replaced" };
+
+    expect(row!.update(items[0]!)).toBe(true);
+    expect(row!.item.label).toBe("Alpha replaced");
   });
 
   it("passes direct keyed items and tracks nested $store properties", () => {
