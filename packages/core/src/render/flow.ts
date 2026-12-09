@@ -322,12 +322,7 @@ export function $for<T, K>(
       for (let index = 0; index < values.length; index++) {
         const identity = getKey!(values[index]!, index);
 
-        if (
-          Object.is(
-            normalizeIdentity(identity),
-            normalizeIdentity(rows[index]!.identity)
-          )
-        ) {
+        if (Object.is(identity, rows[index]!.identity)) {
           continue;
         }
 
@@ -350,6 +345,26 @@ export function $for<T, K>(
       }
 
       if (unchangedOrder) {
+        // The no-allocation path still performs development duplicate-key
+        // diagnostics before returning.
+        if (keyed && import.meta.env.DEV && !warnedDuplicateKey) {
+          const seen = new Set<unknown>();
+
+          for (const row of rows) {
+            const key = normalizeIdentity(row.identity);
+
+            if (seen.has(key)) {
+              warnedDuplicateKey = true;
+              console.warn(
+                "[vynn] Duplicate key detected in a $for list. Keys should be unique among sibling rows."
+              );
+              break;
+            }
+
+            seen.add(key);
+          }
+        }
+
         return untrack(() => {
           // A new array can still contain the exact same item references. In
           // that case keyed rows are already current: avoid entering a batch

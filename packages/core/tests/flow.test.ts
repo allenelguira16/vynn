@@ -326,11 +326,14 @@ describe("conditional and keyed range rendering", () => {
         () => items.value,
         item => {
           const row = document.createElement("li");
-          row.textContent = item.value.label;
           rows.push(row);
+          $insert(row, () => item.value.label);
           return row;
         },
-        getKey
+        getKey,
+        false,
+        true,
+        false
       ));
       return list;
     };
@@ -347,6 +350,7 @@ describe("conditional and keyed range rendering", () => {
 
     expect(getKey).toHaveBeenCalledTimes(4);
     expect(Array.from(list.children)).toEqual([alpha, beta]);
+    expect(list.textContent).toBe("Alpha updatedBeta updated");
     expect(rows).toHaveLength(2);
 
     items.value = [
@@ -356,6 +360,7 @@ describe("conditional and keyed range rendering", () => {
 
     expect(getKey).toHaveBeenCalledTimes(6);
     expect(Array.from(list.children)).toEqual([beta, alpha]);
+    expect(list.textContent).toBe("Beta reorderedAlpha reordered");
     expect(rows).toHaveLength(2);
 
     // Key selectors remain reactive dependencies even on the no-allocation
