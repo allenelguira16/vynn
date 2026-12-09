@@ -251,29 +251,23 @@ export function $insert(
       typeof childValue === "number" ||
       typeof childValue === "bigint";
 
-    if (!initialHydration && isText) {
-      const node = currentText ?? (
-        current.length === 0 ? undefined : null
-      );
+    if (!initialHydration && isText && (currentText || current.length === 0)) {
+      const text = String(childValue);
+      const textNode = currentText ?? document.createTextNode(text);
 
-      if (node !== null) {
-        const text = String(childValue);
-        const textNode = node ?? document.createTextNode(text);
+      if (textNode.data !== text) textNode.data = text;
 
-        if (textNode.data !== text) textNode.data = text;
-
-        if (textNode.parentNode !== parentNode || textNode.nextSibling !== before) {
-          parentNode.insertBefore(textNode, before);
-        }
-
-        // Only the initial text node (or a restored node after an empty slot)
-        // needs a new one-element array. Stable updates retain both references.
-        if (!node) {
-          current = [textNode];
-          currentText = textNode;
-        }
-        return undefined;
+      if (textNode.parentNode !== parentNode || textNode.nextSibling !== before) {
+        parentNode.insertBefore(textNode, before);
       }
+
+      // Only the initial text node (or a restored node after an empty slot)
+      // needs a new one-element array. Stable updates retain both references.
+      if (!currentText) {
+        current = [textNode];
+        currentText = textNode;
+      }
+      return undefined;
     }
 
     const next: Node[] = [];
