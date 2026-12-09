@@ -1,5 +1,5 @@
 import { $renderEffect } from "../reactivity/effect";
-import { getOwner, registerCleanup } from "../life-cycle/owner";
+import { getOwner, hasOwnerChildren, registerCleanup } from "../life-cycle/owner";
 import { disposeNodeOwner } from "./component";
 import { getRenderedRangeEnd, moveRenderedRangeBefore } from "./range";
 import { beginDOMCommit, endDOMCommit } from "./commit";
@@ -290,9 +290,12 @@ export function $insert(
       const childValue = renderChild();
 
       if (
-        typeof childValue === "string" ||
-        typeof childValue === "number" ||
-        typeof childValue === "bigint"
+        (
+          typeof childValue === "string" ||
+          typeof childValue === "number" ||
+          typeof childValue === "bigint"
+        ) &&
+        (!owner || !hasOwnerChildren(owner))
       ) {
         const node = current[0] as Text;
         const text = String(childValue);
@@ -306,8 +309,9 @@ export function $insert(
         return;
       }
 
-      // A non-text update falls through to general reconciliation. Reuse the
-      // already evaluated value so child accessors are never invoked twice.
+      // A non-text update, or a primitive update that created an owned
+      // child during evaluation, must still enter the commit lifecycle.
+      // Reuse the evaluated value so accessors are never invoked twice.
       beginDOMCommit(owner);
       let committed = false;
 

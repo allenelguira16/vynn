@@ -4,6 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { withHydration, registerHydrationSlot, getHydrationSlotNodes } from "../src/client/hydration-runtime";
 import { $state } from "../src/reactivity/state";
 import { $insert } from "../src/render/insert";
+import {
+  createOwner,
+  disposeOwner,
+  registerOwnerMount,
+  runWithOwner
+} from "../src/life-cycle/owner";
 import { createSSRComment, createSSRNode, createSSRText, SSR_TEXT } from "../src/server/nodes";
 import { renderNodes } from "../src/server/serialize";
 
@@ -73,6 +79,37 @@ describe("$insert reconciliation and server branches", () => {
     dispose();
     insertBefore.mockRestore();
     expect(host.childNodes).toHaveLength(0);
+  });
+
+  it("flushes mounts for child owners created by a primitive text accessor", () => {
+    vi.stubEnv("SSR", false);
+    const host = document.createElement("main");
+    const root = createOwner(null);
+    const value = $state("first");
+    const calls: string[] = [];
+    let childOwner: ReturnType<typeof createOwner> | undefined;
+
+    const dispose = runWithOwner(root, () => $insert(host, () => {
+      if (value.value === "second") {
+        childOwner = createOwner();
+        registerOwnerMount(childOwner, () => {
+          calls.push("mounted");
+        });
+      }
+
+      return value.value;
+    }));
+
+    expect(calls).toEqual([]);
+
+    value.value = "second";
+
+    expect(host.textContent).toBe("second");
+    expect(calls).toEqual(["mounted"]);
+    expect(childOwner?.mounted).toBe(true);
+
+    dispose();
+    disposeOwner(root);
   });
 
   it("skips DOM placement when a reactive update preserves node identity and order", () => {
