@@ -208,6 +208,33 @@ describe("owner lifetimes", () => {
     expect(calls).toEqual(["child", "parent", "parent cleanup"]);
   });
 
+  it("skips empty mount traversals but flushes new child owners", () => {
+    const parent = createOwner(null);
+    const calls: string[] = [];
+
+    flushOwnerMounts(parent);
+    expect(parent.mounted).toBe(true);
+
+    // The owner is already mounted and has no children, so this is a no-op.
+    flushOwnerMounts(parent);
+
+    const child = createOwner(parent);
+    registerOwnerMount(child, () => {
+      calls.push("child");
+    });
+
+    // A newly-created child must still be visited even though its parent has
+    // already completed its first mount pass.
+    flushOwnerMounts(parent);
+
+    expect(child.mounted).toBe(true);
+    expect(calls).toEqual(["child"]);
+
+    disposeOwner(child);
+    flushOwnerMounts(parent);
+    disposeOwner(parent);
+  });
+
   it("runs mount callbacks registered after mounting immediately", () => {
     const owner = createOwner(null);
     owner.mounted = true;
