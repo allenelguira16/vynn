@@ -290,6 +290,7 @@ export function $for<T, K>(
   ) => JSX.Element;
 
   let rows: ForRow<T>[] = [];
+  let outputRows: JSX.Element[] = [];
   let warnedMissingKey = false;
   let warnedDuplicateKey = false;
 
@@ -332,6 +333,33 @@ export function $for<T, K>(
         } else {
           seen.add(key);
         }
+      }
+    }
+
+    if (keyed && identities.length === rows.length) {
+      let unchangedOrder = true;
+
+      for (let index = 0; index < identities.length; index++) {
+        if (
+          normalizeIdentity(identities[index]) !==
+          normalizeIdentity(rows[index]!.identity)
+        ) {
+          unchangedOrder = false;
+          break;
+        }
+      }
+
+      if (unchangedOrder) {
+        return untrack(() => {
+          batch(() => {
+            for (let index = 0; index < values.length; index++) {
+              const row = rows[index]!;
+              if (row.item) row.item.value = values[index]!;
+            }
+          });
+
+          return outputRows;
+        });
       }
     }
 
@@ -413,7 +441,8 @@ export function $for<T, K>(
       }
 
       rows = nextRows;
-      return output;
+      outputRows = output;
+      return outputRows;
     });
   };
 

@@ -169,6 +169,57 @@ describe("conditional and keyed range rendering", () => {
     expect(target.childNodes).toHaveLength(0);
   });
 
+  it("updates same-order keyed rows without recreating or moving their DOM", () => {
+    const target = document.createElement("main");
+    const items = $state([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" }
+    ]);
+    const rows = new Map<string, HTMLLIElement>();
+    const destroyed: string[] = [];
+    let creates = 0;
+    let list!: HTMLUListElement;
+
+    const App = () => {
+      list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items.value,
+        (item: State<{ id: string; label: string }>) => {
+          const row = document.createElement("li");
+          rows.set(item.value.id, row);
+          creates++;
+          onDestroy(() => destroyed.push(item.value.id));
+          $insert(row, () => item.value.label);
+          return row;
+        },
+        item => item.id,
+        false,
+        true,
+        false
+      ));
+      return list;
+    };
+
+    const dispose = renderToDOM(App, target);
+    const alpha = rows.get("a")!;
+    const beta = rows.get("b")!;
+    const insertBefore = vi.spyOn(list, "insertBefore");
+
+    items.value = [
+      { id: "a", label: "Alpha updated" },
+      { id: "b", label: "Beta updated" }
+    ];
+
+    expect(Array.from(list.children)).toEqual([alpha, beta]);
+    expect(list.textContent).toBe("Alpha updatedBeta updated");
+    expect(creates).toBe(2);
+    expect(destroyed).toEqual([]);
+    expect(insertBefore).not.toHaveBeenCalled();
+
+    dispose();
+    expect(destroyed).toEqual(["b", "a"]);
+  });
+
   it("disposes the previous dynamic row subtree when a keyed row is rebuilt", () => {
     const target = document.createElement("main");
     const items = $state([{ id: "a", label: "Alpha" }]);
