@@ -133,7 +133,7 @@ export class ListLowerer {
 
     return this.options.componentPropsLowerer.transformComponentPropsParameter(parameters, body, {
       allowAdditionalParameters: true,
-      stateItem: true,
+      stateItem: false,
     });
   }
 
@@ -308,12 +308,9 @@ export class ListLowerer {
   }
 
   transformForItemReference(expression: ExpressionNode): ExpressionNode {
-    if (!isIdentifier(expression) || !this.activeForItemNames.includes(expression.name)) {
-      return expression;
-    }
-    const result = memberExpression(identifier(expression.name), identifier("value"));
-    this.options.generatedForItemReferences.add(result);
-    return result;
+    // Keyed row items are transparent values. The runtime preserves row
+    // identity through its internal facade rather than exposing State<T>.
+    return expression;
   }
 
   transformForIndexReference(expression: ExpressionNode): ExpressionNode {

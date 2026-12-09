@@ -204,13 +204,14 @@ describe("JSX expression and rendering transforms", () => {
       "keyed-call-callees.tsx",
     );
 
-    expect(code).toContain("item.value.dateUpdated.toLocaleDateString()");
-    expect(code).toContain("item.value.getTitle()");
-    expect(code).toContain("item.value.name");
+    expect(code).toContain("item.dateUpdated.toLocaleDateString()");
+    expect(code).toContain("item.getTitle()");
+    expect(code).toContain("item.name");
     expect(code).toMatch(/=>\s*item\.value\.name/);
-    expect(code).toContain("format(item.value.name)");
-    // The key selector still receives the original item, not its state cell.
+    expect(code).toContain("format(item.name)");
+    // The key selector and the row callback both receive direct item values.
     expect(code).toContain("return item.id");
+    expect(code).not.toContain("item.value");
   });
 
   it("keeps keyed rows with event handlers on the reactive row path", () => {
@@ -223,7 +224,7 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code).toContain("_$for");
     expect(code).toContain("_$on");
-    expect(code).toContain("select(item.value)");
+    expect(code).toContain("select(item)");
   });
 
   it("keeps keyed rows containing nested components on the reactive row path", () => {
