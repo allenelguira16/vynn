@@ -47,13 +47,13 @@ function createList(
           () => items.value,
           (item, index) => {
             const row = document.createElement("li");
-            row.dataset.id = String(item.value.id);
+            row.dataset.id = String(item.id);
 
             $insert(
               row,
               () => includeIndex
-                ? `${item.value.label}:${index.value}`
-                : item.value.label
+                ? `${item.label}:${index.value}`
+                : item.label
             );
 
             return row;
