@@ -302,9 +302,10 @@ export function $nodes(
     try {
       const next: Node[] = [];
       const nextOwner = createOwner(owner);
+      let value: unknown;
 
       try {
-        const value = runWithOwner(nextOwner, child);
+        value = runWithOwner(nextOwner, child);
         const parent = end.parentNode;
 
         // Internal callers may promise that reusing the exact same array
