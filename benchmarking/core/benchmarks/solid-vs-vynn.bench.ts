@@ -221,18 +221,17 @@ test("Vynn vs Solid 2.0 owner lifecycle", async ({ bench }) => {
     let total = 0;
 
     for (let batch = 0; batch < 64; batch++) {
-      const owner = vynn.createOwner(null);
-      try {
-        total += vynn.runWithOwner(owner, () => {
-          const values = Array.from({ length: 16 }, (_, index) => {
-            const state = vynn.$state(batch * 16 + index);
-            return vynn.$computed(() => state.value * 2);
-          });
-          return values.reduce((sum, value) => sum + value.value, 0);
+      const instance = vynn.createRoot(dispose => {
+        const values = Array.from({ length: 16 }, (_, index) => {
+          const state = vynn.$state(batch * 16 + index);
+          return vynn.$computed(() => state.value * 2);
         });
-      } finally {
-        vynn.disposeOwner(owner);
-      }
+        const value = values.reduce((sum, memo) => sum + memo.value, 0);
+        return { dispose, value };
+      });
+
+      total += instance.value;
+      instance.dispose();
     }
 
     benchmarkSink = total;
@@ -266,15 +265,17 @@ test("Vynn vs Solid 2.0 owner lifecycle", async ({ bench }) => {
   );
 
   const runVynnSiblingDisposal = (reverse: boolean) => {
-    const parent = vynn.createOwner(null);
-    const children = Array.from({ length: 1_000 }, () =>
-      vynn.createOwner(parent)
-    );
-    const ordered = reverse ? children.reverse() : children;
+    const count = vynn.createRoot(parentDispose => {
+      const children = Array.from({ length: 1_000 }, () =>
+        vynn.createRoot(dispose => dispose)
+      );
+      const ordered = reverse ? children.reverse() : children;
 
-    for (const child of ordered) vynn.disposeOwner(child);
-    benchmarkSink = ordered.length;
-    vynn.disposeOwner(parent);
+      for (const dispose of ordered) dispose();
+      parentDispose();
+      return ordered.length;
+    });
+    benchmarkSink = count;
   };
 
   const runSolidSiblingDisposal = (reverse: boolean) => {
