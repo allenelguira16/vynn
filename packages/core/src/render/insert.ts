@@ -230,7 +230,6 @@ export function $insert(
     let committed = false;
 
     try {
-      const next: Node[] = [];
       const initialHydration = !rendered && isHydrating();
       const marker = before?.nodeType === Node.COMMENT_NODE ? before as Comment : undefined;
       const slotNodes = initialHydration && marker
