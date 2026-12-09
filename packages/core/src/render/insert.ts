@@ -225,6 +225,55 @@ export function $insert(
   let rendered = false;
   let disposed = false;
 
+  // Keep the common primitive-text update path outside the render callback so
+  // each signal update does not allocate another child-evaluation closure.
+  const updateChild = (
+    childValue: unknown,
+    initialHydration: boolean,
+    allowTextClaim: boolean
+  ): Node[] | undefined => {
+    const isText =
+      typeof childValue === "string" ||
+      typeof childValue === "number" ||
+      typeof childValue === "bigint";
+
+    if (!initialHydration && isText) {
+      const previous = current.length === 1 ? current[0] : undefined;
+
+      if (current.length === 0 || previous?.nodeType === Node.TEXT_NODE) {
+        const text = String(childValue);
+        const node = previous
+          ? previous as Text
+          : document.createTextNode(text);
+
+        if (node.data !== text) node.data = text;
+
+        if (node.parentNode !== parentNode || node.nextSibling !== before) {
+          parentNode.insertBefore(node, before);
+        }
+
+        // Retain the existing current array for stable text slots. Only the
+        // initial text node (or a restored node after an empty state) needs a
+        // new one-element array.
+        if (!previous) current = [node];
+        return undefined;
+      }
+    }
+
+    const next: Node[] = [];
+
+    if (allowTextClaim && isText) {
+      const claimed = claimHydrationText();
+      if (claimed && synchronizeHydrationText(claimed, String(childValue))) {
+        next.push(claimed);
+        return next;
+      }
+    }
+
+    collectNodes(childValue, current, document, next, { value: 0 });
+    return next;
+  };
+
   const update = () => {
     beginDOMCommit(owner);
     let committed = false;
@@ -238,63 +287,18 @@ export function $insert(
 
       if (slotNodes) current = [...slotNodes];
 
-      let next: Node[] | undefined;
-      let textFastPath = false;
-
-      const evaluateChild = () => {
-        const childValue = renderChild();
-        const isText =
-          typeof childValue === "string" ||
-          typeof childValue === "number" ||
-          typeof childValue === "bigint";
-
-        // A primitive child owns at most one text node. Update it directly
-        // instead of allocating a node list and running general reconciliation
-        // for every signal write (the common path for text inside a keyed row).
-        // Hydration keeps the general path so server text claims are preserved.
-        if (!initialHydration && isText) {
-          const previous = current.length === 1 ? current[0] : undefined;
-
-          if (current.length === 0 || previous?.nodeType === Node.TEXT_NODE) {
-            const text = String(childValue);
-            const node = previous
-              ? previous as Text
-              : document.createTextNode(text);
-
-            if (node.data !== text) node.data = text;
-
-            if (node.parentNode !== parentNode || node.nextSibling !== before) {
-              parentNode.insertBefore(node, before);
-            }
-
-            current = [node];
-            textFastPath = true;
-            return;
-          }
-        }
-
-        next = [];
-
-        if (initialHydration && !slotNodes && isText) {
-          const claimed = claimHydrationText();
-          if (claimed && synchronizeHydrationText(claimed, String(childValue))) {
-            next.push(claimed);
-            return;
-          }
-        }
-
-        collectNodes(childValue, current, document, next, { value: 0 });
-      };
-
-      if (slotNodes) withHydrationNodes(slotNodes, evaluateChild);
-      else evaluateChild();
+      const next = slotNodes
+        ? withHydrationNodes(
+            slotNodes,
+            () => updateChild(renderChild(), initialHydration, false)
+          )
+        : updateChild(renderChild(), initialHydration, initialHydration);
 
       if (marker && slotNodes) clearHydrationSlot(marker);
 
-      if (!textFastPath) {
-        const renderedNodes = next ?? [];
-        reconcile(parentNode, current, renderedNodes, before);
-        current = renderedNodes;
+      if (next) {
+        reconcile(parentNode, current, next, before);
+        current = next;
       }
       rendered = true;
       committed = true;
