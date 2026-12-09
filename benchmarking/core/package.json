@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "pnpm --filter @vynn/core build && vite build",
-    "check": "tsc --noEmit",
+    "check": "vite build && tsc --noEmit",
     "bench": "pnpm build && vitest bench --run",
     "size": "pnpm --filter @vynn/core build && node scripts/size.mjs"
   },
