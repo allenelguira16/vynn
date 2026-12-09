@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bench": "pnpm bench:runtime && pnpm bench:ssr && pnpm bench:compiler",
+    "bench": "pnpm bench:runtime && pnpm bench:core && pnpm bench:ssr && pnpm bench:compiler",
     "bench:runtime": "pnpm --filter benchmark-runtime bench",
+    "bench:core": "pnpm --filter benchmark-core bench",
     "bench:ssr": "pnpm --filter benchmark-ssr bench",
-    "bench:compiler": "pnpm --filter benchmark-compiler bench"
+    "bench:compiler": "pnpm --filter benchmark-compiler bench",
+    "size:core": "pnpm --filter benchmark-core size"
   },
   "devEngines": {
     "packageManager": {

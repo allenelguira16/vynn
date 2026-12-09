@@ -11,37 +11,67 @@ From the workspace root:
 ```sh
 pnpm bench
 pnpm --filter ./benchmarking/runtime bench
+pnpm --filter ./benchmarking/core bench
+pnpm --filter ./benchmarking/core size
 pnpm --filter ./benchmarking/ssr bench
 pnpm --filter ./benchmarking/compiler bench
 ```
 
-The runtime suite builds a client-runtime benchmark artifact with Vite, then runs
-its Vitest benchmark files against that prebuilt bundle. The SSR suite builds a
-separate server artifact and uses native Node ESM imports with Vitest's module
-runner disabled, so Vite's per-export getter wrappers do not distort hot-path
-measurements. The compiler suite builds its own artifact in the same way. Together,
-the suites measure:
+The runtime and core suites are intentionally separate. `benchmarking/runtime`
+imports `packages/vynn-core` directly and remains the legacy-runtime baseline.
+`benchmarking/core` builds against the published `@vynn/core` workspace
+package exports, so its results measure the new implementation rather than the
+untouched legacy package.
+
+The core suite builds a client artifact with Vite and runs Vitest benchmarks
+against that prebuilt bundle. It measures reactive graph propagation, store
+dependency tracking, owner/computation lifecycle, direct DOM insertion, initial
+1,000-row mounting, and keyed 1,000-row updates. The `size` command performs
+independent minified consumer builds for state-only, reactivity, DOM rendering,
+and the complete client API, then reports minified and gzip sizes.
+
+The legacy runtime suite builds its own client-runtime benchmark artifact with
+Vite. The SSR suite builds a separate server artifact and uses native Node ESM
+imports with Vitest's module runner disabled, so Vite's per-export getter
+wrappers do not distort hot-path measurements. The compiler suite builds its
+own artifact in the same way. Together, the suites measure:
 
 | Area | Workload |
 | --- | --- |
-| Store | Dynamic property dependencies and nested reads across 1,000 records |
-| Reactivity | One-to-many and many-to-one computed graphs |
-| Lifecycle | Creating and disposing 64 owners × 16 state/computed pairs per sample |
-| Effects | Synchronous render-effect updates |
-| Hydration | Scanning and releasing references for a 200-node tree |
+| Legacy store | Dynamic property dependencies and nested reads across 1,000 records |
+| Legacy reactivity | One-to-many and many-to-one computed graphs |
+| Legacy lifecycle | Creating and disposing 64 owners × 16 state/computed pairs per sample |
+| Legacy effects | Synchronous render-effect updates |
+| Legacy hydration | Scanning and releasing references for a 200-node tree |
+| Core reactivity | One-to-many and many-to-one computed graphs |
+| Core store | Dynamic key churn and nested reads across 1,000 records |
+| Core lifecycle | Creating and disposing 64 owners × 16 state/computed pairs |
+| Core DOM | 1,000-node insertion, 1,000-row mount, and keyed 1,000-row reconciliation |
 | SSR | String serialization of 1,000 rows and async boundary resolution with 32 resolved promises |
 
 The compiler suite lives in `benchmarking/compiler/` and measures large JSX
 module transformation and source-map generation with the module runner disabled.
 This avoids counting Vitest's export-getter wrappers as compiler work.
 
+## Bundle size
+
+Run:
+
+```sh
+pnpm --filter ./benchmarking/core size
+```
+
+Each entry is built independently from the public `@vynn/core` exports so
+shared chunks from another entry do not distort the feature-size comparison.
+Gzip is calculated per emitted JavaScript file and summed for the entry.
+
 ## Compare against a local baseline
 
 Vitest stores and replays benchmark results through `writeResult` and
-`bench.from()`. Runtime, SSR, and compiler suites are independent private
-workspace packages under `benchmarking/`, each with its own `package.json`,
-`vite.config.ts`, and `vitest.config.ts`. Build output is isolated under each
-suite's `.cache/` directory. Baselines are machine-specific and should not be committed or
+`bench.from()`. Runtime, core, SSR, and compiler suites are independent private
+workspace packages under `benchmarking/`, each with its own package scripts
+and configuration. Build output is isolated under each suite's `.cache/`
+directory. Baselines are machine-specific and should not be committed or
 compared across different machines, operating systems, Node versions, or
 substantially different power states.
 
@@ -62,13 +92,9 @@ VYNN_BENCH_UPDATE_BASELINE=1 pnpm bench
 ```
 
 Each suite writes snapshots into its own `.baselines/` directory. Those
-directories are ignored by Git.
-On subsequent runs, a matching snapshot is automatically loaded and Vitest
-interleaves the current and baseline measurements:
-
-```sh
-pnpm bench
-```
+directories are ignored by Git. On subsequent runs, a matching snapshot is
+automatically loaded and Vitest interleaves the current and baseline
+measurements.
 
 Keep the baseline and candidate runs on the same machine. Avoid running
 CPU-intensive applications during measurement. Refresh the baseline only when
@@ -87,9 +113,12 @@ The lifecycle allocation workload includes garbage-collection costs and can
 have a higher relative margin of error than the other workloads. Treat it as a
 stress diagnostic; do not use a single run as a precise regression threshold.
 
-These are Node-side implementation benchmarks. The hydration workload uses
-jsdom; it is not a real-browser rendering benchmark. The SSR workloads do not
-measure network throughput or end-to-end server latency.
+The new core's DOM benchmarks use jsdom. They measure runtime insertion and
+reconciliation behavior, not layout, style calculation, paint, or real-browser
+frame time. The hydration workload in the legacy suite also uses jsdom. These
+are Node-side implementation benchmarks, not browser-level framework
+comparisons. The SSR workloads do not measure network throughput or
+end-to-end server latency.
 
 ## What this does not measure
 
