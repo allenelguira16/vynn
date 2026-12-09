@@ -9,6 +9,7 @@ import * as solidRuntime from "../.cache/solidjs-bench/solid-runtime.js";
 // module-runner proxy.
 type DOMCommitRuntime = typeof import("../../../packages/core/src/render/commit");
 type DOMCommitOwner = Parameters<DOMCommitRuntime["beginDOMCommit"]>[0];
+type OwnerRuntime = typeof import("../../../packages/core/src/life-cycle/owner");
 
 const {
   $computed: vynnComputed,
@@ -25,7 +26,7 @@ const {
   disposeOwner: vynnDisposeOwner,
   renderToDOM: vynnRenderToDOM,
   runWithOwner: vynnRunWithOwner
-} = vynnRuntime as typeof vynnRuntime & DOMCommitRuntime;
+} = vynnRuntime as typeof vynnRuntime & DOMCommitRuntime & OwnerRuntime;
 
 const {
   createComponent: solidCreateComponent,
