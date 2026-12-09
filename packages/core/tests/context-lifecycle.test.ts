@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createContext } from "../src/components/provider-context";
 import { onDestroy } from "../src/life-cycle/on-destroy";
 import { createOwner, disposeOwner, getOwner, runWithOwner } from "../src/life-cycle/owner";
