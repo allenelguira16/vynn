@@ -275,11 +275,60 @@ export function $insert(
   };
 
   const update = () => {
+    const initialHydration = !rendered && isHydrating();
+
+    // Once this insertion owns a single live Text node, a primitive value
+    // update cannot create owner resources or change the node range. Patch it
+    // before entering the DOM-commit lifecycle, whose only extra work here
+    // would be a mount-tree flush after every row text update.
+    if (
+      rendered &&
+      !initialHydration &&
+      current.length === 1 &&
+      current[0]!.nodeType === Node.TEXT_NODE
+    ) {
+      const childValue = renderChild();
+
+      if (
+        typeof childValue === "string" ||
+        typeof childValue === "number" ||
+        typeof childValue === "bigint"
+      ) {
+        const node = current[0] as Text;
+        const text = String(childValue);
+
+        if (node.data !== text) node.data = text;
+
+        if (node.parentNode !== parentNode || node.nextSibling !== before) {
+          parentNode.insertBefore(node, before);
+        }
+
+        return;
+      }
+
+      // A non-text update falls through to general reconciliation. Reuse the
+      // already evaluated value so child accessors are never invoked twice.
+      beginDOMCommit(owner);
+      let committed = false;
+
+      try {
+        const next = updateChild(childValue, false, false);
+        if (next) {
+          reconcile(parentNode, current, next, before);
+          current = next;
+        }
+        rendered = true;
+        committed = true;
+      } finally {
+        endDOMCommit(committed);
+      }
+      return;
+    }
+
     beginDOMCommit(owner);
     let committed = false;
 
     try {
-      const initialHydration = !rendered && isHydrating();
       const marker = before?.nodeType === Node.COMMENT_NODE ? before as Comment : undefined;
       const slotNodes = initialHydration && marker
         ? getHydrationSlotNodes(marker)
@@ -306,7 +355,6 @@ export function $insert(
       endDOMCommit(committed);
     }
   };
-
   const stopEffect = $renderEffect(update);
   let unregister = () => {};
 
