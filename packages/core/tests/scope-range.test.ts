@@ -142,6 +142,29 @@ describe("scope and managed range behavior", () => {
     ]);
   });
 
+  it("reconstructs a reversed live range from its fallback snapshot", () => {
+    const source = document.createElement("main");
+    const target = document.createElement("aside");
+    const end = document.createTextNode("end");
+    const middle = document.createElement("b");
+    const start = document.createTextNode("start");
+    source.append(end, middle, start);
+
+    moveRenderedRangeBefore(target, start, end, null, [start, middle, end]);
+
+    expect(Array.from(target.childNodes)).toEqual([start, middle, end]);
+    expect(source.childNodes).toHaveLength(0);
+  });
+
+  it("throws when neither range parent nor start node has an owner document", () => {
+    const parent = { ownerDocument: null } as unknown as Node;
+    const start = { ownerDocument: null, parentNode: null } as unknown as Node;
+    const end = {} as Node;
+
+    expect(() => moveRenderedRangeBefore(parent, start, end, null, []))
+      .toThrow(/owner document/);
+  });
+
   it("uses the fallback node snapshot when the start and end are in different parents", () => {
     const parent = document.createElement("main");
     const other = document.createElement("aside");

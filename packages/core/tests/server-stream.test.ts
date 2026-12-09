@@ -14,6 +14,86 @@ import {
 } from "../src/context/ssr-request-context";
 
 describe("renderToServerStream", () => {
+  it("rejects invalid components and pre-aborted requests before creating a stream", () => {
+    expect(() => renderToServerStream(null as never))
+      .toThrow(/requires a component function/);
+
+    const controller = new AbortController();
+    const reason = new Error("already aborted");
+    controller.abort(reason);
+
+    let evaluated = false;
+    expect(() => renderToServerStream(() => {
+      evaluated = true;
+      return createSSRText("never");
+    }, undefined, { signal: controller.signal })).toThrow(reason);
+    expect(evaluated).toBe(false);
+  });
+
+  it("disposes the request owner when synchronous component evaluation throws", () => {
+    let destroyed = false;
+
+    expect(() => renderToServerStream(() => {
+      onDestroy(() => { destroyed = true; });
+      throw new Error("component failed before stream creation");
+    })).toThrow("component failed before stream creation");
+
+    expect(destroyed).toBe(true);
+  });
+
+  it("errors the stream when initial serialization fails", async () => {
+    let destroyed = false;
+    const invalid = createSSRNode("div");
+    invalid.attributes["bad name"] = "invalid";
+
+    const result = renderToServerStream(() => {
+      onDestroy(() => { destroyed = true; });
+      return invalid;
+    });
+    const reader = result.body.getReader();
+
+    await expect(reader.read()).rejects.toThrow(/Invalid SSR attribute name/);
+    expect(destroyed).toBe(true);
+  });
+
+  it("does not render a user Catch fallback for non-Error values in a deferred boundary", async () => {
+    const App = () => createSSRErrorBoundary(
+      () => [createSSRAsync(
+        () => [createSSRText("waiting")],
+        () => { throw "string rejection"; },
+        [Promise.resolve()]
+      )],
+      () => [createSSRText("must not render")]
+    );
+
+    const { body } = renderToServerStream(App);
+    const reader = body.getReader();
+    const initial = await reader.read();
+    expect(new TextDecoder().decode(initial.value)).toContain("waiting");
+
+    await expect(reader.read()).rejects.toBe("string rejection");
+  });
+
+  it("keeps the head patch stream silent when an async child adds no head changes", async () => {
+    const App = () => createSSRAsync(
+      () => [createSSRText("loading")],
+      () => [createSSRText("ready")],
+      [Promise.resolve()]
+    );
+
+    const { body } = renderToServerStream(App);
+    const reader = body.getReader();
+
+    const initial = await reader.read();
+    expect(new TextDecoder().decode(initial.value)).toContain("loading");
+
+    const patch = await reader.read();
+    expect(new TextDecoder().decode(patch.value)).toContain("ready");
+
+    const complete = await reader.read();
+    expect(complete.done).toBe(true);
+  });
+
   it("emits fallback HTML first, then a resolved boundary patch", async () => {
     let finish!: (value: string) => void;
     const pending = new Promise<string>(resolve => { finish = resolve; });
