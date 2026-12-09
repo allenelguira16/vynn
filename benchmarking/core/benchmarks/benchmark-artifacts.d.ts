@@ -10,6 +10,7 @@ declare module "*vynn-core-bench/core-runtime.js" {
   export function $renderEffect(callback: () => void | (() => void)): () => void;
   export function batch<T>(callback: () => T): T;
   export function untrack<T>(callback: () => T): T;
+  export function createRoot<T>(callback: (dispose: () => void) => T): T;
   export function createOwner(parent?: object | null): object;
   export function disposeOwner(owner: object): void;
   export function runWithOwner<T>(owner: object, callback: () => T): T;
