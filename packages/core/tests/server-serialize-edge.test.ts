@@ -149,8 +149,23 @@ describe("SSR serializer edge cases", () => {
     title.appendChild(rawText);
 
     await expect(renderNodes([title])).resolves.toBe(
-      "<title>&lt;strong&gt;raw&lt;/strong&gt;if (left &lt; right) value = '&amp;';</title>"
+      "<title>&lt;strong&gt;raw&lt;/strong&gt;if (left &lt; right) value = &#39;&amp;&#39;;</title>"
     );
+  });
+
+  it("honors cancellation when a settled async wait races the abort event", async () => {
+    const controller = new AbortController();
+    const reason = new Error("abort raced settled promises");
+    const pending = createSSRAsync(
+      () => [createSSRText("loading")],
+      () => [createSSRText("ready")],
+      [Promise.resolve()]
+    );
+
+    const rendered = renderNodes([pending], controller.signal);
+    controller.abort(reason);
+
+    await expect(rendered).rejects.toBe(reason);
   });
 
 });

@@ -126,7 +126,6 @@ async function waitForPromises(
   }
 
   if (signal.aborted) {
-    void all.catch(() => undefined);
     throw requestAbortReason(signal);
   }
 

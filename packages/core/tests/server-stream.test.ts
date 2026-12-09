@@ -362,4 +362,23 @@ describe("renderToServerStream", () => {
     await expect(reader.read()).rejects.toThrow(/Unknown SSR node in stream/);
   });
 
+  it("honors cancellation when the initial async promise settles with the abort event", async () => {
+    const controller = new AbortController();
+    const reason = new Error("stream abort raced settled promises");
+    const App = () => createSSRAsync(
+      () => [createSSRText("loading")],
+      () => [createSSRText("ready")],
+      [Promise.resolve()]
+    );
+
+    const { body } = renderToServerStream(App, undefined, { signal: controller.signal });
+    const reader = body.getReader();
+    const initialRead = reader.read();
+
+    controller.abort(reason);
+
+    expect(new TextDecoder().decode((await initialRead).value)).toContain("loading");
+    await expect(reader.read()).rejects.toBe(reason);
+  });
+
 });

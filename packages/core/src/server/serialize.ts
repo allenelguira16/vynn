@@ -135,7 +135,6 @@ async function waitForPromises(promises: Promise<unknown>[], signal?: AbortSigna
   }
 
   if (signal.aborted) {
-    void all.catch(() => undefined);
     throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
   }
 
