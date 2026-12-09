@@ -341,8 +341,10 @@ export function $for<T, K>(
 
       for (let index = 0; index < identities.length; index++) {
         if (
-          normalizeIdentity(identities[index]) !==
-          normalizeIdentity(rows[index]!.identity)
+          !Object.is(
+            normalizeIdentity(identities[index]),
+            normalizeIdentity(rows[index]!.identity)
+          )
         ) {
           unchangedOrder = false;
           break;
