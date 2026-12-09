@@ -24,13 +24,13 @@ describe("managed render ranges", () => {
         () => items.value,
         item => {
           const row = document.createElement("li");
-          row.dataset.id = item.value.id;
-          row.textContent = item.value.id;
+          row.dataset.id = item.id;
+          row.textContent = item.id;
 
           return [
             row,
             () => showExtra.value
-              ? Object.assign(document.createElement("small"), { textContent: item.value.id + "-extra" })
+              ? Object.assign(document.createElement("small"), { textContent: item.id + "-extra" })
               : undefined
           ] as unknown as JSX.Element;
         },

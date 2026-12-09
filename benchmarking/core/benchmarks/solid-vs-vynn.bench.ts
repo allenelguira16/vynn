@@ -71,11 +71,11 @@ function mountVynnList(initial: Item[], includeIndex = false): ListHarness {
         () => items.value,
         (item, index) => {
           const row = document.createElement("li");
-          row.dataset.id = String(item.value.id);
+          row.dataset.id = String(item.id);
           vynnInsert(row, () =>
             includeIndex
-              ? `${item.value.label}:${index.value}`
-              : item.value.label
+              ? `${item.label}:${index.value}`
+              : item.label
           );
           return row;
         },

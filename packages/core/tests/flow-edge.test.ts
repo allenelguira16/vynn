@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToDOM } from "../src/client/render-to-dom";
 import { onDestroy } from "../src/life-cycle/on-destroy";
-import { $state, type State } from "../src/reactivity/state";
+import { $state } from "../src/reactivity/state";
 import { $for, $if, $cache } from "../src/render/flow";
 import { hasNodeOwner } from "../src/render/component";
 import { $insert } from "../src/render/insert";
@@ -44,7 +44,7 @@ describe("flow control edge cases", () => {
     ));
     const keyed = await renderToServer(() => $for(
       () => [{ id: "a" }, { id: "b" }],
-      (item, index) => item.value.id + index.value,
+      (item, index) => item.id + index.value,
       item => item.id
     ));
 
@@ -68,7 +68,7 @@ describe("flow control edge cases", () => {
         () => items.value,
         item => {
           const row = document.createElement("li");
-          row.textContent = String(item.value);
+          row.textContent = String(item);
           return row;
         },
         () => "duplicate"
@@ -99,11 +99,11 @@ describe("flow control edge cases", () => {
       const list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        (item: State<number>) => {
+        (item: number) => {
           const row = document.createElement("li");
-          row.textContent = String(item.value);
+          row.textContent = String(item);
           rows.push(row);
-          onDestroy(() => destroyed.push(item.value));
+          onDestroy(() => destroyed.push(item));
           return row;
         },
         item => item,
@@ -161,8 +161,8 @@ describe("flow control edge cases", () => {
       const list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        (item: State<number>) => {
-          void item.value;
+        (item: number) => {
+          void item;
           return [row, [label]] as never;
         },
         item => item,
@@ -203,10 +203,10 @@ describe("flow control edge cases", () => {
       const list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        (item: State<number>) => {
-          if (item.value === 2) throw new Error("row construction failed");
+        (item: number) => {
+          if (item === 2) throw new Error("row construction failed");
           const row = document.createElement("li");
-          onDestroy(() => destroyed.push(item.value));
+          onDestroy(() => destroyed.push(item));
           return row;
         },
         item => item
