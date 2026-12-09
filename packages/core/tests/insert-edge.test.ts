@@ -59,6 +59,13 @@ describe("$insert reconciliation and server branches", () => {
     expect(replaceChild).not.toHaveBeenCalled();
     expect(removeChild).not.toHaveBeenCalled();
 
+    // An externally detached node must bypass the identity-only fast path.
+    host.removeChild(first);
+    value.value = "restored";
+    expect(Array.from(host.childNodes)).toEqual(originalNodes);
+    expect(host.textContent).toBe("restoredlast");
+    expect(insertBefore).toHaveBeenCalledTimes(1);
+
     dispose();
     insertBefore.mockRestore();
     replaceChild.mockRestore();
