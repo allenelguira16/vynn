@@ -85,12 +85,14 @@ describe("runtime reference and component ownership edges", () => {
       ] as never;
     });
 
-    const result = Component() as unknown as [Node, [() => () => Node], Comment];
-    const marker = result[1] as unknown as Comment;
-    expect(Array.isArray(result)).toBe(true);
+    const [componentValue, marker] = Component() as unknown as [
+      [Node, [() => () => Node]],
+      Comment
+    ];
+    expect(Array.isArray(componentValue)).toBe(true);
     expect(hasNodeOwner(marker)).toBe(true);
 
-    const nested = result[0] as unknown as () => () => Node;
+    const nested = componentValue[1][0];
     const nestedAccessor = nested();
     expect(firstAccessorOwner).toBe(componentOwner);
     expect(nestedAccessor()).toBeInstanceOf(Text);
@@ -170,11 +172,16 @@ describe("runtime reference and component ownership edges", () => {
       return [() => getOwner()] as never;
     });
 
-    const [readOwner, marker] = Component() as unknown as [() => ReturnType<typeof getOwner>, Comment];
+    const [componentValue, marker] = Component() as unknown as [
+      [() => ReturnType<typeof getOwner>],
+      Comment
+    ];
+    const readOwner = componentValue[0];
     const other = createOwner(null);
 
-    expect(runWithOwner(other, () => readOwner())).not.toBe(other);
-    expect(readOwner()).toBeNull();
+    const capturedOwner = readOwner();
+    expect(capturedOwner).not.toBeNull();
+    expect(runWithOwner(other, () => readOwner())).toBe(capturedOwner);
     disposeNodeOwner(marker);
     disposeOwner(other);
   });
