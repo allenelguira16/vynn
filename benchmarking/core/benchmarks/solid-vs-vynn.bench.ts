@@ -1,7 +1,26 @@
 import { test } from "vitest";
 
-import * as vynn from "../.cache/vynn-core-bench/core-runtime.js";
-import * as solid from "../.cache/solidjs-bench/solid-runtime.js";
+import {
+  $computed as vynnComputed,
+  $for as vynnFor,
+  $insert as vynnInsert,
+  $state as vynnState,
+  createOwner as vynnCreateOwner,
+  createRoot as vynnCreateRoot,
+  disposeOwner as vynnDisposeOwner,
+  renderToDOM as vynnRenderToDOM,
+  runWithOwner as vynnRunWithOwner
+} from "../.cache/vynn-core-bench/core-runtime.js";
+import {
+  createComponent as solidCreateComponent,
+  createEffect as solidCreateEffect,
+  createMemo as solidCreateMemo,
+  createRoot as solidCreateRoot,
+  createSignal as solidCreateSignal,
+  flush as solidFlush,
+  For as solidFor,
+  render as solidRender
+} from "../.cache/solidjs-bench/solid-runtime.js";
 
 type Item = {
   id: number;
@@ -25,16 +44,16 @@ function createItems(version = "A"): Item[] {
 
 function mountVynnList(initial: Item[], includeIndex = false): ListHarness {
   const target = document.createElement("main");
-  const items = vynn.$state(initial);
+  const items = vynnState(initial);
 
-  const dispose = vynn.renderToDOM(
+  const dispose = vynnRenderToDOM(
     () =>
-      vynn.$for(
+      vynnFor(
         () => items.value,
         (item, index) => {
           const row = document.createElement("li");
           row.dataset.id = String(item.value.id);
-          vynn.$insert(row, () =>
+          vynnInsert(row, () =>
             includeIndex
               ? `${item.value.label}:${index.value}`
               : item.value.label
@@ -63,11 +82,11 @@ function mountVynnList(initial: Item[], includeIndex = false): ListHarness {
 
 function mountSolidList(initial: Item[], includeIndex = false): ListHarness {
   const target = document.createElement("main");
-  const [items, setItems] = solid.createSignal(initial);
+  const [items, setItems] = solidCreateSignal(initial);
 
-  const dispose = solid.render(
+  const dispose = solidRender(
     () =>
-      solid.createComponent(solid.For, {
+      solidCreateComponent(solidFor, {
         get each() {
           return items();
         },
@@ -79,7 +98,7 @@ function mountSolidList(initial: Item[], includeIndex = false): ListHarness {
           const text = document.createTextNode("");
           row.appendChild(text);
 
-          solid.createEffect(
+          solidCreateEffect(
             () =>
               includeIndex
                 ? `${item().label}:${index()}`
@@ -98,7 +117,7 @@ function mountSolidList(initial: Item[], includeIndex = false): ListHarness {
   return {
     target,
     setItems(next) {
-      solid.flush(() => setItems(next));
+      solidFlush(() => setItems(next));
     },
     dispose() {
       dispose();
@@ -118,19 +137,19 @@ async function runPair(
 }
 
 test("Vynn vs Solid 2.0 reactive graph propagation", async ({ bench }) => {
-  const vynnFanOutOwner = vynn.createOwner(null);
-  const vynnFanOut = vynn.runWithOwner(vynnFanOutOwner, () => {
-    const source = vynn.$state(0);
+  const vynnFanOutOwner = vynnCreateOwner(null);
+  const vynnFanOut = vynnRunWithOwner(vynnFanOutOwner, () => {
+    const source = vynnState(0);
     const derived = Array.from({ length: 1_000 }, (_, index) =>
-      vynn.$computed(() => source.value + index)
+      vynnComputed(() => source.value + index)
     );
     return { source, derived };
   });
 
-  const solidFanOut = solid.createRoot(dispose => {
-    const [source, setSource] = solid.createSignal(0);
+  const solidFanOut = solidCreateRoot(dispose => {
+    const [source, setSource] = solidCreateSignal(0);
     const derived = Array.from({ length: 1_000 }, (_, index) =>
-      solid.createMemo(() => source() + index)
+      solidCreateMemo(() => source() + index)
     );
     return { dispose, setSource, derived };
   });
@@ -144,7 +163,7 @@ test("Vynn vs Solid 2.0 reactive graph propagation", async ({ bench }) => {
       );
     };
     const solidUpdate = () => {
-      solid.flush(() => solidFanOut.setSource(value => value + 1));
+      solidFlush(() => solidFanOut.setSource(value => value + 1));
       benchmarkSink = solidFanOut.derived.reduce(
         (sum, value) => sum + value(),
         0
@@ -161,26 +180,26 @@ test("Vynn vs Solid 2.0 reactive graph propagation", async ({ bench }) => {
       solidUpdate
     );
   } finally {
-    vynn.disposeOwner(vynnFanOutOwner);
+    vynnDisposeOwner(vynnFanOutOwner);
     solidFanOut.dispose();
   }
 
-  const vynnFanInOwner = vynn.createOwner(null);
-  const vynnFanIn = vynn.runWithOwner(vynnFanInOwner, () => {
+  const vynnFanInOwner = vynnCreateOwner(null);
+  const vynnFanIn = vynnRunWithOwner(vynnFanInOwner, () => {
     const sources = Array.from({ length: 1_000 }, (_, index) =>
-      vynn.$state(index)
+      vynnState(index)
     );
-    const total = vynn.$computed(() =>
+    const total = vynnComputed(() =>
       sources.reduce((sum, source) => sum + source.value, 0)
     );
     return { sources, total };
   });
 
-  const solidFanIn = solid.createRoot(dispose => {
+  const solidFanIn = solidCreateRoot(dispose => {
     const sources = Array.from({ length: 1_000 }, (_, index) =>
-      solid.createSignal(index)
+      solidCreateSignal(index)
     );
-    const total = solid.createMemo(() =>
+    const total = solidCreateMemo(() =>
       sources.reduce((sum, source) => sum + source[0](), 0)
     );
     return { dispose, sources, total };
@@ -192,7 +211,7 @@ test("Vynn vs Solid 2.0 reactive graph propagation", async ({ bench }) => {
       benchmarkSink = vynnFanIn.total.value;
     };
     const solidUpdate = () => {
-      solid.flush(() => {
+      solidFlush(() => {
         const setSource = solidFanIn.sources[500]![1];
         setSource(value => value + 1);
       });
@@ -209,7 +228,7 @@ test("Vynn vs Solid 2.0 reactive graph propagation", async ({ bench }) => {
       solidUpdate
     );
   } finally {
-    vynn.disposeOwner(vynnFanInOwner);
+    vynnDisposeOwner(vynnFanInOwner);
     solidFanIn.dispose();
   }
 });
@@ -221,10 +240,10 @@ test("Vynn vs Solid 2.0 owner lifecycle", async ({ bench }) => {
     let total = 0;
 
     for (let batch = 0; batch < 64; batch++) {
-      const instance = vynn.createRoot(dispose => {
+      const instance = vynnCreateRoot(dispose => {
         const values = Array.from({ length: 16 }, (_, index) => {
-          const state = vynn.$state(batch * 16 + index);
-          return vynn.$computed(() => state.value * 2);
+          const state = vynnState(batch * 16 + index);
+          return vynnComputed(() => state.value * 2);
         });
         const value = values.reduce((sum, memo) => sum + memo.value, 0);
         return { dispose, value };
@@ -241,10 +260,10 @@ test("Vynn vs Solid 2.0 owner lifecycle", async ({ bench }) => {
     let total = 0;
 
     for (let batch = 0; batch < 64; batch++) {
-      const instance = solid.createRoot(dispose => {
+      const instance = solidCreateRoot(dispose => {
         const values = Array.from({ length: 16 }, (_, index) => {
-          const [state] = solid.createSignal(batch * 16 + index);
-          return solid.createMemo(() => state() * 2);
+          const [state] = solidCreateSignal(batch * 16 + index);
+          return solidCreateMemo(() => state() * 2);
         });
         const value = values.reduce((sum, memo) => sum + memo(), 0);
         return { dispose, value };
@@ -265,9 +284,9 @@ test("Vynn vs Solid 2.0 owner lifecycle", async ({ bench }) => {
   );
 
   const runVynnSiblingDisposal = (reverse: boolean) => {
-    const count = vynn.createRoot(parentDispose => {
+    const count = vynnCreateRoot(parentDispose => {
       const children = Array.from({ length: 1_000 }, () =>
-        vynn.createRoot(dispose => dispose)
+        vynnCreateRoot(dispose => dispose)
       );
       const ordered = reverse ? children.reverse() : children;
 
@@ -279,9 +298,9 @@ test("Vynn vs Solid 2.0 owner lifecycle", async ({ bench }) => {
   };
 
   const runSolidSiblingDisposal = (reverse: boolean) => {
-    const count = solid.createRoot(parentDispose => {
+    const count = solidCreateRoot(parentDispose => {
       const children = Array.from({ length: 1_000 }, () =>
-        solid.createRoot(dispose => dispose)
+        solidCreateRoot(dispose => dispose)
       );
       const ordered = reverse ? children.reverse() : children;
 
@@ -342,13 +361,13 @@ test("Vynn vs Solid 2.0 stable keyed reorder", async ({ bench }) => {
   const updateVynn = () => {
     vynn.setItems(vynnReverse ? ascending : descending);
     vynnReverse = !vynnReverse;
-    benchmarkSink = (vynn.target.firstChild as HTMLElement | null)?.dataset.id;
+    benchmarkSink = vynn.target.firstElementChild?.getAttribute("data-id");
   };
 
   const updateSolid = () => {
     solidList.setItems(solidReverse ? ascending : descending);
     solidReverse = !solidReverse;
-    benchmarkSink = (solidList.target.firstChild as HTMLElement | null)?.dataset.id;
+    benchmarkSink = solidList.target.firstElementChild?.getAttribute("data-id");
   };
 
   try {
@@ -384,13 +403,13 @@ test("Vynn vs Solid 2.0 stable keyed row-data updates", async ({ bench }) => {
   const updateVynn = () => {
     vynn.setItems(vynnChanged ? ascending : updated);
     vynnChanged = !vynnChanged;
-    benchmarkSink = vynn.target.firstChild?.firstChild?.textContent ?? "";
+    benchmarkSink = vynn.target.firstElementChild?.textContent ?? "";
   };
 
   const updateSolid = () => {
     solidList.setItems(solidChanged ? ascending : updated);
     solidChanged = !solidChanged;
-    benchmarkSink = solidList.target.firstChild?.firstChild?.textContent ?? "";
+    benchmarkSink = solidList.target.firstElementChild?.textContent ?? "";
   };
 
   try {
@@ -432,13 +451,13 @@ test("Vynn vs Solid 2.0 stable keyed reorder and row-data updates", async ({ ben
   const updateVynn = () => {
     vynn.setItems(vynnReverse ? ascending : descending);
     vynnReverse = !vynnReverse;
-    benchmarkSink = vynn.target.firstChild?.firstChild?.textContent ?? "";
+    benchmarkSink = vynn.target.firstElementChild?.textContent ?? "";
   };
 
   const updateSolid = () => {
     solidList.setItems(solidReverse ? ascending : descending);
     solidReverse = !solidReverse;
-    benchmarkSink = solidList.target.firstChild?.firstChild?.textContent ?? "";
+    benchmarkSink = solidList.target.firstElementChild?.textContent ?? "";
   };
 
   try {
