@@ -440,6 +440,70 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   const vynnSiblingRows = createVynnPatchRows("sibling");
   const vynnPositionRows = createVynnPatchRows("both");
 
+  const vynnSettledRows = vynnCreateRoot(dispose => {
+    const target = document.createElement("main");
+    const owner = vynnCreateOwner(null);
+    const rows = vynnRunWithOwner(owner, () =>
+      Array.from({ length: 1_000 }, () => {
+        const state = vynnState("A-row");
+        const element = document.createElement("li");
+        const text = document.createTextNode(state.value);
+        const current: Node[] = [text];
+        element.appendChild(text);
+        target.appendChild(element);
+
+        vynnRenderEffect(() => {
+          vynnBeginDOMCommit(owner);
+          let committed = false;
+
+          try {
+            const childValue = state.value;
+            const previous = current.length === 1 ? current[0] : undefined;
+
+            if (
+              (typeof childValue === "string" ||
+                typeof childValue === "number" ||
+                typeof childValue === "bigint") &&
+              previous?.nodeType === Node.TEXT_NODE
+            ) {
+              const node = previous as Text;
+              const next = String(childValue);
+              if (node.data !== next) node.data = next;
+
+              if (node.parentNode !== element || node.nextSibling !== null) {
+                element.insertBefore(node, null);
+              }
+            } else {
+              const next: Node[] = [];
+              if (typeof childValue === "string") {
+                const node = current[0] as Text;
+                if (node.data !== childValue) node.data = childValue;
+                next.push(node);
+              }
+              current.splice(0, current.length, ...next);
+            }
+
+            committed = true;
+          } finally {
+            vynnEndDOMCommit(committed);
+          }
+        });
+
+        return state;
+      })
+    );
+
+    document.body.appendChild(target);
+    return {
+      dispose() {
+        dispose();
+        vynnDisposeOwner(owner);
+      },
+      target,
+      rows
+    };
+  });
+
   const solidRows = solidCreateRoot(dispose => {
     const target = document.createElement("main");
     const rows = Array.from({ length: 1_000 }, (_, index) => {
@@ -469,6 +533,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     position: false
   };
   let vynnCommitChanged = false;
+  let vynnSettledChanged = false;
   let vynnChanged = false;
   let solidChanged = false;
 
@@ -506,6 +571,17 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     });
 
     benchmarkSink = vynnCommitRows.target.firstElementChild?.textContent;
+  };
+
+  const updateVynnSettled = () => {
+    const prefix = vynnSettledChanged ? "A" : "B";
+    vynnSettledChanged = !vynnSettledChanged;
+
+    vynnBatch(() => {
+      for (const state of vynnSettledRows.rows) state.value = `${prefix}-row`;
+    });
+
+    benchmarkSink = vynnSettledRows.target.firstElementChild?.textContent;
   };
 
   const updateVynn = () => {
@@ -584,6 +660,14 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
     await runPair(
       bench,
+      "update 1,000 attached DOM text slots with a settled $insert-shaped update",
+      updateVynnSettled,
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
+    );
+
+    await runPair(
+      bench,
       "update 1,000 attached DOM text slots through Vynn $insert",
       updateVynn,
       updateSolid,
@@ -596,6 +680,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnSiblingRows.dispose();
     vynnPositionRows.dispose();
     vynnCommitRows.dispose();
+    vynnSettledRows.dispose();
     vynnRows.dispose();
     solidRows.dispose();
     vynnDirectRows.target.remove();
@@ -604,6 +689,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnSiblingRows.target.remove();
     vynnPositionRows.target.remove();
     vynnCommitRows.target.remove();
+    vynnSettledRows.target.remove();
     vynnRows.target.remove();
     solidRows.target.remove();
   }
