@@ -29,3 +29,27 @@ declare module "*vynn-core-bench/core-runtime.js" {
   ): unknown;
   export function renderToDOM(component: () => unknown, target: Element): () => void;
 }
+
+declare module "*solidjs-bench/solid-runtime.js" {
+  export type Accessor<T> = () => T;
+  export type Setter<T> = (value: T | ((previous: T) => T)) => T;
+
+  export function createSignal<T>(initial: T): [Accessor<T>, Setter<T>];
+  export function createMemo<T>(compute: () => T): Accessor<T>;
+  export function createEffect<T>(
+    compute: () => T,
+    apply: (value: T, previous?: T) => void
+  ): void;
+  export function createRoot<T>(callback: (dispose: () => void) => T): T;
+  export function flush<T>(callback: () => T): T;
+  export function createComponent(
+    component: (props: any) => unknown,
+    props: any
+  ): unknown;
+  export function For<T>(props: {
+    each: readonly T[] | undefined | null | false;
+    keyed: (item: T) => unknown;
+    children: (item: Accessor<T>, index: Accessor<number>) => unknown;
+  }): unknown;
+  export function render(component: () => unknown, target: Element): () => void;
+}

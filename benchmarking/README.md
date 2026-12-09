@@ -33,6 +33,28 @@ the runtime's stable row mode so the row DOM is retained while its own effects
 update. Dynamic-row workloads deliberately re-run the row renderer and rebuild
 its returned DOM subtree.
 
+## Direct comparison against Solid 2.0
+
+The core benchmark package also includes a direct runtime comparison against
+Solid 2.0.5. It builds Solid's production browser entries into a separate
+artifact, then runs both implementations under the same Vitest + jsdom process.
+The comparison suite covers one-to-many and many-to-one reactive graphs,
+owner creation/disposal, and keyed list mount, reorder, row-data update, and
+combined reorder/update workloads.
+
+The keyed-list comparison uses Vynn's stable keyed rows and Solid's keyed
+`For`, both keyed by the same numeric item ID. The Solid row renderer uses a
+tracked effect to update the row text, matching Vynn's row-local insertion
+effect. Dynamic row reconstruction remains a Vynn-only diagnostic because
+Solid's keyed `For` intentionally preserves row identity; treating that as the
+same workload would compare different semantics.
+
+The memory diagnostic measures stable keyed rows for both runtimes. It retains
+the existing Vynn-only dynamic-range measurements separately. All comparisons
+here use Node + jsdom and exclude layout, paint, and browser frame timing. They
+are useful for finding runtime-level gaps, not for making browser performance
+claims.
+
 The `size` command performs independent minified consumer builds for
 state-only, reactivity, DOM rendering, and the complete client API, then reports
 minified and gzip sizes.

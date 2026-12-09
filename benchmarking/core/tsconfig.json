@@ -10,6 +10,7 @@
     "src/**/*.ts",
     "benchmarks/**/*.ts",
     "vite.config.ts",
+    "vite.solid.config.ts",
     "vitest.config.ts"
   ],
   "exclude": [".cache", "node_modules"]

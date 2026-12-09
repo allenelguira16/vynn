@@ -22,25 +22,30 @@ Object.assign(globalThis, {
   HTMLElement: dom.window.HTMLElement
 });
 
+const { $for, $insert, $state, renderToDOM } = await import(
+  "../.cache/vynn-core-bench/core-runtime.js"
+);
 const {
-  $for,
-  $insert,
-  $state,
-  renderToDOM
-} = await import("../.cache/vynn-core-bench/core-runtime.js");
+  createComponent,
+  createEffect,
+  createSignal,
+  For,
+  render
+} = await import("../.cache/solidjs-bench/solid-runtime.js");
 
-function mountRows(count, stableRows) {
+function createItems(count) {
+  return Array.from({ length: count }, (_, id) => ({
+    id,
+    label: `row-${id}`
+  }));
+}
+
+function mountVynnRows(count, stableRows) {
   const target = document.createElement("main");
-  const items = $state(
-    Array.from({ length: count }, (_, id) => ({
-      id,
-      label: `row-${id}`
-    }))
-  );
+  const items = $state(createItems(count));
 
   const dispose = renderToDOM(() => {
     const list = document.createElement("ul");
-
     $insert(
       list,
       () =>
@@ -58,7 +63,6 @@ function mountRows(count, stableRows) {
           false
         )
     );
-
     return list;
   }, target);
 
@@ -66,7 +70,7 @@ function mountRows(count, stableRows) {
   if (renderedRows !== count) {
     dispose();
     throw new Error(
-      `Expected ${count} rows, but the core rendered ${renderedRows}.`
+      `Expected ${count} Vynn rows, but rendered ${renderedRows}.`
     );
   }
 
@@ -77,45 +81,100 @@ function mountRows(count, stableRows) {
   };
 }
 
-function measure(count, stableRows) {
+function mountSolidRows(count) {
+  const target = document.createElement("main");
+  const [items] = createSignal(createItems(count));
+
+  const dispose = render(
+    () =>
+      createComponent(For, {
+        get each() {
+          return items();
+        },
+        keyed: item => item.id,
+        children: item => {
+          const row = document.createElement("li");
+          row.dataset.id = String(item().id);
+
+          const text = document.createTextNode("");
+          row.appendChild(text);
+          createEffect(
+            () => item().label,
+            value => {
+              text.data = value;
+            }
+          );
+          return row;
+        }
+      }),
+    target
+  );
+
+  const renderedRows = target.querySelectorAll("li").length;
+  if (renderedRows !== count) {
+    dispose();
+    throw new Error(
+      `Expected ${count} Solid rows, but rendered ${renderedRows}.`
+    );
+  }
+
+  return () => {
+    dispose();
+    target.remove();
+  };
+}
+
+function measure(runtime, count, mount) {
   collectGarbage();
   const baselineHeap = process.memoryUsage().heapUsed;
 
-  let release = mountRows(count, stableRows);
+  let release = mount(count);
   collectGarbage();
-
   const mountedHeap = process.memoryUsage().heapUsed;
 
   release();
   release = undefined;
   collectGarbage();
-
   const disposedHeap = process.memoryUsage().heapUsed;
 
   return {
-    rowMode: stableRows ? "stable" : "dynamic range",
+    runtime,
     rows: count,
     mountedHeapDeltaKB: Math.round((mountedHeap - baselineHeap) / 1024),
     retainedHeapDeltaKB: Math.round((disposedHeap - baselineHeap) / 1024)
   };
 }
 
-let warmup = mountRows(100, true);
-warmup();
-warmup = undefined;
+let warmupVynn = mountVynnRows(100, true);
+warmupVynn();
+warmupVynn = undefined;
+
+let warmupSolid = mountSolidRows(100);
+warmupSolid();
+warmupSolid = undefined;
 collectGarbage();
 
 const results = [
-  measure(1_000, true),
-  measure(5_000, true),
-  measure(1_000, false),
-  measure(5_000, false)
+  measure("Vynn stable keyed rows", 1_000, count =>
+    mountVynnRows(count, true)
+  ),
+  measure("Solid 2.0 keyed For", 1_000, mountSolidRows),
+  measure("Vynn stable keyed rows", 5_000, count =>
+    mountVynnRows(count, true)
+  ),
+  measure("Solid 2.0 keyed For", 5_000, mountSolidRows),
+  measure("Vynn dynamic row ranges", 1_000, count =>
+    mountVynnRows(count, false)
+  ),
+  measure("Vynn dynamic row ranges", 5_000, count =>
+    mountVynnRows(count, false)
+  )
 ];
 
-console.log("\n@vynn/core retained heap diagnostics (Node + jsdom)");
+console.log("\nKeyed-row retained heap diagnostics (Node + jsdom)");
 console.table(results);
 console.log(
-  "Heap deltas are measured after forced GC. Retained values are diagnostic, not a browser memory profile."
+  "Heap deltas are measured after forced GC. Solid is compared with Vynn's stable-row mode; dynamic row ranges are Vynn-only because Solid's keyed For preserves row identity."
 );
 
 dom.window.close();

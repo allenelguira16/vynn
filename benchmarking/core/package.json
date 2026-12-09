@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter @vynn/core build && vite build",
-    "check": "vite build && tsc --noEmit",
+    "build": "pnpm --filter @vynn/core build && vite build && vite build --config vite.solid.config.ts",
+    "check": "vite build && vite build --config vite.solid.config.ts && tsc --noEmit",
     "bench": "pnpm build && vitest bench --run",
     "size": "pnpm --filter @vynn/core build && node scripts/size.mjs",
     "memory": "pnpm build && node --expose-gc scripts/memory.mjs"
@@ -13,9 +13,11 @@
     "@vynn/core": "workspace:*"
   },
   "devDependencies": {
+    "@solidjs/web": "2.0.5",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^31.0.1",
+    "solid-js": "2.0.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
