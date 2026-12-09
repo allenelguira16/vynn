@@ -10,7 +10,8 @@ import {
   resolveSSRChild,
   resolveSSRNodes,
   SSR_ASYNC,
-  SSR_ELEMENT
+  SSR_ELEMENT,
+  SSR_TEXT
 } from "../src/server/nodes";
 
 describe("SSR node model edge cases", () => {
