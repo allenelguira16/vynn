@@ -2,7 +2,7 @@ import { test } from "vitest";
 
 import * as vynnRuntime from "../.cache/vynn-core-bench/core-runtime.js";
 import * as solidRuntime from "../.cache/solidjs-bench/solid-runtime.js";
-
+import { beginDOMCommit, endDOMCommit } from "../../../packages/core/src/render/commit";
 
 // Vitest wraps built-artifact exports with getters. Snapshot them once so the
 // timed callbacks call local functions instead of repeatedly crossing the
@@ -13,8 +13,6 @@ const {
   $insert: vynnInsert,
   $state: vynnState,
   $renderEffect: vynnRenderEffect,
-  beginDOMCommit: vynnBeginDOMCommit,
-  endDOMCommit: vynnEndDOMCommit,
   batch: vynnBatch,
   createOwner: vynnCreateOwner,
   createRoot: vynnCreateRoot,
@@ -373,7 +371,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
       target.appendChild(element);
 
       vynnRenderEffect(() => {
-        vynnBeginDOMCommit(null);
+        beginDOMCommit(null);
         let committed = false;
 
         try {
@@ -386,7 +384,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
           committed = true;
         } finally {
-          vynnEndDOMCommit(committed);
+          endDOMCommit(committed);
         }
       });
 

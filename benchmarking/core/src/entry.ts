@@ -13,7 +13,4 @@ export {
 } from "@vynn/core";
 
 export { $for, $if, $insert } from "@vynn/core/render";
-
-// Internal diagnostic exports used only by this benchmark bundle.
-export { beginDOMCommit, endDOMCommit } from "../../../packages/core/src/render/commit";
 export { renderToDOM } from "@vynn/core/client";
