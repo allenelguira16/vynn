@@ -309,18 +309,18 @@ describe("additional insertion and flow cases", () => {
     warning.mockRestore();
   });
 
-  it("uses the untracked index state branch while rendering an SSR list", async () => {
+  it("omits index state when rendering an SSR list without an index parameter", async () => {
     vi.stubEnv("SSR", true);
 
     const result = await renderToServer(() => $for(
       () => [1],
-      (item: number, index: State<number>) => String(item) + ":" + index.value,
+      (item: number) => String(item),
       undefined,
       false,
       false,
       false
     ));
 
-    expect(result.body).toBe("1:0");
+    expect(result.body).toBe("1");
   });
 });
