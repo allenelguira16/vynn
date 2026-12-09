@@ -71,7 +71,7 @@ describe("dynamic node range edge coverage", () => {
     });
 
     expect(current.data).toBe("updated");
-    expect(parent.childNodes).toEqual([start, current, end]);
+    expect(Array.from(parent.childNodes)).toEqual([start, current, end]);
 
     disposeOwner(owner);
     expect(parent.childNodes).toHaveLength(0);

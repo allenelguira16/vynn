@@ -16,7 +16,7 @@ describe("head runtime normalization edge coverage", () => {
       identities.push($registerHead("meta", {
         property: "og:title",
         content: () => "function value",
-        children: () => [null, undefined, false, "Name ", [3, 4n, () => "nested"]],
+        children: undefined,
         style: " color: red ",
         async: true,
         defer: false,
@@ -35,6 +35,9 @@ describe("head runtime normalization edge coverage", () => {
         content: "keyed"
       }).identity);
       identities.push($registerHead("meta", { content: "unkeyed" }).identity);
+      $registerHead("title", {
+        children: () => [null, undefined, false, "Name ", [3, 4n, () => "nested"]]
+      });
       identities.push($registerHead("link", {
         rel: "icon",
         href: "/favicon.ico"
@@ -62,7 +65,7 @@ describe("head runtime normalization edge coverage", () => {
 
     const property = document.querySelector<HTMLMetaElement>('meta[property="og:title"]')!;
     expect(property.content).toBe("function value");
-    expect(property.textContent).toBe("Name 34nested");
+    expect(document.title).toBe("Name 34nested");
     expect(property.getAttribute("style")).toBe(" color: red ");
     expect(property.hasAttribute("async")).toBe(true);
     expect(property.hasAttribute("defer")).toBe(false);
