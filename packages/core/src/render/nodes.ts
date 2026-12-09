@@ -91,7 +91,20 @@ function collectNodes(
   }
 }
 
-function hasCurrentNodeOrder(parent: Node, current: Node[], end: Node): boolean {
+function hasCurrentNodeOrder(
+  parent: Node,
+  start: Node,
+  current: Node[],
+  end: Node
+): boolean {
+  if (
+    start.parentNode !== parent ||
+    end.parentNode !== parent ||
+    start.nextSibling !== (current[0] ?? end)
+  ) {
+    return false;
+  }
+
   for (let index = 0; index < current.length; index++) {
     const node = current[index]!;
     if (
@@ -300,7 +313,7 @@ export function $nodes(
     let committed = false;
 
     try {
-      const next: Node[] = [];
+      let next: Node[] | undefined;
       const nextOwner = createOwner(owner);
       let value: unknown;
 
@@ -319,8 +332,8 @@ export function $nodes(
           Array.isArray(value) &&
           value === previousValue &&
           parent &&
-          start.parentNode === parent &&
-          hasCurrentNodeOrder(parent, current, end)
+          current.length > 0 &&
+          hasCurrentNodeOrder(parent, start, current, end)
         ) {
           if (hasOwnerResources(nextOwner)) renderedOwners.push(nextOwner);
           else disposeOwner(nextOwner);
@@ -329,6 +342,7 @@ export function $nodes(
           return;
         }
 
+        next = [];
         collectNodes(value, current, document, next, { value: 0 });
 
         if (parent && start.parentNode === parent) {
@@ -339,7 +353,8 @@ export function $nodes(
         throw error;
       }
 
-      const nextSet = new Set(next);
+      const nextNodes = next!;
+      const nextSet = new Set(nextNodes);
       const retainsPreviousNode = current.some(node => nextSet.has(node));
 
       if (retainsPreviousNode) {
@@ -349,7 +364,9 @@ export function $nodes(
         const previousOwners = renderedOwners;
         renderedOwners = hasOwnerResources(nextOwner) ? [nextOwner] : [];
         if (renderedOwners.length === 0) disposeOwner(nextOwner);
-        current = next;
+        current = nextNodes;
+        previousValue = value;
+        hasPreviousValue = true;
         committed = true;
 
         for (const previousOwner of previousOwners) {
@@ -359,7 +376,7 @@ export function $nodes(
         return;
       }
 
-      current = next;
+      current = nextNodes;
       previousValue = value;
       hasPreviousValue = true;
       committed = true;
