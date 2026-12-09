@@ -10,6 +10,7 @@ import { $if } from "../../src/render/$if";
 import { $insert } from "../../src/render/$insert";
 import { $nodes } from "../../src/render/$nodes";
 import { $state } from "../../src/reactivity/state";
+import { $store } from "../../src/reactivity/store";
 
 type Item = { id: string; label: string };
 
@@ -199,6 +200,43 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("passes direct keyed items and tracks nested $store properties", () => {
+    const container = document.createElement("div");
+    const items = $store([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" },
+    ]);
+    const rows = new Map<string, HTMLLIElement>();
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items,
+        item => {
+          const row = document.createElement("li");
+          rows.set(item.id, row);
+          $insert(row, () => item.label);
+          return row;
+        },
+        item => item.id
+      ));
+      return list;
+    }, container);
+
+    const alpha = rows.get("a")!;
+    const beta = rows.get("b")!;
+
+    items[0]!.label = "Alpha mutated";
+    expect(alpha.textContent).toBe("Alpha mutated");
+
+    items[0] = { id: "a", label: "Alpha replaced" };
+    expect(alpha.textContent).toBe("Alpha replaced");
+    expect([...list.querySelectorAll("li")]).toEqual([alpha, beta]);
+
+    unmount();
+  });
+
   it("reuses keyed rows when items move and when an item object is replaced", () => {
     const container = document.createElement("div");
     const items = $state<Item[]>([
@@ -216,13 +254,13 @@ describe("render conditionals and keyed list reconciliation", () => {
         () => $for(
           () => items.value,
           (item) => {
-            const id = item.value.id;
+            const id = item.id;
             let row = rows.get(id);
 
             if (!row) {
               row = document.createElement("li");
               rows.set(id, row);
-              $insert(row, () => item.value.label);
+              $insert(row, () => item.label);
               onDestroy(() => destroyed.push(id));
             }
 

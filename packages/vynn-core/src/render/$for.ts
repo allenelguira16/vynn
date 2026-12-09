@@ -11,18 +11,22 @@ import {
 } from "../life-cycle/owner";
 import { $computed } from "../reactivity/computed";
 import { untrack } from "../reactivity/effect";
+import { batch } from "../reactivity/graph";
+import { createRowItem, type RowItem } from "../reactivity/row-item";
 import { createStateValue, type State } from "../reactivity/state";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
 import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
-const FOR_ITEM_STATE = Symbol("vynn.for.item-state");
+const FOR_ITEM_ROW = Symbol("vynn.for.item-row");
+const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
 
 type ForRow<T> = Owner & {
   [FOR_IDENTITY]?: unknown;
-  [FOR_ITEM_STATE]?: State<T>;
+  [FOR_ITEM_ROW]?: RowItem<T>;
+  [FOR_ITEM_VALUE]?: T;
   [FOR_INDEX_STATE]?: State<number>;
 };
 
@@ -47,7 +51,8 @@ function registerRenderedNodes(value: JSX.Element, owner: Owner): void {
 function releaseForRow(owner: Owner): void {
   const entry = owner as ForRow<unknown>;
   delete entry[FOR_IDENTITY];
-  delete entry[FOR_ITEM_STATE];
+  delete entry[FOR_ITEM_ROW];
+  delete entry[FOR_ITEM_VALUE];
   delete entry[FOR_INDEX_STATE];
 }
 
@@ -75,24 +80,20 @@ export function $for<T>(
 
 export function $for<T, K>(
   items: () => T[],
-  each: (item: State<T>, index: State<number>) => JSX.Element,
+  each: (item: T, index: State<number>) => JSX.Element,
   getKey: (item: T, index: number) => K,
 ): JSX.Element;
 
 export function $for<T, K>(
   items: () => T[],
-  each:
-    | ((item: T, index: State<number>) => JSX.Element)
-    | ((item: State<T>, index: State<number>) => JSX.Element),
+  each: (item: T, index: State<number>) => JSX.Element,
   getKey: ((item: T, index: number) => K) | undefined,
   warnMissingKey: true,
 ): JSX.Element;
 
 export function $for<T, K>(
   items: () => T[],
-  each:
-    | ((item: T, index: State<number>) => JSX.Element)
-    | ((item: State<T>, index: State<number>) => JSX.Element),
+  each: (item: T, index: State<number>) => JSX.Element,
   getKey: ((item: T, index: number) => K) | undefined,
   warnMissingKey: boolean,
   stableRow?: boolean,
@@ -101,9 +102,7 @@ export function $for<T, K>(
 
 export function $for<T>(
   items: () => T[],
-  each:
-    | ((item: T, index: State<number>) => JSX.Element)
-    | ((item: State<T>, index: State<number>) => JSX.Element),
+  each: (item: T, index: State<number>) => JSX.Element,
   getKey?: (item: T, index: number) => unknown,
   warnMissingKey = false,
   stableRow = false,
@@ -127,15 +126,11 @@ export function $for<T>(
     );
   };
 
-  const invokeEach = each as (
-    item: T | State<T>,
-    index: State<number>,
-  ) => JSX.Element;
-  const renderEach = (item: T | State<T>, index?: State<number>): JSX.Element =>
-    withDOMNamespace(namespace, () => invokeEach(item, index as State<number>));
+  const renderEach = (item: T, index?: State<number>): JSX.Element =>
+    withDOMNamespace(namespace, () => each(item, index as State<number>));
 
   const createRowNode = (
-    item: T | State<T>,
+    item: T,
     index: State<number> | undefined,
     owner: Owner,
   ): JSX.Element =>
@@ -144,9 +139,9 @@ export function $for<T>(
       // position. Reordering then moves the existing row without invoking its
       // component callback again or recreating component-local state.
       //
-      // Keyed callbacks receive a reactive item cell. Replacing an object with
-      // another object having the same key updates this cell while preserving
-      // the row's component owner and local state.
+      // Keyed callbacks receive a transparent object facade. Replacing an
+      // object under the same key redirects property reads without exposing
+      // an extra State<T> layer to the callback.
       return renderEach(item, index);
     }, undefined, owner);
 
@@ -170,11 +165,12 @@ export function $for<T>(
     try {
       return runWithOwner(owner, () => {
         const indexState = trackIndex ? createStateValue(index) : undefined;
-        const itemState = keyed ? createStateValue(item) : undefined;
-        const renderedItem = itemState ?? item;
+        const itemRow = keyed ? createRowItem(item) : undefined;
+        const renderedItem = itemRow?.item ?? item;
 
         entry[FOR_IDENTITY] = identity;
-        entry[FOR_ITEM_STATE] = itemState;
+        entry[FOR_ITEM_ROW] = itemRow;
+        entry[FOR_ITEM_VALUE] = item;
         entry[FOR_INDEX_STATE] = indexState;
         const rendered = stableRow
           ? renderEach(renderedItem, indexState)
@@ -210,9 +206,7 @@ export function $for<T>(
         // List indexes are synchronous cells, not async resources. Avoid
         // allocating resource slots/controllers for every rendered item.
         const indexState = trackIndex ? createStateValue(i) : undefined;
-        return keyed
-          ? renderEach(createStateValue(item), indexState)
-          : renderEach(item, indexState);
+        return renderEach(item, indexState);
       });
     });
   }
@@ -317,37 +311,48 @@ export function $for<T>(
 
       const newEntries: ForRow<T>[] = [];
       const createdEntries: ForRow<T>[] = [];
+      const replacedEntries: ForRow<T>[] = [];
       const nodes: JSX.Element[] = [];
 
       try {
-        for (let i = 0; i < newItems.length; i++) {
-          const newItem = newItems[i];
-          const identity = newIdentities[i];
-          const bucket = oldByIdentity.get(normalizeIdentity(identity));
-          const oldIndex =
-            bucket && bucket.nextIndex < bucket.entries.length
-              ? bucket.entries[bucket.nextIndex++]
-              : undefined;
-          if (oldIndex !== undefined) {
-            const entry = oldEntries[oldIndex]!;
+        batch(() => {
+          for (let i = 0; i < newItems.length; i++) {
+            const newItem = newItems[i];
+            const identity = newIdentities[i];
+            const bucket = oldByIdentity.get(normalizeIdentity(identity));
+            const oldIndex =
+              bucket && bucket.nextIndex < bucket.entries.length
+                ? bucket.entries[bucket.nextIndex++]
+                : undefined;
 
-            // Preserve the existing DOM and reactive subtree.
-            entry[FOR_IDENTITY] = identity;
+            if (oldIndex !== undefined) {
+              const entry = oldEntries[oldIndex]!;
+              const sameItem = Object.is(entry[FOR_ITEM_VALUE], newItem);
+              const canUpdateItem = sameItem ||
+                !keyed ||
+                !!entry[FOR_ITEM_ROW]?.update(newItem);
 
-            // Keyed rows read the current item through this stable reactive cell.
-            if (entry[FOR_ITEM_STATE]) {
-              entry[FOR_ITEM_STATE].value = newItem;
+              if (canUpdateItem) {
+                entry[FOR_IDENTITY] = identity;
+                entry[FOR_ITEM_VALUE] = newItem;
+                if (entry[FOR_INDEX_STATE]) entry[FOR_INDEX_STATE].value = i;
+                newEntries.push(entry);
+                nodes.push(result[oldIndex]!);
+              } else {
+                // Primitives and non-plain values cannot use an object facade.
+                // Recreate that row while preserving deterministic key matching.
+                replacedEntries.push(entry);
+                const created = createRow(newItem, identity, i, nodes);
+                createdEntries.push(created);
+                newEntries.push(created);
+              }
+            } else {
+              const created = createRow(newItem, identity, i, nodes);
+              createdEntries.push(created);
+              newEntries.push(created);
             }
-
-            if (entry[FOR_INDEX_STATE]) entry[FOR_INDEX_STATE].value = i;
-            newEntries.push(entry);
-            nodes.push(result[oldIndex]!);
-          } else {
-            const created = createRow(newItem, identity, i, nodes);
-            createdEntries.push(created);
-            newEntries.push(created);
           }
-        }
+        });
       } catch (cause) {
         const cleanupErrors: unknown[] = [];
         for (const entry of createdEntries) {
@@ -370,7 +375,7 @@ export function $for<T>(
       // Entries not consumed from the identity buckets no longer belong to
       // the rendered list. Dispose their complete reactive subtree now rather
       // than leaving its effects attached to the parent component owner.
-      const removedEntries: ForRow<T>[] = [];
+      const removedEntries: ForRow<T>[] = replacedEntries;
       for (const bucket of oldByIdentity.values()) {
         for (let index = bucket.nextIndex; index < bucket.entries.length; index++) {
           const oldIndex = bucket.entries[index]!;

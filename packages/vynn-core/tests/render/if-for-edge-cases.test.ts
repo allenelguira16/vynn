@@ -33,13 +33,13 @@ describe("render/$for.ts reconciliation edge cases", () => {
           $for(
             () => items.value,
             (item, index) => {
-              const id = item.value.id;
+              const id = item.id;
               let row = rows.get(id);
 
               if (!row) {
                 row = document.createElement("li");
                 rows.set(id, row);
-                $insert(row, () => item.value.label + ":" + index.value);
+                $insert(row, () => item.label + ":" + index.value);
               }
 
               return row;
@@ -88,7 +88,7 @@ describe("render/$for.ts reconciliation edge cases", () => {
             (item) => {
               const row = document.createElement("li");
               rows.push(row);
-              $insert(row, () => item.value.label);
+              $insert(row, () => item.label);
               return row;
             },
             (item) => item.id,
@@ -134,10 +134,10 @@ describe("render/$for.ts reconciliation edge cases", () => {
           $for(
             () => items.value,
             (item) => {
-              const id = item.value.id;
+              const id = item.id;
               const row = document.createElement("li");
               rows.set(id, row);
-              $insert(row, () => item.value.label);
+              $insert(row, () => item.label);
               onDestroy(() => destroyed.push(id));
               return row;
             },
@@ -162,6 +162,41 @@ describe("render/$for.ts reconciliation edge cases", () => {
     expect(destroyed).toEqual(["before", "after"]);
   });
 
+  it("recreates a keyed primitive row when its value changes under the same key", () => {
+    const container = document.createElement("div");
+    const items = $state([1]);
+    const rows: HTMLLIElement[] = [];
+    const destroyed: number[] = [];
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items.value,
+        item => {
+          const row = document.createElement("li");
+          rows.push(row);
+          onDestroy(() => destroyed.push(item));
+          row.textContent = String(item);
+          return row;
+        },
+        () => "stable"
+      ));
+      return list;
+    }, container);
+
+    const first = rows[0]!;
+    items.value = [2];
+
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).not.toBe(first);
+    expect(list.textContent).toBe("2");
+    expect(destroyed).toEqual([1]);
+
+    unmount();
+    expect(destroyed).toEqual([1, 2]);
+  });
+
   it("treats negative zero and positive zero as distinct keys", () => {
     const container = document.createElement("div");
     const items = $state<number[]>([-0]);
@@ -180,7 +215,7 @@ describe("render/$for.ts reconciliation edge cases", () => {
             (item) => {
               const row = document.createElement("li");
               rows.push(row);
-              onDestroy(() => destroyed.push(item.value));
+              onDestroy(() => destroyed.push(item));
               return row;
             },
             (item) => item,
