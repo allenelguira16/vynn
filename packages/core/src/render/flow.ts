@@ -10,6 +10,7 @@ import {
 import { batch, untrack } from "../reactivity/effect";
 import { $renderEffect } from "../reactivity/effect";
 import { createStateValue, type State } from "../reactivity/state";
+import { createRowItem, type RowItem } from "../reactivity/row-item";
 import { $nodes } from "./nodes";
 import { beginDOMCommit, endDOMCommit } from "./commit";
 import { hasNodeOwner, registerNodeOwner } from "./component";
@@ -181,7 +182,8 @@ export function $if(
 type ForRow<T> = {
   identity: unknown;
   owner: Owner;
-  item?: State<T>;
+  item?: RowItem<T>;
+  value: T;
   index?: State<number>;
   nodes: JSX.Element;
 };
@@ -226,24 +228,20 @@ export function $for<T>(
 
 export function $for<T, K>(
   items: () => T[],
-  each: (item: State<T>, index: State<number>) => JSX.Element,
+  each: (item: T, index: State<number>) => JSX.Element,
   getKey: (item: T, index: number) => K
 ): JSX.Element;
 
 export function $for<T, K>(
   items: () => T[],
-  each:
-    | ((item: T, index: State<number>) => JSX.Element)
-    | ((item: State<T>, index: State<number>) => JSX.Element),
+  each: (item: T, index: State<number>) => JSX.Element,
   getKey: ((item: T, index: number) => K) | undefined,
   warnMissingKey: true
 ): JSX.Element;
 
 export function $for<T, K>(
   items: () => T[],
-  each:
-    | ((item: T, index: State<number>) => JSX.Element)
-    | ((item: State<T>, index: State<number>) => JSX.Element),
+  each: (item: T, index: State<number>) => JSX.Element,
   getKey: ((item: T, index: number) => K) | undefined,
   warnMissingKey: boolean,
   stableRow?: boolean,
@@ -252,9 +250,7 @@ export function $for<T, K>(
 
 export function $for<T, K>(
   items: () => readonly T[],
-  each:
-    | ((item: T, index: State<number>) => JSX.Element)
-    | ((item: State<T>, index: State<number>) => JSX.Element),
+  each: (item: T, index: State<number>) => JSX.Element,
   getKey?: ((item: T, index: number) => K) | undefined,
   warnMissingKey = false,
   stableRow = false,
@@ -263,10 +259,7 @@ export function $for<T, K>(
   if (import.meta.env.SSR) {
     const values = items() ?? [];
     const keyed = typeof getKey === "function";
-    const renderItem = each as (
-      item: T | State<T>,
-      index: State<number>
-    ) => JSX.Element;
+    const renderItem = each;
 
     if (!keyed && warnMissingKey && values.length > 0 && import.meta.env.DEV) {
       console.warn(
@@ -276,18 +269,16 @@ export function $for<T, K>(
     }
 
     return values.map((item, index) => {
-      const itemValue = keyed ? createStateValue(item) : item;
-      const indexValue = trackIndex ? createStateValue(index) : createStateValue(index);
-      return renderItem(itemValue as T | State<T>, indexValue);
+      const indexValue = trackIndex
+        ? createStateValue(index)
+        : undefined as unknown as State<number>;
+      return renderItem(item, indexValue);
     }) as unknown as JSX.Element;
   }
 
   const owner = createOwner(getOwner());
   const keyed = typeof getKey === "function";
-  const renderItem = each as (
-    item: T | State<T>,
-    index: State<number>
-  ) => JSX.Element;
+  const renderItem = each;
 
   let rows: ForRow<T>[] = [];
   let outputRows: JSX.Element[] = [];
@@ -365,32 +356,48 @@ export function $for<T, K>(
           }
         }
 
-        return untrack(() => {
-          // A new array can still contain the exact same item references. In
-          // that case keyed rows are already current: avoid entering a batch
-          // and calling every row signal setter just to have Object.is reject
-          // all 1,000 writes.
-          let unchangedItems = true;
+        const stableItemsHandled = untrack(() => {
+          // Object rows use one transparent facade instead of a nested State<T>
+          // cell. A facade can follow replacement objects while preserving the
+          // identity of the row callback parameter.
+          let canUpdateInPlace = true;
+          let hasItemUpdates = false;
 
           for (let index = 0; index < values.length; index++) {
             const row = rows[index]!;
-            if (row.item && !Object.is(row.item.value, values[index])) {
-              unchangedItems = false;
+            const nextItem = values[index]!;
+
+            if (Object.is(row.value, nextItem)) continue;
+            if (!row.item?.canUpdate(nextItem)) {
+              canUpdateInPlace = false;
               break;
             }
+
+            hasItemUpdates = true;
           }
 
-          if (!unchangedItems) {
+          if (!canUpdateInPlace) return false;
+
+          if (hasItemUpdates) {
             batch(() => {
               for (let index = 0; index < values.length; index++) {
                 const row = rows[index]!;
-                if (row.item) row.item.value = values[index]!;
+                const nextItem = values[index]!;
+
+                if (Object.is(row.value, nextItem)) continue;
+                row.item!.update(nextItem);
+                row.value = nextItem;
               }
             });
           }
 
-          return outputRows;
+          return true;
         });
+
+        if (stableItemsHandled) return outputRows;
+        // The key selectors already ran in the same-order check. Reuse the
+        // identities when a primitive or non-plain object needs row rebuilding.
+        identities = rows.map(row => row.identity);
       }
     }
 
@@ -441,27 +448,37 @@ export function $for<T, K>(
             let row = bucket?.shift();
 
             if (row) {
-              row.identity = identity;
-              if (keyed && row.item) row.item.value = item;
-              if (row.index) row.index.value = index;
-            } else {
+              const canKeepRow = Object.is(row.value, item) ||
+                !!row.item?.update(item);
+
+              if (canKeepRow) {
+                row.identity = identity;
+                row.value = item;
+                if (row.index) row.index.value = index;
+              } else {
+                disposeOwner(row.owner);
+                row = undefined;
+              }
+            }
+
+            if (!row) {
               const rowOwner = createOwner(owner);
 
               try {
-                const itemState = keyed ? createStateValue(item) : undefined;
+                const rowItem = keyed ? createRowItem(item) : undefined;
+                const itemValue = rowItem?.item ?? item;
                 const indexState = trackIndex ? createStateValue(index) : undefined;
-                const rowItem = itemState ?? item;
                 const rowIndex = indexState as State<number>;
 
                 const nodes = runWithOwner(rowOwner, () => {
                   if (stableRow) {
-                    const rendered = renderItem(rowItem as T | State<T>, rowIndex);
+                    const rendered = renderItem(itemValue, rowIndex);
                     registerRenderedNodes(rendered, rowOwner);
                     return rendered;
                   }
 
                   return $nodes(
-                    () => renderItem(rowItem as T | State<T>, rowIndex),
+                    () => renderItem(itemValue, rowIndex),
                     undefined,
                     rowOwner
                   );
@@ -470,7 +487,8 @@ export function $for<T, K>(
                 row = {
                   identity,
                   owner: rowOwner,
-                  item: itemState,
+                  item: rowItem,
+                  value: item,
                   index: indexState,
                   nodes
                 };

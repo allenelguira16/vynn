@@ -6,7 +6,8 @@ import { onDestroy } from "../src/life-cycle/on-destroy";
 import { $cmpnt } from "../src/render/component";
 import { $for, $if } from "../src/render/flow";
 import { $insert } from "../src/render/insert";
-import { $state, type State } from "../src/reactivity/state";
+import { $state } from "../src/reactivity/state";
+import { $store } from "../src/reactivity/store";
 
 describe("conditional and keyed range rendering", () => {
   it("switches conditional content and disposes the previous branch", () => {
@@ -127,13 +128,13 @@ describe("conditional and keyed range rendering", () => {
       $insert(list, () => $for(
         () => items.value,
         (item, index) => {
-          let row = rows.get(item.value.id);
+          let row = rows.get(item.id);
 
           if (!row) {
             row = document.createElement("li");
-            rows.set(item.value.id, row);
+            rows.set(item.id, row);
             rowCreates++;
-            $insert(row, () => item.value.label + ":" + index.value);
+            $insert(row, () => item.label + ":" + index.value);
           }
 
           return row;
@@ -184,12 +185,12 @@ describe("conditional and keyed range rendering", () => {
       list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        (item: State<{ id: string; label: string }>) => {
+        (item: { id: string; label: string }) => {
           const row = document.createElement("li");
-          rows.set(item.value.id, row);
+          rows.set(item.id, row);
           creates++;
-          onDestroy(() => destroyed.push(item.value.id));
-          $insert(row, () => item.value.label);
+          onDestroy(() => destroyed.push(item.id));
+          $insert(row, () => item.label);
           return row;
         },
         item => item.id,
@@ -243,11 +244,11 @@ describe("conditional and keyed range rendering", () => {
       $insert(list, () => $for(
         () => items.value,
         item => {
-          const label = item.value.label;
+          const label = item.label;
           const row = document.createElement("li");
           rows.push(row);
           onDestroy(() => { destroyed.push(label); });
-          $insert(row, () => item.value.label);
+          $insert(row, () => item.label);
           return row;
         },
         item => item.id
@@ -287,7 +288,7 @@ describe("conditional and keyed range rendering", () => {
         item => {
           const row = document.createElement("li");
           rows.push(row);
-          onDestroy(() => { destroyed.push(item.value); });
+          onDestroy(() => { destroyed.push(item); });
           return row;
         },
         item => item
@@ -324,10 +325,10 @@ describe("conditional and keyed range rendering", () => {
       list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        (item: State<Item>) => {
+        (item: Item) => {
           const row = document.createElement("li");
           rows.push(row);
-          $insert(row, () => item.value.label);
+          $insert(row, () => item.label);
           return row;
         },
         getKey,
@@ -370,6 +371,80 @@ describe("conditional and keyed range rendering", () => {
     expect(getKey).toHaveBeenCalledTimes(8);
     expect(rows).toHaveLength(4);
     expect(Array.from(list.children)).toEqual(rows.slice(2));
+
+    dispose();
+  });
+
+  it("rebuilds a keyed primitive row when its value changes without changing its key", () => {
+    const target = document.createElement("main");
+    const values = $state([1]);
+    const rows: HTMLLIElement[] = [];
+    const list = document.createElement("ul");
+
+    $insert(list, () => $for(
+      () => values.value,
+      item => {
+        const row = document.createElement("li");
+        rows.push(row);
+        $insert(row, () => String(item));
+        return row;
+      },
+      () => "stable",
+      false,
+      true,
+      false
+    ));
+
+    const dispose = renderToDOM(() => list, target);
+    const first = rows[0]!;
+
+    values.value = [2];
+
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).not.toBe(first);
+    expect(list.textContent).toBe("2");
+
+    dispose();
+  });
+
+  it("passes direct keyed items and tracks nested $store properties", () => {
+    const target = document.createElement("main");
+    const items = $store([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" }
+    ]);
+    const rows = new Map<string, HTMLLIElement>();
+    let list!: HTMLUListElement;
+
+    const App = () => {
+      list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items,
+        item => {
+          const row = document.createElement("li");
+          rows.set(item.id, row);
+          $insert(row, () => item.label);
+          return row;
+        },
+        item => item.id,
+        false,
+        true,
+        false
+      ));
+      return list;
+    };
+
+    const dispose = renderToDOM(App, target);
+    const alpha = rows.get("a")!;
+    const beta = rows.get("b")!;
+
+    items[0]!.label = "Alpha mutated";
+    expect(alpha.textContent).toBe("Alpha mutated");
+    expect(Array.from(list.children)).toEqual([alpha, beta]);
+
+    items[0] = { id: "a", label: "Alpha replaced" };
+    expect(alpha.textContent).toBe("Alpha replaced");
+    expect(Array.from(list.children)).toEqual([alpha, beta]);
 
     dispose();
   });
