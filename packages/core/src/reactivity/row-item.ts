@@ -35,7 +35,10 @@ export function createRowItem<T>(initial: T): RowItem<T> | undefined {
   const item = new Proxy(target, {
     get(_target, key) {
       const value = readCurrent();
-      return Reflect.get(value, key, item);
+      // Preserve the underlying object's receiver. In particular, a $store
+      // proxy must observe property reads with itself as receiver, not this
+      // outer row facade.
+      return Reflect.get(value, key, value);
     },
 
     set(_target, key, next) {
