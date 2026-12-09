@@ -324,7 +324,7 @@ describe("conditional and keyed range rendering", () => {
       list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        item => {
+        (item: State<Item>) => {
           const row = document.createElement("li");
           rows.push(row);
           $insert(row, () => item.value.label);
