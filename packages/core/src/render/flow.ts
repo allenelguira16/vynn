@@ -311,44 +311,42 @@ export function $for<T, K>(
       );
     }
 
-    // Read item slots and key selectors while tracking. Everything below this
-    // point is reconciliation work and must not become a list dependency.
-    const identities = keyed
-      ? values.map((item, index) => getKey!(item, index))
-      : values.slice();
+    // Read key selectors while tracking. The common same-order path compares
+    // keys in place and avoids allocating an identities array. Everything
+    // below this point is reconciliation work and must not become a dependency.
+    let identities: unknown[] | undefined;
 
-    if (keyed && import.meta.env.DEV) {
-      const seen = new Set<unknown>();
-
-      for (const identity of identities) {
-        const key = normalizeIdentity(identity);
-
-        if (seen.has(key)) {
-          if (!warnedDuplicateKey) {
-            warnedDuplicateKey = true;
-            console.warn(
-              "[vynn] Duplicate key detected in a $for list. Keys should be unique among sibling rows."
-            );
-          }
-        } else {
-          seen.add(key);
-        }
-      }
-    }
-
-    if (keyed && identities.length === rows.length) {
+    if (keyed && values.length === rows.length) {
       let unchangedOrder = true;
 
-      for (let index = 0; index < identities.length; index++) {
+      for (let index = 0; index < values.length; index++) {
+        const identity = getKey!(values[index]!, index);
+
         if (
-          !Object.is(
-            normalizeIdentity(identities[index]),
+          Object.is(
+            normalizeIdentity(identity),
             normalizeIdentity(rows[index]!.identity)
           )
         ) {
-          unchangedOrder = false;
-          break;
+          continue;
         }
+
+        unchangedOrder = false;
+        identities = new Array<unknown>(values.length);
+
+        // Keys before the mismatch were just evaluated and matched exactly.
+        // Reuse their stored identities so each selector still runs once.
+        for (let previous = 0; previous < index; previous++) {
+          identities[previous] = rows[previous]!.identity;
+        }
+
+        identities[index] = identity;
+
+        for (let next = index + 1; next < values.length; next++) {
+          identities[next] = getKey!(values[next]!, next);
+        }
+
+        break;
       }
 
       if (unchangedOrder) {
@@ -378,6 +376,29 @@ export function $for<T, K>(
 
           return outputRows;
         });
+      }
+    }
+
+    identities ??= keyed
+      ? values.map((item, index) => getKey!(item, index))
+      : values.slice();
+
+    if (keyed && import.meta.env.DEV) {
+      const seen = new Set<unknown>();
+
+      for (const identity of identities) {
+        const key = normalizeIdentity(identity);
+
+        if (seen.has(key)) {
+          if (!warnedDuplicateKey) {
+            warnedDuplicateKey = true;
+            console.warn(
+              "[vynn] Duplicate key detected in a $for list. Keys should be unique among sibling rows."
+            );
+          }
+        } else {
+          seen.add(key);
+        }
       }
     }
 

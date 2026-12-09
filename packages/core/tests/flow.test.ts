@@ -308,6 +308,67 @@ describe("conditional and keyed range rendering", () => {
     expect(destroyed).toEqual([-0, 0]);
   });
 
+  it("evaluates each keyed selector once while checking stable row order", () => {
+    type Item = { id: string; label: string };
+    const target = document.createElement("main");
+    const items = $state<Item[]>([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" }
+    ]);
+    const keyScope = $state("first");
+    const getKey = vi.fn((item: Item) => `${item.id}:${keyScope.value}`);
+    const rows: HTMLLIElement[] = [];
+    let list!: HTMLUListElement;
+
+    const App = () => {
+      list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items.value,
+        item => {
+          const row = document.createElement("li");
+          row.textContent = item.value.label;
+          rows.push(row);
+          return row;
+        },
+        getKey
+      ));
+      return list;
+    };
+
+    const dispose = renderToDOM(App, target);
+    const alpha = rows[0]!;
+    const beta = rows[1]!;
+    expect(getKey).toHaveBeenCalledTimes(2);
+
+    items.value = [
+      { id: "a", label: "Alpha updated" },
+      { id: "b", label: "Beta updated" }
+    ];
+
+    expect(getKey).toHaveBeenCalledTimes(4);
+    expect(Array.from(list.children)).toEqual([alpha, beta]);
+    expect(rows).toHaveLength(2);
+
+    items.value = [
+      { id: "b", label: "Beta reordered" },
+      { id: "a", label: "Alpha reordered" }
+    ];
+
+    expect(getKey).toHaveBeenCalledTimes(6);
+    expect(Array.from(list.children)).toEqual([beta, alpha]);
+    expect(rows).toHaveLength(2);
+
+    // Key selectors remain reactive dependencies even on the no-allocation
+    // same-order path. Changing this scope invalidates every row identity.
+    keyScope.value = "second";
+
+    expect(getKey).toHaveBeenCalledTimes(8);
+    expect(rows).toHaveLength(4);
+    expect(Array.from(list.children)).toEqual(rows.slice(2));
+
+    dispose();
+  });
+
   it("warns once when an unkeyed list requests missing-key diagnostics", () => {
     const target = document.createElement("main");
     const items = $state([1, 2]);
