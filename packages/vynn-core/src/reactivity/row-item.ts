@@ -1,20 +1,10 @@
 import { node, notify, track } from "./graph";
+import { isPlainStoreValue } from "./store";
 
 export type RowItem<T> = {
   readonly item: T;
   update(next: T): boolean;
 };
-
-function isPlainObject(value: unknown): value is Record<PropertyKey, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-
-  try {
-    const prototype = Object.getPrototypeOf(value);
-    return prototype === Object.prototype || prototype === null;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Transparent keyed-row object facade. Property reads track both replacement
@@ -22,7 +12,7 @@ function isPlainObject(value: unknown): value is Record<PropertyKey, unknown> {
  * nested $store proxy properties.
  */
 export function createRowItem<T>(initial: T): RowItem<T> | undefined {
-  if (!isPlainObject(initial)) return undefined;
+  if (!isPlainStoreValue(initial)) return undefined;
 
   let current = initial;
   const source = node();
@@ -67,7 +57,7 @@ export function createRowItem<T>(initial: T): RowItem<T> | undefined {
   return {
     item,
     update(next) {
-      if (!isPlainObject(next)) return false;
+      if (!isPlainStoreValue(next)) return false;
       if (Object.is(current, next)) return true;
       current = next;
       notify(source);

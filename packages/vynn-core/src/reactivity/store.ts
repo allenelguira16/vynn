@@ -102,6 +102,14 @@ function toRaw<T>(value: T): T {
   return current as T;
 }
 
+/**
+ * Checks the raw target behind a store proxy. List-row facades use this to
+ * recognize reactive store objects without relying on proxy prototype traps.
+ */
+export function isPlainStoreValue(value: unknown): value is Record<PropertyKey, unknown> {
+  return isPlainObject(toRaw(value));
+}
+
 function sourceFor(target: object, key: unknown): Source {
   let targetDependencies = dependencies.get(target);
   if (!targetDependencies) {
