@@ -57,7 +57,7 @@ describe("DOM namespace scopes", () => {
 
   it("uses HTML when the parent namespace is missing", () => {
     expect(getChildDOMNamespace(null, "main", "span")).toBe(HTML_NAMESPACE);
-    expect(getChildDOMNamespace(undefined, "main")).toBe(HTML_NAMESPACE);
+    expect(getChildDOMNamespace(null, "main")).toBe(HTML_NAMESPACE);
   });
 
   it("avoids changing the active namespace when the requested namespace is current", () => {

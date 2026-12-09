@@ -39,14 +39,14 @@ describe("DOM spreads", () => {
     const button = document.createElement("button");
     let firstCalls = 0;
     let secondCalls = 0;
-    const props = $state({
+    const props = $state<Record<string, unknown>>({
       id: "first",
       title: "initial",
       onClick: () => { firstCalls++; }
     });
 
     const dispose = createRoot(disposeRoot => {
-      $spread(button, () => props);
+      $spread(button, () => props.value);
       return disposeRoot;
     });
 
@@ -54,9 +54,11 @@ describe("DOM spreads", () => {
     expect(firstCalls).toBe(1);
     expect(button.id).toBe("first");
 
-    props.id = "second";
-    props.title = "updated";
-    props.onClick = () => { secondCalls++; };
+    props.value = {
+      id: "second",
+      title: "updated",
+      onClick: () => { secondCalls++; }
+    };
 
     expect(button.id).toBe("second");
     expect(button.title).toBe("updated");
@@ -65,8 +67,7 @@ describe("DOM spreads", () => {
     expect(firstCalls).toBe(1);
     expect(secondCalls).toBe(1);
 
-    delete (props as Partial<typeof props>).id;
-    props.onClick = undefined as unknown as typeof props.onClick;
+    props.value = { title: "updated" };
 
     expect(button.hasAttribute("id")).toBe(false);
     button.click();
