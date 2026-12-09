@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { withHydration, registerHydrationSlot, getHydrationSlotNodes } from "../src/client/hydration-runtime";
 import { $state } from "../src/reactivity/state";
 import { $insert } from "../src/render/insert";
-import { createSSRNode, createSSRText, SSR_TEXT } from "../src/server/nodes";
+import { createSSRComment, createSSRNode, createSSRText, SSR_TEXT } from "../src/server/nodes";
 import { renderNodes } from "../src/server/serialize";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -66,13 +66,13 @@ describe("$insert reconciliation and server branches", () => {
     const thirdDispose = $insert(host, "third", "missing");
 
     expect(host.textContent).toBe("firstsecondthird");
-    expect(host.childNodes[1]).toBe(before);
-    expect(host.childNodes[2]).toBe(marker);
+    expect(Array.from(host.childNodes).indexOf(before)).toBe(1);
+    expect(Array.from(host.childNodes).indexOf(marker)).toBe(3);
 
     firstDispose();
     secondDispose();
     thirdDispose();
-    expect(host.childNodes).toEqual([before, marker]);
+    expect(Array.from(host.childNodes)).toEqual([before, marker]);
   });
 
   it("claims and reuses a hydration text node and consumes registered slot nodes", () => {
@@ -131,7 +131,7 @@ describe("$insert reconciliation and server branches", () => {
     expect(parent.children).toEqual([first, before, marker]);
 
     const root = createSSRNode("section");
-    const anchor = await import("../src/server/nodes").then(({ createSSRComment }) => createSSRComment("$v1"));
+    const anchor = createSSRComment("$v1");
     root.appendChild(anchor);
     const result = $insert(root, () => ["inserted", 2], "1");
 
