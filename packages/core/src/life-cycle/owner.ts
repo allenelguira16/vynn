@@ -234,7 +234,7 @@ export function disposeOwner(owner: Owner): void {
   owner.disposed = true;
   owner.disposing = true;
 
-  const errors: unknown[] = [];
+  let errors: unknown[] | undefined;
   owner.mounts = undefined;
 
   const internal = owner as InternalOwner;
@@ -246,7 +246,7 @@ export function disposeOwner(owner: Owner): void {
     try {
       disposeOwner(child);
     } catch (error) {
-      errors.push(error);
+      (errors ??= []).push(error);
     }
   }
 
@@ -262,7 +262,7 @@ export function disposeOwner(owner: Owner): void {
       try {
         cleanups[index]!();
       } catch (error) {
-        errors.push(error);
+        (errors ??= []).push(error);
       }
     }
   }
@@ -271,12 +271,11 @@ export function disposeOwner(owner: Owner): void {
   owner.context = undefined;
   owner.disposing = false;
 
-  if (errors.length === 1) throw errors[0];
-  if (errors.length > 1) {
+  if (errors?.length === 1) throw errors[0];
+  if (errors && errors.length > 1) {
     throw new AggregateError(errors, "[vynn/core] Multiple owner cleanups failed.");
   }
 }
-
 export function createRoot<T>(callback: (dispose: () => void) => T): T {
   const owner = createOwner(null);
   const dispose = () => disposeOwner(owner);
