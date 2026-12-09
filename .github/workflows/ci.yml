@@ -40,3 +40,12 @@ jobs:
 
       - name: Validate workspace
         run: pnpm check && pnpm lint && pnpm test && pnpm --filter @vynn/core test:coverage
+
+      - name: Upload temporary core coverage map
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-coverage-${{ github.sha }}
+          path: packages/core/coverage/coverage-final.json
+          if-no-files-found: ignore
+          retention-days: 1

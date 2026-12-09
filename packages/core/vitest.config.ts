@@ -8,7 +8,7 @@ export default defineConfig({
     restoreMocks: true,
     coverage: {
       provider: "v8",
-      reporter: ["text", "text-summary"],
+      reporter: ["text", "text-summary", "json"],
       reportsDirectory: "./coverage",
       include: ["src/**/*.ts"],
       exclude: [
