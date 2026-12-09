@@ -27,8 +27,8 @@ describe("computed cancellation and equality branches", () => {
 
     const seenText: string[] = [];
     const seenLength: number[] = [];
-    const stopText = $renderEffect(() => seenText.push(caseInsensitive.value));
-    const stopLength = $renderEffect(() => seenLength.push(alwaysNotify.value));
+    const stopText = $renderEffect(() => { seenText.push(caseInsensitive.value); });
+    const stopLength = $renderEffect(() => { seenLength.push(alwaysNotify.value); });
 
     text.value = "ALPHA";
     expect(seenText).toEqual(["Alpha"]);
@@ -48,7 +48,7 @@ describe("computed cancellation and equality branches", () => {
 
     const root = createRoot(dispose => ({
       dispose,
-      value: $computed(signal => {
+      value: $computed((signal: AbortSignal) => {
         signals.push(signal);
         return source.value;
       })
@@ -116,7 +116,7 @@ describe("computed cancellation and equality branches", () => {
     const promise = Promise.resolve();
     const computed = $computed(() => {
       source.value;
-      throw new PendingReadError(promise);
+      throw new PendingReadError(promise, source);
     });
 
     expect(isPending(computed)).toBe(true);
