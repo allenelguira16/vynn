@@ -29,7 +29,7 @@ const {
   renderToDOM
 } = await import("../.cache/vynn-core-bench/core-runtime.js");
 
-function mountRows(count) {
+function mountRows(count, stableRows) {
   const target = document.createElement("main");
   const items = $state(
     Array.from({ length: count }, (_, id) => ({
@@ -46,13 +46,16 @@ function mountRows(count) {
       () =>
         $for(
           () => items.value,
-          (item, index) => {
+          item => {
             const row = document.createElement("li");
             row.dataset.id = String(item.value.id);
-            $insert(row, () => `${item.value.label}:${index.value}`);
+            $insert(row, () => item.value.label);
             return row;
           },
-          item => item.id
+          item => item.id,
+          false,
+          stableRows,
+          false
         )
     );
 
@@ -74,11 +77,11 @@ function mountRows(count) {
   };
 }
 
-function measure(count) {
+function measure(count, stableRows) {
   collectGarbage();
   const baselineHeap = process.memoryUsage().heapUsed;
 
-  let release = mountRows(count);
+  let release = mountRows(count, stableRows);
   collectGarbage();
 
   const mountedHeap = process.memoryUsage().heapUsed;
@@ -90,19 +93,24 @@ function measure(count) {
   const disposedHeap = process.memoryUsage().heapUsed;
 
   return {
+    rowMode: stableRows ? "stable" : "dynamic range",
     rows: count,
     mountedHeapDeltaKB: Math.round((mountedHeap - baselineHeap) / 1024),
     retainedHeapDeltaKB: Math.round((disposedHeap - baselineHeap) / 1024)
   };
 }
 
-// Warm the DOM and runtime paths before collecting the measured samples.
-let warmup = mountRows(100);
+let warmup = mountRows(100, true);
 warmup();
 warmup = undefined;
 collectGarbage();
 
-const results = [measure(1_000), measure(5_000)];
+const results = [
+  measure(1_000, true),
+  measure(5_000, true),
+  measure(1_000, false),
+  measure(5_000, false)
+];
 
 console.log("\n@vynn/core retained heap diagnostics (Node + jsdom)");
 console.table(results);

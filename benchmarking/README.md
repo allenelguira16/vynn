@@ -26,15 +26,22 @@ untouched legacy package.
 
 The core suite builds a client artifact with Vite and runs Vitest benchmarks
 against that prebuilt bundle. It measures reactive graph propagation, store
-dependency tracking, owner/computation lifecycle, direct DOM insertion, initial
-1,000-row mounting, and keyed 1,000-row updates. The `size` command performs
-independent minified consumer builds for state-only, reactivity, DOM rendering,
-and the complete client API, then reports minified and gzip sizes.
+dependency tracking, owner/computation lifecycle, direct DOM insertion, keyed
+row mounting, stable keyed reorder, stable row-data updates, combined stable
+reorder/update, and dynamic keyed row reconstruction. Stable-row workloads use
+the runtime's stable row mode so the row DOM is retained while its own effects
+update. Dynamic-row workloads deliberately re-run the row renderer and rebuild
+its returned DOM subtree.
+
+The `size` command performs independent minified consumer builds for
+state-only, reactivity, DOM rendering, and the complete client API, then reports
+minified and gzip sizes.
 
 The `memory` command uses Node's `--expose-gc` flag and jsdom to report V8 heap
-deltas while 1,000 and 5,000 keyed rows are mounted, then the residual heap
-delta after disposal and forced garbage collection. It is a retained-heap
-diagnostic for owner and DOM cleanup, not a real-browser memory profile.
+deltas for 1,000 and 5,000 keyed rows in both stable-row and dynamic-row modes,
+then the residual heap delta after disposal and forced garbage collection. It
+is a retained-heap diagnostic for owner and DOM cleanup, not a real-browser
+memory profile.
 
 The legacy runtime suite builds its own client-runtime benchmark artifact with
 Vite. The SSR suite builds a separate server artifact and uses native Node ESM
@@ -52,8 +59,8 @@ own artifact in the same way. Together, the suites measure:
 | Core reactivity | One-to-many and many-to-one computed graphs |
 | Core store | Dynamic key churn and nested reads across 1,000 records |
 | Core lifecycle | Creating and disposing 64 owners × 16 state/computed pairs |
-| Core DOM | 1,000-node insertion, 1,000-row mount, and keyed 1,000-row reconciliation |
-| Core memory | V8 heap deltas for 1,000 and 5,000 mounted rows and post-disposal residual heap |
+| Core DOM | Direct 1,000-node insertion, stable/dynamic row mounting, keyed movement and row updates |
+| Core memory | V8 heap deltas for 1,000 and 5,000 stable/dynamic rows and post-disposal residual heap |
 | SSR | String serialization of 1,000 rows and async boundary resolution with 32 resolved promises |
 
 The compiler suite lives in `benchmarking/compiler/` and measures large JSX
