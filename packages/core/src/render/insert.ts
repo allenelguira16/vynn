@@ -88,17 +88,32 @@ function collectNodes(
 }
 
 function reconcile(parent: Node, previous: Node[], next: Node[], anchor: Node | null): void {
+  const nextSet = new Set(next);
+
   for (const node of previous) {
-    if (next.includes(node)) continue;
+    if (nextSet.has(node)) continue;
     disposeNodeOwner(node);
     if (node.parentNode === parent) parent.removeChild(node);
   }
+
+  let nextIndexes: Map<Node, number> | undefined;
+  const findRangeEndIndex = (rangeEnd: Node, startIndex: number): number => {
+    if (!nextIndexes) {
+      nextIndexes = new Map();
+      for (let index = 0; index < next.length; index++) {
+        nextIndexes.set(next[index]!, index);
+      }
+    }
+
+    const endIndex = nextIndexes.get(rangeEnd);
+    return endIndex !== undefined && endIndex > startIndex ? endIndex : -1;
+  };
 
   const covered = new Set<Node>();
 
   for (let index = 0; index < next.length; index++) {
     const rangeEnd = getRenderedRangeEnd(next[index]!);
-    const endIndex = rangeEnd ? next.indexOf(rangeEnd, index + 1) : -1;
+    const endIndex = rangeEnd ? findRangeEndIndex(rangeEnd, index) : -1;
 
     if (rangeEnd && endIndex !== -1) {
       for (let cursor = index + 1; cursor <= endIndex; cursor++) {
@@ -114,7 +129,7 @@ function reconcile(parent: Node, previous: Node[], next: Node[], anchor: Node | 
     if (covered.has(node)) continue;
 
     const rangeEnd = getRenderedRangeEnd(node);
-    const endIndex = rangeEnd ? next.indexOf(rangeEnd, index + 1) : -1;
+    const endIndex = rangeEnd ? findRangeEndIndex(rangeEnd, index) : -1;
 
     if (rangeEnd && endIndex !== -1) {
       const rangeNodes = next.slice(index, endIndex + 1);

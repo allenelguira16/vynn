@@ -1,7 +1,9 @@
 import type { JSX } from "../types/jsx";
 import {
   createOwner,
+  disposeOwner,
   getOwner,
+  hasOwnerChildren,
   registerOwnerCleanup,
   runWithOwner,
   type Owner
@@ -24,6 +26,13 @@ export interface RenderedLazyRange {
 }
 
 type ChildAccessor = () => unknown;
+
+function hasOwnerResources(owner: Owner): boolean {
+  return !!owner.cleanups?.length ||
+    !!owner.mounts?.length ||
+    hasOwnerChildren(owner) ||
+    !!owner.context?.size;
+}
 
 function isNode(value: unknown): value is Node {
   return value !== null &&
@@ -88,6 +97,35 @@ function reconcileRange(
   previous: Node[],
   next: Node[]
 ): void {
+  // A dynamic row commonly replaces one detached root element with another.
+  // Use one DOM replacement instead of a remove followed by an insert.
+  if (previous.length === 1 && next.length === 1) {
+    const previousNode = previous[0]!;
+    const nextNode = next[0]!;
+
+    if (
+      previousNode !== nextNode &&
+      !getRenderedRangeEnd(previousNode) &&
+      !getRenderedRangeEnd(nextNode) &&
+      previousNode.parentNode === parent &&
+      nextNode.parentNode !== parent
+    ) {
+      const nextSibling = previousNode.nextSibling;
+      disposeNodeOwner(previousNode);
+
+      if (previousNode.parentNode === parent) {
+        parent.replaceChild(nextNode, previousNode);
+      } else {
+        parent.insertBefore(
+          nextNode,
+          nextSibling?.parentNode === parent ? nextSibling : end
+        );
+      }
+
+      return;
+    }
+  }
+
   const nextSet = new Set(next);
 
   for (const node of previous) {
@@ -97,13 +135,26 @@ function reconcileRange(
     if (node.parentNode === parent) parent.removeChild(node);
   }
 
+  let nextIndexes: Map<Node, number> | undefined;
+  const findRangeEndIndex = (rangeEnd: Node, startIndex: number): number => {
+    if (!nextIndexes) {
+      nextIndexes = new Map();
+      for (let index = 0; index < next.length; index++) {
+        nextIndexes.set(next[index]!, index);
+      }
+    }
+
+    const endIndex = nextIndexes.get(rangeEnd);
+    return endIndex !== undefined && endIndex > startIndex ? endIndex : -1;
+  };
+
   const covered = new Set<Node>();
 
   // A range is moved only when its start is reached. Mark its contents and end
   // up front so the reverse pass does not detach those nodes one by one first.
   for (let index = 0; index < next.length; index++) {
     const rangeEnd = getRenderedRangeEnd(next[index]!);
-    const endIndex = rangeEnd ? next.indexOf(rangeEnd, index + 1) : -1;
+    const endIndex = rangeEnd ? findRangeEndIndex(rangeEnd, index) : -1;
 
     if (rangeEnd && endIndex !== -1) {
       for (let cursor = index + 1; cursor <= endIndex; cursor++) {
@@ -119,7 +170,7 @@ function reconcileRange(
     if (covered.has(node)) continue;
 
     const rangeEnd = getRenderedRangeEnd(node);
-    const endIndex = rangeEnd ? next.indexOf(rangeEnd, index + 1) : -1;
+    const endIndex = rangeEnd ? findRangeEndIndex(rangeEnd, index) : -1;
 
     if (rangeEnd && endIndex !== -1) {
       const rangeNodes = next.slice(index, endIndex + 1);
@@ -194,6 +245,7 @@ export function $nodes(
   const end = existingRange?.end ?? document.createTextNode("");
   const owner = rangeOwner ?? createOwner(getOwner());
   let current = existingRange?.nodes ? [...existingRange.nodes] : [];
+  let renderedOwners: Owner[] = [];
 
   registerRenderedRange(start, end);
   registerNodeOwner(start, owner);
@@ -208,11 +260,39 @@ export function $nodes(
 
     try {
       const next: Node[] = [];
-      collectNodes(child(), current, document, next, { value: 0 });
+      const nextOwner = createOwner(owner);
 
-      const parent = end.parentNode;
-      if (parent && start.parentNode === parent) {
-        reconcileRange(parent, end, current, next);
+      try {
+        const value = runWithOwner(nextOwner, child);
+        collectNodes(value, current, document, next, { value: 0 });
+
+        const parent = end.parentNode;
+        if (parent && start.parentNode === parent) {
+          reconcileRange(parent, end, current, next);
+        }
+      } catch (error) {
+        disposeOwner(nextOwner);
+        throw error;
+      }
+
+      const nextSet = new Set(next);
+      const retainsPreviousNode = current.some(node => nextSet.has(node));
+
+      if (retainsPreviousNode) {
+        if (hasOwnerResources(nextOwner)) renderedOwners.push(nextOwner);
+        else disposeOwner(nextOwner);
+      } else {
+        const previousOwners = renderedOwners;
+        renderedOwners = hasOwnerResources(nextOwner) ? [nextOwner] : [];
+        if (renderedOwners.length === 0) disposeOwner(nextOwner);
+        current = next;
+        committed = true;
+
+        for (const previousOwner of previousOwners) {
+          disposeOwner(previousOwner);
+        }
+
+        return;
       }
 
       current = next;

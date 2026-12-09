@@ -169,6 +169,48 @@ describe("conditional and keyed range rendering", () => {
     expect(target.childNodes).toHaveLength(0);
   });
 
+  it("disposes the previous dynamic row subtree when a keyed row is rebuilt", () => {
+    const target = document.createElement("main");
+    const items = $state([{ id: "a", label: "Alpha" }]);
+    const destroyed: string[] = [];
+    const rows: HTMLLIElement[] = [];
+
+    const App = () => {
+      const list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items.value,
+        item => {
+          const label = item.value.label;
+          const row = document.createElement("li");
+          rows.push(row);
+          onDestroy(() => { destroyed.push(label); });
+          $insert(row, () => item.value.label);
+          return row;
+        },
+        item => item.id
+      ));
+      return list;
+    };
+
+    const dispose = renderToDOM(App, target);
+    const first = rows[0]!;
+    expect(target.textContent).toBe("Alpha");
+
+    items.value = [{ id: "a", label: "Beta" }];
+    const second = rows[1]!;
+    expect(second).not.toBe(first);
+    expect(target.textContent).toBe("Beta");
+    expect(destroyed).toEqual(["Alpha"]);
+
+    items.value = [{ id: "a", label: "Gamma" }];
+    expect(target.textContent).toBe("Gamma");
+    expect(destroyed).toEqual(["Alpha", "Beta"]);
+
+    dispose();
+    expect(destroyed).toEqual(["Alpha", "Beta", "Gamma"]);
+    expect(target.childNodes).toHaveLength(0);
+  });
+
   it("distinguishes negative zero and positive zero as list keys", () => {
     const target = document.createElement("main");
     const items = $state<number[]>([-0]);

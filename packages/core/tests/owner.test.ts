@@ -101,6 +101,63 @@ describe("owner lifetimes", () => {
     expect(calls).toBe(0);
   });
 
+  it("detaches disposed siblings without changing their remaining order", () => {
+    const parent = createOwner(null);
+    const calls: number[] = [];
+    const children = Array.from({ length: 4 }, (_, index) => {
+      const child = createOwner(parent);
+      registerOwnerCleanup(child, () => { calls.push(index); });
+      return child;
+    });
+
+    disposeOwner(children[1]!);
+    expect(calls).toEqual([1]);
+    expect(parent.children).toEqual([children[0], children[2], children[3]]);
+
+    disposeOwner(parent);
+    expect(calls).toEqual([1, 3, 2, 0]);
+    expect(parent.children).toBeUndefined();
+    expect(children.every(child => child.disposed)).toBe(true);
+  });
+
+  it("does not skip siblings disposed by another child's cleanup", () => {
+    const parent = createOwner(null);
+    const calls: string[] = [];
+    const first = createOwner(parent);
+    const second = createOwner(parent);
+    const last = createOwner(parent);
+
+    registerOwnerCleanup(first, () => { calls.push("first"); });
+    registerOwnerCleanup(second, () => { calls.push("second"); });
+    registerOwnerCleanup(last, () => {
+      calls.push("last");
+      disposeOwner(second);
+    });
+
+    disposeOwner(parent);
+
+    expect(calls).toEqual(["last", "second", "first"]);
+    expect(parent.children).toBeUndefined();
+    expect(first.disposed).toBe(true);
+    expect(second.disposed).toBe(true);
+    expect(last.disposed).toBe(true);
+  });
+
+  it("detaches large sibling sets without invalidating sibling links", () => {
+    const parent = createOwner(null);
+    const children = Array.from({ length: 1_000 }, () => createOwner(parent));
+
+    for (let index = 0; index < children.length; index += 2) {
+      disposeOwner(children[index]!);
+    }
+
+    expect(parent.children).toEqual(children.filter((_, index) => index % 2 === 1));
+
+    disposeOwner(parent);
+    expect(children.every(child => child.disposed)).toBe(true);
+    expect(parent.children).toBeUndefined();
+  });
+
   it("rejects lifecycle registration and execution on disposed owners", () => {
     const owner = createOwner(null);
     disposeOwner(owner);

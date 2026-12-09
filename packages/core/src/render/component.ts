@@ -2,6 +2,7 @@ import type { JSX } from "../types/jsx";
 import {
   createOwner,
   disposeOwner,
+  hasOwnerChildren,
   registerOwnerCleanup,
   runWithOwner,
   type Owner
@@ -86,7 +87,7 @@ export function $cmpnt<P>(
     const hasLifetime =
       !!owner.cleanups?.length ||
       !!owner.mounts?.length ||
-      !!owner.children?.length ||
+      hasOwnerChildren(owner) ||
       !!owner.context?.size ||
       containsAccessor(value);
 

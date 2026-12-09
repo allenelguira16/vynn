@@ -9,6 +9,38 @@ export interface Owner {
   disposed: boolean;
 }
 
+const FIRST_CHILD = Symbol("vynn.core.first-child");
+const LAST_CHILD = Symbol("vynn.core.last-child");
+const PREVIOUS_SIBLING = Symbol("vynn.core.previous-sibling");
+const NEXT_SIBLING = Symbol("vynn.core.next-sibling");
+const CHILD_COUNT = Symbol("vynn.core.child-count");
+
+type InternalOwner = Owner & {
+  [FIRST_CHILD]?: InternalOwner;
+  [LAST_CHILD]?: InternalOwner;
+  [PREVIOUS_SIBLING]?: InternalOwner;
+  [NEXT_SIBLING]?: InternalOwner;
+  [CHILD_COUNT]: number;
+};
+
+function getChildren(this: InternalOwner): Owner[] | undefined {
+  if (this[CHILD_COUNT] === 0) return undefined;
+
+  const children: Owner[] = [];
+  let child = this[FIRST_CHILD];
+
+  while (child) {
+    children.push(child);
+    child = child[NEXT_SIBLING];
+  }
+
+  return children;
+}
+
+export function hasOwnerChildren(owner: Owner): boolean {
+  return ((owner as InternalOwner)[CHILD_COUNT] ?? 0) > 0;
+}
+
 let activeOwner: Owner | null = null;
 let mountFlushDepth = 0;
 const pendingMountRoots: Owner[] = [];
@@ -26,12 +58,31 @@ export function createOwner(parent: Owner | null = getOwner()): Owner {
     throw new Error("[vynn/core] Cannot create an owner under a disposed parent.");
   }
 
-  const owner: Owner = {
+  const owner = {
     parent,
     disposed: false
-  };
+  } as InternalOwner;
 
-  if (parent) (parent.children ??= []).push(owner);
+  Object.defineProperty(owner, "children", {
+    configurable: false,
+    enumerable: true,
+    get: getChildren
+  });
+
+  owner[CHILD_COUNT] = 0;
+
+  if (parent) {
+    const parentOwner = parent as InternalOwner;
+    const previous = parentOwner[LAST_CHILD];
+
+    owner[PREVIOUS_SIBLING] = previous;
+    if (previous) previous[NEXT_SIBLING] = owner;
+    else parentOwner[FIRST_CHILD] = owner;
+
+    parentOwner[LAST_CHILD] = owner;
+    parentOwner[CHILD_COUNT]++;
+  }
+
   return owner;
 }
 
@@ -114,10 +165,11 @@ export function flushOwnerMounts(owner: Owner | null): void {
   const flushTree = (current: Owner): void => {
     if (current.disposed) return;
 
+    // The getter returns a snapshot so mount callbacks may safely create or
+    // dispose siblings without changing this traversal.
     const children = current.children;
     if (children) {
-      // Snapshot because mount callbacks may create or dispose child owners.
-      for (const child of [...children]) flushTree(child);
+      for (const child of children) flushTree(child);
     }
 
     if (current.mounted || current.disposed) return;
@@ -157,6 +209,26 @@ export function onCleanup(callback: () => void): () => void {
   return registerCleanup(callback);
 }
 
+function detachOwner(owner: Owner): void {
+  const internal = owner as InternalOwner;
+  const parent = owner.parent as InternalOwner | null;
+  if (!parent) return;
+
+  const previous = internal[PREVIOUS_SIBLING];
+  const next = internal[NEXT_SIBLING];
+
+  if (previous) previous[NEXT_SIBLING] = next;
+  else parent[FIRST_CHILD] = next;
+
+  if (next) next[PREVIOUS_SIBLING] = previous;
+  else parent[LAST_CHILD] = previous;
+
+  parent[CHILD_COUNT]--;
+  internal[PREVIOUS_SIBLING] = undefined;
+  internal[NEXT_SIBLING] = undefined;
+  owner.parent = null;
+}
+
 export function disposeOwner(owner: Owner): void {
   if (owner.disposed) return;
   owner.disposed = true;
@@ -165,19 +237,22 @@ export function disposeOwner(owner: Owner): void {
   const errors: unknown[] = [];
   owner.mounts = undefined;
 
-  const children = owner.children;
+  const internal = owner as InternalOwner;
+  // Always take the current last child. A cleanup may dispose another
+  // sibling, which updates this linked list while this loop is running.
+  while (internal[LAST_CHILD]) {
+    const child = internal[LAST_CHILD]!;
 
-  if (children) {
-    while (children.length > 0) {
-      const child = children[children.length - 1];
-      try {
-        disposeOwner(child);
-      } catch (error) {
-        errors.push(error);
-      }
+    try {
+      disposeOwner(child);
+    } catch (error) {
+      errors.push(error);
     }
-    owner.children = undefined;
   }
+
+  internal[FIRST_CHILD] = undefined;
+  internal[LAST_CHILD] = undefined;
+  internal[CHILD_COUNT] = 0;
 
   const cleanups = owner.cleanups;
   owner.cleanups = undefined;
@@ -185,20 +260,14 @@ export function disposeOwner(owner: Owner): void {
   if (cleanups) {
     for (let index = cleanups.length - 1; index >= 0; index--) {
       try {
-        cleanups[index]();
+        cleanups[index]!();
       } catch (error) {
         errors.push(error);
       }
     }
   }
 
-  const parent = owner.parent;
-  if (parent?.children) {
-    const index = parent.children.indexOf(owner);
-    if (index !== -1) parent.children.splice(index, 1);
-  }
-
-  owner.parent = null;
+  detachOwner(owner);
   owner.context = undefined;
   owner.disposing = false;
 

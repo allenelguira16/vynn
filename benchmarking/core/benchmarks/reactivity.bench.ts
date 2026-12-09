@@ -260,6 +260,36 @@ test("core owner and computation lifecycle", async ({ bench }) => {
   );
   assertBenchmarkSink();
 
+  const siblingParent = createOwner(null);
+  const createAndDisposeSiblings = (reverse: boolean) => {
+    const children = Array.from({ length: 1_000 }, () => createOwner(siblingParent));
+    const ordered = reverse ? children.reverse() : children;
+
+    let disposed = 0;
+    for (const child of ordered) {
+      disposeOwner(child);
+      disposed++;
+    }
+    benchmarkSink = disposed;
+  };
+
+  await run(
+    "create/dispose 1,000 sibling owners in insertion order",
+    "core-owner-sibling-dispose-forward-1000",
+    () => createAndDisposeSiblings(false),
+    { time: 3_000, warmupTime: 1_000 }
+  );
+  assertBenchmarkSink();
+
+  await run(
+    "create/dispose 1,000 sibling owners in reverse order",
+    "core-owner-sibling-dispose-reverse-1000",
+    () => createAndDisposeSiblings(true),
+    { time: 3_000, warmupTime: 1_000 }
+  );
+  assertBenchmarkSink();
+  disposeOwner(siblingParent);
+
   const owner = createOwner(null);
   const updateEffect = runWithOwner(owner, () => {
     const state = $state(0);
