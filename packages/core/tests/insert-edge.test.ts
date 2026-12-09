@@ -37,6 +37,34 @@ describe("$insert reconciliation and server branches", () => {
     expect(host.childNodes).toHaveLength(0);
   });
 
+  it("skips DOM placement when a reactive update preserves node identity and order", () => {
+    vi.stubEnv("SSR", false);
+    const host = document.createElement("main");
+    const value = $state("before");
+    const first = document.createElement("span");
+    const last = document.createElement("i");
+    last.textContent = "last";
+
+    const dispose = $insert(host, () => [first, value.value, last]);
+    const originalNodes = Array.from(host.childNodes);
+    const insertBefore = vi.spyOn(host, "insertBefore");
+    const replaceChild = vi.spyOn(host, "replaceChild");
+    const removeChild = vi.spyOn(host, "removeChild");
+
+    value.value = "after";
+
+    expect(host.textContent).toBe("afterlast");
+    expect(Array.from(host.childNodes)).toEqual(originalNodes);
+    expect(insertBefore).not.toHaveBeenCalled();
+    expect(replaceChild).not.toHaveBeenCalled();
+    expect(removeChild).not.toHaveBeenCalled();
+
+    dispose();
+    insertBefore.mockRestore();
+    replaceChild.mockRestore();
+    removeChild.mockRestore();
+  });
+
   it("flattens nested arrays and DocumentFragments into their child nodes", () => {
     vi.stubEnv("SSR", false);
     const host = document.createElement("main");

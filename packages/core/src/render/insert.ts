@@ -87,11 +87,23 @@ function collectNodes(
   }
 }
 
+function hasSameNodeOrder(previous: Node[], next: Node[]): boolean {
+  if (previous.length !== next.length) return false;
+
+  for (let index = 0; index < previous.length; index++) {
+    if (previous[index] !== next[index]) return false;
+  }
+
+  return true;
+}
+
 function reconcile(parent: Node, previous: Node[], next: Node[], anchor: Node | null): void {
-  const nextSet = new Set(next);
+  if (hasSameNodeOrder(previous, next)) return;
+
+  const nextSet = previous.length > 0 ? new Set(next) : undefined;
 
   for (const node of previous) {
-    if (nextSet.has(node)) continue;
+    if (nextSet!.has(node)) continue;
     disposeNodeOwner(node);
     if (node.parentNode === parent) parent.removeChild(node);
   }

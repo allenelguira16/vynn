@@ -91,12 +91,24 @@ function collectNodes(
   }
 }
 
+function hasSameNodeOrder(previous: Node[], next: Node[]): boolean {
+  if (previous.length !== next.length) return false;
+
+  for (let index = 0; index < previous.length; index++) {
+    if (previous[index] !== next[index]) return false;
+  }
+
+  return true;
+}
+
 function reconcileRange(
   parent: Node,
   end: Node,
   previous: Node[],
   next: Node[]
 ): void {
+  if (hasSameNodeOrder(previous, next)) return;
+
   // A dynamic row commonly replaces one detached root element with another.
   // Use one DOM replacement instead of a remove followed by an insert.
   if (previous.length === 1 && next.length === 1) {
@@ -126,10 +138,10 @@ function reconcileRange(
     }
   }
 
-  const nextSet = new Set(next);
+  const nextSet = previous.length > 0 ? new Set(next) : undefined;
 
   for (const node of previous) {
-    if (nextSet.has(node)) continue;
+    if (nextSet!.has(node)) continue;
 
     disposeNodeOwner(node);
     if (node.parentNode === parent) parent.removeChild(node);
