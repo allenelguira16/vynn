@@ -103,7 +103,7 @@ describe("$insert reconciliation and server branches", () => {
     expect(insertBefore).toHaveBeenCalledTimes(1);
 
     dispose();
-    expect(host.childNodes).toEqual([external]);
+    expect(Array.from(host.childNodes)).toEqual([external]);
     insertBefore.mockRestore();
   });
 
