@@ -37,6 +37,44 @@ describe("$insert reconciliation and server branches", () => {
     expect(host.childNodes).toHaveLength(0);
   });
 
+  it("updates a single dynamic text slot directly and restores an externally detached node", () => {
+    vi.stubEnv("SSR", false);
+    const host = document.createElement("main");
+    const value = $state<string | null>("first");
+
+    const dispose = $insert(host, () => value.value);
+    const originalText = host.firstChild as Text;
+    const insertBefore = vi.spyOn(host, "insertBefore");
+
+    value.value = "second";
+    expect(host.firstChild).toBe(originalText);
+    expect(originalText.data).toBe("second");
+    expect(insertBefore).not.toHaveBeenCalled();
+
+    value.value = "";
+    expect(host.firstChild).toBe(originalText);
+    expect(originalText.data).toBe("");
+
+    value.value = null;
+    expect(host.childNodes).toHaveLength(0);
+
+    value.value = "restored";
+    expect(host.firstChild).not.toBe(originalText);
+    expect(host.textContent).toBe("restored");
+
+    const restoredText = host.firstChild as Text;
+    host.removeChild(restoredText);
+    value.value = "reinserted";
+
+    expect(host.firstChild).toBe(restoredText);
+    expect(restoredText.data).toBe("reinserted");
+    expect(insertBefore).toHaveBeenCalledTimes(2);
+
+    dispose();
+    insertBefore.mockRestore();
+    expect(host.childNodes).toHaveLength(0);
+  });
+
   it("skips DOM placement when a reactive update preserves node identity and order", () => {
     vi.stubEnv("SSR", false);
     const host = document.createElement("main");

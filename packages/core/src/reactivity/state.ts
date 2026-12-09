@@ -1,4 +1,4 @@
-import { createSource, notify, track, batch } from "./graph";
+import { createSource, notify, track } from "./graph";
 import { markRef, type WritableReactiveRef } from "./ref";
 
 export type State<T> = WritableReactiveRef<T>;
@@ -15,7 +15,7 @@ function createCell<T>(initial: T): State<T> {
     set value(next: T) {
       if (Object.is(value, next)) return;
       value = next;
-      batch(() => notify(source));
+      notify(source);
     }
   }, true) as State<T>;
 }

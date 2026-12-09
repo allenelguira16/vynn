@@ -239,14 +239,44 @@ export function $insert(
 
       if (slotNodes) current = [...slotNodes];
 
+      let next: Node[] | undefined;
+      let textFastPath = false;
+
       const evaluateChild = () => {
         const childValue = renderChild();
+        const isText =
+          typeof childValue === "string" ||
+          typeof childValue === "number" ||
+          typeof childValue === "bigint";
 
-        if (
-          initialHydration &&
-          !slotNodes &&
-          (typeof childValue === "string" || typeof childValue === "number" || typeof childValue === "bigint")
-        ) {
+        // A primitive child owns at most one text node. Update it directly
+        // instead of allocating a node list and running general reconciliation
+        // for every signal write (the common path for text inside a keyed row).
+        // Hydration keeps the general path so server text claims are preserved.
+        if (!initialHydration && isText) {
+          const previous = current.length === 1 ? current[0] : undefined;
+
+          if (current.length === 0 || previous?.nodeType === Node.TEXT_NODE) {
+            const text = String(childValue);
+            const node = previous
+              ? previous as Text
+              : document.createTextNode(text);
+
+            if (node.data !== text) node.data = text;
+
+            if (node.parentNode !== parentNode || node.nextSibling !== before) {
+              parentNode.insertBefore(node, before);
+            }
+
+            current = [node];
+            textFastPath = true;
+            return;
+          }
+        }
+
+        next = [];
+
+        if (initialHydration && !slotNodes && isText) {
           const claimed = claimHydrationText();
           if (claimed && synchronizeHydrationText(claimed, String(childValue))) {
             next.push(claimed);
@@ -261,8 +291,12 @@ export function $insert(
       else evaluateChild();
 
       if (marker && slotNodes) clearHydrationSlot(marker);
-      reconcile(parentNode, current, next, before);
-      current = next;
+
+      if (!textFastPath) {
+        const renderedNodes = next ?? [];
+        reconcile(parentNode, current, renderedNodes, before);
+        current = renderedNodes;
+      }
       rendered = true;
       committed = true;
     } finally {

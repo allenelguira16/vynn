@@ -342,13 +342,13 @@ test("Vynn vs Solid 2.0 stable keyed reorder", async ({ bench }) => {
   const updateVynn = () => {
     vynn.setItems(vynnReverse ? ascending : descending);
     vynnReverse = !vynnReverse;
-    benchmarkSink = vynn.target.querySelector("li")?.dataset.id;
+    benchmarkSink = (vynn.target.firstChild as HTMLElement | null)?.dataset.id;
   };
 
   const updateSolid = () => {
     solidList.setItems(solidReverse ? ascending : descending);
     solidReverse = !solidReverse;
-    benchmarkSink = solidList.target.querySelector("li")?.dataset.id;
+    benchmarkSink = (solidList.target.firstChild as HTMLElement | null)?.dataset.id;
   };
 
   try {
@@ -384,13 +384,13 @@ test("Vynn vs Solid 2.0 stable keyed row-data updates", async ({ bench }) => {
   const updateVynn = () => {
     vynn.setItems(vynnChanged ? ascending : updated);
     vynnChanged = !vynnChanged;
-    benchmarkSink = vynn.target.textContent?.length ?? 0;
+    benchmarkSink = vynn.target.firstChild?.firstChild?.textContent ?? "";
   };
 
   const updateSolid = () => {
     solidList.setItems(solidChanged ? ascending : updated);
     solidChanged = !solidChanged;
-    benchmarkSink = solidList.target.textContent?.length ?? 0;
+    benchmarkSink = solidList.target.firstChild?.firstChild?.textContent ?? "";
   };
 
   try {
@@ -432,13 +432,13 @@ test("Vynn vs Solid 2.0 stable keyed reorder and row-data updates", async ({ ben
   const updateVynn = () => {
     vynn.setItems(vynnReverse ? ascending : descending);
     vynnReverse = !vynnReverse;
-    benchmarkSink = vynn.target.textContent?.length ?? 0;
+    benchmarkSink = vynn.target.firstChild?.firstChild?.textContent ?? "";
   };
 
   const updateSolid = () => {
     solidList.setItems(solidReverse ? ascending : descending);
     solidReverse = !solidReverse;
-    benchmarkSink = solidList.target.textContent?.length ?? 0;
+    benchmarkSink = solidList.target.firstChild?.firstChild?.textContent ?? "";
   };
 
   try {

@@ -6,6 +6,7 @@ export {
   $store,
   batch,
   createOwner,
+  createRoot,
   disposeOwner,
   runWithOwner,
   untrack
