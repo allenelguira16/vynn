@@ -10,12 +10,13 @@ const TEXT_NODE_TYPE = 3;
 // timed callbacks call local functions instead of repeatedly crossing the
 // module-runner proxy.
 type DOMCommitRuntime = typeof import("../../../packages/core/src/render/commit");
+type CoreFlowRuntime = typeof import("../../../packages/core/src/render/flow");
 type DOMCommitOwner = Parameters<DOMCommitRuntime["beginDOMCommit"]>[0];
 type OwnerRuntime = typeof import("../../../packages/core/src/life-cycle/owner");
 
 const {
   $computed: vynnComputed,
-  $for: vynnFor,
+  $for: vynnForExport,
   $insert: vynnInsert,
   $state: vynnState,
   $renderEffect: vynnRenderEffect,
@@ -29,6 +30,8 @@ const {
   renderToDOM: vynnRenderToDOM,
   runWithOwner: vynnRunWithOwner
 } = vynnRuntime as typeof vynnRuntime & DOMCommitRuntime & OwnerRuntime;
+
+const vynnFor = vynnForExport as CoreFlowRuntime["$for"];
 
 const {
   createComponent: solidCreateComponent,
