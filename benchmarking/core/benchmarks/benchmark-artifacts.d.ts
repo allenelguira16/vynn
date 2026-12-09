@@ -17,7 +17,10 @@ declare module "*vynn-core-bench/core-runtime.js" {
   export function $for<T, K>(
     items: () => readonly T[],
     each: (item: ReactiveValue<T>, index: ReactiveValue<number>) => unknown,
-    getKey: (item: T, index: number) => K
+    getKey: (item: T, index: number) => K,
+    warnMissingKey?: boolean,
+    stableRow?: boolean,
+    trackIndex?: boolean
   ): unknown;
   export function $if(
     condition: () => unknown,

@@ -69,33 +69,27 @@ function createList(
   };
 }
 
-async function runBenchmark(
-  bench: Parameters<Parameters<typeof test>[1]>[0]["bench"],
-  label: string,
-  baselineName: string,
-  operation: () => void
-): Promise<void> {
-  const baselinePath = `.baselines/${baselineName}.json`;
-
-  if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
-    mkdirSync(".baselines", { recursive: true });
-    await bench(label, { writeResult: baselinePath }, operation).run();
-  } else if (existsSync(baselinePath)) {
-    await bench.compare(
-      bench(label, operation),
-      bench.from(`baseline: ${label}`, baselinePath)
-    );
-  } else {
-    await bench(label, operation).run();
-  }
-}
-
 test("core DOM insertion", async ({ bench }) => {
+  const run = async (label: string, baselineName: string, operation: () => void) => {
+    const baselinePath = `.baselines/${baselineName}.json`;
+
+    if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
+      mkdirSync(".baselines", { recursive: true });
+      await bench(label, { writeResult: baselinePath }, operation).run();
+    } else if (existsSync(baselinePath)) {
+      await bench.compare(
+        bench(label, operation),
+        bench.from(`baseline: ${label}`, baselinePath)
+      );
+    } else {
+      await bench(label, operation).run();
+    }
+  };
+
   const host = document.createElement("main");
   const nodes = Array.from({ length: 1_000 }, () => document.createElement("div"));
 
-  await runBenchmark(
-    bench,
+  await run(
     "insert and dispose 1,000 existing DOM nodes",
     "core-dom-insert-1000",
     () => {
@@ -111,8 +105,8 @@ test("core DOM insertion", async ({ bench }) => {
 });
 
 test("core initial 1,000-row mount", async ({ bench }) => {
-  const runMount = async (label: string, baselineName: string, stableRows: boolean) => {
-    await runBenchmark(bench, label, baselineName, () => {
+  const run = async (label: string, baselineName: string, stableRows: boolean) => {
+    const operation = () => {
       const target = document.createElement("main");
       const items = $state(createItems());
       const dispose = renderToDOM(
@@ -126,10 +120,23 @@ test("core initial 1,000-row mount", async ({ bench }) => {
 
       benchmarkSink = target.querySelectorAll("li").length;
       dispose();
-    });
+    };
+    const baselinePath = `.baselines/${baselineName}.json`;
+
+    if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
+      mkdirSync(".baselines", { recursive: true });
+      await bench(label, { writeResult: baselinePath }, operation).run();
+    } else if (existsSync(baselinePath)) {
+      await bench.compare(
+        bench(label, operation),
+        bench.from(`baseline: ${label}`, baselinePath)
+      );
+    } else {
+      await bench(label, operation).run();
+    }
   };
 
-  await runMount(
+  await run(
     "mount/dispose 1,000 keyed rows (dynamic row range)",
     "core-dom-mount-keyed-dynamic-1000",
     false
@@ -138,7 +145,7 @@ test("core initial 1,000-row mount", async ({ bench }) => {
     throw new Error("The dynamic-row mount benchmark did not render all rows.");
   }
 
-  await runMount(
+  await run(
     "mount/dispose 1,000 keyed rows (stable row)",
     "core-dom-mount-keyed-stable-1000",
     true
@@ -149,6 +156,22 @@ test("core initial 1,000-row mount", async ({ bench }) => {
 });
 
 test("core stable keyed reorder without row updates", async ({ bench }) => {
+  const run = async (label: string, baselineName: string, operation: () => void) => {
+    const baselinePath = `.baselines/${baselineName}.json`;
+
+    if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
+      mkdirSync(".baselines", { recursive: true });
+      await bench(label, { writeResult: baselinePath }, operation).run();
+    } else if (existsSync(baselinePath)) {
+      await bench.compare(
+        bench(label, operation),
+        bench.from(`baseline: ${label}`, baselinePath)
+      );
+    } else {
+      await bench(label, operation).run();
+    }
+  };
+
   const target = document.createElement("main");
   const original = createItems();
   const ascending = original;
@@ -172,8 +195,7 @@ test("core stable keyed reorder without row updates", async ({ bench }) => {
 
   try {
     reorder();
-    await runBenchmark(
-      bench,
+    await run(
       "reverse 1,000 stable keyed rows without changing row data",
       "core-dom-stable-keyed-reorder-1000",
       reorder
@@ -190,6 +212,22 @@ test("core stable keyed reorder without row updates", async ({ bench }) => {
 });
 
 test("core stable keyed row-data updates without reordering", async ({ bench }) => {
+  const run = async (label: string, baselineName: string, operation: () => void) => {
+    const baselinePath = `.baselines/${baselineName}.json`;
+
+    if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
+      mkdirSync(".baselines", { recursive: true });
+      await bench(label, { writeResult: baselinePath }, operation).run();
+    } else if (existsSync(baselinePath)) {
+      await bench.compare(
+        bench(label, operation),
+        bench.from(`baseline: ${label}`, baselinePath)
+      );
+    } else {
+      await bench(label, operation).run();
+    }
+  };
+
   const target = document.createElement("main");
   const ascending = createItems("A");
   const updated = createItems("B");
@@ -212,8 +250,7 @@ test("core stable keyed row-data updates without reordering", async ({ bench }) 
 
   try {
     updateData();
-    await runBenchmark(
-      bench,
+    await run(
       "update data in 1,000 stable keyed rows without reordering",
       "core-dom-stable-keyed-data-update-1000",
       updateData
@@ -229,6 +266,22 @@ test("core stable keyed row-data updates without reordering", async ({ bench }) 
 });
 
 test("core stable keyed reorder and row-data updates", async ({ bench }) => {
+  const run = async (label: string, baselineName: string, operation: () => void) => {
+    const baselinePath = `.baselines/${baselineName}.json`;
+
+    if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
+      mkdirSync(".baselines", { recursive: true });
+      await bench(label, { writeResult: baselinePath }, operation).run();
+    } else if (existsSync(baselinePath)) {
+      await bench.compare(
+        bench(label, operation),
+        bench.from(`baseline: ${label}`, baselinePath)
+      );
+    } else {
+      await bench(label, operation).run();
+    }
+  };
+
   const target = document.createElement("main");
   const ascending = createItems("A");
   const descending = createItems("B").reverse();
@@ -251,8 +304,7 @@ test("core stable keyed reorder and row-data updates", async ({ bench }) => {
 
   try {
     update();
-    await runBenchmark(
-      bench,
+    await run(
       "reverse and update 1,000 stable keyed rows",
       "core-dom-stable-keyed-reorder-and-update-1000",
       update
@@ -267,6 +319,22 @@ test("core stable keyed reorder and row-data updates", async ({ bench }) => {
 });
 
 test("core dynamic keyed row reconstruction", async ({ bench }) => {
+  const run = async (label: string, baselineName: string, operation: () => void) => {
+    const baselinePath = `.baselines/${baselineName}.json`;
+
+    if (process.env.VYNN_BENCH_UPDATE_BASELINE === "1") {
+      mkdirSync(".baselines", { recursive: true });
+      await bench(label, { writeResult: baselinePath }, operation).run();
+    } else if (existsSync(baselinePath)) {
+      await bench.compare(
+        bench(label, operation),
+        bench.from(`baseline: ${label}`, baselinePath)
+      );
+    } else {
+      await bench(label, operation).run();
+    }
+  };
+
   const target = document.createElement("main");
   const items = $state(createItems("A"));
   const dispose = renderToDOM(createList(items), target);
@@ -282,8 +350,7 @@ test("core dynamic keyed row reconstruction", async ({ bench }) => {
 
   try {
     update();
-    await runBenchmark(
-      bench,
+    await run(
       "rebuild and reverse 1,000 dynamic keyed rows",
       "core-dom-dynamic-keyed-rebuild-and-reorder-1000",
       update
