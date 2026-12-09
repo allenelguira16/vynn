@@ -344,12 +344,20 @@ describe("conditional and keyed range rendering", () => {
     const beta = rows[1]!;
     expect(getKey).toHaveBeenCalledTimes(2);
 
+    // Replacing only the list array still evaluates each key exactly once,
+    // while preserving every row instance when item references are unchanged.
+    items.value = [...items.value];
+
+    expect(getKey).toHaveBeenCalledTimes(4);
+    expect(Array.from(list.children)).toEqual([alpha, beta]);
+    expect(rows).toHaveLength(2);
+
     items.value = [
       { id: "a", label: "Alpha updated" },
       { id: "b", label: "Beta updated" }
     ];
 
-    expect(getKey).toHaveBeenCalledTimes(4);
+    expect(getKey).toHaveBeenCalledTimes(6);
     expect(Array.from(list.children)).toEqual([alpha, beta]);
     expect(list.textContent).toBe("Alpha updatedBeta updated");
     expect(rows).toHaveLength(2);
@@ -359,7 +367,7 @@ describe("conditional and keyed range rendering", () => {
       { id: "a", label: "Alpha reordered" }
     ];
 
-    expect(getKey).toHaveBeenCalledTimes(6);
+    expect(getKey).toHaveBeenCalledTimes(8);
     expect(Array.from(list.children)).toEqual([beta, alpha]);
     expect(list.textContent).toBe("Beta reorderedAlpha reordered");
     expect(rows).toHaveLength(2);
@@ -368,7 +376,7 @@ describe("conditional and keyed range rendering", () => {
     // same-order path. Changing this scope invalidates every row identity.
     keyScope.value = "second";
 
-    expect(getKey).toHaveBeenCalledTimes(8);
+    expect(getKey).toHaveBeenCalledTimes(10);
     expect(rows).toHaveLength(4);
     expect(Array.from(list.children)).toEqual(rows.slice(2));
 

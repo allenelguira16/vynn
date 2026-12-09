@@ -309,30 +309,33 @@ export function $for<T, K>(
 
     if (keyed && values.length === rows.length) {
       let unchangedOrder = true;
+      let hasItemUpdates = false;
 
       for (let index = 0; index < values.length; index++) {
-        const identity = getKey!(values[index]!, index);
+        const item = values[index]!;
+        const row = rows[index]!;
+        const identity = getKey!(item, index);
 
-        if (Object.is(identity, rows[index]!.identity)) {
-          continue;
+        if (!Object.is(identity, row.identity)) {
+          unchangedOrder = false;
+          identities = new Array<unknown>(values.length);
+
+          // Keys before the mismatch were just evaluated and matched exactly.
+          // Reuse their stored identities so each selector still runs once.
+          for (let previous = 0; previous < index; previous++) {
+            identities[previous] = rows[previous]!.identity;
+          }
+
+          identities[index] = identity;
+
+          for (let next = index + 1; next < values.length; next++) {
+            identities[next] = getKey!(values[next]!, next);
+          }
+
+          break;
         }
 
-        unchangedOrder = false;
-        identities = new Array<unknown>(values.length);
-
-        // Keys before the mismatch were just evaluated and matched exactly.
-        // Reuse their stored identities so each selector still runs once.
-        for (let previous = 0; previous < index; previous++) {
-          identities[previous] = rows[previous]!.identity;
-        }
-
-        identities[index] = identity;
-
-        for (let next = index + 1; next < values.length; next++) {
-          identities[next] = getKey!(values[next]!, next);
-        }
-
-        break;
+        if (!Object.is(item, row.value)) hasItemUpdates = true;
       }
 
       if (unchangedOrder) {
@@ -356,40 +359,33 @@ export function $for<T, K>(
           }
         }
 
+        // The key scan above also detects whether any row object changed.
+        // Avoid a second O(n) pass for the common case where callers replace
+        // the array but preserve every item reference.
+        if (!hasItemUpdates) return outputRows;
+
         const stableItemsHandled = untrack(() => {
           // Object rows use one transparent facade instead of a nested State<T>
           // cell. A facade can follow replacement objects while preserving the
           // identity of the row callback parameter.
-          let canUpdateInPlace = true;
-          let hasItemUpdates = false;
-
           for (let index = 0; index < values.length; index++) {
             const row = rows[index]!;
             const nextItem = values[index]!;
 
             if (Object.is(row.value, nextItem)) continue;
-            if (!row.item?.canUpdate(nextItem)) {
-              canUpdateInPlace = false;
-              break;
+            if (!row.item?.canUpdate(nextItem)) return false;
+          }
+
+          batch(() => {
+            for (let index = 0; index < values.length; index++) {
+              const row = rows[index]!;
+              const nextItem = values[index]!;
+
+              if (Object.is(row.value, nextItem)) continue;
+              row.item!.update(nextItem);
+              row.value = nextItem;
             }
-
-            hasItemUpdates = true;
-          }
-
-          if (!canUpdateInPlace) return false;
-
-          if (hasItemUpdates) {
-            batch(() => {
-              for (let index = 0; index < values.length; index++) {
-                const row = rows[index]!;
-                const nextItem = values[index]!;
-
-                if (Object.is(row.value, nextItem)) continue;
-                row.item!.update(nextItem);
-                row.value = nextItem;
-              }
-            });
-          }
+          });
 
           return true;
         });
