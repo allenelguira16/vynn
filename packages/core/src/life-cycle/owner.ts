@@ -14,6 +14,7 @@ const LAST_CHILD = Symbol("vynn.core.last-child");
 const PREVIOUS_SIBLING = Symbol("vynn.core.previous-sibling");
 const NEXT_SIBLING = Symbol("vynn.core.next-sibling");
 const CHILD_COUNT = Symbol("vynn.core.child-count");
+const NEEDS_MOUNT = Symbol("vynn.core.needs-mount");
 
 type InternalOwner = Owner & {
   [FIRST_CHILD]?: InternalOwner;
@@ -21,7 +22,17 @@ type InternalOwner = Owner & {
   [PREVIOUS_SIBLING]?: InternalOwner;
   [NEXT_SIBLING]?: InternalOwner;
   [CHILD_COUNT]: number;
+  [NEEDS_MOUNT]: boolean;
 };
+
+function markNeedsMount(owner: Owner): void {
+  let current = owner as InternalOwner | null;
+
+  while (current && !current[NEEDS_MOUNT]) {
+    current[NEEDS_MOUNT] = true;
+    current = current.parent as InternalOwner | null;
+  }
+}
 
 function getChildren(this: InternalOwner): readonly Owner[] | undefined {
   if (this[CHILD_COUNT] === 0) return undefined;
@@ -70,6 +81,7 @@ export function createOwner(parent: Owner | null = getOwner()): Owner {
   });
 
   owner[CHILD_COUNT] = 0;
+  owner[NEEDS_MOUNT] = true;
 
   if (parent) {
     const parentOwner = parent as InternalOwner;
@@ -81,6 +93,7 @@ export function createOwner(parent: Owner | null = getOwner()): Owner {
 
     parentOwner[LAST_CHILD] = owner;
     parentOwner[CHILD_COUNT]++;
+    markNeedsMount(parent);
   }
 
   return owner;
@@ -150,17 +163,17 @@ export function registerOwnerMount(
   }
 
   (owner.mounts ??= []).push(callback);
+  markNeedsMount(owner);
 }
 
 export function flushOwnerMounts(owner: Owner | null): void {
   if (!owner || owner.disposed) return;
 
   const internal = owner as InternalOwner;
-  // Once this owner is mounted, it cannot acquire pending mount callbacks of
-  // its own. With no children there is no unmounted descendant to visit either.
-  // This is the common case for text-slot updates, which otherwise enter the
-  // full mount traversal once per render effect.
-  if (owner.mounted && internal[CHILD_COUNT] === 0) return;
+  // Owner creation propagates this bit through the ancestor chain. Once a
+  // subtree has completed its first mount pass, later DOM commits can skip it
+  // without allocating a child snapshot or walking every mounted descendant.
+  if (!internal[NEEDS_MOUNT]) return;
 
   pendingMountRoots.push(owner);
   if (mountFlushDepth > 0) return;
@@ -170,7 +183,12 @@ export function flushOwnerMounts(owner: Owner | null): void {
   const errors: unknown[] = [];
 
   const flushTree = (current: Owner): void => {
-    if (current.disposed) return;
+    const currentInternal = current as InternalOwner;
+    if (current.disposed || !currentInternal[NEEDS_MOUNT]) return;
+
+    // Clear before descending. Creating an owner during a mount callback marks
+    // this node and its ancestors again, preserving work for a later commit.
+    currentInternal[NEEDS_MOUNT] = false;
 
     // The getter returns a snapshot so mount callbacks may safely create or
     // dispose siblings without changing this traversal.
@@ -245,6 +263,7 @@ export function disposeOwner(owner: Owner): void {
   owner.mounts = undefined;
 
   const internal = owner as InternalOwner;
+  internal[NEEDS_MOUNT] = false;
   // Always take the current last child. A cleanup may dispose another
   // sibling, which updates this linked list while this loop is running.
   while (internal[LAST_CHILD]) {

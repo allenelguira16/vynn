@@ -235,6 +235,29 @@ describe("owner lifetimes", () => {
     disposeOwner(parent);
   });
 
+
+  it("flushes nested owners added beneath an already-mounted subtree", () => {
+    const root = createOwner(null);
+    flushOwnerMounts(root);
+
+    const middle = createOwner(root);
+    const leaf = createOwner(middle);
+    const calls: string[] = [];
+
+    registerOwnerMount(leaf, () => {
+      calls.push("leaf");
+    });
+
+    flushOwnerMounts(root);
+
+    expect(root.mounted).toBe(true);
+    expect(middle.mounted).toBe(true);
+    expect(leaf.mounted).toBe(true);
+    expect(calls).toEqual(["leaf"]);
+
+    disposeOwner(root);
+  });
+
   it("runs mount callbacks registered after mounting immediately", () => {
     const owner = createOwner(null);
     owner.mounted = true;
