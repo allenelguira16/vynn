@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToDOM } from "../src/client/render-to-dom";
 import { onDestroy } from "../src/life-cycle/on-destroy";
-import { $state } from "../src/reactivity/state";
+import { $state, type State } from "../src/reactivity/state";
 import { $for, $if, $cache } from "../src/render/flow";
 import { $insert } from "../src/render/insert";
 import { renderToServer } from "../src/server/render-to-server";
@@ -147,7 +147,7 @@ describe("flow control edge cases", () => {
       const list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        item => {
+        (item: State<number>) => {
           if (item.value === 2) throw new Error("row construction failed");
           const row = document.createElement("li");
           onDestroy(() => destroyed.push(item.value));
