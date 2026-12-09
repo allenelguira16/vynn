@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getSSRRequestContext, setSSRResponseStatus, applySSRResponse } from "../src/context/ssr-request-context";
+import { getSSRRequestContext, setSSRResponseStatus, applySSRResponse, initializeSSRRequestContext } from "../src/context/ssr-request-context";
+import { createOwner, disposeOwner, runWithOwner } from "../src/life-cycle/owner";
 import { renderToServer } from "../src/server/render-to-server";
 import { createSSRText } from "../src/server/nodes";
 
@@ -47,6 +48,73 @@ describe("SSR request context edge cases", () => {
 
     expect(response.status).toBe(204);
     expect(response.body).toBeNull();
+  });
+
+  it("rejects context reads and status updates outside an SSR owner", () => {
+    expect(() => getSSRRequestContext()).toThrow(/No SSR request context/);
+    expect(() => setSSRResponseStatus(404)).toThrow(/No SSR request context/);
+  });
+
+  it("inherits request context from the root owner", () => {
+    const root = createOwner(null);
+    const child = createOwner(root);
+    const context = initializeSSRRequestContext(root, {
+      nonce: "request-nonce",
+      locals: new Map([["key", "value"]])
+    });
+
+    expect(runWithOwner(child, getSSRRequestContext)).toBe(context);
+    expect(runWithOwner(child, () => getSSRRequestContext().locals.get("key"))).toBe("value");
+
+    disposeOwner(root);
+  });
+
+  it("merges response metadata and cookies without replacing downstream headers", async () => {
+    const result = await renderToServer(() => {
+      const context = getSSRRequestContext();
+      context.response.headers.set("x-ssr-context", "present");
+      context.cookies.set("session", "abc value", {
+        path: "/",
+        maxAge: 60,
+        httpOnly: true,
+        secure: true,
+        sameSite: "Lax"
+      });
+      context.cookies.delete("expired", { path: "/" });
+      return createSSRText("body");
+    }, undefined, {
+      response: {
+        status: 201,
+        headers: {
+          "x-initial": "initial",
+          "set-cookie": "from-context=1"
+        }
+      }
+    });
+
+    const downstream = new Response("downstream body", {
+      status: 202,
+      headers: {
+        "x-existing": "preserved",
+        "set-cookie": "existing=1"
+      }
+    });
+    const response = applySSRResponse(downstream, result.response);
+    const cookieHeader = response.headers.get("set-cookie") ?? "";
+
+    expect(response.status).toBe(201);
+    expect(await response.text()).toBe("downstream body");
+    expect(response.headers.get("x-existing")).toBe("preserved");
+    expect(response.headers.get("x-initial")).toBe("initial");
+    expect(response.headers.get("x-ssr-context")).toBe("present");
+    expect(cookieHeader).toContain("existing=1");
+    expect(cookieHeader).toContain("from-context=1");
+    expect(cookieHeader).toContain("session=abc%20value");
+    expect(cookieHeader).toContain("HttpOnly");
+    expect(cookieHeader).toContain("Secure");
+    expect(cookieHeader).toContain("SameSite=Lax");
+    expect(cookieHeader).toContain("expired=");
+    expect(cookieHeader).toContain("Max-Age=0");
   });
 
   it("rejects an invalid initial response status", async () => {

@@ -125,6 +125,61 @@ describe("flow control edge cases", () => {
     expect(destroyed).toEqual([1, 2]);
   });
 
+  it("updates non-boolean short-circuit values without changing branch identity", () => {
+    vi.stubEnv("SSR", false);
+    const target = document.createElement("main");
+    const condition = $state<unknown>("initial");
+    const App = () => $if(
+      () => condition.value,
+      () => document.createTextNode("visible")
+    );
+
+    const dispose = renderToDOM(App, target);
+    expect(target.textContent).toBe("visible");
+
+    condition.value = 0;
+    expect(target.textContent).toBe("0");
+
+    condition.value = null;
+    expect(target.textContent).toBe("");
+
+    condition.value = "again";
+    expect(target.textContent).toBe("visible");
+
+    dispose();
+  });
+
+  it("registers nested stable-row DOM nodes with the row owner", () => {
+    vi.stubEnv("SSR", false);
+    const target = document.createElement("main");
+    const items = $state([1]);
+    const row = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = "nested";
+    const App = () => {
+      const list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items.value,
+        (item: State<number>) => {
+          void item.value;
+          return [row, [label]] as never;
+        },
+        item => item,
+        false,
+        true
+      ));
+      return list;
+    };
+
+    const dispose = renderToDOM(App, target);
+    expect(hasNodeOwner(row)).toBe(true);
+    expect(hasNodeOwner(label)).toBe(true);
+
+    dispose();
+    expect(hasNodeOwner(row)).toBe(false);
+    expect(hasNodeOwner(label)).toBe(false);
+  });
+
   it("memoizes cache factories even when the cached value is undefined", () => {
     let calls = 0;
     const cached = $cache(() => {
