@@ -497,18 +497,34 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
             case "cachedText":
               return () => {
                 if (rendered) {
-                  const childValue = renderChild();
-                  const node = cachedText;
+                  // Match the production settled path, but source the stable
+                  // Text node from a cached reference instead of current[0].
+                  vynnBeginDOMCommit(owner);
+                  let committed = false;
 
-                  if (
-                    (typeof childValue === "string" ||
-                      typeof childValue === "number" ||
-                      typeof childValue === "bigint") &&
-                    node
-                  ) {
-                    const next = String(childValue);
-                    if (node.data !== next) node.data = next;
+                  try {
+                    const childValue = renderChild();
+                    const node = cachedText;
+
+                    if (
+                      (typeof childValue === "string" ||
+                        typeof childValue === "number" ||
+                        typeof childValue === "bigint") &&
+                      node
+                    ) {
+                      const next = String(childValue);
+                      if (node.data !== next) node.data = next;
+
+                      if (node.parentNode !== element || node.nextSibling !== null) {
+                        element.insertBefore(node, null);
+                      }
+                    }
+
+                    committed = true;
+                  } finally {
+                    vynnEndDOMCommit(committed);
                   }
+
                   return;
                 }
                 renderInitial();
