@@ -2,7 +2,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToDOM } from "../src/client/render-to-dom";
-import { getOwner, onDestroy } from "../src/life-cycle/owner";
+import { getOwner, type Owner } from "../src/life-cycle/owner";
+import { onDestroy } from "../src/life-cycle/on-destroy";
 import { $cmpnt } from "../src/render/component";
 import { $insert } from "../src/render/insert";
 import { $scope } from "../src/render/scope";
@@ -27,8 +28,8 @@ describe("scope and managed range behavior", () => {
   it("binds deferred accessors to the scope owner and disposes the full range", () => {
     vi.stubEnv("SSR", false);
     const target = document.createElement("main");
-    let scopeOwner: ReturnType<typeof getOwner>;
-    let accessorOwner: ReturnType<typeof getOwner>;
+    let scopeOwner: Owner | null = null;
+    let accessorOwner: Owner | null = null;
     const destroyed: string[] = [];
 
     const App = $cmpnt(() => {
@@ -45,7 +46,7 @@ describe("scope and managed range behavior", () => {
             onDestroy(() => destroyed.push("accessor"));
             return document.createTextNode(" deferred");
           }
-        ];
+        ] as unknown as import("../src/types/jsx").JSX.Element;
       }));
       return section;
     });
