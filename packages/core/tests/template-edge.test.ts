@@ -1,3 +1,5 @@
+/** @vitest-environment jsdom */
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withHydration } from "../src/client/hydration-runtime";
 import { HTML_NAMESPACE, SVG_NAMESPACE, withDOMNamespace } from "../src/render/namespace";
