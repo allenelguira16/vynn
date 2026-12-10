@@ -15,11 +15,11 @@ import {
   execute,
   hasDependency,
   isPromiseLike,
-  node,
+  createSignalNode,
   notify,
   runComputation,
-  track,
-  type Source,
+  readSignal,
+  writeSignal,
   assertNotInComputedGetter,
 } from "./graph";
 import { createAbortControllerSlot, settleAsync } from "./async/resource";
@@ -46,18 +46,17 @@ function cell<T>(
   getPendingPromise: () => Promise<unknown> | undefined;
   resolve: (value: T) => void;
 } {
-  const source: Source = node();
-  let value = initial;
+  const source = createSignalNode(initial);
   let hasValue = initialized;
   let error: unknown;
   let hasError = false;
   let pendingPromise: Promise<unknown> | undefined;
 
   const setValue = (next: T, manual: boolean) => {
-    const changed = hasError || !hasValue || pendingPromise !== undefined || !Object.is(value, next);
+    const changed = hasError || !hasValue || pendingPromise !== undefined || !Object.is(source.value, next);
     if (!changed) return;
 
-    value = next;
+    source.value = next;
     hasValue = true;
     error = undefined;
     hasError = false;
@@ -73,11 +72,11 @@ function cell<T>(
     {
       get value() {
         beforeRead();
-        track(source);
+        const current = readSignal(source);
         if (hasError) throw error;
         if (pendingPromise) throw new PendingReadError(pendingPromise, source);
-        onRead(value);
-        return value;
+        onRead(current);
+        return current;
       },
       set value(next: T) {
         setValue(next, true);
@@ -118,19 +117,15 @@ function cell<T>(
 export function createStateValue<T>(value: T): State<T> {
   // List item/index cells are always synchronous values. Avoid constructing
   // the async-capable cell state machine and its pending/error closures.
-  const source = node();
-  let current = value;
+  const source = createSignalNode(value);
 
   return markRef<{ value: T }, T>(
     {
       get value() {
-        track(source);
-        return current;
+        return readSignal(source);
       },
       set value(next: T) {
-        if (Object.is(current, next)) return;
-        current = next;
-        notify(source);
+        writeSignal(source, next);
       },
     },
     true,

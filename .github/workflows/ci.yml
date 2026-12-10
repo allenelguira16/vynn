@@ -40,3 +40,68 @@ jobs:
 
       - name: Validate workspace
         run: pnpm check && pnpm lint && pnpm test
+
+  reactivity-benchmarks:
+    if: github.event_name == 'pull_request' && github.head_ref == 'feat/signal-reactivity-core'
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install candidate dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Create a master worktree
+        run: |
+          git fetch origin master --depth=1
+          git worktree add --detach "$RUNNER_TEMP/vynn-master" FETCH_HEAD
+
+      - name: Install master dependencies
+        working-directory: ${{ runner.temp }}/vynn-master
+        run: pnpm install --frozen-lockfile
+
+      - name: Build master runtime benchmark bundle
+        working-directory: ${{ runner.temp }}/vynn-master
+        run: pnpm --filter benchmark-runtime build
+
+      - name: Build candidate runtime benchmark bundle
+        run: pnpm --filter benchmark-runtime build
+
+      - name: Run paired reactivity benchmarks
+        env:
+          VYNN_BENCH_MASTER_RUNTIME: ${{ runner.temp }}/vynn-master/benchmarking/runtime/.cache/vynn-runtime-bench/runtime.js
+          VYNN_BENCH_CANDIDATE_RUNTIME: ${{ github.workspace }}/benchmarking/runtime/.cache/vynn-runtime-bench/runtime.js
+        run: node benchmarking/runtime/scripts/paired-reactivity.mjs
+
+      - name: Generate master benchmark baselines
+        working-directory: ${{ runner.temp }}/vynn-master
+        env:
+          VYNN_BENCH_UPDATE_BASELINE: "1"
+          VYNN_BENCH_SKIP_NESTED: "1"
+        run: pnpm bench
+
+      - name: Copy machine-local baselines into the candidate worktree
+        run: |
+          for suite in runtime ssr compiler; do
+            source="$RUNNER_TEMP/vynn-master/benchmarking/$suite/.baselines"
+            target="$GITHUB_WORKSPACE/benchmarking/$suite/.baselines"
+            test -d "$source"
+            mkdir -p "$target"
+            cp -a "$source/." "$target/"
+          done
+
+      - name: Compare candidate benchmarks against master
+        env:
+          VYNN_BENCH_SKIP_NESTED: "1"
+        run: pnpm bench
