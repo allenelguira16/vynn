@@ -36,7 +36,6 @@ export type TemplateSerializerOptions = {
   jsxKeyAttributes: WeakSet<object>;
   svgDescendants: WeakSet<object>;
   getJSXIdentifierName(name: Node): string;
-  isHoistableHeadElement(node: NodeOfType<"JSXElement">, tagName: string): boolean;
   getEventAttribute(name: string): { name: string; capture: boolean } | null;
   throwLocatedError(node: Node | null | undefined, message: string): never;
 };
@@ -417,8 +416,7 @@ export class TemplateSerializer {
         (unsupportedContextElements.has(lowerTagName) &&
           !isDocumentContextElement &&
           !isEmptyIframe) ||
-        !isValidTableContext(lowerTagName, parentTag) ||
-        this.options.isHoistableHeadElement(current, tagName)
+        !isValidTableContext(lowerTagName, parentTag)
       ) {
         return undefined;
       }

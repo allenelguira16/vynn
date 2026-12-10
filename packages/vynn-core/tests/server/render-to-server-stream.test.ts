@@ -8,7 +8,6 @@ import {
   FALLBACK_END_SSR_MARKER,
   FALLBACK_START_SSR_MARKER,
 } from "../../src/const";
-import { $registerHead } from "../../src/render/head-runtime";
 import { renderToServer } from "../../src/server/render-to-server";
 import { getRequestContext } from "../../src/runtime/server/function-context";
 import {
@@ -85,7 +84,7 @@ describe("server streaming SSR boundaries", () => {
     await readUntilClosed(reader);
   });
 
-  it("applies the request CSP nonce to streamed runtime, boundary, and head scripts", async () => {
+  it("applies the request CSP nonce to streamed runtime and boundary scripts", async () => {
     const pending = createDeferred();
 
     const result = renderToServer(
@@ -94,7 +93,6 @@ describe("server streaming SSR boundaries", () => {
         return createSSRAsync(
           () => [createSSRText("Nonce loading")],
           () => {
-            $registerHead("title", { children: "Nonce title" });
             return [createSSRText("Nonce ready")];
           },
           [pending.promise],
@@ -113,10 +111,6 @@ describe("server streaming SSR boundaries", () => {
     const contentPatch = await readChunk(reader);
     expect(contentPatch).toContain('<template data-patch="0">Nonce ready</template>');
     expect(contentPatch).toContain('<script nonce="stream-nonce">');
-
-    const headPatch = await readChunk(reader);
-    expect(headPatch).toContain("Nonce title");
-    expect(headPatch).toContain('<script nonce="stream-nonce">');
 
     await readUntilClosed(reader);
   });
@@ -274,38 +268,26 @@ describe("server streaming SSR boundaries", () => {
     await readUntilClosed(reader);
   });
 
-  it("updates the document head when an async boundary resolves", async () => {
+  it("streams async document content without a separate metadata patch", async () => {
     const pending = createDeferred();
 
     const result = renderToServer(
-      () =>
-        createSSRAsync(
-          () => [createSSRText("Loading content")],
-          () => {
-            $registerHead("title", { children: "Loaded title" });
-            return [createSSRText("Loaded content")];
-          },
-          [pending.promise],
-        ) as unknown as JSX.Element,
+      () => createSSRAsync(
+        () => [createSSRText("Loading content")],
+        () => [createSSRText("Loaded content")],
+        [pending.promise],
+      ) as unknown as JSX.Element,
       "stream",
     );
 
+    expect("head" in result).toBe(false);
     const reader = result.body.getReader();
     const initial = await readChunk(reader);
-
     expect(initial).toContain("Loading content");
-    expect(initial).not.toContain("Loaded title");
 
     pending.resolve();
     const contentPatch = await readChunk(reader);
-
     expect(contentPatch).toContain('<template data-patch="0">Loaded content</template>');
-
-    const headPatch = await readChunk(reader);
-
-    expect(headPatch).toContain("Loaded title");
-    expect(headPatch).toContain("\\u003ctitle");
-
     await readUntilClosed(reader);
   });
 

@@ -3,7 +3,6 @@ export { $cache } from "./$cache";
 export { $cmpnt } from "./$cmpnt";
 export { $for } from "./$for";
 export { $if } from "./$if";
-export { $registerHead, $registerHeadGroup } from "./head-runtime";
 export { $insert } from "./$insert";
 export { $nodes } from "./$nodes";
 export { $text } from "./$text";

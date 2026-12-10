@@ -1,7 +1,6 @@
 import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
 import {
   arrowFunctionExpression,
-  arrayExpression,
   blockStatement,
   callExpression,
   inheritSourceLocation,
@@ -17,10 +16,6 @@ export type ElementLowererAllocator = {
 
 export type ElementLowererOptions = {
   createComponentCall(node: NodeOfType<"JSXElement">, allocator: ElementLowererAllocator): ExpressionNode;
-  getJSXIdentifierName(name: Node): string;
-  isHoistableHeadElement(node: NodeOfType<"JSXElement">, tagName: string): boolean;
-  isHeadGroupElement(node: NodeOfType<"JSXElement">): boolean;
-  createHeadGroupExpression(node: NodeOfType<"JSXElement">, allocator: ElementLowererAllocator): ExpressionNode;
   lowerTemplate(
     node: NodeOfType<"JSXElement">,
     allocator: ElementLowererAllocator,
@@ -56,16 +51,10 @@ export class ElementLowerer {
     if (isJSXElement(expression)) {
       if (isComponentElement(expression)) return this.options.createComponentCall(expression, allocator);
 
-      const tagName = this.options.getJSXIdentifierName(expression.openingElement.name);
-      const hoistedHead = this.options.isHoistableHeadElement(expression, tagName);
+      const template = this.options.lowerTemplate(expression, allocator, statements);
+      if (template) return template;
 
-      if (!hoistedHead) {
-        const template = this.options.lowerTemplate(expression, allocator, statements);
-        if (template) return template;
-      }
-
-      const element = this.options.createElementStatements(expression, statements, allocator);
-      return hoistedHead ? arrayExpression([]) : element;
+      return this.options.createElementStatements(expression, statements, allocator);
     }
 
     if (isJSXFragment(expression)) {
@@ -87,10 +76,6 @@ export class ElementLowerer {
     allocator: ElementLowererAllocator,
     outerStatements?: Node[],
   ): ExpressionNode {
-    if (this.options.isHeadGroupElement(node)) {
-      return inheritSourceLocation(this.options.createHeadGroupExpression(node, allocator), node);
-    }
-
     const templateStatements = outerStatements ?? [];
     const template = this.options.lowerTemplate(node, allocator, templateStatements);
 
@@ -106,13 +91,11 @@ export class ElementLowerer {
     }
 
     const statements = outerStatements ?? [];
-    const tagName = this.options.getJSXIdentifierName(node.openingElement.name);
-    const hoistedHead = this.options.isHoistableHeadElement(node, tagName);
     const elementId = this.options.createElementStatements(node, statements, allocator);
 
-    if (outerStatements) return hoistedHead ? arrayExpression([]) : elementId;
+    if (outerStatements) return elementId;
 
-    statements.push(returnStatement(hoistedHead ? arrayExpression([]) : elementId));
+    statements.push(returnStatement(elementId));
     return inheritSourceLocation(
       callExpression(arrowFunctionExpression([], blockStatement(statements)), []),
       node,

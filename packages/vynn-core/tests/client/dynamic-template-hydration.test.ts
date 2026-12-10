@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
 import { $state } from "../../src/reactivity/state";
@@ -65,40 +65,64 @@ describe("client dynamic template hydration", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
-  it("maps existing head metadata and creates missing metadata placeholders", () => {
+  it("hydrates static metadata inside the authored document tree", () => {
     document.head.replaceChildren();
     document.body.replaceChildren();
 
-    document.head.innerHTML = "<title>Server title</title>";
-    document.body.innerHTML = "<main>Server body</main>";
+    document.head.innerHTML =
+      '<link rel="stylesheet" href="/assets/app.css">' +
+      '<script type="module" src="/@vite/client"></script>' +
+      "<title>Server title</title>";
+    document.body.innerHTML = "<main>Client body<!--$vbody--></main><!--$vchildren-->";
 
+    const serverStylesheet = document.head.querySelector('link[rel="stylesheet"]')!;
+    const viteClient = document.head.querySelector('script[src="/@vite/client"]')!;
     const serverTitle = document.head.querySelector("title")!;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const serverBody = document.body.querySelector("main")!;
     const titleText = $state("Client title");
+    const bodyText = $state("Dynamic body");
     const createDocument = $template<HTMLHtmlElement>(
-      '<html><head><title>Shell<!--$vslabel--><!--$vlabel--></title><meta name="description" content="Template description"><link rel="canonical" href="/template"></head><body><main>Client body</main></body></html>',
+      '<html><head><title>Shell<!--$vslabel--><!--$vlabel--></title><meta name="description" content="Template description"><link rel="canonical" href="/template"></head><body><!--$vchildren--></body></html>',
+    );
+    const createAppTemplate = $template<HTMLElement>(
+      "<main>Client body<!--$vbody--></main>",
     );
 
     let layout!: HTMLHtmlElement;
     const unmount = hydrateToDOM(() => {
       layout = createDocument();
       const title = layout.querySelector("title")!;
+      const body = layout.querySelector("body")!;
       $insert(title, () => titleText.value, "label");
+      $insert(body, () => {
+        const main = createAppTemplate();
+        $insert(main, () => bodyText.value, "body");
+        $finishTemplate(main);
+        return main;
+      }, "children");
       $finishTemplate(layout);
       return layout;
     }, document);
 
     expect(layout).toBe(document.documentElement);
     expect(document.head.querySelector("title")).toBe(serverTitle);
+    expect(document.head.querySelector('link[rel="stylesheet"]')).toBe(serverStylesheet);
+    expect(document.head.querySelector('script[src="/@vite/client"]')).toBe(viteClient);
+    expect(warn).not.toHaveBeenCalled();
     expect(serverTitle.textContent).toBe("ShellClient title");
     expect(document.head.querySelector('meta[name="description"]')?.getAttribute("content"))
       .toBe("Template description");
     expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute("href"))
       .toBe("/template");
     expect(document.body.querySelector("main")).toBe(serverBody);
-    expect(document.body.textContent).toBe("Client body");
+    expect(serverBody.textContent).toBe("Client bodyDynamic body");
+
+    bodyText.value = "Updated body";
+    expect(serverBody.textContent).toBe("Client bodyUpdated body");
 
     unmount();
+    warn.mockRestore();
     document.head.replaceChildren();
     document.body.replaceChildren();
   });
@@ -145,7 +169,7 @@ describe("client dynamic template hydration", () => {
     document.body.replaceChildren();
   });
 
-  it("matches existing head metadata by all supported identity attributes", () => {
+  it("hydrates document metadata in authored head order", () => {
     document.head.replaceChildren();
     document.body.replaceChildren();
 
@@ -173,11 +197,6 @@ describe("client dynamic template hydration", () => {
 
     expect([...document.head.children]).toHaveLength(7);
     expect([...document.head.children]).toEqual(existing);
-    expect(document.head.children[0]?.getAttribute("charset")).toBe("utf-8");
-    expect(document.head.children[1]?.getAttribute("content")).toBe("server");
-    expect(document.head.children[2]?.getAttribute("content")).toBe("server");
-    expect(document.head.children[3]?.getAttribute("content")).toBe("30");
-    expect(document.head.children[4]?.getAttribute("content")).toBe("unkeyed");
 
     unmount();
     document.head.replaceChildren();

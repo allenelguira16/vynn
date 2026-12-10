@@ -1,5 +1,6 @@
 export type ResolvedEntries = {
   appSpecifier: string | null;
+  documentSpecifier: string | null;
   clientFile: string | null;
   serverFile: string | null;
   middlewareFile: string | null;

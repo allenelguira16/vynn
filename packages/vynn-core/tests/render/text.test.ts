@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { createOwner, runWithOwner } from "../../src/life-cycle/owner";
 import { $text } from "../../src/render/$text";
-import { isCreatingHeadElement, withHeadElementCreation } from "../../src/render/head-element-context";
+import { isCreatingTitleText, withTitleText } from "../../src/render/title-text-context";
 
 describe("render/$text.ts", () => {
   it("creates a text node for ordinary client text", () => {
@@ -14,22 +14,22 @@ describe("render/$text.ts", () => {
     expect((node as Text).data).toBe("Hello Vynn");
   });
 
-  it("creates title text inside the head-element scope", () => {
+  it("creates title text inside the title-text scope", () => {
     const owner = createOwner(null);
 
     const node = runWithOwner(owner, () =>
-      withHeadElementCreation(() => {
-        expect(isCreatingHeadElement()).toBe(true);
+      withTitleText(() => {
+        expect(isCreatingTitleText()).toBe(true);
         return $text("Vynn title");
       }),
     );
 
     expect(node).toBeInstanceOf(Text);
     expect((node as Text).data).toBe("Vynn title");
-    expect(isCreatingHeadElement()).toBe(false);
+    expect(isCreatingTitleText()).toBe(false);
   });
 
-  it("evaluates head-element text normally when there is no owner", () => {
-    expect(withHeadElementCreation(() => isCreatingHeadElement())).toBe(false);
+  it("evaluates title-text callbacks normally when there is no owner", () => {
+    expect(withTitleText(() => isCreatingTitleText())).toBe(false);
   });
 });

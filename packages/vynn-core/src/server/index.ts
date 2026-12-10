@@ -4,7 +4,6 @@ export {
   type VynnMiddleware,
   type VynnRequestHandler,
 } from "../runtime/server/middleware";
-export type { SsrHeadManager } from "./head";
 
 export {
   getRequestContext,

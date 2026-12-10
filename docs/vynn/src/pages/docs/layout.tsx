@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from "vynn";
 
-import { isActiveRoute, Link } from "vynn-router";
+import { Link } from "vynn-router";
 
 const sections = [
   {
@@ -132,7 +132,6 @@ export default function Layout({ children }: PropsWithChildren) {
                   <ul>
                     {items.map(({ label, href }) => (
                       <li key={label}>
-                        {isActiveRoute(href) && <title>{label} | Vynn</title>}
                         <Link href={href} activeClass="menu-active font-medium" class="">
                           {label}
                         </Link>

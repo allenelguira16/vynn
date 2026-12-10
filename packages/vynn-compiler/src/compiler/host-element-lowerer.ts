@@ -38,7 +38,6 @@ export type HostElementLowererAllocator = {
 };
 
 export type HostElementRuntimeHelperName =
-  | "$registerHead"
   | "$template"
   | "$spread"
   | "$attr"
@@ -52,8 +51,6 @@ export type HostElementLowererOptions = {
   generateUidIdentifier(hint: string): NodeOfType<"Identifier">;
   getRuntimeHelper(name: HostElementRuntimeHelperName): NodeOfType<"Identifier">;
   getJSXIdentifierName(name: Node): string;
-  isHoistableHeadElement(node: NodeOfType<"JSXElement">, tagName: string): boolean;
-  createHeadProps(node: NodeOfType<"JSXElement">, allocator: HostElementLowererAllocator): Node;
   transformEmbeddedExpression(expression: ExpressionNode, allocator: HostElementLowererAllocator): ExpressionNode;
   createComponentCall(node: NodeOfType<"JSXElement">, allocator: HostElementLowererAllocator): ExpressionNode;
   createElement(node: NodeOfType<"JSXElement">, allocator: HostElementLowererAllocator): ExpressionNode;
@@ -99,23 +96,7 @@ export class HostElementLowerer {
     allocator: HostElementLowererAllocator,
   ): NodeOfType<"Identifier"> {
     const tagName = this.options.getJSXIdentifierName(node.openingElement.name);
-    const hoistToHead = this.options.isHoistableHeadElement(node, tagName);
     const elementId = allocator.nextElement();
-
-    if (hoistToHead) {
-      statements.push(
-        variableDeclaration("const", [
-          variableDeclarator(
-            elementId,
-            callExpression(this.options.getRuntimeHelper("$registerHead"), [
-              stringLiteral(tagName),
-              arrowFunctionExpression([], this.options.createHeadProps(node, allocator)),
-            ]),
-          ),
-        ]),
-      );
-      return elementId;
-    }
 
     const markup = this.createElementTemplateMarkup(tagName);
     const existingTemplate = this.options.templateFactories.get(markup);

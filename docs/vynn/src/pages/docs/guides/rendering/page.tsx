@@ -27,22 +27,22 @@ const RenderingPage = () => (
       integrated app plugin owns the entry point.
     </p>
 
-    <h2>Return the complete document</h2>
+    <h2>Separate app content and document</h2>
     <p>
-      The root app component can return the full document, including <code>html</code>,
-      <code>head</code>, and <code>body</code>. Import stylesheets explicitly from the root app or
-      from a module in its import graph. Vynn does not guess stylesheet paths.
+      An app component returns page content. Put <code>html</code>, <code>head</code>, <code>body</code>,
+      and static metadata in <code>src/_document.tsx</code>. Import stylesheets explicitly from the app,
+      document, or a module in either import graph. Vynn does not guess stylesheet paths.
     </p>
     <CodeBlock
       lang="ts"
       code={
-        'import "./styles.css";\n\nexport function App() {\n  return (\n    <html lang="en">\n      <head>\n        <title>My Vynn app</title>\n        <meta name="description" content="A Vynn application." />\n      </head>\n      <body>\n        <main>\n          <h1>Rendered by Vynn</h1>\n        </main>\n      </body>\n    </html>\n  );\n}'
+        'import "./styles.css";\n\nexport function App() {\n  return (\n    <main>\n      <h1>Rendered by Vynn</h1>\n    </main>\n  );\n}\n\n// src/_document.tsx\nimport type { JSX } from "vynn";\n\nexport default function Document(props: { children: JSX.Element }) {\n  return (\n    <html lang="en">\n      <head>\n        <title>My Vynn app</title>\n        <meta name="description" content="A Vynn application." />\n      </head>\n      <body>{props.children}</body>\n    </html>\n  );\n}'
       }
     />
     <p>
-      Native JSX <code>title</code>, <code>meta</code>, and <code>link</code> elements are managed
-      in the document head. They can be declared in nested components as well as the root app.
-      Reactive attributes and title content update as their owning components update.
+      Document metadata is static application structure and belongs in <code>src/_document.tsx</code>.
+      The compiler leaves these elements in their authored document template; it does not hoist
+      metadata from nested components or update it during route changes.
     </p>
 
     <h2>Enable server rendering</h2>
@@ -67,8 +67,7 @@ const RenderingPage = () => (
     <h2>Choose an SSR mode</h2>
     <p>
       The mode controls when rendering completes and what type of data appears in the result's
-      <code>body</code>. <code>renderToServer()</code> wraps that body together with the head
-      manager and loaded-module set.
+      <code>body</code>. <code>renderToServer()</code> returns that body together with the loaded-module set.
     </p>
     <div class="not-prose my-6 overflow-x-auto">
       <table class="table table-zebra">
@@ -128,20 +127,21 @@ const RenderingPage = () => (
     <h2>What the SSR render returns</h2>
     <p>
       For a custom server integration, <code>renderToServer()</code> returns a result object with
-      the rendered <code>body</code>, a request-local <code>head</code> manager, and the set of
-      loaded <code>modules</code>. The <code>string</code> mode returns a Promise for that result;
-      <code>stream</code> returns the result immediately with a readable stream as its body.
+      the rendered <code>body</code> and the set of loaded <code>modules</code>. The complete
+      static document, including its metadata, is rendered as part of the root component.
+      The <code>string</code> mode returns a Promise for that result; <code>stream</code> returns
+      the result immediately with a readable stream as its body.
     </p>
     <CodeBlock
       lang="ts"
       code={
-        'import { renderToServer } from "vynn/server";\n\nconst result = await renderToServer(\n  () => App({ url: request.url }),\n  "string",\n  request,\n);\n\nconst html = result.body;\nconst headMarkup = result.head.render();\nconst usedModules = result.modules;'
+        'import { renderToServer } from "vynn/server";\n\nconst result = await renderToServer(\n  () => Document({ children: App({ url: request.url }) }),\n  "string",\n  request,\n);\n\nconst html = result.body;\nconst usedModules = result.modules;'
       }
     />
     <p>
       Pass the incoming Web <code>Request</code> as the third argument when server code needs the
-      request context. The returned head manager can render the current head entries and subscribe
-      to updates while a streaming render is active.
+      request context. Document metadata is authored statically in <code>src/_document.tsx</code>;
+      there is no separate head manager or metadata update stream.
     </p>
 
     <h2>Manual client mounting and hydration</h2>
@@ -208,8 +208,7 @@ const RenderingPage = () => (
       <code>src/entry-server.*</code> to customize the generated entries. A custom server entry can
       export an async <code>render(url, mode)</code> function and call
       <code>renderToServer()</code> itself. Use this only when the default integration does not
-      match the needs of your host environment. The lower-level SSR result, head manager, preload
-      helpers, and reusable Node adapter are documented in
+      match the needs of your host environment. The lower-level SSR result, preload helpers and reusable Node adapter are documented in
       <a href="/docs/reference/server-integration">Server integration APIs</a>.
     </p>
   </article>

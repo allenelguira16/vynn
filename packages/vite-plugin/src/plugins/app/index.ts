@@ -137,7 +137,7 @@ export function vynnAppPlugin({
         return previewConfig;
       }
 
-      const optimizeEntries = [entries.clientFile, entries.appSpecifier]
+      const optimizeEntries = [entries.clientFile, entries.appSpecifier, entries.documentSpecifier]
         .filter((entry): entry is string => !!entry && isAbsolute(entry) && existsSync(entry))
         .map((entry) => relative(projectRoot, entry).replace(/\\/g, "/"));
       const optimizeDepsEntries = mergeOptimizeDepsEntries(
@@ -309,13 +309,13 @@ export function vynnAppPlugin({
     async load(id) {
       if (id === RESOLVED_CLIENT_ENTRY_ID) {
         if (!entries.clientIsGenerated || !entries.appSpecifier) return null;
-        return createClientEntry(entries.appSpecifier, ssr);
+        return createClientEntry(entries.appSpecifier, entries.documentSpecifier!, ssr);
       }
 
       if (id === RESOLVED_SERVER_ENTRY_ID) {
         if (!ssr) return null;
         if (entries.serverIsGenerated && entries.appSpecifier) {
-          return createServerEntry(entries.appSpecifier, ssrMode);
+          return createServerEntry(entries.appSpecifier, entries.documentSpecifier!, ssrMode);
         }
         if (entries.serverFile) {
           return createAuthoredServerEntry(toAbsoluteSpecifier(entries.serverFile), ssrMode);
@@ -371,15 +371,12 @@ export function vynnAppPlugin({
       order: "post",
 
       handler({ file, server }) {
-        if (
-          !ssr ||
-          isBuild ||
-          !entries.appSpecifier ||
-          !isAbsolute(entries.appSpecifier) ||
-          normalizeFilePath(file) !== normalizeFilePath(entries.appSpecifier)
-        ) {
-          return;
-        }
+        const changedFile = normalizeFilePath(file);
+        const appChanged = !!entries.appSpecifier && isAbsolute(entries.appSpecifier) &&
+          changedFile === normalizeFilePath(entries.appSpecifier);
+        const documentChanged = !!entries.documentSpecifier && isAbsolute(entries.documentSpecifier) &&
+          changedFile === normalizeFilePath(entries.documentSpecifier);
+        if (!ssr || isBuild || (!appChanged && !documentChanged)) return;
 
         // Vite invokes this hook for each environment. Restart only once from
         // the client environment; a restart rebuilds both client and SSR graphs.
@@ -390,7 +387,7 @@ export function vynnAppPlugin({
           .restart()
           .catch((error: unknown) => {
             server.config.logger.error(
-              "[Vynn App] Failed to restart the dev server after the root App changed: " +
+              "[Vynn App] Failed to restart the dev server after the root App or _document changed: " +
                 (error instanceof Error ? error.message : String(error)),
             );
           })
@@ -408,21 +405,13 @@ export function vynnAppPlugin({
       devServer = server;
 
       if (ssr && !isBuild && ssrCss) {
-        if (entries.clientFile) {
-          // An authored client entry imports its own application and styles.
-          ssrCss.registerEntryUrl(toDevUrl(root(), entries.clientFile));
+        const cssEntries = [entries.clientFile, entries.appSpecifier, entries.documentSpecifier].filter(
+          (entry): entry is string => !!entry && isAbsolute(entry) && existsSync(entry),
+        );
+        if (cssEntries.length > 0) {
+          for (const entry of cssEntries) ssrCss.registerEntryUrl(toDevUrl(root(), entry));
         } else {
-          // The generated virtual entry imports the root app. Register the
-          // actual module instead of relying on the virtual entry URL.
-          if (
-            entries.appSpecifier &&
-            isAbsolute(entries.appSpecifier) &&
-            existsSync(entries.appSpecifier)
-          ) {
-            ssrCss.registerEntryUrl(toDevUrl(root(), entries.appSpecifier));
-          } else {
-            ssrCss.registerEntryUrl(getClientEntryDevUrl(entries, root(), base));
-          }
+          ssrCss.registerEntryUrl(getClientEntryDevUrl(entries, root(), base));
         }
       }
 

@@ -16,24 +16,25 @@ type ManifestEntry = {
   name?: string;
 };
 
-export function createClientEntry(appSpecifier: string, ssr: boolean): string {
-  const selected = (moduleName: string) =>
-    `Reflect.get(${moduleName}, "default") ?? Reflect.get(${moduleName}, "App")`;
+export function createClientEntry(appSpecifier: string, documentSpecifier: string, ssr: boolean): string {
+  const selected = (moduleName: string, namedExport: string) =>
+    `Reflect.get(${moduleName}, "default") ?? Reflect.get(${moduleName}, ${JSON.stringify(namedExport)})`;
   const renderer = ssr ? "hydrateToDOM" : "renderToDOM";
 
   return [
     `import * as appModule from ${JSON.stringify(appSpecifier)};`,
+    `import * as documentModule from ${JSON.stringify(documentSpecifier)};`,
     `import { ${renderer} } from "vynn/client";`,
-    `const App = ${selected("appModule")};`,
+    `const App = ${selected("appModule", "App")};`,
+    `const Document = ${selected("documentModule", "Document")};`,
     `if (typeof App !== "function") throw new Error("[Vynn App] The app module must export a component as default or App.");`,
-    `${renderer}(() => App({ url: window.location.pathname + window.location.search + window.location.hash }), document);`,
+    `if (typeof Document !== "function") throw new Error("[Vynn App] src/_document.tsx must export a document component as default or Document.");`,
+    `${renderer}(() => Document({ children: App({ url: window.location.pathname + window.location.search + window.location.hash }) }), document);`,
     "",
   ].join("\n");
 }
-export function createAuthoredServerEntry(
-  serverSpecifier: string,
-  ssrMode: RenderMode = "stream",
-): string {
+
+export function createAuthoredServerEntry(serverSpecifier: string, ssrMode: RenderMode = "stream"): string {
   return [
     `import * as serverModule from ${JSON.stringify(serverSpecifier)};`,
     `if (typeof serverModule.render !== "function") throw new Error("[Vynn App] The entry-server module must export render(url, mode, request?) and return a Vynn SSR render result or Response.");`,
@@ -42,24 +43,24 @@ export function createAuthoredServerEntry(
   ].join("\n");
 }
 
-export function createServerEntry(appSpecifier: string, ssrMode: RenderMode = "stream"): string {
-  // Read optional exports dynamically. A direct `appModule.App` access makes
-  // Rollup/Rolldown warn when the module intentionally uses a default export.
-  const selected = (moduleName: string) =>
-    `Reflect.get(${moduleName}, "default") ?? Reflect.get(${moduleName}, "App")`;
+export function createServerEntry(appSpecifier: string, documentSpecifier: string, ssrMode: RenderMode = "stream"): string {
+  const selected = (moduleName: string, namedExport: string) =>
+    `Reflect.get(${moduleName}, "default") ?? Reflect.get(${moduleName}, ${JSON.stringify(namedExport)})`;
 
   return [
     `import * as appModule from ${JSON.stringify(appSpecifier)};`,
+    `import * as documentModule from ${JSON.stringify(documentSpecifier)};`,
     `import { renderToServer } from "vynn/server";`,
-    `const App = ${selected("appModule")};`,
+    `const App = ${selected("appModule", "App")};`,
+    `const Document = ${selected("documentModule", "Document")};`,
     `if (typeof App !== "function") throw new Error("[Vynn App] The app module must export a component as default or App.");`,
+    `if (typeof Document !== "function") throw new Error("[Vynn App] src/_document.tsx must export a document component as default or Document.");`,
     `export function render(url, request) {`,
-    `  return renderToServer(() => App({ url }), ${JSON.stringify(ssrMode)}, request);`,
+    `  return renderToServer(() => Document({ children: App({ url }) }), ${JSON.stringify(ssrMode)}, request);`,
     `}`,
     "",
   ].join("\n");
 }
-
 export async function readSsrManifest(outDir: string): Promise<ViteSsrManifest> {
   const manifestPath = resolve(outDir, ".vite/ssr-manifest.json");
   try {
@@ -174,143 +175,6 @@ export function createSsrHandlerCode(options: {
     `const SSR_MANIFEST = ${JSON.stringify(ssrManifest)};`,
     `function escapeAttribute(value) { return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }`,
     `function nonceAttribute(nonce) { return nonce ? ' nonce="' + escapeAttribute(nonce) + '"' : ""; }`,
-    String.raw`function reconcileHeadMarkup(existing, incoming) {
-  function scan(source) {
-    const result = [];
-    let offset = 0;
-    const lower = source.toLowerCase();
-    while ((offset = source.indexOf("<", offset)) !== -1) {
-      if (source.startsWith("<!--", offset)) {
-        const commentEnd = source.indexOf("-->", offset + 4);
-        offset = commentEnd === -1 ? source.length : commentEnd + 3;
-        continue;
-      }
-      let end = offset + 1;
-      let quote = "";
-      while (end < source.length) {
-        const character = source[end];
-        if (quote) {
-          if (character === quote) quote = "";
-        } else if (character === '"' || character === "'") {
-          quote = character;
-        } else if (character === ">") {
-          break;
-        }
-        end++;
-      }
-      if (end >= source.length) break;
-      const opening = source.slice(offset, end + 1);
-      const rawTextTag = /^<\s*(script|style|template)\b/i.exec(opening);
-      if (rawTextTag) {
-        const close = lower.indexOf("</" + rawTextTag[1].toLowerCase(), end + 1);
-        if (close !== -1) {
-          const closeEnd = source.indexOf(">", close);
-          offset = closeEnd === -1 ? source.length : closeEnd + 1;
-        } else {
-          offset = end + 1;
-        }
-        continue;
-      }
-      const name = /^<\s*(title|meta|link)\b/i.exec(opening);
-      if (!name) {
-        offset = end + 1;
-        continue;
-      }
-      let finish = end + 1;
-      if (name[1].toLowerCase() === "title") {
-        const close = lower.indexOf("</title", finish);
-        if (close !== -1) {
-          const closeEnd = source.indexOf(">", close);
-          if (closeEnd !== -1) finish = closeEnd + 1;
-        }
-      }
-      result.push({
-        start: offset,
-        end: finish,
-        tag: name[1].toLowerCase(),
-        open: opening,
-        attributes: parseAttributes(opening),
-        html: source.slice(offset, finish)
-      });
-      offset = finish;
-    }
-    return result;
-  }
-  function parseAttributes(opening) {
-    const attributes = Object.create(null);
-    const source = opening.replace(/^<\s*[A-Za-z][A-Za-z0-9:-]*/, "").replace(/>$/, "");
-    const pattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
-    let match;
-    while ((match = pattern.exec(source))) {
-      const name = match[1].toLowerCase();
-      const value = match[2] ?? match[3] ?? match[4] ?? "";
-      attributes[name] = value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-    }
-    return attributes;
-  }
-  function identity(entry) {
-    const a = entry.attributes;
-    if (entry.tag === "title") return "title";
-    if (entry.tag === "meta") {
-      if ("charset" in a) return "meta:charset";
-      if (a.name) return "meta:name:" + a.name.toLowerCase();
-      if (a.property) return "meta:property:" + a.property.toLowerCase();
-      if (a["http-equiv"]) return "meta:http-equiv:" + a["http-equiv"].toLowerCase();
-    }
-    if (entry.tag === "link") {
-      const rel = (a.rel || "").toLowerCase();
-      return rel === "canonical" ? "link:canonical" : "link:" + rel + ":" + (a.href || "");
-    }
-    return null;
-  }
-  function collection(entry) {
-    if (entry.tag !== "meta" || !entry.attributes.property) return null;
-    const property = entry.attributes.property.toLowerCase();
-    for (const root of ["og:image", "og:video", "og:audio", "og:locale:alternate"]) {
-      if (property === root || property.indexOf(root + ":") === 0) {
-        return "meta:property:" + root;
-      }
-    }
-    return null;
-  }
-  function isArrayValue(entry) {
-    return collection(entry) !== null;
-  }
-  const current = scan(existing);
-  const next = scan(incoming);
-  const hasCharset = (entries) =>
-    entries.some((entry) => entry.tag === "meta" && "charset" in entry.attributes);
-  const injectCharset = !hasCharset(current) && !hasCharset(next);
-  const charsetMarkup = injectCharset
-    ? '<meta charset="UTF-8" key="meta:charset">'
-    : "";
-  const replacedCollections = new Set(
-    next.map((entry) => entry.attributes["data-vynn-head-replace"]).filter(Boolean)
-  );
-  const replacedIdentities = new Set(
-    next.filter((entry) => !entry.attributes["data-vynn-head-replace"] && !isArrayValue(entry))
-      .map(identity).filter(Boolean)
-  );
-  const removals = current.filter((entry) => {
-    const collectionKey = collection(entry);
-    if (collectionKey && replacedCollections.has(collectionKey)) return true;
-    const key = identity(entry);
-    return key !== null && replacedIdentities.has(key);
-  });
-  let output = "";
-  let cursor = 0;
-  for (const entry of removals) {
-    output += existing.slice(cursor, entry.start);
-    cursor = entry.end;
-  }
-  const restorable = removals.filter(
-    (entry) => !(entry.tag === "meta" && "charset" in entry.attributes)
-  );
-  const fallback = restorable.length
-    ? '<template data-vynn-head-fallback>' + restorable.map((entry) => entry.html).join("") + '</template>'
-    : "";
-  return charsetMarkup + output + existing.slice(cursor) + fallback + incoming.replace(/\sdata-vynn-head-replace="[^"]*"/g, "");
-}`,
     `function wrapInternalRange(value) { return value ? "<!--vynn:internal:start-->" + value + "<!--vynn:internal:end-->" : ""; }`,
     `function isWebResponse(value) { return !!value && typeof value === "object" && typeof value.status === "number" && value.headers && typeof value.headers.forEach === "function" && "body" in value && (value.body === null || typeof value.body?.getReader === "function") && typeof value.arrayBuffer === "function"; }`,
     `function assetUrl(path) {`,
@@ -323,13 +187,13 @@ export function createSsrHandlerCode(options: {
     `function renderDevCssLinks(links) {`,
     `  return links.map(({ url, id }) => '<link rel="stylesheet" data-vite-dev-id="' + escapeAttribute(id) + '" href="' + escapeAttribute(assetUrl(url + "?direct")) + '">' ).join("");`,
     `}`,
-    `function createHeadAssets(devCssLinks, preloadLinks, headHtml, patchRuntime, nonce) {`,
+    `function createHeadAssets(devCssLinks, preloadLinks, patchRuntime, nonce) {`,
     `  const collectedDevCss = renderDevCssLinks(DEV_CSS_LINKS);`,
     `  const css = wrapInternalRange(IS_DEV`,
     `    ? collectedDevCss || renderDevCssLinks(devCssLinks)`,
     `    : CSS_ASSETS.map((file) => '<link rel="stylesheet" href="' + escapeAttribute(assetUrl(file)) + '">' ).join(""));`,
     `  const viteClient = wrapInternalRange(IS_DEV ? '<script' + nonceAttribute(nonce) + ' type="module" src="' + escapeAttribute(assetUrl("/@vite/client")) + '"></script>' : "");`,
-    `  return headHtml + css + wrapInternalRange(preloadLinks) + viteClient + wrapInternalRange(patchRuntime);`,
+    `  return css + wrapInternalRange(preloadLinks) + viteClient + wrapInternalRange(patchRuntime);`,
     `}`,
     `function asReadableStream(value) {`,
     `  if (value instanceof ReadableStream) return value;`,
@@ -356,7 +220,7 @@ export function createSsrHandlerCode(options: {
     `    async cancel(reason) { try { await reader.cancel(reason); } finally { release(); } },`,
     `  });`,
     `}`,
-    `function withDocument(body, devCssLinks, moduleIds, headHtml, nonce) {`,
+    `function withDocument(body, devCssLinks, moduleIds, nonce) {`,
     `  const reader = body.getReader();`,
     `  const decoder = new TextDecoder();`,
     `  const encoder = new TextEncoder();`,
@@ -414,7 +278,7 @@ export function createSsrHandlerCode(options: {
     `          emit(doctype ? doctype[0] : "<!doctype html>");`,
     `          if (doctype) prefix = prefix.replace(doctype[0], "");`,
     `          const patchRuntime = prefix.trim();`,
-    `          headAssets = createHeadAssets(devCssLinks, preloadLinks(), headHtml, patchRuntime, nonce);`,
+    `          headAssets = createHeadAssets(devCssLinks, preloadLinks(), patchRuntime, nonce);`,
     `          buffer = buffer.slice(match.index);`,
     `          foundHtml = true;`,
     `        }`,
@@ -430,7 +294,7 @@ export function createSsrHandlerCode(options: {
             throw new TypeError("[Vynn App] The root document has an invalid <head> element.");
           }
           const existingHead = buffer.slice(headOpenEnd, endHead);
-          emit(buffer.slice(0, headOpenEnd) + reconcileHeadMarkup(existingHead, headAssets) + "</head>");`,
+          emit(buffer.slice(0, headOpenEnd) + existingHead + headAssets + "</head>");`,
     `          buffer = buffer.slice(endHead + 7);`,
     `          injectedHead = true;`,
     `        }`,
@@ -472,7 +336,7 @@ export function createSsrHandlerCode(options: {
     `  try { rendered = await render(url.pathname + url.search, request); }`,
     `  catch (error) { if (isWebResponse(error)) return error; throw error; }`,
     `  if (isWebResponse(rendered)) return rendered;`,
-    `  if (!rendered || typeof rendered !== "object" || !("body" in rendered) || !("head" in rendered) || !("modules" in rendered) || typeof rendered.head?.render !== "function") {`,
+    `  if (!rendered || typeof rendered !== "object" || !("body" in rendered) || !("modules" in rendered)) {`,
     `    throw new TypeError("[Vynn App] The server entry render() must return a Vynn SSR render result or Response.");`,
     `  }`,
     `  let body;`,
@@ -498,8 +362,7 @@ export function createSsrHandlerCode(options: {
     const responseStatus = rendered.response?.status ?? 200;
     const nonce = rendered.response?.nonce;`,
     `  if (request.method === "HEAD") { await body.cancel(); return new Response(null, { status: responseStatus, headers: responseHeaders }); }`,
-    `  const headHtml = rendered.head.render();`,
-    `  return new Response(withDocument(body, devCssLinks, rendered.modules, headHtml, nonce), { status: responseStatus, headers: responseHeaders });`,
+    `  return new Response(withDocument(body, devCssLinks, rendered.modules, nonce), { status: responseStatus, headers: responseHeaders });`,
     `}`,
     ...(middlewareSpecifier
       ? [
@@ -537,7 +400,7 @@ export function createClientShell(options: {
     "<!doctype html>",
     "<html>",
     "<head>",
-    '<meta charset="UTF-8" key="meta:charset">',
+    '<meta charset="UTF-8">',
     css,
     viteClient,
     "</head>",

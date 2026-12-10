@@ -6,14 +6,14 @@ const ServerIntegrationPage = () => (
     <h1>Server integration APIs</h1>
     <p class="lead">
       Vynn's server entry point exposes the primitives used by custom SSR hosts: render results,
-      head updates, asset preloads, request context, and a Node HTTP adapter.
+      asset preloads, request context, and a Node HTTP adapter.
     </p>
 
     <h2>Understand the SSR result</h2>
     <p>
       <code>renderToServer()</code> accepts a root function, an explicit render mode, and an
       optional Web <code>Request</code>. It returns an <code>SsrRenderResult</code> containing the
-      rendered body, a head manager, and the set of module IDs reached while rendering.
+      rendered body and the set of module IDs reached while rendering.
     </p>
     <div class="not-prose my-5 overflow-x-auto">
       <table class="table table-zebra">
@@ -49,7 +49,7 @@ const ServerIntegrationPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { renderToServer } from "vynn/server";\n\nconst result = await renderToServer(\n  () => App(),\n  "string",\n  request,\n);\n\nconst html = result.body;\nconst headHtml = result.head.render();\nconst renderedModules = result.modules;'
+        'import { renderToServer } from "vynn/server";\n\nconst result = await renderToServer(\n  () => App(),\n  "string",\n  request,\n);\n\nconst html = result.body;\nconst renderedModules = result.modules;'
       }
     />
     <p>
@@ -60,24 +60,11 @@ const ServerIntegrationPage = () => (
       HTTP <code>Response</code> or a server-function error for redirect and failure responses.
     </p>
 
-    <h2>Manage document head output</h2>
     <p>
-      The result's <code>head</code> implements <code>SsrHeadManager</code>. Its
-      <code>render()</code> method returns the current serialized head markup. Its
-      <code>subscribe(listener)</code> method reports later head changes and returns an unsubscribe
-      function. This is useful when a streaming render discovers additional head entries after the
-      first response chunk.
-    </p>
-    <CodeBlock
-      lang="ts"
-      code={
-        "const unsubscribe = result.head.subscribe((nextHeadHtml) => {\n  writeHeadUpdate(nextHeadHtml);\n});\n\n// Stop listening when the stream or request has finished.\nunsubscribe();"
-      }
-    />
-    <p>
-      Application code normally declares native <code>title</code>, <code>meta</code>, and
-      <code>link</code> elements in JSX. The head manager is for a custom server integration that
-      needs to read or forward the serialized result.
+      The complete HTML document, including its static metadata, is authored in
+      <code>src/_document.tsx</code> by the Vite app adapter. Custom server integrations should
+      render that document as part of the root component and send <code>result.body</code> without
+      expecting a separate metadata stream.
     </p>
 
     <h2>Preload modules discovered during SSR</h2>
@@ -278,7 +265,7 @@ export function render(request: Request) {
 }`}
     />
     <p>
-      Vynn applies this nonce to async hydration, streaming patch, head-update, and preload scripts.
+      Vynn applies this nonce to async hydration, streaming patch, and preload scripts.
       The Vite SSR document wrapper also applies it to the injected Vite client and application
       entry scripts. Scripts authored by your application outside these generated paths remain your
       responsibility.

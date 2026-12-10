@@ -23,7 +23,6 @@ import { ListLowerer } from "./compiler/list-lowerer.ts";
 import { ModuleLowerer } from "./compiler/module-lowerer.ts";
 import { BindingAnalyzer } from "./compiler/binding-analyzer.ts";
 import { JSXAnalyzer } from "./compiler/jsx-analyzer.ts";
-import { HeadLowerer } from "./compiler/head-lowerer.ts";
 import { ElementLowerer } from "./compiler/element-lowerer.ts";
 import { NameAllocator } from "./compiler/name-allocator.ts";
 import { RuntimeImportManager } from "./compiler/runtime-import-manager.ts";
@@ -178,7 +177,6 @@ class TransformState {
   private readonly moduleLowerer: ModuleLowerer;
   private readonly bindingAnalyzer: BindingAnalyzer;
   private readonly jsxAnalyzer: JSXAnalyzer;
-  private readonly headLowerer: HeadLowerer;
   private readonly elementLowerer: ElementLowerer;
   private readonly fragmentLowerer: FragmentLowerer;
 
@@ -197,7 +195,6 @@ class TransformState {
       (hint, prefix) => this.nameAllocator.generateUidIdentifier(hint, prefix),
     );
     this.jsxAnalyzer.collectSvgDescendants(program, false);
-    this.jsxAnalyzer.collectDocumentHeadNodes(program);
     this.jsxAnalyzer.collectJSXKeyAttributes(program);
     this.hostElementLowerer = new HostElementLowerer({
       templateStatements: this.templateStatements,
@@ -206,8 +203,6 @@ class TransformState {
       generateUidIdentifier: (hint) => this.nameAllocator.generateUidIdentifier(hint),
       getRuntimeHelper: (name) => this.runtimeImportManager.getRuntimeHelper(name),
       getJSXIdentifierName: (name) => this.jsxAnalyzer.getJSXIdentifierName(name),
-      isHoistableHeadElement: (node, tagName) => this.jsxAnalyzer.isHoistableHeadElement(node, tagName),
-      createHeadProps: (node, allocator) => this.headLowerer.createHeadProps(node, allocator),
       transformEmbeddedExpression: (expression, allocator) =>
         this.expressionLowerer.transform(expression, allocator),
       createComponentCall: (node, allocator) => this.elementLowerer.createComponentCall(node, allocator),
@@ -222,7 +217,6 @@ class TransformState {
       jsxKeyAttributes: this.jsxAnalyzer.jsxKeyAttributes,
       svgDescendants: this.jsxAnalyzer.svgDescendants,
       getJSXIdentifierName: (name) => this.jsxAnalyzer.getJSXIdentifierName(name),
-      isHoistableHeadElement: (node, tagName) => this.jsxAnalyzer.isHoistableHeadElement(node, tagName),
       getEventAttribute: (name) => this.hostElementLowerer.getEventAttribute(name),
       throwLocatedError: (node, message) => this.throwLocatedError(node, message),
     });
@@ -382,17 +376,6 @@ class TransformState {
       createDynamicExpression: (expression) => this.expressionLowerer.createDynamicExpression(expression),
       throwLocatedError: (node, message) => this.throwLocatedError(node, message),
     });
-    this.headLowerer = new HeadLowerer({
-      jsxKeyAttributes: this.jsxAnalyzer.jsxKeyAttributes,
-      getJSXIdentifierName: (name) => this.jsxAnalyzer.getJSXIdentifierName(name),
-      isHoistableHeadElement: (node, tagName) => this.jsxAnalyzer.isHoistableHeadElement(node, tagName),
-      getRuntimeHelper: (name) => this.runtimeImportManager.getRuntimeHelper(name),
-      transformExpression: (expression, allocator) => this.expressionLowerer.transform(expression, allocator),
-      createComponentCall: (node, allocator) => this.componentLowerer.createComponentCall(node, allocator),
-      createComponentGetterBody: (expression, allocator, node) =>
-        this.componentLowerer.createComponentGetterBody(expression, allocator, node),
-      throwLocatedError: (node, message) => this.throwLocatedError(node, message),
-    });
     this.moduleLowerer = new ModuleLowerer({
       createIdentifierAllocator: () => this.nameAllocator.createIdentifierAllocator(),
       transformExpression: (expression, allocator) => this.expressionLowerer.transform(expression, allocator),
@@ -414,10 +397,6 @@ class TransformState {
     });
     this.elementLowerer = new ElementLowerer({
       createComponentCall: (node, allocator) => this.componentLowerer.createComponentCall(node, allocator),
-      getJSXIdentifierName: (name) => this.jsxAnalyzer.getJSXIdentifierName(name),
-      isHoistableHeadElement: (node, tagName) => this.jsxAnalyzer.isHoistableHeadElement(node, tagName),
-      isHeadGroupElement: (node) => this.jsxAnalyzer.isHeadGroupElement(node),
-      createHeadGroupExpression: (node, allocator) => this.headLowerer.createHeadGroupExpression(node, allocator),
       lowerTemplate: (node, allocator, outerStatements) =>
         this.templateLowerer.lower(node, allocator, outerStatements),
       createElementStatements: (node, statements, allocator) =>

@@ -7,7 +7,7 @@ import {
   synchronizeHydrationText,
 } from "../client/hydration-runtime";
 import { $claimTemplateAnchor } from "./$template";
-import { withHeadElementCreation } from "./head-element-context";
+import { withTitleText } from "./title-text-context";
 
 import { $renderEffect } from "../reactivity/effect";
 import { getOwner, getOwnerCleanups } from "../life-cycle/owner";
@@ -155,7 +155,7 @@ export function $insert<E extends Element>(
 
     if (element.localName === "title") {
       const newNodes = withDOMNamespace(childNamespace, () =>
-        withHeadElementCreation(() => resolveNode(renderChild, false)),
+        withTitleText(() => resolveNode(renderChild, false)),
       );
 
       // Keep the complete title as one text node. HTML parses <title> as

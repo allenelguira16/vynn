@@ -35,25 +35,28 @@ function writeOutput(path: string, content: string): void {
 
 describe("generated Vynn entries", () => {
   it("uses hydrateToDOM for an SSR client entry", () => {
-    const code = createClientEntry("/project/src/App.tsx", true);
+    const code = createClientEntry("/project/src/App.tsx", "/project/src/_document.tsx", true);
 
     expect(code).toContain('import { hydrateToDOM } from "vynn/client"');
+    expect(code).toContain('import * as documentModule from "/project/src/_document.tsx"');
     expect(code).toContain('Reflect.get(appModule, "default") ?? Reflect.get(appModule, "App")');
+    expect(code).toContain('Reflect.get(documentModule, "default") ?? Reflect.get(documentModule, "Document")');
+    expect(code).toContain("Document({ children: App(");
     expect(code).toContain("window.location.pathname + window.location.search + window.location.hash");
   });
 
   it("uses renderToDOM for a client-only entry", () => {
-    const code = createClientEntry("/project/src/App.tsx", false);
+    const code = createClientEntry("/project/src/App.tsx", "/project/src/_document.tsx", false);
 
     expect(code).toContain('import { renderToDOM } from "vynn/client"');
     expect(code).not.toContain("hydrateToDOM");
   });
 
   it("forwards the requested render mode through generated server entries", () => {
-    const generated = createServerEntry("/project/src/App.tsx", "string");
+    const generated = createServerEntry("/project/src/App.tsx", "/project/src/_document.tsx", "string");
     const authored = createAuthoredServerEntry("/project/src/entry-server.ts", "stream");
 
-    expect(generated).toContain('renderToServer(() => App({ url }), "string", request)');
+    expect(generated).toContain('renderToServer(() => Document({ children: App({ url }) }), "string", request)');
     expect(authored).toContain('serverModule.render(url, "stream", request)');
   });
 
@@ -213,6 +216,7 @@ describe("SSR handler module source", () => {
     expect(code).not.toContain('from "virtual:vynn/server-functions"');
     expect(code).not.toContain("createMiddlewareHandler");
     expect(code).toContain("export default { fetch(request)");
+    expect(code).not.toContain("rendered.head");
   });
 
   it("reads the SSR response status after the initial stream chunk is ready", () => {
