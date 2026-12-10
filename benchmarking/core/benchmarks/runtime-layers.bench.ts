@@ -176,6 +176,102 @@ test("core owner lifecycle with registered cleanup", async ({ bench }) => {
   }
 });
 
+test("core owner creation and teardown decomposition", async ({ bench }) => {
+  const count = 1_000;
+
+  const createAndDisposeBareOwners = () => {
+    const parent = vynnCreateOwner(null);
+    const children = Array.from({ length: count }, () => vynnCreateOwner(parent));
+
+    for (let index = children.length - 1; index >= 0; index--) {
+      vynnDisposeOwner(children[index]!);
+    }
+    vynnDisposeOwner(parent);
+    benchmarkSink = children.length;
+  };
+
+  const createAndDisposeActivatedOwners = () => {
+    const parent = vynnCreateOwner(null);
+    const children = Array.from({ length: count }, () => {
+      const child = vynnCreateOwner(parent);
+      vynnRunWithOwner(child, () => {});
+      return child;
+    });
+
+    for (let index = children.length - 1; index >= 0; index--) {
+      vynnDisposeOwner(children[index]!);
+    }
+    vynnDisposeOwner(parent);
+    benchmarkSink = children.length;
+  };
+
+  const createAndDisposeOwnersWithCleanup = () => {
+    let cleaned = 0;
+    const parent = vynnCreateOwner(null);
+    const children = Array.from({ length: count }, () => {
+      const child = vynnCreateOwner(parent);
+      vynnRunWithOwner(child, () => {
+        vynnRegisterCleanup(() => {
+          cleaned++;
+        });
+      });
+      return child;
+    });
+
+    for (let index = children.length - 1; index >= 0; index--) {
+      vynnDisposeOwner(children[index]!);
+    }
+    vynnDisposeOwner(parent);
+    benchmarkSink = cleaned;
+
+    if (cleaned !== count) {
+      throw new Error("The owner cleanup decomposition skipped a callback.");
+    }
+  };
+
+  const createAndDisposeVynnRoots = () => {
+    const created = vynnCreateRoot(disposeParent => {
+      const children = Array.from({ length: count }, () =>
+        vynnCreateRoot(disposeChild => disposeChild)
+      );
+
+      for (let index = children.length - 1; index >= 0; index--) {
+        children[index]!();
+      }
+      disposeParent();
+      return children.length;
+    });
+    benchmarkSink = created;
+  };
+
+  const createAndDisposeSolidRoots = () => {
+    const created = solidCreateRoot(disposeParent => {
+      const children = Array.from({ length: count }, () =>
+        solidCreateRoot(disposeChild => disposeChild)
+      );
+
+      for (let index = children.length - 1; index >= 0; index--) {
+        children[index]!();
+      }
+      disposeParent();
+      return children.length;
+    });
+    benchmarkSink = created;
+  };
+
+  createAndDisposeBareOwners();
+  createAndDisposeActivatedOwners();
+  createAndDisposeOwnersWithCleanup();
+  createAndDisposeVynnRoots();
+  createAndDisposeSolidRoots();
+
+  await bench("create/dispose 1,000 Vynn owners without callbacks", createAndDisposeBareOwners).run();
+  await bench("create/dispose 1,000 Vynn owners with runWithOwner", createAndDisposeActivatedOwners).run();
+  await bench("create/dispose 1,000 Vynn owners with one cleanup", createAndDisposeOwnersWithCleanup).run();
+  await bench("create/dispose 1,000 public Vynn createRoot children", createAndDisposeVynnRoots).run();
+  await bench("create/dispose 1,000 Solid createRoot children", createAndDisposeSolidRoots).run();
+});
+
 test("core dynamic attribute rendering", async ({ bench }) => {
   const count = 1_000;
 
