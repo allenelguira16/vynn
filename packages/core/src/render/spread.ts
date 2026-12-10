@@ -31,8 +31,10 @@ export function $spread<E extends Element>(
   }
 
   const owner = getOwner();
-  const listeners = new Map<string, EventListener>();
-  const attributes = new Set<string>();
+  let listeners = new Map<string, EventListener>();
+  let nextListeners = new Map<string, EventListener>();
+  let attributes = new Set<string>();
+  let nextAttributes = new Set<string>();
   const wrappedHandlers = new WeakMap<Function, EventListener>();
   let disposed = false;
 
@@ -52,12 +54,12 @@ export function $spread<E extends Element>(
 
   const update = () => {
     const next = typeof props === "function" ? props() : props;
-    const nextAttributes = new Set<string>();
-    const nextEvents = new Map<string, EventListener>();
+    nextAttributes.clear();
+    nextListeners.clear();
 
     for (const [name, value] of Object.entries(next)) {
       if (isEventName(name)) {
-        if (typeof value === "function") nextEvents.set(toEventName(name), getListener(value));
+        if (typeof value === "function") nextListeners.set(toEventName(name), getListener(value));
         continue;
       }
 
@@ -70,18 +72,20 @@ export function $spread<E extends Element>(
     }
 
     for (const [event, listener] of listeners) {
-      if (nextEvents.get(event) !== listener) element.removeEventListener(event, listener);
+      if (nextListeners.get(event) !== listener) element.removeEventListener(event, listener);
     }
 
-    for (const [event, listener] of nextEvents) {
+    for (const [event, listener] of nextListeners) {
       if (listeners.get(event) !== listener) element.addEventListener(event, listener);
     }
 
-    attributes.clear();
-    for (const name of nextAttributes) attributes.add(name);
+    const previousAttributes = attributes;
+    attributes = nextAttributes;
+    nextAttributes = previousAttributes;
 
-    listeners.clear();
-    for (const [event, listener] of nextEvents) listeners.set(event, listener);
+    const previousListeners = listeners;
+    listeners = nextListeners;
+    nextListeners = previousListeners;
   };
 
   const stop = $renderEffect(update);
