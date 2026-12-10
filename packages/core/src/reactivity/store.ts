@@ -68,6 +68,15 @@ function isWrappable(value: unknown): value is object {
   return Array.isArray(value) || prototype === Object.prototype || prototype === null;
 }
 
+function wrapValue(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value;
+
+  const cached = proxies.get(value);
+  if (cached) return cached;
+
+  return isWrappable(value) ? wrap(value) : value;
+}
+
 function wrap<T extends object>(target: T): Store<T> {
   const cached = proxies.get(target);
   if (cached) return cached as Store<T>;
@@ -93,7 +102,7 @@ function wrap<T extends object>(target: T): Store<T> {
         return method;
       }
 
-      return isWrappable(value) ? wrap(value) : value;
+      return wrapValue(value);
     },
 
     set(object, key, value) {

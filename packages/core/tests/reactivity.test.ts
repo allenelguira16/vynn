@@ -110,6 +110,16 @@ describe("reactive graph", () => {
     dispose();
   });
 
+  it("reuses cached proxies for nested store objects", () => {
+    const state = $store({ user: { profile: { name: "Ada" } } });
+
+    const user = state.user;
+    const profile = user.profile;
+
+    expect(state.user).toBe(user);
+    expect(state.user.profile).toBe(profile);
+  });
+
   it("can start tracking store properties after untracked reads and writes", async () => {
     const state = $store({ nested: { value: 0 } });
 
