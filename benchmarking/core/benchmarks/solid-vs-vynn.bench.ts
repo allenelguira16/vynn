@@ -731,14 +731,15 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
                     const childValue = renderChild();
                     const node = cachedText;
 
-                    if (node && typeof childValue === "string") {
-                      if (node.data !== childValue) node.data = childValue;
-                      if (element.lastChild !== node) element.insertBefore(node, null);
-                    } else if (
-                      node &&
-                      (typeof childValue === "number" || typeof childValue === "bigint")
+                    if (
+                      (typeof childValue === "string" ||
+                        typeof childValue === "number" ||
+                        typeof childValue === "bigint") &&
+                      node
                     ) {
-                      const next = String(childValue);
+                      const next = typeof childValue === "string"
+                        ? childValue
+                        : String(childValue);
                       if (node.data !== next) node.data = next;
                       if (element.lastChild !== node) element.insertBefore(node, null);
                     }
