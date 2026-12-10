@@ -15,6 +15,7 @@ export function resolveEntries(root: string, ssr: boolean): ResolvedEntries {
 
   const needsApp = !clientFile || (ssr && !serverFile);
   const appSpecifier = needsApp ? findAppSpecifier(root) : null;
+  const documentSpecifier = needsApp ? findDocumentSpecifier(root) : null;
 
   if (needsApp && !appSpecifier) {
     throw new Error(
@@ -22,8 +23,14 @@ export function resolveEntries(root: string, ssr: boolean): ResolvedEntries {
     );
   }
 
+  if (needsApp && !documentSpecifier) {
+    throw new Error("[Vynn App] Could not find the document component. Add src/_document.tsx.");
+  }
+
+
   return {
     appSpecifier,
+    documentSpecifier,
     clientFile,
     serverFile,
     middlewareFile,
@@ -31,6 +38,14 @@ export function resolveEntries(root: string, ssr: boolean): ResolvedEntries {
     clientIsGenerated: !clientFile,
     serverIsGenerated: ssr && !serverFile,
   };
+}
+
+function findDocumentSpecifier(root: string): string | null {
+  for (const extension of ENTRY_EXTENSIONS) {
+    const file = resolve(root, "src/_document" + extension);
+    if (existsSync(file)) return toAbsoluteSpecifier(file);
+  }
+  return null;
 }
 
 function findAppSpecifier(root: string): string | null {

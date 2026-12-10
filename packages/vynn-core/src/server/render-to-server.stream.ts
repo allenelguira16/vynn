@@ -1,7 +1,6 @@
 import type { JSX } from "../types/jsx";
 
 import {
-  APPLY_HEAD_PATCH_SSR_KEY,
   APPLY_PATCH_SSR_KEY,
   FALLBACK_END_SSR_MARKER,
   FALLBACK_START_SSR_MARKER,
@@ -20,7 +19,6 @@ import {
   SSR_TEXT,
   resolveNode,
 } from "../render/resolve-node";
-import { renderHeadPatch, type SsrHeadManager } from "./head";
 import { renderNonceAttribute } from "./render-script";
 import {
   flattenSSRNodes,
@@ -35,7 +33,6 @@ import {
 
 export function resolveStream(
   App: () => JSX.Element,
-  head: SsrHeadManager,
   disposeRenderOwner: () => void,
   getNonce: () => string | undefined = () => undefined,
   requestSignal?: AbortSignal,
@@ -54,7 +51,6 @@ export function resolveStream(
   let initialChunkSent = false;
   let streamClosed = false;
   let renderOwnerReleased = false;
-  let previousHead = "";
   let removeRequestAbortListener = () => {};
 
   const queuedPatches: string[] = [];
@@ -91,14 +87,6 @@ export function resolveStream(
     for (const patch of queuedPatches.splice(0)) {
       enqueueChunk(patch);
     }
-  }
-
-  function enqueueHeadPatch(): void {
-    const nextHead = head.render();
-    if (nextHead === previousHead) return;
-
-    previousHead = nextHead;
-    enqueuePatch(renderHeadPatch(nextHead, getNonce()));
   }
 
   function failStream(error: unknown): void {
@@ -138,8 +126,7 @@ export function resolveStream(
 
     if (streamClosed) return "";
 
-    enqueueHeadPatch();
-
+    
     // Keep the fallback in the initial HTML while the real children resolve.
     pendingTasks++;
     void renderAsyncChildren(node, id);
@@ -163,8 +150,7 @@ export function resolveStream(
 
       const html = await resolve(node.children());
       enqueuePatch(renderPatch(boundaryId, html, getNonce()));
-      enqueueHeadPatch();
-    } catch (error) {
+          } catch (error) {
       if (streamClosed) return;
 
       try {
@@ -177,8 +163,7 @@ export function resolveStream(
 
         const fallbackHTML = await resolve(boundary.fallback());
         enqueuePatch(renderErrorBoundaryPatch(boundary.id, fallbackHTML, getNonce()));
-        enqueueHeadPatch();
-      } catch (boundaryError) {
+              } catch (boundaryError) {
         failStream(boundaryError);
       }
     } finally {
@@ -251,7 +236,6 @@ export function resolveStream(
   async function renderInitialHTML(): Promise<void> {
     try {
       const app = runWithOwner(owner, () => resolveNode(App)) as unknown as SSR_NODE[];
-      previousHead = head.render();
 
       const html = await resolve(app);
       if (streamClosed) return;
@@ -308,5 +292,5 @@ function renderErrorBoundaryPatch(id: number, html: string, nonce?: string) {
 }
 
 function renderPatchRuntime(nonce?: string): string {
-  return `<script${renderNonceAttribute(nonce)}>var q=[];function f(){for(var p=1;p;){p=0;for(var i=q.length-1;i>=0;i--)if(q[i]()){q.splice(i,1);p=1}}}function u(p){q.push(p);f()}function r(s,e){var w=document.createTreeWalker(document,NodeFilter.SHOW_COMMENT),a=null,b=null;while(w.nextNode()){var n=w.currentNode;if(n.data===s)a=n;if(n.data===e)b=n}return[a,b]}function patch(t,s,e,d){u(function(){var x=document.querySelector('template[data-patch="'+t+'"]');if(!x)return false;var a=r(s,e),b=a[0],c=a[1];if(!b||!c||!c.parentNode)return false;var p=c.parentNode,n=b.nextSibling;while(n&&n!==c){var z=n.nextSibling;n.remove();n=z}p.insertBefore(x.content,c);x.remove();if(d){b.remove();c.remove()}return true})}window.${APPLY_PATCH_SSR_KEY}=function(i){patch(i,"${FALLBACK_START_SSR_MARKER}:"+i,"${FALLBACK_END_SSR_MARKER}:"+i,1)};window.${APPLY_ERROR_BOUNDARY_PATCH_SSR_KEY}=function(i){patch("eb-"+i,"${ERROR_BOUNDARY_START_SSR_MARKER}:"+i,"${ERROR_BOUNDARY_END_SSR_MARKER}:"+i,0)};window.${APPLY_HEAD_PATCH_SSR_KEY}=window.${APPLY_HEAD_PATCH_SSR_KEY}||function(h){var t=document.createElement("template");t.innerHTML=h;function k(n){var t=n.tagName.toLowerCase();if(t==="title")return"title";if(t==="meta"){if(n.hasAttribute("charset"))return"meta:charset";var v=n.getAttribute("name");if(v)return"meta:name:"+v.toLowerCase();v=n.getAttribute("property");if(v)return"meta:property:"+v.toLowerCase();v=n.getAttribute("http-equiv");if(v)return"meta:http-equiv:"+v.toLowerCase()}if(t==="link"){var r=(n.getAttribute("rel")||"").toLowerCase(),h=n.getAttribute("href")||"";return r==="canonical"?"link:canonical":"link:"+r+":"+h}return null}function preserve(e){if(!e.hasAttribute("key")){var f=document.head.querySelector('template[data-vynn-head-fallback]');if(!f){f=document.createElement("template");f.setAttribute("data-vynn-head-fallback","");document.head.append(f)}f.content.append(e)}else{e.remove()}}t.content.querySelectorAll("[data-vynn-head-replace]").forEach(function(n){var c=n.getAttribute("data-vynn-head-replace");document.head.querySelectorAll("meta[property]").forEach(function(e){var p="meta:property:"+(e.getAttribute("property")||"").toLowerCase();if(p===c||p.indexOf(c+":")===0)preserve(e)})});t.content.querySelectorAll("[key]").forEach(function(n){var v=n.getAttribute("key");document.head.querySelectorAll(n.tagName.toLowerCase()).forEach(function(e){if(e.getAttribute("key")===v||(!n.hasAttribute("data-vynn-head-replace")&&k(e)===v))preserve(e)})});t.content.querySelectorAll("[data-vynn-head-replace]").forEach(function(n){n.removeAttribute("data-vynn-head-replace")});document.head.querySelectorAll("[key]").forEach(function(n){n.remove()});document.head.append(t.content)};document.currentScript.remove();</script>`;
+  return `<script${renderNonceAttribute(nonce)}>var q=[];function f(){for(var p=1;p;){p=0;for(var i=q.length-1;i>=0;i--)if(q[i]()){q.splice(i,1);p=1}}}function u(p){q.push(p);f()}function r(s,e){var w=document.createTreeWalker(document,NodeFilter.SHOW_COMMENT),a=null,b=null;while(w.nextNode()){var n=w.currentNode;if(n.data===s)a=n;if(n.data===e)b=n}return[a,b]}function patch(t,s,e,d){u(function(){var x=document.querySelector('template[data-patch="'+t+'"]');if(!x)return false;var a=r(s,e),b=a[0],c=a[1];if(!b||!c||!c.parentNode)return false;var p=c.parentNode,n=b.nextSibling;while(n&&n!==c){var z=n.nextSibling;n.remove();n=z}p.insertBefore(x.content,c);x.remove();if(d){b.remove();c.remove()}return true})}window.${APPLY_PATCH_SSR_KEY}=function(i){patch(i,"${FALLBACK_START_SSR_MARKER}:"+i,"${FALLBACK_END_SSR_MARKER}:"+i,1)};window.${APPLY_ERROR_BOUNDARY_PATCH_SSR_KEY}=function(i){patch("eb-"+i,"${ERROR_BOUNDARY_START_SSR_MARKER}:"+i,"${ERROR_BOUNDARY_END_SSR_MARKER}:"+i,0)};document.currentScript.remove();</script>`;
 }

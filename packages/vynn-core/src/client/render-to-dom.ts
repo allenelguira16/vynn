@@ -1,93 +1,31 @@
 import { runWithRuntimeContextRoot } from "../runtime/context";
-import { captureHeadDocumentLifecycle } from "../render/head-document-lifecycle";
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
 import { isRootNode } from "../render/$cmpnt";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
 
-function getHeadMetadataIdentity(element: Element): string | undefined {
-  const tag = element.localName;
-  if (tag !== "title" && tag !== "meta" && tag !== "link") return undefined;
-
-  const collection =
-    tag === "meta"
-      ? ["og:image", "og:video", "og:audio", "og:locale:alternate"].some((root) => {
-          const property = element.getAttribute("property")?.toLowerCase();
-          return property === root || property?.startsWith(root + ":");
-        })
-      : false;
-
-  if (collection) return undefined;
-
-  if (tag === "title") return "title";
-
-  if (tag === "meta") {
-    const charset = element.getAttribute("charset");
-    if (charset !== null) return "meta:charset";
-
-    const name = element.getAttribute("name");
-    if (name) return "meta:name:" + name.toLowerCase();
-
-    const property = element.getAttribute("property");
-    if (property) return "meta:property:" + property.toLowerCase();
-
-    const httpEquiv = element.getAttribute("http-equiv");
-    if (httpEquiv) return "meta:http-equiv:" + httpEquiv.toLowerCase();
-  }
-
-  const rel = element.getAttribute("rel")?.toLowerCase() ?? "";
-  const href = element.getAttribute("href") ?? "";
-  return rel === "canonical" ? "link:canonical" : "link:" + rel + ":" + href;
-}
-
-function preserveDocumentHeadNodes(
+function preserveDocumentResources(
   previousHead: HTMLHeadElement | null,
   nextHead: HTMLHeadElement,
 ): void {
   if (!previousHead) return;
 
-  const identities = new Set(
-    Array.from(nextHead.querySelectorAll("title, meta, link"))
-      .map(getHeadMetadataIdentity)
-      .filter((identity): identity is string => identity !== undefined),
-  );
+  for (const child of Array.from(previousHead.children)) {
+    const rel = (child.getAttribute("rel") ?? "").toLowerCase().split(/\\s+/);
+    const isLinkResource = child.localName === "link" && rel.some((value) =>
+      ["stylesheet", "modulepreload", "preload", "preconnect", "dns-prefetch"].includes(value),
+    );
+    const isDevStyle = child.localName === "style" && child.hasAttribute("data-vite-dev-id");
+    const isViteClient = child.localName === "script" &&
+      child.getAttribute("type") === "module" && !!child.getAttribute("src");
 
-  let fallbackTemplate: HTMLTemplateElement | null = null;
-
-  for (const child of Array.from(previousHead.childNodes)) {
-    if (
-      child instanceof HTMLTemplateElement &&
-      child.hasAttribute("data-vynn-head-fallback")
-    ) {
-      fallbackTemplate = child;
-      continue;
+    if (!isLinkResource && !isDevStyle && !isViteClient) continue;
+    if (isLinkResource) {
+      const href = child.getAttribute("href");
+      if (href && Array.from(nextHead.querySelectorAll("link[href]")).some((link) => link.getAttribute("href") === href)) continue;
     }
-
-    if (child instanceof Element) {
-      const identity = getHeadMetadataIdentity(child);
-      if (identity !== undefined) {
-        if (identities.has(identity)) continue;
-        identities.add(identity);
-      }
-    }
-
     nextHead.append(child);
-  }
-
-  if (fallbackTemplate) {
-    for (const child of Array.from(fallbackTemplate.content.children)) {
-      const identity = getHeadMetadataIdentity(child);
-
-      if (identity !== undefined) {
-        if (identities.has(identity)) child.remove();
-        else identities.add(identity);
-      }
-    }
-
-    if (fallbackTemplate.content.childNodes.length > 0) {
-      nextHead.append(fallbackTemplate);
-    }
   }
 }
 
@@ -107,7 +45,6 @@ export function renderToDOM(
   let cleanup: (() => void) | undefined;
   let mountedNodes: Node[] = [];
   let restoreDocument: (() => void) | undefined;
-  let headDocumentLifecycle: ReturnType<typeof captureHeadDocumentLifecycle> = undefined;
 
   let node: Document | DocumentFragment | Element | null;
 
@@ -123,8 +60,7 @@ export function renderToDOM(
     const owner = createOwner();
 
     runWithRuntimeContextRoot(() => runWithOwner(owner, () => {
-      // Snapshot the original shell before head declarations can reconcile it.
-      // Ordinary element mounts do not need a document-head snapshot.
+      // Capture the original document head so it can be restored on unmount.
       const initialDocumentHeadNodes =
         node instanceof Document ? Array.from(node.head?.childNodes ?? []) : undefined;
 
@@ -136,8 +72,6 @@ export function renderToDOM(
       );
       const nodes = app;
       mountedNodes = nodes;
-      headDocumentLifecycle =
-        node instanceof Document ? captureHeadDocumentLifecycle() : undefined;
 
       if (node instanceof Document) {
         const documentNode = node;
@@ -168,23 +102,17 @@ export function renderToDOM(
           );
         }
 
-        // Preserve shell resources and non-duplicate metadata. The app's
-        // document template is authoritative when it declares the same head
-        // identity as the previous client shell.
-        preserveDocumentHeadNodes(previousHead, nextHead);
-
-        // Compiled root components return lifecycle markers after the
-        // document element. Keep those markers in the body so the root Owner
-        // remains represented in the mounted document tree.
-        nextBody.append(...preservedBodyNodes, ...markers);
+        // The authored document owns metadata. Preserve only resources Vite needs.
+        preserveDocumentResources(previousHead, nextHead);
 
         if (previousRoot) documentNode.replaceChild(root, previousRoot);
         else node.append(root);
 
-        // App-level and route-level head declarations may have been rendered
-        // while the previous document was still active. Re-target their
-        // candidates at the newly installed document and reconcile them there.
-        headDocumentLifecycle?.afterDocumentRootMounted();
+        // Keep pre-existing shell nodes before authored app content. Compiled
+        // root lifecycle markers remain at the end of the document body.
+        nextBody.prepend(...preservedBodyNodes);
+        nextBody.append(...markers);
+
 
         restoreDocument = () => {
           for (const marker of markers) {
@@ -208,7 +136,6 @@ export function renderToDOM(
 
     cleanup = () => {
       try {
-        if (restoreDocument) headDocumentLifecycle?.beforeDocumentRootUnmount();
         disposeOwner(owner);
       } finally {
         if (restoreDocument) {

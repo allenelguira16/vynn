@@ -617,16 +617,12 @@ function getServerRenderedNodes(root: Node) {
       return nextSibling;
     }
 
-    if (isElement(node)) {
-      // Head metadata and inert fallback templates are managed outside the
-      // document's ordinary DOM walk and must not shift body hydration claims.
-      if (
-        (node.parentElement?.localName === "head" &&
-          (node.localName === "title" || node.localName === "meta" || node.localName === "link")) ||
-        (node.localName === "template" && node.hasAttribute("data-vynn-head-fallback"))
-      ) {
-        return nextSibling;
-      }
+    if (isElement(node) && node.localName === "head") {
+      // Claim the <head> element itself so it stays in the document template's
+      // global element order. Its children are mapped directly by the template,
+      // avoiding Vite-injected resources shifting body hydration claims.
+      addNode(node);
+      return nextSibling;
     }
 
     if (isCommentNode(node)) {

@@ -255,7 +255,7 @@ const ApiReferencePage = () => (
             <td>
               <code>renderToServer()</code>, <code>SsrRenderResult</code>,{" "}
               <code>createMiddlewareHandler()</code>, <code>VynnMiddleware</code>,{" "}
-              <code>VynnRequestHandler</code>, <code>SsrHeadManager</code>,{" "}
+              <code>VynnRequestHandler</code>,{" "}
               <code>getRequestContext()</code>,{" "}
               <code>RequestContext</code>,<code>RequestContextLocals</code>,{" "}
               <code>ServerFunctionCookieOptions</code>,<code>injectSsrPreloadLinks()</code>,{" "}
@@ -270,7 +270,7 @@ const ApiReferencePage = () => (
               <code>ServerFunctionErrorOptions</code>
             </td>
             <td>
-              SSR rendering, Fetch request middleware composition, head and asset preloading,
+              SSR rendering, Fetch request middleware composition, and document asset preloading,
               request context, and server-function hosting.
             </td>
           </tr>
@@ -324,8 +324,7 @@ const ApiReferencePage = () => (
             <td>
               <code>$attr</code>, <code>$cache</code>, <code>$child</code>, <code>$cmpnt</code>,
               <code>$finishTemplate</code>, <code>$for</code>, <code>$if</code>, <code>$insert</code>,
-              <code>$nodes</code>, <code>$on</code>, <code>$registerHead</code>,
-              <code>$registerHeadGroup</code>, <code>$sibling</code>, <code>$spread</code>,
+              <code>$nodes</code>, <code>$on</code>, <code>$sibling</code>, <code>$spread</code>,
               <code>$template</code>, <code>$text</code>
             </td>
             <td>Low-level JSX runtime helpers imported by generated compiler output.</td>
@@ -338,7 +337,7 @@ const ApiReferencePage = () => (
     <ul>
       <li>
         <a href="/docs/reference/server-integration">Server integration APIs</a> documents{" "}
-        <code>SsrRenderResult</code>, <code>SsrHeadManager</code>, request context types, preload
+        <code>SsrRenderResult</code>, request context types, preload
         helpers, and Node adapter types.
       </li>
       <li>

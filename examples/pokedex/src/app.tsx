@@ -10,21 +10,5 @@ export default function App(props: { url: string }) {
 
   onDestroy(() => router.dispose());
 
-  return (
-    <html data-theme="corporate">
-      <head>
-        <title>Vynn Pokédex</title>
-        <link rel="icon" type="image/webp" href="/vynn-logo.webp" />
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <meta
-          name="description"
-          content="Explore Pokémon, search the Pokédex, save favorites, and inspect stats with Vynn."
-        />
-      </head>
-      <body class="min-h-screen">
-        <Router router={router} />
-      </body>
-    </html>
-  );
+  return <Router router={router} />;
 }

@@ -107,20 +107,19 @@ const CompilerPage = () => (
       wrapper supplies Vynn's owner and lifecycle behavior; the generated render calls handle the
       DOM and reactive updates.
     </p>
-    <h2>Own the document from app.tsx</h2>
+    <h2>Keep the document in _document.tsx</h2>
     <p>
-      An application root can return the complete HTML document instead of a body-only subtree.
-      Keep the <code>&lt;html&gt;</code>, <code>&lt;head&gt;</code>, and <code>&lt;body&gt;</code> in
-      your app component. Vynn compiles that complete tree into one reusable document template.
-      Metadata written inside the document's root <code>&lt;head&gt;</code> stays in place as
-      ordinary template markup; it is not extracted into individual head-registration calls.
-      Dynamic attributes and children are bound directly to nodes in the template.
+      The app adapter separates the application tree from the HTML document. Put document metadata,
+      global document attributes, and the <code>&lt;html&gt;</code>, <code>&lt;head&gt;</code>, and
+      <code>&lt;body&gt;</code> elements in <code>src/_document.tsx</code>. Keep routes and
+      <code>src/app.tsx</code> focused on the application content. The document component receives
+      the rendered application through <code>props.children</code>.
     </p>
     <CodeBlock
       lang="tsx"
       code={`import type { JSX } from "vynn";
 
-export default function App(props: { children?: JSX.Element }) {
+export default function Document(props: { children: JSX.Element }) {
   return (
     <html lang="en-PH">
       <head>
@@ -137,57 +136,16 @@ export default function App(props: { children?: JSX.Element }) {
 }`}
     />
     <p>
-      The compiler output follows the same shape: one document template, then navigation to the
-      existing nodes only where a binding is needed. No separate <code>&lt;html&gt;</code>,
-      <code>&lt;head&gt;</code>, or <code>&lt;body&gt;</code> templates are generated.
+      Document metadata is static application structure. The compiler treats <code>title</code>,
+      <code>meta</code>, and <code>link</code> like ordinary JSX elements inside the document
+      template. It does not extract them, register them with a head manager, or generate route-level
+      replacement scopes. Changing metadata based on the active route is not supported by this
+      document model; keep shared metadata in <code>_document.tsx</code>.
     </p>
-    <CodeBlock
-      lang="ts"
-      code={`import {\n  $template as _$template,\n  $child as _$child,\n  $sibling as _$sibling,\n  $insert as _$insert,\n  $finishTemplate as _$finishTemplate,\n  $cmpnt as _$cmpnt,\n} from "vynn/render";\n\nconst _tmpl$ = _$template(
-  '<html lang="en-PH"><head><meta charset="UTF-8"><title>My Vynn application</title><link rel="icon" href="/favicon.svg"></head><body><main><!--$v0--></main></body></html>'
-);
-
-const App = _$cmpnt(function App(props) {
-  const _el$ = _tmpl$();
-  const _htmlHead$ = _$child(_el$);
-  const _htmlBody$ = _$sibling(_htmlHead$);
-  const _main$ = _$child(_htmlBody$);
-
-  _$insert(_main$, () => props.children, "0");
-  _$finishTemplate(_el$);
-  return _el$;
-});`}
-    />
     <p>
-      This keeps document structure under application control. The Vite app adapter still places
-      generated client assets and stylesheets in the authored document head. Route components can
-      declare metadata directly, without a head-specific helper:
-    </p>
-    <CodeBlock
-      lang="tsx"
-      code={`export default function ProductPage() {
-  return (
-    <>
-      <head>
-        <meta name="description" content="A product description" />
-        <meta property="og:title" content="Product" />
-        <meta property="og:image" content="/product-large.jpg" />
-        <meta property="og:image" content="/product-square.jpg" />
-      </head>
-
-      <h1>Product</h1>
-    </>
-  );
-}`}
-    />
-    <p>
-      A metadata element outside the document's root <code>&lt;head&gt;</code> is automatically
-      placed there. Bare singleton metadata replaces the inherited value with the same identity,
-      while bare repeatable Open Graph values such as <code>og:image</code> append to the existing
-      collection. A nested <code>&lt;head&gt;</code> creates a replacement group: singleton metadata
-      replaces matching inherited values, and repeatable Open Graph properties replace the inherited
-      collection while keeping every entry declared by the group. When the route is disposed, the
-      previous declarations are restored.
+      The Vite adapter adds generated stylesheets, module preloads, and its development client to
+      the authored document head. It preserves those build resources when mounting the document in
+      the browser, while the metadata authored in <code>_document.tsx</code> remains authoritative.
     </p>
     <h2>Compiler options</h2>
     <div class="not-prose my-6 overflow-x-auto">
@@ -341,18 +299,7 @@ const App = _$cmpnt(function App(props) {
             </td>
             <td>Memoizes a getter as a reusable zero-argument reader.</td>
           </tr>
-          <tr>
-            <td>
-              <code>$registerHead()</code>
-            </td>
-            <td>Registers metadata emitted from ordinary JSX elements.</td>
-          </tr>
-          <tr>
-            <td>
-              <code>$registerHeadGroup()</code>
-            </td>
-            <td>Creates the replacement scope emitted for a nested JSX <code>&lt;head&gt;</code>.</td>
-          </tr>
+
         </tbody>
       </table>
     </div>

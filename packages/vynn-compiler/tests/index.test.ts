@@ -326,7 +326,7 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("xml:lang");
   });
 
-  it("hoists document metadata while keeping authored document heads intact", () => {
+  it("keeps metadata in ordinary JSX output without compiler head registration", () => {
     const code = transformVynnOxc(
       `function Page() {
         return <><title>Vynn</title><main>Home</main></>;
@@ -334,7 +334,8 @@ describe("Vynn JSX compiler", () => {
       "document.tsx",
     );
 
-    expect(code).toContain("_$registerHead");
+    expect(code).not.toContain("_$registerHead");
+    expect(code).toContain("_$template");
     expect(code).toContain("Vynn");
   });
 

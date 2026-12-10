@@ -6,7 +6,7 @@ import {
   synchronizeHydrationText,
 } from "../client/hydration-runtime";
 
-import { isCreatingHeadElement } from "./head-element-context";
+import { isCreatingTitleText } from "./title-text-context";
 import { createSSRText } from "./resolve-node";
 
 /**
@@ -20,7 +20,7 @@ export function $text(value: string): JSX.Element {
     return createSSRText(value) as unknown as JSX.Element;
   }
 
-  if (isCreatingHeadElement()) return document.createTextNode(value);
+  if (isCreatingTitleText()) return document.createTextNode(value);
 
   const hydrating = isHydrationClaimActive();
   const claimed = claimHydrationText();

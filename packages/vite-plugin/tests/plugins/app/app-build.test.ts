@@ -40,6 +40,11 @@ describe("Vynn app build orchestration", () => {
     const root = mkdtempSync(join(tmpdir(), "vynn-app-build-"));
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, "src", "App.tsx"), "export default function App() {}", "utf8");
+    writeFileSync(
+      join(root, "src", "_document.tsx"),
+      "export default function Document(props) { return <html><head></head><body>{props.children}</body></html>; }",
+      "utf8",
+    );
 
     try {
       const config = configHook(

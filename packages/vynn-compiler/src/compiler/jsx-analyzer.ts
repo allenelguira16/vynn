@@ -33,7 +33,7 @@ export type JSXAnalyzerOptions = {
 /**
  * Collects JSX semantic metadata and answers structural JSX-analysis queries.
  * Shared metadata lets the template, host, list, component and callback passes
- * agree on key attributes, SVG context, document head and JSX-producing maps.
+ * agree on key attributes, SVG context, and JSX-producing maps.
  */
 export class JSXAnalyzer {
   readonly jsxKeyAttributes = new WeakSet<object>();

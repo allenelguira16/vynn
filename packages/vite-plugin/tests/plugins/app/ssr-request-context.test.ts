@@ -8,10 +8,10 @@ import {
 
 describe("SSR request context integration", () => {
   it("forwards the request into generated renderToServer entries", () => {
-    const entry = createServerEntry("/src/App.tsx", "stream");
+    const entry = createServerEntry("/src/App.tsx", "/src/_document.tsx", "stream");
 
     expect(entry).toContain("export function render(url, request)");
-    expect(entry).toContain('renderToServer(() => App({ url }), "stream", request)');
+    expect(entry).toContain('renderToServer(() => Document({ children: App({ url }) }), "stream", request)');
   });
 
   it("passes the request to authored server entries", () => {
@@ -36,7 +36,7 @@ describe("SSR request context integration", () => {
     expect(handler).toContain("rendered.response?.headers");
     expect(handler).toContain("rendered.response?.status ?? 200");
     expect(handler).toContain("rendered.response?.nonce");
-    expect(handler).toContain("withDocument(body, devCssLinks, rendered.modules, headHtml, nonce)");
+    expect(handler).toContain("withDocument(body, devCssLinks, rendered.modules, nonce)");
     expect(handler).toContain("nonceAttribute(nonce)");
     expect(handler).toContain("injectSsrPreloadLinks(links, nonce)");
     expect(handler).toContain("headers: responseHeaders");

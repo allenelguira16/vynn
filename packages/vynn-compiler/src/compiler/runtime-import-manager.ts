@@ -28,9 +28,7 @@ export type RuntimeHelperName =
   | "$spread"
   | "$for"
   | "$if"
-  | "$cache"
-  | "$registerHead"
-  | "$registerHeadGroup";
+  | "$cache";
 
 const runtimeImportSource = "vynn/render";
 

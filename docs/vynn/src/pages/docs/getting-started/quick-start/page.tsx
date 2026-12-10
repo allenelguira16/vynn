@@ -57,27 +57,41 @@ export function App() {
   const count = $state(0);
 
   return (
-    <html lang="en">
-      <head>
-        <title>My Vynn app</title>
-        <meta name="description" content="A small app built with Vynn." />
-      </head>
-      <body>
-        <main>
-          <h1>Hello, Vynn</h1>
-          <p>You have clicked the button {count.value} times.</p>
-          <button onClick={() => count.value++}>
-            Add one
-          </button>
-        </main>
-      </body>
-    </html>
+    <main>
+      <h1>Hello, Vynn</h1>
+      <p>You have clicked the button {count.value} times.</p>
+      <button onClick={() => count.value++}>
+        Add one
+      </button>
+    </main>
   );
 }
       `}
     />
 
-    <h2>4. Start developing</h2>
+    <h2>4. Create the document</h2>
+    <p>
+      Add <code>src/_document.tsx</code>. The document owns the static title, metadata, and HTML
+      structure; Vynn places the app component inside its body.
+    </p>
+    <CodeBlock
+      lang="tsx"
+      code={`import type { JSX } from "vynn";
+
+export default function Document(props: { children: JSX.Element }) {
+  return (
+    <html lang="en">
+      <head>
+        <title>My Vynn app</title>
+        <meta name="description" content="A small app built with Vynn." />
+      </head>
+      <body>{props.children}</body>
+    </html>
+  );
+}`}
+    />
+
+    <h2>5. Start developing</h2>
     <CodeBlock lang="bash" code="pnpm dev" />
     <p>
       Open the local URL printed by Vite. The button is reactive: changing

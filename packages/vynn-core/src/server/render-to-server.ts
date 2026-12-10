@@ -5,7 +5,6 @@ import type { JSX } from "../types/jsx";
 
 import { initializeAsyncHydrationRuntime } from "../runtime/async/hydration";
 import { initializeErrorBoundaryContext } from "../context/error-boundary";
-import { initializeHeadContext } from "../context/head-context";
 import { type RenderMode, setRenderMode } from "../runtime/render-mode";
 import { getSsrModuleContext, initializeSsrModuleContext } from "../context/ssr-modules";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
@@ -14,7 +13,6 @@ import {
   getRuntimeContextStore,
   runWithRuntimeContext,
 } from "../runtime/context";
-import { createSsrHeadManager, type SsrHeadManager } from "./head";
 import { resolveString } from "./render-to-server.string";
 import { resolveStream } from "./render-to-server.stream";
 import {
@@ -25,7 +23,6 @@ import {
 
 export interface SsrRenderResult<TBody> {
   readonly body: TBody;
-  readonly head: SsrHeadManager;
   readonly modules: ReadonlySet<string>;
   /** Request metadata written by server functions during this SSR render. */
   readonly response?: RequestContext["response"];
@@ -62,16 +59,13 @@ export function renderToServer(App: () => JSX.Element, mode: RenderMode, request
           try {
             setRenderMode(mode);
 
-            const headContext = initializeHeadContext();
             initializeSsrModuleContext();
             initializeAsyncHydrationRuntime();
             initializeErrorBoundaryContext();
 
-            const head = createSsrHeadManager(headContext);
             const modules = getSsrModuleContext();
             const createResult = <TBody>(body: TBody): SsrRenderResult<TBody> => ({
               body,
-              head,
               modules,
               ...(requestContext ? { response: requestContext.response } : {}),
             });
@@ -89,8 +83,7 @@ export function renderToServer(App: () => JSX.Element, mode: RenderMode, request
               case "stream": {
                 const body = resolveStream(
                   App,
-                  head,
-                  () => disposeOwner(owner),
+                      () => disposeOwner(owner),
                   getNonce,
                   requestContext?.signal,
                 );

@@ -30,7 +30,12 @@ function createProject(files: Record<string, string> = { "src/App.tsx": "export 
   const root = mkdtempSync(join(tmpdir(), "vynn-app-plugin-"));
   roots.push(root);
 
-  for (const [path, source] of Object.entries(files)) {
+  const projectFiles = {
+    "src/_document.tsx": "export default function Document(props) { return <html><head></head><body>{props.children}</body></html>; }",
+    ...files,
+  };
+
+  for (const [path, source] of Object.entries(projectFiles)) {
     const absolutePath = join(root, path);
     mkdirSync(join(absolutePath, ".."), { recursive: true });
     writeFileSync(absolutePath, source, "utf8");
@@ -206,7 +211,7 @@ describe("Vynn app configuration", () => {
       "module",
       "development|production",
     ]);
-    expect(devConfig?.optimizeDeps?.entries).toEqual(["src/App.tsx"]);
+    expect(devConfig?.optimizeDeps?.entries).toEqual(["src/App.tsx", "src/_document.tsx"]);
 
     const buildConfig = runConfig(plugin, root, {
       command: "build",
@@ -253,7 +258,7 @@ describe("Vynn app configuration", () => {
     });
 
     expect(devConfig?.build?.outDir).toBe("dist/client");
-    expect(devConfig?.optimizeDeps?.entries).toEqual(["src/App.tsx"]);
+    expect(devConfig?.optimizeDeps?.entries).toEqual(["src/App.tsx", "src/_document.tsx"]);
 
     const buildConfig = runConfig(plugin, root, {
       command: "build",
@@ -284,6 +289,7 @@ describe("Vynn app configuration", () => {
     expect(clientConfig?.optimizeDeps?.entries).toEqual([
       "src/admin.ts",
       "src/App.tsx",
+      "src/_document.tsx",
     ]);
 
     const serverPlugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
@@ -297,6 +303,7 @@ describe("Vynn app configuration", () => {
     expect(serverConfig?.optimizeDeps?.entries).toEqual([
       "src/worker.ts",
       "src/App.tsx",
+      "src/_document.tsx",
     ]);
   });
 
@@ -413,7 +420,7 @@ describe("Vynn app virtual entries", () => {
 
     expect(client).toContain('from "vynn/client"');
     expect(client).toContain("hydrateToDOM");
-    expect(server).toContain('renderToServer(() => App({ url }), "string", request)');
+    expect(server).toContain('renderToServer(() => Document({ children: App({ url }) }), "string", request)');
     await expect(load.call({}, "unrelated")).resolves.toBeNull();
   });
 
@@ -480,9 +487,9 @@ describe("Vynn app virtual entries", () => {
 });
 
 describe("Vynn app HMR and client output", () => {
-  it("restarts the dev server once when the root app changes", async () => {
+  it("restarts the dev server once when the root document changes", async () => {
     const root = createProject();
-    const appFile = resolve(root, "src", "App.tsx");
+    const documentFile = resolve(root, "src", "_document.tsx");
     const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
 
     runConfig(plugin, root, { command: "serve", isSsrBuild: false, isPreview: false });
@@ -495,7 +502,7 @@ describe("Vynn app HMR and client output", () => {
     });
     const restart = vi.fn(() => restartPromise);
     const context = { environment: { name: "client" } };
-    const update = { file: appFile, server: { restart, config: { logger: { error: vi.fn() } } } };
+    const update = { file: documentFile, server: { restart, config: { logger: { error: vi.fn() } } } };
 
     expect(hook.call(context, update)).toEqual([]);
     expect(hook.call(context, update)).toEqual([]);

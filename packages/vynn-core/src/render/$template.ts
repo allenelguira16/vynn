@@ -128,6 +128,17 @@ function getTemplateAnchorId(value: string): string | undefined {
   return legacy ? (legacy[1] ?? "") + legacy[2] : undefined;
 }
 
+function isDocumentHeadDescendant(descriptor: TemplateNodeDescriptor): boolean {
+  let parent = descriptor.parent;
+
+  while (parent) {
+    if (parent.tag.toLowerCase() === "head") return true;
+    parent = parent.parent;
+  }
+
+  return false;
+}
+
 const voidElements = new Set([
   "area",
   "base",
@@ -198,10 +209,11 @@ function matchesHydrationHeadElement(
   descriptor: TemplateElementDescriptor,
   element: Element,
 ): boolean {
-  if (descriptor.tag === "title") return element.localName === "title";
-  if (element.localName !== descriptor.tag.toLowerCase()) return false;
+  const tag = descriptor.tag.toLowerCase();
+  if (tag === "title") return element.localName === "title";
+  if (element.localName !== tag) return false;
 
-  if (descriptor.tag === "meta") {
+  if (tag === "meta") {
     for (const name of ["charset", "name", "property", "http-equiv"]) {
       const expected = getHeadDescriptorAttribute(descriptor, name);
       if (expected !== undefined) {
@@ -212,7 +224,7 @@ function matchesHydrationHeadElement(
     return true;
   }
 
-  if (descriptor.tag === "link") {
+  if (tag === "link") {
     const rel = getHeadDescriptorAttribute(descriptor, "rel");
     if (rel !== undefined && element.getAttribute("rel")?.toLowerCase() !== rel.toLowerCase()) {
       return false;
@@ -269,9 +281,8 @@ function ensureTitleHydrationSlots(descriptor: TemplateElementDescriptor, elemen
 
   if (hasAnchor(start.id) && hasAnchor(endId)) return;
 
-  // A streamed or route-level title can replace the template's original
-  // title markup before hydration. Recreate the template's static prefix and
-  // slot boundaries, keeping that server title as the first dynamic value.
+  // The HTML parser treats title children as RCDATA, so serialized comment
+  // markers become text. Split those markers back into hydration slots first.
   const ownerDocument = element.ownerDocument;
   const serverText = element.textContent ?? "";
   const nodes: Node[] = [];
@@ -641,6 +652,7 @@ function mapHydratedTemplateNode(
   if (descriptor.kind !== "element" || node.nodeType !== Node.ELEMENT_NODE) return;
 
   const parent = node as Element;
+  if (parent.localName === "title") ensureTitleHydrationSlots(descriptor, parent);
   let cursor: Node | null = parent.firstChild;
 
   for (const childDescriptor of descriptor.children) {
@@ -727,6 +739,16 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
     ? (getTemplateNode(instance, parentDescriptor) as Element | undefined)
     : undefined;
 
+  // The document head descendants are excluded from the global hydration queues. Their nodes
+  // are mapped directly from the authored document template instead.
+  if (isDocumentHeadDescendant(descriptor)) {
+    const existing = getTemplateNode(instance, descriptor);
+    if (existing instanceof Node && (!parent || existing.parentNode === parent)) {
+      registerTemplateNode(instance, descriptor, existing);
+      return;
+    }
+  }
+
   if (descriptor.kind === "anchor") {
     if (!parent) {
       throw new Error("[vynn]: A dynamic child anchor must have a template parent.");
@@ -741,21 +763,6 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
       ? getChildDOMNamespace(parent.namespaceURI, parentDescriptor!.tag, descriptor.tag)
       : getElementNamespace(descriptor.tag);
     const existing = getTemplateNode(instance, descriptor);
-    const isHeadMetadata =
-      parentDescriptor?.tag === "head" &&
-      ["title", "meta", "link"].includes(descriptor.tag.toLowerCase());
-
-    // Metadata is deliberately excluded from the global hydration queue.
-    // The document template already mapped these nodes directly.
-    if (
-      isHeadMetadata &&
-      existing instanceof Element &&
-      (!parent || existing.parentNode === parent)
-    ) {
-      registerTemplateNode(instance, descriptor, existing);
-      return;
-    }
-
     const claimed = claimHydrationElement<Element>();
 
     if (!claimed && existing instanceof Element && (!parent || existing.parentNode === parent)) {

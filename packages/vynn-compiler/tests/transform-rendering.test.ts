@@ -239,34 +239,18 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("item");
   });
 
-  it("registers metadata from a nested head group", () => {
+  it("lowers nested head elements as ordinary JSX without metadata registration", () => {
     const code = transformVynnOxc(
       `function Page(props: { description: string }) {
-        return <>
-          <head>
-            <title>Vynn</title>
-            <meta name="description" content={props.description} />
-          </head>
-          <main>Home</main>
-        </>;
+        return <><head><title>Vynn</title><meta name="description" content={props.description} /></head><main>Home</main></>;
       }`,
-      "head-group.tsx",
+      "head-elements.tsx",
     );
 
-    expect(code).toContain("_$registerHeadGroup");
-    expect(code).toContain("_$registerHead");
+    expect(code).toContain("_$template");
     expect(code).toContain("props.description");
-  });
-
-  it("rejects unsupported elements inside a nested head group", () => {
-    expect(() =>
-      transformVynnOxc(
-        `function Page() {
-          return <><head><main>Not metadata</main></head></>;
-        }`,
-        "invalid-head-group.tsx",
-      ),
-    ).toThrow("A nested <head> group only accepts");
+    expect(code).not.toContain("_$registerHead");
+    expect(code).not.toContain("_$registerHeadGroup");
   });
 
   it("compiles dynamic title contents as one text binding", () => {
@@ -564,7 +548,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("ariaLabel");
   });
 
-  it("uses a single dynamic title binding for component children", () => {
+  it("uses ordinary title element rendering for component children", () => {
     const code = transformVynnOxc(
       `function Page() {
         return <><title><TitleParts /></title><main>Home</main></>;
@@ -572,7 +556,7 @@ describe("JSX expression and rendering transforms", () => {
       "component-title-content.tsx",
     );
 
-    expect(code).toContain("_$registerHead");
+    expect(code).not.toContain("_$registerHead");
     expect(code).toContain("TitleParts(");
     expect(code).toContain("_$staticTemplate");
   });

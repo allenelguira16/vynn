@@ -32,17 +32,19 @@ Enable `ssr: true` for server rendering, automatic hydration, lazy-module
 preloads, and a generated request handler. The SSR render mode is configured
 with `ssrMode`, which accepts `"string"` or `"stream"`. It defaults to `"stream"`.
 
-Vynn discovers the root component from `src/App.*` or `src/app.*`.
-The root component owns the complete HTML document, including `<html>`,
-`<head>`, and `<body>`. The plugin injects development resources and CSS
-imported by the application, preloads, and the generated client entry into that
-document. Stylesheets are explicit: import them from the root component or
-another module in its import graph. Vynn does not infer stylesheet paths. Projects can provide conventional `src/entry-client.*` and `src/entry-server.*` files to
-customize their entries.
+Vynn discovers the application component from `src/App.*` or `src/app.*` and the
+document component from `src/_document.*`. When the plugin generates an entry, the document
+component is required. The application component returns the page content; the document component
+owns the complete HTML shell, including `<html>`, `<head>`, and `<body>`.
 
-An authored `src/entry-server.*` may export an async `render(url, mode)`
-function. The plugin passes the configured `ssrMode` as its second argument,
-so custom entries can use the same mode as generated entries:
+Stylesheets are explicit: import them from the application, document, or another module in their
+import graph. The plugin injects generated stylesheets, module preloads, and the client entry into
+the authored document head. Projects can provide conventional `src/entry-client.*` and
+`src/entry-server.*` files to customize their entries.
+
+An authored `src/entry-server.*` may export an async `render(url, mode)` function. The plugin
+passes the configured `ssrMode` as its second argument, so custom entries can use the same mode
+as generated entries:
 
 ```tsx
 import type { RenderMode } from "vynn";
@@ -52,46 +54,51 @@ import { renderToServer } from "vynn/server";
 export async function render(url: string, mode: RenderMode) {
   const data = await loadPageData(url);
 
-  return renderToServer(() => App({ url, data }), mode);
+  return renderToServer(
+    () => Document({ children: App({ url, data }) }),
+    mode,
+  );
 }
 ```
 
-Every `renderToServer()` call creates one independent root Owner and returns
-an explicit result containing `body`, `head`, and `modules`. The head manager
-provides `render()` for the initial document head and `subscribe()` for
-subsequent metadata changes during streaming. The module set remains live while
-the stream resolves lazy boundaries. The generated request handler consumes
-these values directly; no request-scoped Owner or async context wrapper is
-needed.
+Every `renderToServer()` call creates one independent root Owner and returns an explicit result
+containing `body` and `modules`. The module set remains live while the stream resolves lazy
+boundaries. The generated request handler consumes these values directly; no request-scoped Owner
+or async context wrapper is needed.
 
 ```tsx
 // src/app.tsx
 import "./styles.css";
 
 export default function App() {
+  return <main id="app">Hello from Vynn</main>;
+}
+
+// src/_document.tsx
+import type { JSX } from "vynn";
+
+export default function Document(props: { children: JSX.Element }) {
   return (
-    <html>
+    <html lang="en">
       <head>
         <title>My Vynn app</title>
         <meta name="description" content="A Vynn application." />
       </head>
-      <body>
-        <main id="app">Hello from Vynn</main>
-      </body>
+      <body>{props.children}</body>
     </html>
   );
 }
 ```
 
-The generated client entry targets the `Document` directly. With SSR enabled,
-Vynn hydrates the existing `<html>` tree instead of mounting into a generated
-container. In client-only mode, the initial shell is replaced by the document
-returned from the root component while preserving plugin and Vite resources.
+The generated client entry renders the application inside the document component. With SSR enabled,
+Vynn hydrates the existing `<html>` tree instead of mounting into a generated container. In
+client-only mode, the initial shell is replaced by the document returned from the document
+component while preserving plugin and Vite resources.
 
-During development with SSR enabled, changing the root App module restarts
-the Vite dev server. This recreates the client and SSR module environments so
-the next document response uses the updated App. The browser reconnects to the
-restarted Vite server and reloads the page.
+During development with SSR enabled, changing either `src/app.tsx` or `src/_document.tsx`
+restarts the Vite dev server. This recreates the client and SSR module environments so the next
+document response uses the updated components. The browser reconnects to the restarted Vite server
+and reloads the page.
 
 With SSR enabled, Vynn:
 
@@ -191,30 +198,12 @@ that handler automatically. In a custom production server, import
 `handleServerFunctionRequest` from `server/server.js` and pass incoming Web
 Requests to it.
 
-## JSX document metadata
+## Static document metadata
 
-Vynn automatically hoists native JSX `<title>`, `<meta>`, and `<link>`
-elements into the document head. They can be declared at the application root
-or inside nested components:
+Document metadata belongs in `src/_document.tsx`. The compiler treats `title`, `meta`, and
+`link` as ordinary JSX elements inside the document template. It does not hoist metadata out of
+components or create route-level metadata registrations. Metadata therefore remains static for the
+application document; route components should render page content only.
 
-```tsx
-function BlogPost(props: { title: string; description: string; url: string }) {
-  return (
-    <article>
-      <title>{props.title}</title>
-      <meta name="description" content={props.description} />
-      <meta property="og:title" content={props.title} />
-      <link rel="canonical" href={props.url} />
-      <h1>{props.title}</h1>
-    </article>
-  );
-}
-```
-
-The elements are owned by the component that declares them. When that
-component is disposed, its metadata is removed and any previous registration
-for the same metadata identity becomes active again. Reactive attributes and
-title children update normally.
-
-The compiler keeps `<meta itemProp>` and `<link itemProp>` in their original
-DOM position, and does not hoist head tags written inside an SVG subtree.
+Vite-owned stylesheets, module preloads, and its development client are injected separately and
+preserved when the document is mounted in the browser.

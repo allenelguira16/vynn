@@ -10,18 +10,5 @@ export default function App(props: { url: string }) {
 
   onDestroy(() => router.dispose());
 
-  return (
-    <html data-theme="corporate">
-      <head>
-        <title>Vynn Todo App</title>
-        <link rel="icon" type="image/svg+xml" href="/vynn-logo.webp"></link>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <meta name="description" content="Todo app made with vynn" />
-      </head>
-      <body class="overflow-hidden">
-        <Router router={router} />
-      </body>
-    </html>
-  );
+  return <Router router={router} />;
 }
