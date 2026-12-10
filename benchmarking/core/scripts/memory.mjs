@@ -53,8 +53,8 @@ function mountVynnRows(count, stableRows) {
           () => items.value,
           item => {
             const row = document.createElement("li");
-            row.dataset.id = String(item.value.id);
-            $insert(row, () => item.value.label);
+            row.dataset.id = String(item.id);
+            $insert(row, () => item.label);
             return row;
           },
           item => item.id,
@@ -66,12 +66,16 @@ function mountVynnRows(count, stableRows) {
     return list;
   }, target);
 
-  const renderedRows = target.querySelectorAll("li").length;
-  if (renderedRows !== count) {
+  const rows = target.querySelectorAll("li");
+  if (
+    rows.length !== count ||
+    rows[0]?.dataset.id !== "0" ||
+    rows[0]?.textContent !== "row-0" ||
+    rows[count - 1]?.dataset.id !== String(count - 1) ||
+    rows[count - 1]?.textContent !== `row-${count - 1}`
+  ) {
     dispose();
-    throw new Error(
-      `Expected ${count} Vynn rows, but rendered ${renderedRows}.`
-    );
+    throw new Error("The Vynn memory fixture did not render direct keyed items correctly.");
   }
 
   return () => {
@@ -110,12 +114,16 @@ function mountSolidRows(count) {
     target
   );
 
-  const renderedRows = target.querySelectorAll("li").length;
-  if (renderedRows !== count) {
+  const rows = target.querySelectorAll("li");
+  if (
+    rows.length !== count ||
+    rows[0]?.dataset.id !== "0" ||
+    rows[0]?.textContent !== "row-0" ||
+    rows[count - 1]?.dataset.id !== String(count - 1) ||
+    rows[count - 1]?.textContent !== `row-${count - 1}`
+  ) {
     dispose();
-    throw new Error(
-      `Expected ${count} Solid rows, but rendered ${renderedRows}.`
-    );
+    throw new Error("The Solid memory fixture did not render all keyed rows correctly.");
   }
 
   return () => {

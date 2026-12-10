@@ -1,3 +1,5 @@
+// Benchmark from the package source so public APIs and diagnostic internals
+// resolve to one module instance. The package build is still run separately.
 export {
   $computed,
   $effect,
@@ -8,13 +10,22 @@ export {
   createOwner,
   createRoot,
   disposeOwner,
+  registerCleanup,
   runWithOwner,
   untrack
-} from "@vynn/core";
+} from "../../../packages/core/src/index";
 
-export { $for, $if, $insert } from "@vynn/core/render";
+export {
+  $attr,
+  $for,
+  $if,
+  $insert,
+  $nodes,
+  $spread
+} from "../../../packages/core/src/render/index";
 
-// Internal diagnostic exports used only by this benchmark bundle.
+export { renderToDOM } from "../../../packages/core/src/client/index";
+
+// Internal diagnostics must share the owner/commit singletons used above.
 export { beginDOMCommit, endDOMCommit } from "../../../packages/core/src/render/commit";
-export { getOwner } from "../../../packages/core/src/life-cycle/owner";
-export { renderToDOM } from "@vynn/core/client";
+export { getOwner, registerOwnerMount } from "../../../packages/core/src/life-cycle/owner";

@@ -5,7 +5,8 @@ export {
   createRoot,
   createSignal,
   For,
-  flush
+  flush,
+  onCleanup
 } from "solid-js";
 
 export { render } from "@solidjs/web";

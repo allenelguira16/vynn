@@ -25,6 +25,7 @@ const {
   getOwner: vynnGetOwner,
   batch: vynnBatch,
   createOwner: vynnCreateOwner,
+  registerOwnerMount: vynnRegisterOwnerMount,
   createRoot: vynnCreateRoot,
   disposeOwner: vynnDisposeOwner,
   renderToDOM: vynnRenderToDOM,
@@ -32,6 +33,34 @@ const {
 } = vynnRuntime as typeof vynnRuntime & DOMCommitRuntime & OwnerRuntime;
 
 const vynnFor = vynnForExport as unknown as CoreFlowRuntime["$for"];
+
+// Catch accidental duplicate source modules before running diagnostics. The
+// commit module must flush mounts registered on owners created by the runtime
+// instance used by the rest of this benchmark bundle.
+function assertVynnDiagnosticModuleIdentity(): void {
+  const owner = vynnCreateOwner(null);
+  let mounted = 0;
+
+  vynnRunWithOwner(owner, () => {
+    if (vynnGetOwner() !== owner) {
+      throw new Error("The benchmark owner diagnostic is not using the active runtime instance.");
+    }
+
+    vynnRegisterOwnerMount(owner, () => {
+      mounted++;
+    });
+  });
+
+  vynnBeginDOMCommit(owner);
+  vynnEndDOMCommit(true);
+  vynnDisposeOwner(owner);
+
+  if (mounted !== 1) {
+    throw new Error("The benchmark commit diagnostic did not flush the runtime owner's mount.");
+  }
+}
+
+assertVynnDiagnosticModuleIdentity();
 
 const {
   createComponent: solidCreateComponent,
@@ -438,7 +467,11 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   const createVynnPatchRows = (stage: PatchStage) =>
     vynnCreateRoot(dispose => {
       const target = document.createElement("main");
-      const owner = vynnGetOwner() as DOMCommitOwner;
+      const activeOwner = vynnGetOwner();
+      if (!activeOwner) {
+        throw new Error("The benchmark fixture could not read its active Vynn owner.");
+      }
+      const owner = activeOwner as DOMCommitOwner;
       const rows = Array.from({ length: 1_000 }, (_, index) => {
         const state = vynnState(`A-row-${index}`);
         const element = document.createElement("li");
