@@ -101,6 +101,24 @@ describe("owner lifetimes", () => {
     expect(calls).toBe(0);
   });
 
+  it("runs cleanups with their owner active and allows cancelling pending cleanups", () => {
+    const owner = createOwner(null);
+    const calls: string[] = [];
+
+    const unregisterSecond = registerOwnerCleanup(owner, () => {
+      calls.push("second");
+    });
+    registerOwnerCleanup(owner, () => {
+      expect(getOwner()).toBe(owner);
+      calls.push("first");
+      unregisterSecond();
+    });
+
+    disposeOwner(owner);
+
+    expect(calls).toEqual(["first"]);
+  });
+
   it("detaches disposed siblings without changing their remaining order", () => {
     const parent = createOwner(null);
     const calls: number[] = [];

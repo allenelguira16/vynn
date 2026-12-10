@@ -1,7 +1,7 @@
 export interface Owner {
   parent: Owner | null;
   readonly children?: readonly Owner[];
-  cleanups?: Array<() => void>;
+  cleanups?: Array<(() => void) | undefined>;
   mounts?: Array<() => void | (() => void)>;
   context?: Map<string | symbol, unknown>;
   mounted?: boolean;
@@ -126,25 +126,13 @@ export function registerOwnerCleanup(owner: Owner, callback: () => void): () => 
     throw new Error("[vynn/core] Cannot register cleanup on a disposed owner.");
   }
 
-  let active = true;
   const cleanups = (owner.cleanups ??= []);
-  const wrapped = () => {
-    if (!active) return;
-    active = false;
-    runWithOwner(owner, callback);
-  };
+  const index = cleanups.push(callback) - 1;
 
-  cleanups.push(wrapped);
-
+  // A slot can be cleared directly, including while disposeOwner is walking
+  // the array. This avoids a wrapper closure and an indexOf/splice on removal.
   return () => {
-    if (!active) return;
-    active = false;
-
-    const current = owner.cleanups;
-    if (!current) return;
-
-    const index = current.indexOf(wrapped);
-    if (index !== -1) current.splice(index, 1);
+    cleanups[index] = undefined;
   };
 }
 
@@ -284,12 +272,23 @@ export function disposeOwner(owner: Owner): void {
   owner.cleanups = undefined;
 
   if (cleanups) {
-    for (let index = cleanups.length - 1; index >= 0; index--) {
-      try {
-        cleanups[index]!();
-      } catch (error) {
-        (errors ??= []).push(error);
+    const previousOwner = activeOwner;
+    activeOwner = owner;
+
+    try {
+      for (let index = cleanups.length - 1; index >= 0; index--) {
+        const cleanup = cleanups[index];
+        cleanups[index] = undefined;
+        if (!cleanup) continue;
+
+        try {
+          cleanup();
+        } catch (error) {
+          (errors ??= []).push(error);
+        }
       }
+    } finally {
+      activeOwner = previousOwner;
     }
   }
 
