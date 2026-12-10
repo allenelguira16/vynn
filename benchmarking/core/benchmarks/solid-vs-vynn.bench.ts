@@ -426,7 +426,6 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     | "cachedTextCommit"
     | "cachedTextCommitCatch"
     | "cachedText"
-    | "cachedTextString"
     | "nodeTypeLiteral"
     | "stringNode"
     | "guards"
@@ -751,39 +750,6 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
               };
 
 
-            case "cachedTextString":
-              return () => {
-                if (rendered) {
-                  vynnBeginDOMCommit(owner);
-                  let committed = false;
-
-                  try {
-                    const childValue = renderChild();
-                    const node = cachedText;
-
-                    if (
-                      (typeof childValue === "string" ||
-                        typeof childValue === "number" ||
-                        typeof childValue === "bigint") &&
-                      node
-                    ) {
-                      const next = typeof childValue === "string"
-                        ? childValue
-                        : String(childValue);
-                      if (node.data !== next) node.data = next;
-                      if (element.lastChild !== node) element.insertBefore(node, null);
-                    }
-
-                    committed = true;
-                  } finally {
-                    vynnEndDOMCommit(committed);
-                  }
-
-                  return;
-                }
-                renderInitial();
-              };
-
             case "nodeTypeLiteral":
               return () => {
                 if (rendered) {
@@ -975,7 +941,6 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   const vynnCachedTextCommitRows = createVynnPatchRows("cachedTextCommit");
   const vynnCachedTextCommitCatchRows = createVynnPatchRows("cachedTextCommitCatch");
   const vynnCachedTextRows = createVynnPatchRows("cachedText");
-  const vynnCachedTextStringRows = createVynnPatchRows("cachedTextString");
   const vynnNodeTypeLiteralRows = createVynnPatchRows("nodeTypeLiteral");
   const vynnStringNodeRows = createVynnPatchRows("stringNode");
   const vynnGuardRows = createVynnPatchRows("guards");
@@ -1020,7 +985,6 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     cachedTextCommit: false,
     cachedTextCommitCatch: false,
     cachedText: false,
-    cachedTextString: false,
     nodeTypeLiteral: false,
     stringNode: false,
     guards: false,
@@ -1197,14 +1161,6 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
     await runPair(
       bench,
-      "update 1,000 attached DOM text slots with string-specialized conversion",
-      () => updateVynnPatch(vynnCachedTextStringRows, "cachedTextString"),
-      updateSolid,
-      "update 1,000 attached DOM text slots with direct effects"
-    );
-
-    await runPair(
-      bench,
       "update 1,000 attached DOM text slots with numeric Text-node checks",
       () => updateVynnPatch(vynnNodeTypeLiteralRows, "nodeTypeLiteral"),
       updateSolid,
@@ -1281,7 +1237,6 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnCachedTextCommitRows.dispose();
     vynnCachedTextCommitCatchRows.dispose();
     vynnCachedTextRows.dispose();
-    vynnCachedTextStringRows.dispose();
     vynnNodeTypeLiteralRows.dispose();
     vynnStringNodeRows.dispose();
     vynnGuardRows.dispose();
@@ -1305,7 +1260,6 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnCachedTextCommitRows.target.remove();
     vynnCachedTextCommitCatchRows.target.remove();
     vynnCachedTextRows.target.remove();
-    vynnCachedTextStringRows.target.remove();
     vynnNodeTypeLiteralRows.target.remove();
     vynnStringNodeRows.target.remove();
     vynnGuardRows.target.remove();
