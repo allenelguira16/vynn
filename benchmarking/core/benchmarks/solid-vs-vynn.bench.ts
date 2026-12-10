@@ -6,7 +6,7 @@ import * as solidRuntime from "../.cache/solidjs-bench/solid-runtime.js";
 const TEXT_NODE_TYPE = 3;
 
 
-// Vitest wraps built-artifact exports with getters. Snapshot them once so the
+// Vitest wraps bundled runtime exports with getters. Snapshot them once so the
 // timed callbacks call local functions instead of repeatedly crossing the
 // module-runner proxy.
 type DOMCommitRuntime = typeof import("../../../packages/core/src/render/commit");

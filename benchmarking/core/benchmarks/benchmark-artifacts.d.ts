@@ -2,18 +2,33 @@ type ReactiveValue<T> = {
   value: T;
 };
 
+type BenchmarkOwner = {
+  parent: BenchmarkOwner | null;
+  disposed: boolean;
+};
+
 declare module "*vynn-core-bench/core-runtime.js" {
   export function $state<T>(initial: T): ReactiveValue<T>;
   export function $computed<T>(getter: () => T): ReactiveValue<T>;
   export function $store<T extends object>(initial: T): T;
   export function $effect(callback: () => void | (() => void)): () => void;
   export function $renderEffect(callback: () => void | (() => void)): () => void;
+  export function $attr(element: Element, name: string, value: unknown | (() => unknown)): () => void;
+  export function $spread(
+    element: Element,
+    props: Record<string, unknown> | (() => Record<string, unknown>)
+  ): () => void;
   export function batch<T>(callback: () => T): T;
   export function untrack<T>(callback: () => T): T;
   export function createRoot<T>(callback: (dispose: () => void) => T): T;
-  export function createOwner(parent?: object | null): object;
-  export function disposeOwner(owner: object): void;
-  export function runWithOwner<T>(owner: object, callback: () => T): T;
+  export function createOwner(parent?: BenchmarkOwner | null): BenchmarkOwner;
+  export function disposeOwner(owner: BenchmarkOwner): void;
+  export function runWithOwner<T>(owner: BenchmarkOwner, callback: () => T): T;
+  export function registerCleanup(callback: () => void): () => void;
+  export function registerOwnerMount(
+    owner: BenchmarkOwner,
+    callback: () => void | (() => void)
+  ): void;
   export function $insert(parent: Node, child: unknown, anchor?: Node | string | null): () => void;
   export function $for<T, K>(
     items: () => readonly T[],
@@ -43,6 +58,7 @@ declare module "*solidjs-bench/solid-runtime.js" {
   ): void;
   export function createRoot<T>(callback: (dispose: () => void) => T): T;
   export function flush<T>(callback: () => T): T;
+  export function onCleanup(callback: () => void): void;
   export function createComponent(
     component: (props: any) => unknown,
     props: any
