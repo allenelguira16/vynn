@@ -13,29 +13,29 @@ const FIRST_CHILD = Symbol("vynn.core.first-child");
 const LAST_CHILD = Symbol("vynn.core.last-child");
 const PREVIOUS_SIBLING = Symbol("vynn.core.previous-sibling");
 const NEXT_SIBLING = Symbol("vynn.core.next-sibling");
-const CHILD_STATE = Symbol("vynn.core.child-state");
-const MOUNT_PENDING = 1;
-const CHILD_COUNT_STEP = 2;
+const CHILD_COUNT = Symbol("vynn.core.child-count");
+const NEEDS_MOUNT = Symbol("vynn.core.needs-mount");
 
 type InternalOwner = Owner & {
   [FIRST_CHILD]?: InternalOwner;
   [LAST_CHILD]?: InternalOwner;
   [PREVIOUS_SIBLING]?: InternalOwner;
   [NEXT_SIBLING]?: InternalOwner;
-  [CHILD_STATE]: number;
+  [CHILD_COUNT]: number;
+  [NEEDS_MOUNT]: boolean;
 };
 
 function markNeedsMount(owner: Owner): void {
   let current = owner as InternalOwner | null;
 
-  while (current && current[CHILD_STATE] % 2 === 0) {
-    current[CHILD_STATE]++;
+  while (current && !current[NEEDS_MOUNT]) {
+    current[NEEDS_MOUNT] = true;
     current = current.parent as InternalOwner | null;
   }
 }
 
 function getChildren(this: InternalOwner): readonly Owner[] | undefined {
-  if (this[CHILD_STATE] < CHILD_COUNT_STEP) return undefined;
+  if (this[CHILD_COUNT] === 0) return undefined;
 
   const children: Owner[] = [];
   let child = this[FIRST_CHILD];
@@ -49,7 +49,7 @@ function getChildren(this: InternalOwner): readonly Owner[] | undefined {
 }
 
 export function hasOwnerChildren(owner: Owner): boolean {
-  return ((owner as InternalOwner)[CHILD_STATE] ?? 0) >= CHILD_COUNT_STEP;
+  return ((owner as InternalOwner)[CHILD_COUNT] ?? 0) > 0;
 }
 
 let activeOwner: Owner | null = null;
@@ -80,7 +80,8 @@ export function createOwner(parent: Owner | null = getOwner()): Owner {
     get: getChildren
   });
 
-  owner[CHILD_STATE] = MOUNT_PENDING;
+  owner[CHILD_COUNT] = 0;
+  owner[NEEDS_MOUNT] = true;
 
   if (parent) {
     const parentOwner = parent as InternalOwner;
@@ -91,7 +92,7 @@ export function createOwner(parent: Owner | null = getOwner()): Owner {
     else parentOwner[FIRST_CHILD] = owner;
 
     parentOwner[LAST_CHILD] = owner;
-    parentOwner[CHILD_STATE] += CHILD_COUNT_STEP;
+    parentOwner[CHILD_COUNT]++;
     markNeedsMount(parent);
   }
 
@@ -160,7 +161,7 @@ export function flushOwnerMounts(owner: Owner | null): void {
   // Owner creation propagates this bit through the ancestor chain. Once a
   // subtree has completed its first mount pass, later DOM commits can skip it
   // without allocating a child snapshot or walking every mounted descendant.
-  if (internal[CHILD_STATE] % 2 === 0) return;
+  if (!internal[NEEDS_MOUNT]) return;
 
   pendingMountRoots.push(owner);
   if (mountFlushDepth > 0) return;
@@ -171,11 +172,11 @@ export function flushOwnerMounts(owner: Owner | null): void {
 
   const flushTree = (current: Owner): void => {
     const currentInternal = current as InternalOwner;
-    if (current.disposed || currentInternal[CHILD_STATE] % 2 === 0) return;
+    if (current.disposed || !currentInternal[NEEDS_MOUNT]) return;
 
     // Clear before descending. Creating an owner during a mount callback marks
     // this node and its ancestors again, preserving work for a later commit.
-    currentInternal[CHILD_STATE]--;
+    currentInternal[NEEDS_MOUNT] = false;
 
     // The getter returns a snapshot so mount callbacks may safely create or
     // dispose siblings without changing this traversal.
@@ -235,7 +236,7 @@ function detachOwner(owner: Owner): void {
   if (next) next[PREVIOUS_SIBLING] = previous;
   else parent[LAST_CHILD] = previous;
 
-  parent[CHILD_STATE] -= CHILD_COUNT_STEP;
+  parent[CHILD_COUNT]--;
   internal[PREVIOUS_SIBLING] = undefined;
   internal[NEXT_SIBLING] = undefined;
   owner.parent = null;
@@ -250,7 +251,7 @@ export function disposeOwner(owner: Owner): void {
   owner.mounts = undefined;
 
   const internal = owner as InternalOwner;
-  internal[CHILD_STATE] -= internal[CHILD_STATE] % 2;
+  internal[NEEDS_MOUNT] = false;
   // Always take the current last child. A cleanup may dispose another
   // sibling, which updates this linked list while this loop is running.
   while (internal[LAST_CHILD]) {
@@ -265,7 +266,7 @@ export function disposeOwner(owner: Owner): void {
 
   internal[FIRST_CHILD] = undefined;
   internal[LAST_CHILD] = undefined;
-  internal[CHILD_STATE] = 0;
+  internal[CHILD_COUNT] = 0;
 
   const cleanups = owner.cleanups;
   owner.cleanups = undefined;
