@@ -48,6 +48,12 @@ function getChildren(this: InternalOwner): readonly Owner[] | undefined {
   return children;
 }
 
+const CHILDREN_PROPERTY: PropertyDescriptor = {
+  configurable: false,
+  enumerable: true,
+  get: getChildren
+};
+
 export function hasOwnerChildren(owner: Owner): boolean {
   return ((owner as InternalOwner)[CHILD_COUNT] ?? 0) > 0;
 }
@@ -74,11 +80,7 @@ export function createOwner(parent: Owner | null = getOwner()): Owner {
     disposed: false
   } as InternalOwner;
 
-  Object.defineProperty(owner, "children", {
-    configurable: false,
-    enumerable: true,
-    get: getChildren
-  });
+  Object.defineProperty(owner, "children", CHILDREN_PROPERTY);
 
   owner[CHILD_COUNT] = 0;
   owner[NEEDS_MOUNT] = true;
