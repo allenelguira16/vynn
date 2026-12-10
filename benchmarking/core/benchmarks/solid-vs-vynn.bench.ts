@@ -425,6 +425,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     | "cachedTextPositionNoCommit"
     | "cachedTextCommit"
     | "cachedText"
+    | "cachedTextString"
     | "nodeTypeLiteral"
     | "stringNode"
     | "guards"
@@ -704,9 +705,42 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
                       const next = String(childValue);
                       if (node.data !== next) node.data = next;
 
-                      if (node.parentNode !== element || node.nextSibling !== null) {
+                      if (element.lastChild !== node) {
                         element.insertBefore(node, null);
                       }
+                    }
+
+                    committed = true;
+                  } finally {
+                    vynnEndDOMCommit(committed);
+                  }
+
+                  return;
+                }
+                renderInitial();
+              };
+
+
+            case "cachedTextString":
+              return () => {
+                if (rendered) {
+                  vynnBeginDOMCommit(owner);
+                  let committed = false;
+
+                  try {
+                    const childValue = renderChild();
+                    const node = cachedText;
+
+                    if (node && typeof childValue === "string") {
+                      if (node.data !== childValue) node.data = childValue;
+                      if (element.lastChild !== node) element.insertBefore(node, null);
+                    } else if (
+                      node &&
+                      (typeof childValue === "number" || typeof childValue === "bigint")
+                    ) {
+                      const next = String(childValue);
+                      if (node.data !== next) node.data = next;
+                      if (element.lastChild !== node) element.insertBefore(node, null);
                     }
 
                     committed = true;
@@ -909,6 +943,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
   const vynnCachedTextPositionNoCommitRows = createVynnPatchRows("cachedTextPositionNoCommit");
   const vynnCachedTextCommitRows = createVynnPatchRows("cachedTextCommit");
   const vynnCachedTextRows = createVynnPatchRows("cachedText");
+  const vynnCachedTextStringRows = createVynnPatchRows("cachedTextString");
   const vynnNodeTypeLiteralRows = createVynnPatchRows("nodeTypeLiteral");
   const vynnStringNodeRows = createVynnPatchRows("stringNode");
   const vynnGuardRows = createVynnPatchRows("guards");
@@ -952,6 +987,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     cachedTextPositionNoCommit: false,
     cachedTextCommit: false,
     cachedText: false,
+    cachedTextString: false,
     nodeTypeLiteral: false,
     stringNode: false,
     guards: false,
@@ -1120,6 +1156,14 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
 
     await runPair(
       bench,
+      "update 1,000 attached DOM text slots with string-specialized conversion",
+      () => updateVynnPatch(vynnCachedTextStringRows, "cachedTextString"),
+      updateSolid,
+      "update 1,000 attached DOM text slots with direct effects"
+    );
+
+    await runPair(
+      bench,
       "update 1,000 attached DOM text slots with numeric Text-node checks",
       () => updateVynnPatch(vynnNodeTypeLiteralRows, "nodeTypeLiteral"),
       updateSolid,
@@ -1195,6 +1239,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnCachedTextPositionNoCommitRows.dispose();
     vynnCachedTextCommitRows.dispose();
     vynnCachedTextRows.dispose();
+    vynnCachedTextStringRows.dispose();
     vynnNodeTypeLiteralRows.dispose();
     vynnStringNodeRows.dispose();
     vynnGuardRows.dispose();
@@ -1217,6 +1262,7 @@ test("Vynn vs Solid 2.0 attached DOM text updates", async ({ bench }) => {
     vynnCachedTextPositionNoCommitRows.target.remove();
     vynnCachedTextCommitRows.target.remove();
     vynnCachedTextRows.target.remove();
+    vynnCachedTextStringRows.target.remove();
     vynnNodeTypeLiteralRows.target.remove();
     vynnStringNodeRows.target.remove();
     vynnGuardRows.target.remove();
