@@ -110,6 +110,22 @@ describe("reactive graph", () => {
     dispose();
   });
 
+  it("can start tracking store properties after untracked reads and writes", async () => {
+    const state = $store({ nested: { value: 0 } });
+
+    expect(untrack(() => state.nested.value)).toBe(0);
+    state.nested.value = 1;
+
+    const values: number[] = [];
+    const dispose = $effect(() => { values.push(state.nested.value); });
+
+    state.nested.value = 2;
+    await Promise.resolve();
+
+    expect(values).toEqual([1, 2]);
+    dispose();
+  });
+
   it("tracks nested store properties and object iteration", async () => {
     const state = $store({ user: { name: "Ada" }, active: true });
     const mutable = state as typeof state & { extra: string };

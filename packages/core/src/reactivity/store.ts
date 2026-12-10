@@ -1,4 +1,4 @@
-import { batch, createSource, notify, track } from "./graph";
+import { batch, createSource, isTracking, notify, track } from "./graph";
 
 export type StoreValue<T> = T;
 
@@ -52,6 +52,16 @@ function getIterationSource(target: object) {
   return source;
 }
 
+function notifyPropertySource(target: object, key: PropertyKey): void {
+  const source = sources.get(target)?.get(key);
+  if (source?.observers) notify(source);
+}
+
+function notifyIterationSource(target: object): void {
+  const source = iterators.get(target);
+  if (source?.observers) notify(source);
+}
+
 function isWrappable(value: unknown): value is object {
   if (value === null || typeof value !== "object") return false;
   const prototype = Object.getPrototypeOf(value);
@@ -64,7 +74,7 @@ function wrap<T extends object>(target: T): Store<T> {
 
   const proxy = new Proxy(target, {
     get(object, key, receiver) {
-      track(getPropertySource(object, key));
+      if (isTracking()) track(getPropertySource(object, key));
       const value = Reflect.get(object, key, receiver);
 
       if (Array.isArray(object) && ARRAY_MUTATORS.has(key) && typeof value === "function") {
@@ -100,18 +110,18 @@ function wrap<T extends object>(target: T): Store<T> {
       if (!succeeded || Object.is(previous, value)) return succeeded;
 
       batch(() => {
-        notify(getPropertySource(object, key));
+        notifyPropertySource(object, key);
 
         if (!existed || removedIndices.length > 0) {
-          notify(getIterationSource(object));
+          notifyIterationSource(object);
         }
 
         for (const index of removedIndices) {
-          notify(getPropertySource(object, index));
+          notifyPropertySource(object, index);
         }
 
         if (Array.isArray(object) && object.length !== previousLength) {
-          notify(getPropertySource(object, "length"));
+          notifyPropertySource(object, "length");
         }
       });
 
@@ -124,8 +134,8 @@ function wrap<T extends object>(target: T): Store<T> {
 
       if (succeeded && existed) {
         batch(() => {
-          notify(getPropertySource(object, key));
-          notify(getIterationSource(object));
+          notifyPropertySource(object, key);
+          notifyIterationSource(object);
         });
       }
 
@@ -133,12 +143,12 @@ function wrap<T extends object>(target: T): Store<T> {
     },
 
     has(object, key) {
-      track(getPropertySource(object, key));
+      if (isTracking()) track(getPropertySource(object, key));
       return Reflect.has(object, key);
     },
 
     ownKeys(object) {
-      track(getIterationSource(object));
+      if (isTracking()) track(getIterationSource(object));
       return Reflect.ownKeys(object);
     }
   });

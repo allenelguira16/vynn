@@ -53,6 +53,11 @@ export function createSource(): Source {
   return { observers: null };
 }
 
+export function isTracking(): boolean {
+  const observer = activeComputation;
+  return observer !== null && observer.status !== DISPOSED;
+}
+
 function unlinkSource(link: Link): void {
   const source = link.source;
   const previous = link.sourcePrevious;
