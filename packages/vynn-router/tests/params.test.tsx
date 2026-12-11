@@ -7,14 +7,35 @@ import { Router } from "../src/router";
 import { $params, $search } from "../src/params";
 import { $location } from "../src/location";
 import { createRouter } from "../src/create-router";
-import type { Route, StandardSchemaV1 } from "../src/types";
+import type { Route, StandardSchemaV1, RouterInstance, RouterOptions } from "../src/types";
 
 let unmount: (() => void) | undefined;
+const activeRouters = new Set<{ dispose(): void }>();
+
+function createTestRouter<TContext = undefined>(
+  options: RouterOptions<TContext>,
+): RouterInstance<TContext> {
+  const router = createRouter(options);
+  activeRouters.add(router);
+  return router;
+}
 
 afterEach(() => {
-  unmount?.();
+  const cleanup = unmount;
   unmount = undefined;
-  document.body.replaceChildren();
+
+  try {
+    cleanup?.();
+  } finally {
+    try {
+      for (const router of activeRouters) {
+        router.dispose();
+      }
+    } finally {
+      activeRouters.clear();
+      document.body.replaceChildren();
+    }
+  }
 });
 
 describe("reactive route params and search", () => {
@@ -42,7 +63,7 @@ describe("reactive route params and search", () => {
 
 
   it("reads and tracks path params inside computed getters", () => {
-    const router = createRouter({
+    const router = createTestRouter({
       routes: [{
         path: "/users/:id",
         component: () => {
@@ -91,7 +112,7 @@ describe("reactive route params and search", () => {
         ),
       },
     ];
-    const router = createRouter({ routes, history });
+    const router = createTestRouter({ routes, history });
     const host = document.createElement("div");
     document.body.append(host);
     unmount = renderToDOM(() => <Router router={router} />, host);
@@ -118,7 +139,7 @@ describe("reactive route params and search", () => {
     const history = createMemoryHistory({
       initialEntries: ["/users/42?tab=profile&mode=dark&tag=old"],
     });
-    const router = createRouter({
+    const router = createTestRouter({
       routes: [{
         path: "/users/:id",
         component: () => (
@@ -185,7 +206,7 @@ describe("reactive route params and search", () => {
     const history = createMemoryHistory({
       initialEntries: ["/products?page=2&tag=solid&tag=vue"],
     });
-    const router = createRouter({
+    const router = createTestRouter({
       routes: [{
         path: "/products",
         search: schema,
@@ -226,7 +247,7 @@ describe("reactive route params and search", () => {
         },
       },
     };
-    const router = createRouter({
+    const router = createTestRouter({
       routes: [{
         path: "/search",
         search: schema,
