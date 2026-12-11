@@ -40,6 +40,8 @@ let pendingHydrationScopes = new Set<string>();
 
 let hydrationElementIndex = 0;
 let hydrationTextIndex = 0;
+let claimedHydrationElements = new WeakSet<Element>();
+let serverRenderedElementScopes = new WeakMap<Element, LazyHydrationNodes | undefined>();
 let claimedHydrationTexts = new WeakSet<Text>();
 let serverRenderedTextScopes = new WeakMap<Text, LazyHydrationNodes | undefined>();
 let rootHydrationDepth = 0;
@@ -73,6 +75,8 @@ export function withHydration(callback: () => void, root: Node) {
   activeHydrationDocument =
     root.nodeType === Node.DOCUMENT_NODE ? (root as Document) : undefined;
 
+  claimedHydrationElements = new WeakSet<Element>();
+  serverRenderedElementScopes = new WeakMap<Element, LazyHydrationNodes | undefined>();
   claimedHydrationTexts = new WeakSet<Text>();
   serverRenderedTextScopes = new WeakMap<Text, LazyHydrationNodes | undefined>();
   [serverRenderedElements, serverRenderedTexts, serverRenderedLazy, serverRenderedScopes] =
@@ -291,7 +295,10 @@ export function getServerRenderedHydrationScopeRange(
  * independent, so sibling boundaries can hydrate in whichever order their
  * dynamic imports resolve.
  */
-export function claimHydrationElement<T extends Element>(expectedTag?: string): T | undefined {
+export function claimHydrationElement<T extends Element>(
+  expectedTag?: string,
+  expected?: Element,
+): T | undefined {
   if (areHydrationClaimsDisabled()) return undefined;
 
   const identityScope = getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE);
@@ -316,23 +323,60 @@ export function claimHydrationElement<T extends Element>(expectedTag?: string): 
     if (shellElement) return shellElement as unknown as T;
   }
 
-  try {
-    if (scope) {
-      return scope.elements[scope.elementIndex] as T;
+  const elements = scope ? scope.elements : serverRenderedElements;
+  let claimed: Element | undefined;
+
+  // Static templates are mapped against their actual server subtree. Claim
+  // those exact nodes so eager child setup cannot shift the element cursor.
+  if (
+    expected &&
+    serverRenderedElementScopes.has(expected) &&
+    serverRenderedElementScopes.get(expected) === scope
+  ) {
+    claimed = expected;
+    claimedHydrationElements.add(expected);
+  } else {
+    let index = scope ? scope.elementIndex : hydrationElementIndex;
+
+    while (index < elements.length && claimedHydrationElements.has(elements[index])) {
+      index++;
     }
 
-    return serverRenderedElements[hydrationElementIndex] as T;
-  } finally {
-    if (scope) {
-      scope.elementIndex++;
-      if (identityScope) finishHydrationScopeIfClaimed(scope);
-      else finishIfClaimed(scope);
-    } else {
-      hydrationElementIndex++;
-      releaseRootHydrationNodes();
-      scheduleAfterHydrationCheck();
+    claimed = elements[index];
+    if (claimed) {
+      claimedHydrationElements.add(claimed);
+      index++;
     }
+
+    if (scope) scope.elementIndex = index;
+    else hydrationElementIndex = index;
   }
+
+  // Keep the cursor on the first unclaimed element, even when a static
+  // template claims a later node directly.
+  if (scope) {
+    while (
+      scope.elementIndex < elements.length &&
+      claimedHydrationElements.has(elements[scope.elementIndex])
+    ) {
+      scope.elementIndex++;
+    }
+
+    if (identityScope) finishHydrationScopeIfClaimed(scope);
+    else finishIfClaimed(scope);
+  } else {
+    while (
+      hydrationElementIndex < elements.length &&
+      claimedHydrationElements.has(elements[hydrationElementIndex])
+    ) {
+      hydrationElementIndex++;
+    }
+
+    releaseRootHydrationNodes();
+    scheduleAfterHydrationCheck();
+  }
+
+  return claimed as T | undefined;
 }
 
 export function claimHydrationText(expected?: Text): Text | undefined {
@@ -616,6 +660,7 @@ function getServerRenderedNodes(root: Node) {
 
     if (!activeBoundary) {
       doms.push(node);
+      if (isElement(node)) serverRenderedElementScopes.set(node, undefined);
       if (isTextNode(node)) serverRenderedTextScopes.set(node, undefined);
       return;
     }
@@ -627,6 +672,7 @@ function getServerRenderedNodes(root: Node) {
 
     if (isElement(node)) {
       nodes.elements.push(node);
+      serverRenderedElementScopes.set(node, nodes);
     } else if (isTextNode(node)) {
       nodes.texts.push(node);
       serverRenderedTextScopes.set(node, nodes);
