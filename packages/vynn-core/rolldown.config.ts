@@ -62,7 +62,7 @@ export default defineConfig([
       render: "src/render/index.ts",
       server: "src/server/index.ts",
       "server/node": "src/server/node.ts",
-      "internal/server-response": "src/runtime/server-response.ts",
+      "internal/server-response": "src/server/response.ts",
       "server-functions/client": "src/server-functions/client.ts",
       "server-functions/server": "src/server-functions/server.ts",
     },
@@ -90,7 +90,7 @@ export default defineConfig([
       "client/index": "src/client/index.ts",
       "server/index": "src/server/index.ts",
       "server/node": "src/server/node.ts",
-      "runtime/server-response": "src/runtime/server-response.ts",
+      "server/response": "src/server/response.ts",
       "server-functions/client": "src/server-functions/client.ts",
       "server-functions/server": "src/server-functions/server.ts",
 
