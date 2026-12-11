@@ -34,6 +34,7 @@ const clientInput = {
   "jsx-runtime": "src/jsx-runtime.ts",
   render: "src/render/index.ts",
   client: "src/client/index.ts",
+  "internal/server-response": "src/client/internal/server-response.ts",
   "server-functions/client": "src/server-functions/client.ts",
 };
 

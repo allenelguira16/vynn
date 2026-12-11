@@ -23,7 +23,10 @@ const developmentExportTargets: Record<string, unknown> = {
   "./client": "./dist/dev/client/client.js",
   "./server": "./dist/dev/server/server.js",
   "./server/node": "./dist/dev/server/server/node.js",
-  "./internal/server-response": "./dist/dev/server/internal/server-response.js",
+  "./internal/server-response": {
+    browser: "./dist/dev/client/internal/server-response.js",
+    node: "./dist/dev/server/internal/server-response.js",
+  },
   "./server-functions/client": {
     browser: "./dist/dev/client/server-functions/client.js",
     node: "./dist/dev/server/server-functions/client.js",
@@ -32,6 +35,16 @@ const developmentExportTargets: Record<string, unknown> = {
 };
 
 describe("public runtime entry points", () => {
+  it("routes the internal server-response import to a browser-safe client artifact", () => {
+    const responseExport = packageExports["./internal/server-response"];
+
+    expect(responseExport?.browser).toBe("./dist/client/internal/server-response.js");
+    expect(responseExport?.development).toEqual({
+      browser: "./dist/dev/client/internal/server-response.js",
+      node: "./dist/dev/server/internal/server-response.js",
+    });
+  });
+
   it("routes development imports to development artifacts before production fallbacks", () => {
     for (const [subpath, expected] of Object.entries(developmentExportTargets)) {
       const conditions = packageExports[subpath];

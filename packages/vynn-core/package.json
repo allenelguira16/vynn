@@ -78,7 +78,11 @@
     },
     "./internal/server-response": {
       "types": "./dist/types/server/response.d.ts",
-      "development": "./dist/dev/server/internal/server-response.js",
+      "development": {
+        "browser": "./dist/dev/client/internal/server-response.js",
+        "node": "./dist/dev/server/internal/server-response.js"
+      },
+      "browser": "./dist/client/internal/server-response.js",
       "node": "./dist/server/internal/server-response.js",
       "import": "./dist/server/internal/server-response.js"
     },
