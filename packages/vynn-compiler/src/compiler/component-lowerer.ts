@@ -1,6 +1,7 @@
 import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
 import {
   arrayExpression,
+  arrowFunctionExpression,
   assignmentExpression,
   binaryExpression,
   blockStatement,
@@ -48,7 +49,7 @@ import type { ComponentPropsLowerer } from "./component-props-lowerer.ts";
 export type ComponentLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
 };
-export type ComponentRuntimeHelperName = "$cmpnt";
+export type ComponentRuntimeHelperName = "$cmpnt" | "$cache";
 export type ComponentLowererOptions = {
   filename: string;
   componentPropsLowerer: ComponentPropsLowerer;
@@ -245,8 +246,40 @@ export class ComponentLowerer {
     }
 
     const children = this.createComponentChildrenGetterBody(node, allocator);
-    if (children) properties.push(objectMethod("get", identifier("children"), [], children));
-    return objectExpression(properties);
+    if (!children) return objectExpression(properties);
+
+    // The children getter is a lazy boundary, but its body creates the child
+    // component tree and its lifecycle owners. Cache the result on first
+    // access so a pending descendant can retry without rebuilding that tree.
+    const cachedChildren = this.options.generateUidIdentifier("children");
+    const cachedChildrenGetter = callExpression(
+      this.options.getRuntimeHelper("$cache"),
+      [arrowFunctionExpression([], children)],
+    );
+
+    properties.push(
+      objectMethod(
+        "get",
+        identifier("children"),
+        [],
+        blockStatement([
+          returnStatement(callExpression(cloneNode(cachedChildren), [])),
+        ]),
+      ),
+    );
+
+    return callExpression(
+      arrowFunctionExpression(
+        [],
+        blockStatement([
+          variableDeclaration("const", [
+            variableDeclarator(cloneNode(cachedChildren), cachedChildrenGetter),
+          ]),
+          returnStatement(objectExpression(properties)),
+        ]),
+      ),
+      [],
+    );
   }
 
   private createComponentRef(expression: Node): Node {

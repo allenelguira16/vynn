@@ -131,8 +131,7 @@ describe("route outlet reconciliation", () => {
 
     finishParentGuard();
 
-    await vi.waitFor(() => expect(events).toContain("child:render"));
-    expect(host.textContent).toContain("Settings");
+    await vi.waitFor(() => expect(host.textContent).toContain("Settings"));
     expect(events).toEqual([
       "parent:guard:start",
       "parent:guard:complete",
