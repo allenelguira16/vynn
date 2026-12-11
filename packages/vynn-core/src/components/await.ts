@@ -17,6 +17,7 @@ import { NotReadyError } from "../reactivity/async/not-ready-error";
 import { $state } from "../reactivity/state";
 import { $cmpnt } from "../render/$cmpnt";
 import { $if } from "../render/$if";
+import { $scope } from "../render/$scope";
 import { invalidateChildren } from "../render/render-slot";
 import { SSR_NODE, createSSRAsync, resolveNode } from "../render/resolve-node";
 
@@ -42,8 +43,10 @@ export const Await = $cmpnt(function Await(props: {
   // in a tracked computation so accessors such as $for can publish later updates.
   const fallback = () =>
     runWithOwner(runtimeOwner, () => props.fallback);
+  // Await children own a private hydration range. Nested Await branches and
+  // parent rerenders must never consume each other's text claim cursors.
   const children = () =>
-    runWithOwner(runtimeOwner, () => props.children);
+    runWithOwner(runtimeOwner, () => $scope(() => props.children));
 
   if (import.meta.env.SSR) {
     return runWithOwner(runtimeOwner, () => {
