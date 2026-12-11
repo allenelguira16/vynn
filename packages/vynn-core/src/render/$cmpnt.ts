@@ -2,7 +2,7 @@ import type { JSX } from "../jsx-runtime";
 
 import { runAfterHydration } from "../client/hydration-runtime";
 
-import { bindOwner, createOwner, disposeOwner, getOwnerCleanups, runWithOwner, type Owner } from "../life-cycle/owner";
+import { bindOwner, captureOwnerIdentityState, createOwner, disposeOwner, getOwner, getOwnerCleanups, restoreOwnerIdentityState, runWithOwner, type Owner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { isRootNode, registerOwnerNode, rootNodes } from "./$cmpnt.util";
 import { createRenderSlotAccessor, getRenderSlotMetadata } from "./render-slot";
@@ -61,6 +61,7 @@ export function $cmpnt<P>(Component: (props: P) => JSX.Element): (props?: P) => 
 
 export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.Element)) {
   return (props?: P): JSX.Element => {
+    const identityState = captureOwnerIdentityState(getOwner());
     const owner = createOwner();
     // owner.Component = Component;
     let marker: Node | undefined;
@@ -86,12 +87,14 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
         try {
           disposeOwner(owner);
         } catch (cleanupError) {
+          restoreOwnerIdentityState(identityState);
           throw new AggregateError(
             [error, cleanupError],
             "[Vynn] Component initialization failed and partial cleanup also failed.",
           );
         }
 
+        restoreOwnerIdentityState(identityState);
         throw error;
       } finally {
         // A component that suspends or throws never committed its render tree.
