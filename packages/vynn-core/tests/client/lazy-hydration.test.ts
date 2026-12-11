@@ -163,27 +163,41 @@ describe("client lazy and scoped hydration", () => {
       vi.unstubAllGlobals();
     }
   });
-  it("preserves ancestor Provider context inside a lazy hydration scope", () => {
+  it("uses the nearest lazy hydration range while preserving ancestor Provider context", () => {
+    const root = document.createElement("main");
+    root.innerHTML =
+      "<!--vynn:scope:start:outer-->" +
+      "<!--l:lazy--><p>Lazy content</p><!--/l:lazy-->" +
+      "<!--vynn:scope:end:outer--><b>Root content</b>";
+
+    const lazyElement = root.querySelector("p")!;
+    const rootElement = root.querySelector("b")!;
     const [Provider, useContext] = createContext<string>();
-    const providerOwner = createOwner(null);
-    const lazySlotOwner = runWithOwner(providerOwner, () => createOwner());
+    const scopeOwner = createOwner(null, { identity: false });
 
     try {
-      runWithOwner(providerOwner, () => {
-        Provider({ value: "provided", children: null });
-      });
+      withHydration(() => {
+        withServerRenderedHydrationScope("outer", scopeOwner, () => {
+          Provider({ value: "provided", children: null });
 
-      runWithOwner(lazySlotOwner, () => {
-        withServerRenderedLazy("provider-aware-lazy", () => {
-          expect(useContext()).toBe("provided");
+          withServerRenderedLazy("lazy", () => {
+            expect(useContext()).toBe("provided");
+            expect(isHydrationClaimActive()).toBe(true);
+            expect(claimHydrationElement()).toBe(lazyElement);
+            expect(claimHydrationText()).toBe(lazyElement.firstChild);
+            finishServerRenderedLazy("lazy");
+          });
         });
-      });
 
-      // Repeated lazy slot reads reuse their dedicated context Owner.
-      expect(lazySlotOwner.children).toHaveLength(1);
+        // The nested scope and lazy range must not consume root hydration nodes.
+        expect(claimHydrationElement()).toBe(rootElement);
+        expect(claimHydrationText()).toBe(rootElement.firstChild);
+      }, root);
     } finally {
-      disposeOwner(providerOwner);
+      disposeOwner(scopeOwner);
     }
+
+    expect(isHydrating()).toBe(false);
   });
 
 });
