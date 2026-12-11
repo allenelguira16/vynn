@@ -20,6 +20,7 @@ import {
 import { appendOwnerIdentityID, createOwner, disposeOwner } from "../../src/life-cycle/owner";
 import { $cmpnt } from "../../src/render/$cmpnt";
 import { $text } from "../../src/render/$text";
+import type { JSX } from "../../src/types/jsx";
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
 
 describe("client lazy and scoped hydration", () => {
