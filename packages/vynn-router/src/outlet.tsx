@@ -57,11 +57,11 @@ function RouteView<TContext>(props: {
   let renderedRoute: ReturnType<MatchedRoute<TContext>["route"]["component"]> | null = null;
   let hasRenderedRoute = false;
 
-  const RenderRoute = () => {
-    // A route component owns one stable subtree for the lifetime of this
-    // RouteView. Its child accessors update independently; invoking a plain
-    // route component again after a nested async suspension would rebuild the
-    // layout and recreate its child outlet/guard Owners.
+  const renderRoute = () => {
+    // Keep this as a plain helper, not an uppercase JSX component. The
+    // component compiler wraps uppercase component declarations in $cmpnt,
+    // which would allocate a new Owner every time the parent retries this
+    // accessor. The route subtree itself is created exactly once here.
     if (!hasRenderedRoute) {
       const Component = props.match.route.component;
       const hasChildren = props.match.node.children.length > 0;
@@ -100,7 +100,7 @@ function RouteView<TContext>(props: {
       setServerResponseStatus(404);
     }
     notifyRouteRendered(props.router, props.depth, props.match.node);
-    return <RenderRoute />;
+    return {renderRoute()};
   }
 
   const searchState = hasSearchSchema
@@ -258,7 +258,7 @@ function RouteView<TContext>(props: {
 
       return (
         <RouteSearchProvider value={searchState}>
-          <RenderRoute />
+          {renderRoute()}
         </RouteSearchProvider>
       );
     }
@@ -268,7 +268,7 @@ function RouteView<TContext>(props: {
     }
 
     notifyRouteRendered(props.router, props.depth, props.match.node);
-    return <RenderRoute />;
+    return {renderRoute()};
   };
 
   // Establish the RouteView Owner before reading async guard or search

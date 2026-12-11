@@ -52,10 +52,11 @@ describe("components/provider-context.ts", () => {
       },
     }));
 
-    const child = runWithOwner(unrelated, () =>
-      readRenderSlotAccessor(children as () => () => string),
-    );
+    const readChildren = () => readRenderSlotAccessor(children as () => () => string);
+    const child = runWithOwner(unrelated, readChildren);
+    const retriedChild = runWithOwner(unrelated, readChildren);
 
+    expect(retriedChild).toBe(child);
     expect(runWithOwner(parent, child)).toBe("shared");
     expect(getterRuns).toBe(1);
     expect(getterUsedProviderOwner).toBe(true);

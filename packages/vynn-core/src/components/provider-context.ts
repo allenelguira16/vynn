@@ -24,10 +24,21 @@ export function createContext<T>() {
 
     setOwnerContext(id, { value: props.value });
 
-    // JSX children are lazy getters. Preserve the Owner where the Provider
-    // wrote its value so deferred descendants still inherit that context.
+    // JSX children are lazy getters. Resolve them only on the first read,
+    // inside the Provider Owner, then retain that tree across render retries.
+    // Re-running the getter can recreate component Owners on every retry,
+    // especially when a nested route accessor suspends on an async resource.
+    let hasResolvedChildren = false;
+    let resolvedChildren: JSX.Element;
+
     return createRenderSlotAccessor(
-      () => props.children,
+      () => {
+        if (!hasResolvedChildren) {
+          resolvedChildren = props.children;
+          hasResolvedChildren = true;
+        }
+        return resolvedChildren;
+      },
       () => ({ owner }),
     ) as JSX.Element;
   }
