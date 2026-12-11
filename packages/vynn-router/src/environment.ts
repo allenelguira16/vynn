@@ -1,1 +1,1 @@
-export const isServer = typeof window === "undefined";
+export const isServer = import.meta.env.SSR;
