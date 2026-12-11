@@ -91,6 +91,31 @@ describe("parent-owned render accessors", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("preserves provider context for a lazy child getter rendered by an insertion", () => {
+    const container = document.createElement("div");
+    const [Provider, useValue] = createContext<string>();
+    const Child = $cmpnt(() => document.createTextNode(useValue()));
+    const Parent = $cmpnt(() => {
+      const root = document.createElement("div");
+
+      $insert(root, () => Provider({
+        value: "provided",
+        get children() {
+          return Child();
+        },
+      }));
+
+      return root;
+    });
+
+    const unmount = renderToDOM(() => Parent(), container);
+
+    expect(container.textContent).toBe("provided");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("keeps a nested list factory stable while its accessor updates", () => {
     const container = document.createElement("div");
     const items = $state(["first", "second"]);

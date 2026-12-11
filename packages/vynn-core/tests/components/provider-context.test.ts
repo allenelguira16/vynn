@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createContext } from "../../src/components/provider-context";
+import { readRenderSlotAccessor } from "../../src/render/render-slot";
 import {
   createOwner,
   disposeOwner,
@@ -8,28 +9,46 @@ import {
 } from "../../src/life-cycle/owner";
 
 describe("components/provider-context.ts", () => {
-  it("provides a value to the current owner", () => {
-    const [Provider, useContext] = createContext<string>();
-    const owner = createOwner(null);
-
-    runWithOwner(owner, () => {
-      Provider({ value: "vynn", children: null });
-      expect(useContext()).toBe("vynn");
-    });
-
-    disposeOwner(owner);
-  });
-
-  it("reads a provider value from an ancestor owner", () => {
+  it("provides a value to deferred children in a dedicated Owner", () => {
     const [Provider, useContext] = createContext<string>();
     const parent = createOwner(null);
-    const child = runWithOwner(parent, () => createOwner());
+    let childOwner: ReturnType<typeof createOwner> | undefined;
 
-    runWithOwner(parent, () => {
-      Provider({ value: "shared", children: null });
-    });
+    const children = runWithOwner(parent, () => Provider({
+      value: "vynn",
+      get children() {
+        childOwner = createOwner();
+        return runWithOwner(childOwner, useContext);
+      },
+    }));
 
-    expect(runWithOwner(child, useContext)).toBe("shared");
+    expect(readRenderSlotAccessor(children as () => string)).toBe("vynn");
+    expect(() => runWithOwner(parent, useContext)).toThrow(
+      "Context used without wrapping it in its Provider",
+    );
+
+    disposeOwner(parent);
+  });
+
+  it("keeps the nearest nested provider value", () => {
+    const [Provider, useContext] = createContext<string>();
+    const parent = createOwner(null);
+
+    const children = runWithOwner(parent, () => Provider({
+      value: "outer",
+      get children() {
+        return Provider({
+          value: "inner",
+          get children() {
+            const child = createOwner();
+            return runWithOwner(child, useContext);
+          },
+        });
+      },
+    }));
+
+    const nestedChildren = readRenderSlotAccessor(children as () => () => string);
+    expect(readRenderSlotAccessor(nestedChildren)).toBe("inner");
 
     disposeOwner(parent);
   });
