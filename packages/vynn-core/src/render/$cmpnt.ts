@@ -2,7 +2,7 @@ import type { JSX } from "../jsx-runtime";
 
 import { runAfterHydration } from "../client/hydration-runtime";
 
-import { bindOwner, createOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import { bindOwner, createOwner, getOwnerCleanups, runWithOwner, type Owner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { isRootNode, registerOwnerNode, rootNodes } from "./$cmpnt.util";
 import { createRenderSlotAccessor, getRenderSlotMetadata } from "./render-slot";
