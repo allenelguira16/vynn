@@ -9,7 +9,6 @@ import type {
   RouterState,
 } from "./types";
 
-import { isServer } from "./environment";
 import { createBrowserHistory, createMemoryHistory } from "./history";
 import { compileRoutes, findRouteBranch, type MatchedRoute } from "./matcher";
 import {
@@ -93,7 +92,7 @@ export function createRouter<TContext = undefined>(
   const ownsHistory = options.history === undefined;
   const history =
     options.history ??
-    (isServer
+    (import.meta.env.SSR
       ? createMemoryHistory({ initialEntries: [options.url ?? "/"] })
       : createBrowserHistory(options.url, {
           scrollRestoration: options.scrollRestoration,
@@ -177,7 +176,7 @@ export function createRouter<TContext = undefined>(
       hasSearchValidation ||
       (hasRouteGuard && (branchChanged || hasPendingNavigation));
     const preload =
-      branchChanged && !isServer && nextBranch.length > 0
+      branchChanged && !import.meta.env.SSR && nextBranch.length > 0
         ? preloadBranch(nextBranch)
         : undefined;
 
@@ -208,7 +207,7 @@ export function createRouter<TContext = undefined>(
 
         if (syncLocation) {
           updateLocation(location, nextLocation);
-          if (!isServer) {
+          if (!import.meta.env.SSR) {
             updateDefaultLocation(nextLocation);
           }
         }
@@ -224,7 +223,7 @@ export function createRouter<TContext = undefined>(
 
     // Same-branch updates only change params/search and do not need module
     // loading. Empty branches also have nothing to preload.
-    if (!branchChanged || isServer || nextBranch.length === 0) {
+    if (!branchChanged || import.meta.env.SSR || nextBranch.length === 0) {
       commit();
       return;
     }
@@ -248,7 +247,7 @@ export function createRouter<TContext = undefined>(
 
   stopListening = history.listen(syncLocation);
 
-  if (!isServer) {
+  if (!import.meta.env.SSR) {
     updateDefaultLocation(location);
   }
 

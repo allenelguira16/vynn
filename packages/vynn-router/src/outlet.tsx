@@ -4,7 +4,6 @@ import { setServerResponseStatus } from "vynn/internal/server-response";
 import type { RouterInstance } from "./types";
 
 import { RoutePathProvider, RouteSearchProvider } from "./context";
-import { isServer } from "./environment";
 import {
   beginRouterNavigation,
   finishRouterNavigation,
@@ -85,7 +84,7 @@ function RouteView<TContext>(props: {
   }
 
   if (!beforeLoad && !hasSearchSchema) {
-    if (isServer && isNotFoundRoute(route)) {
+    if (import.meta.env.SSR && isNotFoundRoute(route)) {
       setServerResponseStatus(404);
     }
     notifyRouteRendered(props.router, props.depth, props.match.node);
@@ -231,7 +230,7 @@ function RouteView<TContext>(props: {
         resolved = runWithOwner(null, () => parsedSearch.value);
       } catch (error) {
         finishRouterNavigation(props.router, props.match.node, props.depth);
-        if (isServer && error instanceof SearchValidationError) {
+        if (import.meta.env.SSR && error instanceof SearchValidationError) {
           setServerResponseStatus(400);
         }
         throw error;
@@ -241,7 +240,7 @@ function RouteView<TContext>(props: {
       syncSearchState(resolved.values);
       notifyRouteRendered(props.router, props.depth, props.match.node);
 
-      if (isServer && isNotFoundRoute(route)) {
+      if (import.meta.env.SSR && isNotFoundRoute(route)) {
         setServerResponseStatus(404);
       }
 
@@ -252,7 +251,7 @@ function RouteView<TContext>(props: {
       );
     }
 
-    if (isServer && isNotFoundRoute(route)) {
+    if (import.meta.env.SSR && isNotFoundRoute(route)) {
       setServerResponseStatus(404);
     }
 
@@ -319,7 +318,7 @@ export function RouteOutlet<TContext = undefined>(props: {
             </RoutePathProvider>
           )
         : () => {
-            if (isServer) {
+            if (import.meta.env.SSR) {
               setServerResponseStatus(404);
             }
 

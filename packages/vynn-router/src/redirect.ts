@@ -1,4 +1,3 @@
-import { isServer } from "./environment";
 import { currentLocation, replace } from "./location";
 
 export type RedirectStatus = 301 | 302 | 303 | 307 | 308;
@@ -92,7 +91,7 @@ export function redirect(to: string, options: RedirectOptions = {}): never {
     throw new RangeError("[vynn-router] Redirect status must be 301, 302, 303, 307, or 308.");
   }
 
-  if (isServer) {
+  if (import.meta.env.SSR) {
     throw new Response(null, {
       status,
       headers: {

@@ -8,6 +8,7 @@ on:
       - "fix/**"
       - "test/**"
       - "chore/**"
+      - "build/**"
       - "examples-*"
       - "examples/**"
   pull_request:
