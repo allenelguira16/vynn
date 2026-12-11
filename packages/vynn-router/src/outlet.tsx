@@ -54,20 +54,32 @@ function RouteView<TContext>(props: {
   const routeOwner = getOwner();
   if (routeOwner) props.onOwner(routeOwner);
 
-  const RenderRoute = () => {
-    const Component = props.match.route.component;
-    const hasChildren = props.match.node.children.length > 0;
+  let renderedRoute: ReturnType<Route<TContext>["component"]> | null = null;
+  let hasRenderedRoute = false;
 
-    return (
-      <Component>
-        {hasChildren && (
-          <RouteOutlet
-            router={props.router}
-            depth={props.depth + 1}
-          />
-        )}
-      </Component>
-    );
+  const RenderRoute = () => {
+    // A route component owns one stable subtree for the lifetime of this
+    // RouteView. Its child accessors update independently; invoking a plain
+    // route component again after a nested async suspension would rebuild the
+    // layout and recreate its child outlet/guard Owners.
+    if (!hasRenderedRoute) {
+      const Component = props.match.route.component;
+      const hasChildren = props.match.node.children.length > 0;
+
+      renderedRoute = (
+        <Component>
+          {hasChildren && (
+            <RouteOutlet
+              router={props.router}
+              depth={props.depth + 1}
+            />
+          )}
+        </Component>
+      );
+      hasRenderedRoute = true;
+    }
+
+    return renderedRoute;
   };
 
   const route = props.match.route;
