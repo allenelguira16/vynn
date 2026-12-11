@@ -66,16 +66,18 @@ function RouteView<TContext>(props: {
       const Component = props.match.route.component;
       const hasChildren = props.match.node.children.length > 0;
 
-      renderedRoute = (
-        <Component>
-          {hasChildren && (
+      if (hasChildren) {
+        renderedRoute = (
+          <Component>
             <RouteOutlet
               router={props.router}
               depth={props.depth + 1}
             />
-          )}
-        </Component>
-      );
+          </Component>
+        );
+      } else {
+        renderedRoute = <Component />;
+      }
       hasRenderedRoute = true;
     }
 
