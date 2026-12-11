@@ -82,10 +82,12 @@ describe("parent-owned render accessors", () => {
     const container = document.createElement("div");
     const [Provider, useValue] = createContext<string>();
     const Child = $cmpnt(() => document.createTextNode(useValue()));
-    const Parent = $cmpnt(() => {
-      Provider({ value: "provided", children: null });
-      return () => Child();
-    });
+    const Parent = $cmpnt(() =>
+      Provider({
+        value: "provided",
+        children: () => Child(),
+      }),
+    );
 
     const unmount = renderToDOM(() => Parent(), container);
 
