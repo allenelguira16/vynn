@@ -507,7 +507,7 @@ export function withServerRenderedLazy<T>(lazyID: string, callback: () => T): T 
 
   // Keep this scope on a dedicated owner. Writing it to the caller's owner
   // would leak the lazy boundary into sibling route renders created later.
-  const owner = createOwner(undefined, { identity: false });
+  const owner = createOwner(getOwner(), { identity: false });
 
   return runWithOwner(owner, () => {
     setOwnerContext(LAZY_HYDRATION, scope);
