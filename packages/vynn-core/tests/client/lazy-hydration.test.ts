@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+import { createContext } from "../../src/components/provider-context";
 import {
   claimHydrationElement,
   claimHydrationText,
@@ -15,7 +16,7 @@ import {
   withServerRenderedHydrationScope,
   withServerRenderedLazy,
 } from "../../src/client/hydration";
-import { createOwner, disposeOwner } from "../../src/life-cycle/owner";
+import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
 
 describe("client lazy and scoped hydration", () => {
   it("hydrates sibling lazy boundaries independently and in either order", () => {
@@ -162,4 +163,27 @@ describe("client lazy and scoped hydration", () => {
       vi.unstubAllGlobals();
     }
   });
+  it("preserves ancestor Provider context inside a lazy hydration scope", () => {
+    const [Provider, useContext] = createContext<string>();
+    const providerOwner = createOwner(null);
+    const lazySlotOwner = runWithOwner(providerOwner, () => createOwner());
+
+    try {
+      runWithOwner(providerOwner, () => {
+        Provider({ value: "provided", children: null });
+      });
+
+      runWithOwner(lazySlotOwner, () => {
+        withServerRenderedLazy("provider-aware-lazy", () => {
+          expect(useContext()).toBe("provided");
+        });
+      });
+
+      // Repeated lazy slot reads reuse their dedicated context Owner.
+      expect(lazySlotOwner.children).toHaveLength(1);
+    } finally {
+      disposeOwner(providerOwner);
+    }
+  });
+
 });
