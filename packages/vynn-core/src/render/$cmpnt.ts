@@ -2,7 +2,7 @@ import type { JSX } from "../jsx-runtime";
 
 import { runAfterHydration } from "../client/hydration-runtime";
 
-import { bindOwner, createOwner, getOwnerCleanups, runWithOwner, type Owner } from "../life-cycle/owner";
+import { bindOwner, createOwner, disposeOwner, getOwnerCleanups, runWithOwner, type Owner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { isRootNode, registerOwnerNode, rootNodes } from "./$cmpnt.util";
 import { createRenderSlotAccessor, getRenderSlotMetadata } from "./render-slot";
@@ -70,17 +70,33 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
       registerOwnerNode(marker, owner);
     }
 
-    // const result =
     return runWithOwner(owner, () => {
+      let initialized = false;
+
       try {
         const resolved = untrack(() => Component(props));
         const nodes = Array.isArray(resolved) ? resolved.flat() : [resolved];
 
         if (!import.meta.env.SSR) nodes.push(marker!);
 
-        return bindRenderSlotOwner(nodes, owner);
+        const output = bindRenderSlotOwner(nodes, owner);
+        initialized = true;
+        return output;
+      } catch (error) {
+        try {
+          disposeOwner(owner);
+        } catch (cleanupError) {
+          throw new AggregateError(
+            [error, cleanupError],
+            "[Vynn] Component initialization failed and partial cleanup also failed.",
+          );
+        }
+
+        throw error;
       } finally {
-        const mounts = owner.mount;
+        // A component that suspends or throws never committed its render tree.
+        // Its partial Owner is already disposed and must not run onMount.
+        const mounts = initialized ? owner.mount : undefined;
         if (!import.meta.env.SSR && mounts?.length) {
           runAfterHydration(() => {
             for (const mount of mounts) {
