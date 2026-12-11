@@ -40,6 +40,8 @@ type HydrationRuntime = {
   withServerRenderedLazy: <T>(lazyID: string, callback: () => T) => T;
   getServerRenderedLazyRange: (lazyID: string) => ServerRenderedLazyRange | undefined;
   finishServerRenderedLazy: (lazyID: string) => void;
+  discardServerRenderedLazy: (lazyID: string) => void;
+  discardServerRenderedHydrationScope: (id: string) => void;
   withServerRenderedHydrationScope: <T>(id: string, owner: Owner, callback: () => T) => T;
   getServerRenderedHydrationScopeRange: (id: string) => ServerRenderedHydrationScopeRange | undefined;
   runAfterHydration: (callback: () => unknown, waitForLazy?: boolean) => void;
@@ -173,6 +175,16 @@ export function getServerRenderedLazyRange(
 
 export function finishServerRenderedLazy(lazyID: string): void {
   hydrationRuntime?.finishServerRenderedLazy(lazyID);
+}
+
+/** Release an unfinished lazy hydration range when its Owner is disposed. */
+export function discardServerRenderedLazy(lazyID: string): void {
+  hydrationRuntime?.discardServerRenderedLazy(lazyID);
+}
+
+/** Release an unfinished private hydration scope when its Owner is disposed. */
+export function discardServerRenderedHydrationScope(id: string): void {
+  hydrationRuntime?.discardServerRenderedHydrationScope(id);
 }
 
 export function runAfterHydration(
