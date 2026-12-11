@@ -682,70 +682,40 @@ export function withServerRenderedLazy<T>(lazyID: string, callback: () => T): T 
   });
 }
 
-/** Capture hydration state and DOM mutations before a speculative render. */
+/** Capture only changed hydration state before a speculative render. */
 export function beginHydrationClaim(): HydrationClaimSnapshot | undefined {
   if (!isHydrationClaimActive()) return undefined;
+
+  drainHydrationMutationRecords();
+  observeHydrationMutations();
 
   const scope =
     getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE) ??
     getOwnerContext<LazyHydrationNodes>(LAZY_HYDRATION);
 
-  const knownScopes = new Set<LazyHydrationNodes>([
-    ...serverRenderedLazy.values(),
-    ...serverRenderedScopes.values(),
-  ]);
-  if (scope) knownScopes.add(scope);
-
-  const observer =
-    typeof MutationObserver !== "undefined" && activeHydrationRoot
-      ? new MutationObserver(() => undefined)
-      : undefined;
-
-  observer?.observe(activeHydrationRoot!, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    characterDataOldValue: true,
-    attributes: true,
-    attributeOldValue: true,
-  });
-
-  hydrationClaimTransactionDepth++;
-
-  return {
+  const snapshot: HydrationClaimSnapshot = {
     scope,
-    elementIndex: scope?.elementIndex ?? hydrationElementIndex,
-    textIndex: scope?.textIndex ?? hydrationTextIndex,
-    claimedElements: new Set(claimedHydrationElements),
-    claimedTexts: new Set(claimedHydrationTexts),
-    lazy: new Map(serverRenderedLazy),
-    scopes: new Map(serverRenderedScopes),
-    pendingLazy: new Set(pendingLazyHydration),
-    pendingScopes: new Set(pendingHydrationScopes),
-    scopeSnapshots: [...knownScopes].map((current) => ({
-      scope: current,
-      elementIndex: current.elementIndex,
-      textIndex: current.textIndex,
-      hydrating: current.hydrating,
-      finished: current.finished,
-      elements: [...current.elements],
-      texts: [...current.texts],
-      start: current.start,
-      end: current.end,
-    })),
-    observer,
+    elementIndex: hydrationElementIndex,
+    textIndex: hydrationTextIndex,
+    claimedElements: [],
+    claimedTexts: [],
+    lazyEntries: new Map(),
+    scopeEntries: new Map(),
+    pendingLazy: new Map(),
+    pendingScopes: new Map(),
+    scopeSnapshots: new Map(),
+    mutationIndex: hydrationMutationLog.length,
   };
+
+  hydrationClaimTransactions.push(snapshot);
+  hydrationClaimTransactionDepth++;
+  return snapshot;
 }
 
-/** Reverse DOM mutations made by a speculative render, in reverse order. */
-function restoreHydrationDOM(observer: MutationObserver | undefined): void {
-  if (!observer) return;
-
-  const records = observer.takeRecords();
-  observer.disconnect();
-
+/** Reverse a recorded sequence of DOM mutations in reverse order. */
+function restoreHydrationDOM(records: readonly MutationRecord[]): void {
   for (let index = records.length - 1; index >= 0; index--) {
-    const record = records[index];
+    const record = records[index]!;
     const target = record.target;
 
     if (record.type === "characterData" && target instanceof CharacterData) {
@@ -779,13 +749,60 @@ function restoreHydrationDOM(observer: MutationObserver | undefined): void {
   }
 }
 
+function assertHydrationTransactionOrder(snapshot: HydrationClaimSnapshot): void {
+  if (hydrationClaimTransactions.at(-1) !== snapshot) {
+    throw new Error("[Vynn]: Hydration claim transactions must finish in stack order.");
+  }
+}
+
+function restoreHydrationMapEntries<K, V>(
+  target: Map<K, V>,
+  entries: Map<K, V | undefined>,
+): void {
+  for (const [key, value] of entries) {
+    if (value === undefined) target.delete(key);
+    else target.set(key, value);
+  }
+}
+
+function restoreHydrationSetEntries(
+  target: Set<string>,
+  entries: Map<string, boolean>,
+): void {
+  for (const [value, wasPresent] of entries) {
+    if (wasPresent) target.add(value);
+    else target.delete(value);
+  }
+}
+
+function closeHydrationMutationTransaction(snapshot: HydrationClaimSnapshot, rollback: boolean): void {
+  drainHydrationMutationRecords();
+  assertHydrationTransactionOrder(snapshot);
+
+  if (rollback) {
+    const mutations = hydrationMutationLog.slice(snapshot.mutationIndex);
+    hydrationMutationObserver?.disconnect();
+    hydrationMutationObserver = undefined;
+    restoreHydrationDOM(mutations);
+    hydrationMutationLog.length = snapshot.mutationIndex;
+  }
+
+  hydrationClaimTransactions.pop();
+  hydrationClaimTransactionDepth = Math.max(0, hydrationClaimTransactionDepth - 1);
+
+  if (hydrationClaimTransactionDepth > 0) {
+    if (rollback) observeHydrationMutations();
+    return;
+  }
+
+  stopObservingHydrationMutations();
+}
+
 /** Commit a successful speculative render and finalize any completed scopes. */
 export function commitHydrationClaim(snapshot: HydrationClaimSnapshot | undefined): void {
   if (!snapshot) return;
 
-  snapshot.observer?.disconnect();
-  hydrationClaimTransactionDepth = Math.max(0, hydrationClaimTransactionDepth - 1);
-
+  closeHydrationMutationTransaction(snapshot, false);
   if (hydrationClaimTransactionDepth > 0) return;
 
   for (const scope of serverRenderedLazy.values()) finishIfClaimed(scope);
@@ -796,43 +813,51 @@ export function commitHydrationClaim(snapshot: HydrationClaimSnapshot | undefine
 }
 
 /**
- * Roll back a suspended speculative render, restoring both claim cursors and
- * any server DOM the probe reused or temporarily replaced.
+ * Roll back a suspended speculative render, restoring only the claim and DOM
+ * changes made since this transaction began. Nested transactions share one
+ * MutationObserver and retain independent rollback positions in its journal.
  */
 export function rollbackHydrationClaim(snapshot: HydrationClaimSnapshot | undefined): void {
   if (!snapshot) return;
 
-  restoreHydrationDOM(snapshot.observer);
+  drainHydrationMutationRecords();
+  assertHydrationTransactionOrder(snapshot);
 
-  claimedHydrationElements = new Set(snapshot.claimedElements);
-  claimedHydrationTexts = new Set(snapshot.claimedTexts);
-  serverRenderedLazy = new Map(snapshot.lazy);
-  serverRenderedScopes = new Map(snapshot.scopes);
-  pendingLazyHydration = new Set(snapshot.pendingLazy);
-  pendingHydrationScopes = new Set(snapshot.pendingScopes);
+  const mutations = hydrationMutationLog.slice(snapshot.mutationIndex);
+  hydrationMutationObserver?.disconnect();
+  hydrationMutationObserver = undefined;
+  restoreHydrationDOM(mutations);
+  hydrationMutationLog.length = snapshot.mutationIndex;
 
-  for (const state of snapshot.scopeSnapshots) {
-    state.scope.elementIndex = state.elementIndex;
-    state.scope.textIndex = state.textIndex;
-    state.scope.hydrating = state.hydrating;
-    state.scope.finished = state.finished;
-    state.scope.elements = [...state.elements];
-    state.scope.texts = [...state.texts];
-    state.scope.start = state.start;
-    state.scope.end = state.end;
+  for (const node of snapshot.claimedElements) claimedHydrationElements.delete(node);
+  for (const node of snapshot.claimedTexts) claimedHydrationTexts.delete(node);
+
+  restoreHydrationMapEntries(serverRenderedLazy, snapshot.lazyEntries);
+  restoreHydrationMapEntries(serverRenderedScopes, snapshot.scopeEntries);
+  restoreHydrationSetEntries(pendingLazyHydration, snapshot.pendingLazy);
+  restoreHydrationSetEntries(pendingHydrationScopes, snapshot.pendingScopes);
+
+  for (const [scope, state] of snapshot.scopeSnapshots) {
+    scope.elementIndex = state.elementIndex;
+    scope.textIndex = state.textIndex;
+    scope.hydrating = state.hydrating;
+    scope.finished = state.finished;
+    scope.elements = state.elements;
+    scope.texts = state.texts;
+    scope.start = state.start;
+    scope.end = state.end;
   }
 
-  if (snapshot.scope) {
-    snapshot.scope.elementIndex = snapshot.elementIndex;
-    snapshot.scope.textIndex = snapshot.textIndex;
-  } else {
-    hydrationElementIndex = snapshot.elementIndex;
-    hydrationTextIndex = snapshot.textIndex;
-  }
+  hydrationElementIndex = snapshot.elementIndex;
+  hydrationTextIndex = snapshot.textIndex;
 
+  hydrationClaimTransactions.pop();
   hydrationClaimTransactionDepth = Math.max(0, hydrationClaimTransactionDepth - 1);
 
-  if (hydrationClaimTransactionDepth === 0) {
+  if (hydrationClaimTransactionDepth > 0) {
+    observeHydrationMutations();
+  } else {
+    stopObservingHydrationMutations();
     releaseRootHydrationNodes();
     scheduleAfterHydrationCheck();
   }
