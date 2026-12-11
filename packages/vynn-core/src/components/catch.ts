@@ -162,6 +162,10 @@ export const Catch = $cmpnt(function Catch(props: {
       // replaceable view Owner and the render-memo execution Owner. The latter
       // is where reportError() looks after a fallback throws.
       enterErrorBoundary(parentErrorBoundary);
+      // $renderEffect reports failures through its execution Owner, which is
+      // runtimeOwner. Keep the fallback's parent boundary there as well as on
+      // the memo Owner used to resolve nested JSX.
+      runWithOwner(runtimeOwner, () => enterErrorBoundary(parentErrorBoundary));
       runWithOwner(renderOwner, () => enterErrorBoundary(parentErrorBoundary));
 
       // Resolve the fallback before restoring this Catch boundary. Otherwise
@@ -174,6 +178,7 @@ export const Catch = $cmpnt(function Catch(props: {
       // On success, future child failures belong to this Catch again. If
       // fallback resolution throws, leave the parent boundary installed so
       // the render effect can bubble that error outward.
+      runWithOwner(runtimeOwner, () => enterErrorBoundary(handleError));
       runWithOwner(renderOwner, () => enterErrorBoundary(handleError));
       return fallback as unknown as JSX.Element;
     });
