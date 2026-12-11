@@ -177,3 +177,5 @@ export const Catch = $cmpnt(function Catch(props: {
     },
     () => ({ owner: runtimeOwner, trackOwner: false }),
   ) as unknown as JSX.Element;
+  });
+});
