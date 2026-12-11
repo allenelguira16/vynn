@@ -1,5 +1,8 @@
 import type { JSX } from "../types/jsx";
-import type { ServerRenderedLazyRange } from "../client/hydration-runtime";
+import {
+  isHydrationClaimActive,
+  type ServerRenderedLazyRange,
+} from "../client/hydration-runtime";
 
 import {
   createOwner,
@@ -98,6 +101,13 @@ export function $renderMemo(
           ...nextNodes,
           existingRange.end,
         ] as unknown as JSX.Element;
+      } else if (isHydrationClaimActive()) {
+        // Consume claimed SSR nodes while the component tree is being
+        // evaluated. Deferring this until the root consumer runs would reorder
+        // hydration claims relative to static siblings in root fragments.
+        nextValue = nextOwner
+          ? runWithOwner(nextOwner, () => resolveNode(renderChild))
+          : resolveNode(renderChild);
       } else {
         nextValue = nextOwner
           ? runWithOwner(nextOwner, renderChild)
