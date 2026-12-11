@@ -427,6 +427,7 @@ export function withServerRenderedHydrationScope<T>(
     const result = callback();
 
     if (serverRenderedScopes.has(id)) {
+      recordHydrationScope(scope);
       scope.finished = true;
       finishHydrationScopeIfClaimed(scope);
     }
@@ -448,6 +449,8 @@ export function getServerRenderedHydrationScopeRange(
 export function discardServerRenderedHydrationScope(id: string): void {
   const scope = serverRenderedScopes.get(id);
   if (scope) {
+    recordHydrationScope(scope);
+    recordScopeEntry(id);
     scope.hydrating = false;
     scope.finished = true;
     scope.elements = [];
@@ -457,6 +460,7 @@ export function discardServerRenderedHydrationScope(id: string): void {
     serverRenderedScopes.delete(id);
   }
 
+  recordPendingScope(id);
   pendingHydrationScopes.delete(id);
   releaseRootHydrationNodes();
   scheduleAfterHydrationCheck();
@@ -478,6 +482,7 @@ export function claimHydrationElement<T extends Element>(
   const scope = identityScope ?? lazyScope;
 
   if (scope && !scope.hydrating) return undefined;
+  if (scope) recordHydrationScope(scope);
 
   // Document shell elements are resolved directly. The root hydration queues
   // contain only application content from <body>, never <html>, <head>, or <body>.
@@ -506,7 +511,7 @@ export function claimHydrationElement<T extends Element>(
     serverRenderedElementScopes.get(expected) === scope
   ) {
     claimed = expected;
-    claimedHydrationElements.add(expected);
+    recordClaimedElement(expected);
   } else {
     let index = scope ? scope.elementIndex : hydrationElementIndex;
 
@@ -516,7 +521,7 @@ export function claimHydrationElement<T extends Element>(
 
     claimed = elements[index];
     if (claimed) {
-      claimedHydrationElements.add(claimed);
+      recordClaimedElement(claimed);
       index++;
     }
 
@@ -559,6 +564,7 @@ export function claimHydrationText(expected?: Text): Text | undefined {
   const scope = identityScope ?? lazyScope;
 
   if (scope && !scope.hydrating) return undefined;
+  if (scope) recordHydrationScope(scope);
 
   const texts = scope ? scope.texts : serverRenderedTexts;
   let claimed: Text | undefined;
@@ -572,7 +578,7 @@ export function claimHydrationText(expected?: Text): Text | undefined {
     serverRenderedTextScopes.get(expected) === scope
   ) {
     claimed = expected;
-    claimedHydrationTexts.add(expected);
+    recordClaimedText(expected);
   } else {
     let index = scope ? scope.textIndex : hydrationTextIndex;
 
@@ -582,7 +588,7 @@ export function claimHydrationText(expected?: Text): Text | undefined {
 
     claimed = texts[index];
     if (claimed) {
-      claimedHydrationTexts.add(claimed);
+      recordClaimedText(claimed);
       index++;
     }
 
@@ -638,6 +644,7 @@ export function withServerRenderedLazy<T>(lazyID: string, callback: () => T): T 
     // Give it an isolated, inactive scope instead of treating missing SSR
     // nodes as hydration mismatches.
     scope = createLazyHydrationNodes(id, rootHydrationDepth > 0);
+    recordLazyEntry(id);
     serverRenderedLazy.set(id, scope);
   }
 
@@ -894,6 +901,8 @@ export function discardServerRenderedLazy(lazyID: string): void {
   const scope = serverRenderedLazy.get(id);
 
   if (scope) {
+    recordHydrationScope(scope);
+    recordLazyEntry(id);
     scope.hydrating = false;
     scope.finished = true;
     scope.elements = [];
@@ -903,6 +912,7 @@ export function discardServerRenderedLazy(lazyID: string): void {
     serverRenderedLazy.delete(id);
   }
 
+  recordPendingLazy(id);
   pendingLazyHydration.delete(id);
   releaseRootHydrationNodes();
   scheduleAfterHydrationCheck();
