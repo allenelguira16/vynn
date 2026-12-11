@@ -22,7 +22,7 @@ type HydrationRuntime = {
   isClaimActive: () => boolean;
   isHydrating: (waitForLazy?: boolean) => boolean;
   claimElement: <T extends Element>(expectedTag?: string) => T | undefined;
-  claimText: () => Text | undefined;
+  claimText: (expected?: Text) => Text | undefined;
   isElementCompatible: (
     node: Element | undefined,
     expectedTag: string,
@@ -75,8 +75,8 @@ export function claimHydrationElement<T extends Element>(expectedTag?: string): 
     : hydrationRuntime?.claimElement<T>(expectedTag);
 }
 
-export function claimHydrationText(): Text | undefined {
-  return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimText();
+export function claimHydrationText(expected?: Text): Text | undefined {
+  return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimText(expected);
 }
 
 export function isHydrationElementCompatible(
