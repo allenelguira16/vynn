@@ -8,6 +8,7 @@ import { getErrorBoundary } from "../context/error-boundary";
 import { JSX } from "../jsx-runtime";
 import { getOwner, runWithOwner } from "../life-cycle/owner";
 import { getRenderSlotMetadata } from "./render-slot";
+import { resolveDeferredTextClaim } from "./deferred-text-claim";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
 import { getCurrentDOMNamespace, getElementNamespace, withDOMNamespace } from "./namespace";
 
@@ -284,7 +285,9 @@ export function resolveElement(element: JSX.Element, claimText = true): Node[] {
   }
 
   if (element instanceof Node) {
-    return [element];
+    return element.nodeType === Node.TEXT_NODE
+      ? [resolveDeferredTextClaim(element as Text, claimText)]
+      : [element];
   }
 
   if (typeof element === "function") {
