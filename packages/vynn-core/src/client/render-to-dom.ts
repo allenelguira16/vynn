@@ -69,9 +69,8 @@ export function renderToDOM(
         node instanceof Element
           ? getChildDOMNamespace(node.namespaceURI, node.localName)
           : HTML_NAMESPACE;
-      // Execute the component exactly once. Dynamic render memos created while
-      // evaluating it retain their own reactive computations; the root insertion
-      // computation below only consumes their current node values.
+      // Execute the component exactly once. The root insertion computation
+      // consumes its dynamic accessors and owns their reactive updates.
       const app = withDOMNamespace(namespace, () => App());
 
       if (node instanceof Document) {

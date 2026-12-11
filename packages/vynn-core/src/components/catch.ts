@@ -19,7 +19,8 @@ import {
   runWithOwner,
 } from "../life-cycle/owner";
 import { $state } from "../reactivity/state";
-import { $cmpnt, $renderMemo } from "../render";
+import { $cmpnt } from "../render";
+import { createRenderSlotAccessor } from "../render/render-slot";
 import { createSSRErrorBoundary, resolveNode } from "../render/resolve-node";
 
 export type CatchSSRState =
@@ -140,48 +141,39 @@ export const Catch = $cmpnt(function Catch(props: {
     error.value = new Error(ssrData.message);
   }
 
-  return $renderMemo(() => {
-    // The render memo owns this replaceable view subtree. Errors are reported
-    // through its execution Owner, which inherits this Catch boundary.
-    const renderOwner = getOwner();
-
-    if (viewOwner) {
-      disposeOwner(viewOwner);
-      viewOwner = undefined;
-    }
-    // This replaceable view scope exists only on the client and must not
-    // consume a hydration ID that the server never allocated.
-    viewOwner ??= createOwner(undefined, { identity: false });
-
-    return runWithOwner(viewOwner, () => {
-      if (!error.value) {
-        return props.children;
+  return createRenderSlotAccessor(
+    () => {
+      if (viewOwner) {
+        disposeOwner(viewOwner);
+        viewOwner = undefined;
       }
 
-      // Fallbacks belong to the parent error boundary. Keep it on both the
-      // replaceable view Owner and the render-memo execution Owner. The latter
-      // is where reportError() looks after a fallback throws.
-      enterErrorBoundary(parentErrorBoundary);
-      // $renderEffect reports failures through its execution Owner, which is
-      // runtimeOwner. Keep the fallback's parent boundary there as well as on
-      // the memo Owner used to resolve nested JSX.
-      runWithOwner(runtimeOwner, () => enterErrorBoundary(parentErrorBoundary));
-      runWithOwner(renderOwner, () => enterErrorBoundary(parentErrorBoundary));
+      // The replaceable subtree is a lifecycle child of this Catch boundary,
+      // but it does not consume a server hydration identity.
+      viewOwner ??= createOwner(runtimeOwner, { identity: false });
 
-      // Resolve the fallback before restoring this Catch boundary. Otherwise
-      // nested components created by the fallback would inherit the wrong
-      // boundary, and a thrown fallback could be caught by itself again.
-      const fallback = resolveNode(() =>
-        props.fallback?.(error.value!, () => (error.value = undefined)),
-      );
+      return runWithOwner(viewOwner, () => {
+        if (!error.value) {
+          return resolveNode(() => props.children) as unknown as JSX.Element;
+        }
 
-      // On success, future child failures belong to this Catch again. If
-      // fallback resolution throws, leave the parent boundary installed so
-      // the render effect can bubble that error outward.
-      runWithOwner(runtimeOwner, () => enterErrorBoundary(handleError));
-      runWithOwner(renderOwner, () => enterErrorBoundary(handleError));
-      return fallback as unknown as JSX.Element;
-    });
-  });
-  });
-});
+        // Fallbacks belong to the parent error boundary. Install it before
+        // resolving fallback components so thrown errors bubble outward.
+        enterErrorBoundary(parentErrorBoundary);
+        runWithOwner(runtimeOwner, () => enterErrorBoundary(parentErrorBoundary));
+        runWithOwner(viewOwner!, () => enterErrorBoundary(parentErrorBoundary));
+
+        const fallback = resolveNode(() =>
+          props.fallback?.(error.value!, () => (error.value = undefined)),
+        );
+
+        // Restore this Catch boundary for future child work after successful
+        // fallback rendering. A thrown fallback deliberately keeps the parent
+        // boundary installed.
+        runWithOwner(runtimeOwner, () => enterErrorBoundary(handleError));
+        runWithOwner(viewOwner!, () => enterErrorBoundary(handleError));
+        return fallback as unknown as JSX.Element;
+      });
+    },
+    () => ({ owner: runtimeOwner, trackOwner: false }),
+  ) as unknown as JSX.Element;

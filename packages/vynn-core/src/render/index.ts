@@ -4,7 +4,6 @@ export { $cmpnt } from "./$cmpnt";
 export { $for } from "./$for";
 export { $if } from "./$if";
 export { $insert } from "./$insert";
-export { $renderMemo } from "./$render-memo";
 export { $text } from "./$text";
 export { $on } from "./$on";
 export { $spread } from "./$spread";

@@ -7,12 +7,26 @@ import {
 } from "../client/hydration-runtime";
 import { LAZY_END_SSR_MARKER, LAZY_START_SSR_MARKER } from "../const";
 
-import { createOwner, getOwner, getOwnerIdentityID, runWithOwner } from "../life-cycle/owner";
+import {
+  createOwner,
+  getOwner,
+  getOwnerCleanups,
+  getOwnerIdentityID,
+  runWithOwner,
+} from "../life-cycle/owner";
 import { regsterAsyncGetterFromLazy } from "./lazy-metadata";
 import { registerSsrModule } from "../context/ssr-modules";
 import { $computed } from "../reactivity/computed";
-import { $cmpnt, $renderMemo } from "../render";
+import { $cmpnt } from "../render";
 import { createSSRComment, resolveSSRChild } from "../render/resolve-node";
+import { NotReadyError } from "../reactivity/async/not-ready-error";
+import {
+  hasRegisteredOwnerNode,
+  registerOwnerNode,
+  removeManagedNode,
+} from "../render/$cmpnt.util";
+import { registerNodeRange, removeRenderedNode } from "../render/node-range";
+import { createRenderSlotAccessor } from "../render/render-slot";
 
 type AnyComponent = (props: never) => JSX.Element;
 
@@ -109,16 +123,63 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
 
       const component = $computed(loadComponent);
 
-      return withServerRenderedLazy(lazyID, () =>
-        $renderMemo(
-          () => {
+      const slotOwner = getOwner();
+
+      if (existingRange && slotOwner) {
+        registerNodeRange(existingRange.start, existingRange.end);
+        registerOwnerNode(existingRange.start, slotOwner);
+        registerOwnerNode(existingRange.end, slotOwner);
+
+        for (const node of existingRange.nodes) {
+          if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, slotOwner);
+        }
+
+        getOwnerCleanups(slotOwner).push(() => {
+          const parent = existingRange.start.parentNode;
+          if (parent && existingRange.end.parentNode === parent) {
+            while (
+              existingRange.start.nextSibling &&
+              existingRange.start.nextSibling !== existingRange.end
+            ) {
+              removeRenderedNode(parent, existingRange.start.nextSibling, slotOwner);
+            }
+          }
+
+          removeManagedNode(existingRange.start, {
+            scopeOwner: slotOwner,
+            disposeOwners: false,
+          });
+          removeManagedNode(existingRange.end, {
+            scopeOwner: slotOwner,
+            disposeOwners: false,
+          });
+        });
+      }
+
+      return createRenderSlotAccessor(
+        () => withServerRenderedLazy(lazyID, () => {
+          try {
             const rendered = component.value(props);
             finishServerRenderedLazy(lazyID);
-            return rendered;
-          },
-          { existingRange },
-        ),
-      );
+            return existingRange
+              ? [existingRange.start, rendered, existingRange.end] as JSX.Element
+              : rendered;
+          } catch (error) {
+            // Keep the server-rendered subtree visible while its lazy module
+            // is pending. Reading the resource still subscribes this accessor
+            // so the insertion effect retries after it settles.
+            if (existingRange && error instanceof NotReadyError) {
+              return [
+                existingRange.start,
+                ...existingRange.nodes,
+                existingRange.end,
+              ] as JSX.Element;
+            }
+            throw error;
+          }
+        }),
+        () => ({ owner: slotOwner ?? undefined, trackOwner: false }),
+      ) as unknown as JSX.Element;
     });
   });
 
