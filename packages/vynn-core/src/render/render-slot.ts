@@ -8,22 +8,19 @@ export type RenderSlotMetadata = {
 };
 
 type RenderSlotAccessor = (() => unknown) & {
-  [RENDER_SLOT]?: () => RenderSlotMetadata;
+  [RENDER_SLOT]?: RenderSlotMetadata;
 };
 
 export function createRenderSlotAccessor<T extends () => unknown>(
   accessor: T,
   getMetadata: () => RenderSlotMetadata,
 ): T {
-  // Metadata is immutable by convention after slot creation. Dynamic owners
-  // (notably $children) mutate the returned object rather than allocating a
-  // fresh metadata object on every renderer lookup.
-  const metadata = getMetadata();
-
+  // Store the metadata object directly. Dynamic owners (notably $children)
+  // update this shared object when their memoized tree is first resolved.
   Object.defineProperty(accessor, RENDER_SLOT, {
     configurable: false,
     enumerable: false,
-    value: () => metadata,
+    value: getMetadata(),
     writable: false,
   });
 
@@ -31,7 +28,7 @@ export function createRenderSlotAccessor<T extends () => unknown>(
 }
 
 export function getRenderSlotMetadata(accessor: Function): RenderSlotMetadata | undefined {
-  return (accessor as RenderSlotAccessor)[RENDER_SLOT]?.();
+  return (accessor as RenderSlotAccessor)[RENDER_SLOT];
 }
 
 /** Read an accessor in the lifecycle context captured by its render slot. */
