@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $insert } from "../../src/render/$insert";
+import { $for } from "../../src/render/$for";
 import { $state } from "../../src/reactivity/state";
 
 describe("parent-owned render accessors", () => {
@@ -45,6 +46,45 @@ describe("parent-owned render accessors", () => {
 
     expect(parent.textContent).toBe("second");
     expect(parent.firstChild).toBe(text);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("keeps a nested list factory stable while its accessor updates", () => {
+    const container = document.createElement("div");
+    const items = $state(["first", "second"]);
+    const visible = $state(true);
+    let factoryRuns = 0;
+    let root!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      root = document.createElement("ul");
+      $insert(root, () => {
+        if (!visible.value) return "hidden";
+        factoryRuns++;
+        return $for(
+          () => items.value,
+          item => document.createTextNode(item),
+        );
+      });
+      return root;
+    }, container);
+
+    expect(root.textContent).toBe("firstsecond");
+    expect(factoryRuns).toBe(1);
+
+    items.value = ["updated", "rows", "here"];
+    expect(root.textContent).toBe("updatedrowshere");
+    expect(factoryRuns).toBe(1);
+
+    visible.value = false;
+    expect(root.textContent).toBe("hidden");
+    expect(factoryRuns).toBe(2);
+
+    items.value = ["not", "mounted"];
+    expect(root.textContent).toBe("hidden");
+    expect(factoryRuns).toBe(2);
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
