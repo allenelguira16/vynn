@@ -1,4 +1,5 @@
 import type { JSX } from "../types/jsx";
+import { NotReadyError } from "../reactivity/async/not-ready-error";
 import {
   isHydrationClaimActive,
   type ServerRenderedLazyRange,
@@ -35,6 +36,7 @@ export type RenderMemoOptions = {
   owner?: Owner | null;
   retainOwner?: boolean;
   existingRange?: ServerRenderedLazyRange;
+  deferHydrationResolution?: boolean;
 };
 
 /**
@@ -59,6 +61,7 @@ export function $renderMemo(
     existingRange ? [existingRange.start, ...existingRange.nodes, existingRange.end] : undefined,
   );
   let renderedOwner: Owner | undefined;
+  let pendingOwner: Owner | undefined;
   let hasRenderedValue = false;
   let previousValue: JSX.Element;
   let previousNodes: Node[] = existingRange ? [...existingRange.nodes] : [];
@@ -90,7 +93,9 @@ export function $renderMemo(
   const render = (): void => {
     const nextOwner = retainOwner
       ? (parentOwner ?? undefined)
-      : createOwner(parentOwner, { identity: false });
+      : pendingOwner && !pendingOwner.disposed
+        ? pendingOwner
+        : createOwner(parentOwner, { identity: false });
     let nextValue: JSX.Element;
     let nextNodes: Node[] | undefined;
 
@@ -104,7 +109,7 @@ export function $renderMemo(
           ...nextNodes,
           existingRange.end,
         ] as unknown as JSX.Element;
-      } else if (isHydrationClaimActive()) {
+      } else if (isHydrationClaimActive() && !options.deferHydrationResolution) {
         // Consume claimed SSR nodes while the component tree is being
         // evaluated. Deferring this until the root consumer runs would reorder
         // hydration claims relative to static siblings in root fragments.
@@ -117,7 +122,14 @@ export function $renderMemo(
           : resolveRenderSlotValue(renderChild());
       }
     } catch (error) {
-      if (nextOwner && !retainOwner) disposeOwner(nextOwner);
+      if (nextOwner && !retainOwner) {
+        if (error instanceof NotReadyError) {
+          pendingOwner = nextOwner;
+        } else {
+          if (pendingOwner === nextOwner) pendingOwner = undefined;
+          disposeOwner(nextOwner);
+        }
+      }
       throw error;
     }
 
@@ -125,7 +137,8 @@ export function $renderMemo(
       // Preserve the existing render Owner when the memo result is unchanged.
       // This is important for stable Node/component references: disposing the
       // previous scope would otherwise invalidate the very value being kept.
-      if (nextOwner) disposeOwner(nextOwner);
+      if (nextOwner && nextOwner !== renderedOwner) disposeOwner(nextOwner);
+      if (pendingOwner === nextOwner) pendingOwner = undefined;
       return;
     }
 
@@ -147,7 +160,8 @@ export function $renderMemo(
     if (!retainOwner) {
       const previousOwner = renderedOwner;
       renderedOwner = nextOwner;
-      if (previousOwner) disposeOwner(previousOwner);
+      if (pendingOwner === nextOwner) pendingOwner = undefined;
+      if (previousOwner && previousOwner !== nextOwner) disposeOwner(previousOwner);
     }
   };
 

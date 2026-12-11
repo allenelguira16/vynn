@@ -8,7 +8,11 @@ import {
 } from "../client/hydration-runtime";
 import { $claimTemplateAnchor } from "./$template";
 import { $renderMemo } from "./$render-memo";
-import { getRenderSlotMetadata, readRenderSlot } from "./render-slot";
+import {
+  getRenderSlotMetadata,
+  readRenderSlot,
+  resolveRenderSlotValue,
+} from "./render-slot";
 import { withTitleText } from "./title-text-context";
 
 import { $renderEffect } from "../reactivity/effect";
@@ -149,10 +153,11 @@ export function $insert<E extends Element>(
       ? child as () => JSX.Element
       : typeof child === "function"
         ? withDOMNamespace(childNamespace, () =>
-            $renderMemo(() =>
-              element.localName === "title"
-                ? withTitleText(renderChild)
+            $renderMemo(
+              () => element.localName === "title"
+                ? withTitleText(() => resolveRenderSlotValue(renderChild()))
                 : renderChild(),
+              { deferHydrationResolution: true },
             ) as unknown as () => JSX.Element,
           )
         : () => child;
@@ -169,7 +174,7 @@ export function $insert<E extends Element>(
     const initialHydration = !rendered && isHydrating();
     if (element.localName === "title") {
       const newNodes = withDOMNamespace(childNamespace, () =>
-        resolveNode(() => readRenderSlot(renderSlot), false),
+        withTitleText(() => resolveNode(() => readRenderSlot(renderSlot), false)),
       );
 
       // Keep the complete title as one text node. HTML parses <title> as
@@ -256,7 +261,9 @@ export function $insert<E extends Element>(
     });
 
     if (resolved.kind === "text") {
-      let text = oldText;
+      let text =
+        oldText ??
+        oldNodes?.find((node): node is Text => node.nodeType === Node.TEXT_NODE);
 
       if (!text) {
         if (resolved.claimText) {
