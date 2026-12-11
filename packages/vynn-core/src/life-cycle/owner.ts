@@ -287,7 +287,7 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
   // Temporary test diagnostic: fail with the allocation stack before a render
   // loop consumes the Vitest worker's entire heap. Remove once the lifecycle
   // loop is identified.
-  if (import.meta.env.MODE === "test" && ++diagnosticOwnerAllocations > 20_000) {
+  if (import.meta.env?.MODE === "test" && ++diagnosticOwnerAllocations > 20_000) {
     throw new Error(
       `[Vynn test diagnostic] More than 20,000 Owners were created in one module worker.\\n${new Error().stack}`,
     );
