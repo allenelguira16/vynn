@@ -6,7 +6,7 @@ import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
 import { $text } from "../../src/render/$text";
 import { $if } from "../../src/render/$if";
-import { $template } from "../../src/render/$template";
+import { $staticTemplate, $template } from "../../src/render/$template";
 import { $state } from "../../src/reactivity/state";
 
 describe("client/hydration.ts", () => {
@@ -52,6 +52,31 @@ describe("client/hydration.ts", () => {
     expect(root.firstChild).toBe(serverText);
     expect(root.lastChild?.firstChild).toBe(serverLabel);
     expect(root.textContent).toBe("0Count: ");
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("hydrates static template text without consuming earlier deferred text", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '0<div>Hi</div>';
+
+    const serverText = root.firstChild;
+    const serverLabel = root.lastChild?.firstChild;
+    const createLabel = $staticTemplate<HTMLDivElement>("<div>Hi</div>");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const unmount = hydrateToDOM(() => {
+      // Static template setup runs before the earlier sibling's text binding.
+      const label = createLabel();
+      const count = $text("0");
+      return [count, label];
+    }, root);
+
+    expect(root.firstChild).toBe(serverText);
+    expect(root.lastChild?.firstChild).toBe(serverLabel);
+    expect(root.textContent).toBe("0Hi");
     expect(warn).not.toHaveBeenCalled();
 
     unmount();
