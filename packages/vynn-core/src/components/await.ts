@@ -18,7 +18,7 @@ import { $state } from "../reactivity/state";
 import { $cmpnt } from "../render/$cmpnt";
 import { $if } from "../render/$if";
 import { $scope } from "../render/$scope";
-import { invalidateChildren } from "../render/render-slot";
+import { createRenderSlotAccessor, invalidateChildren } from "../render/render-slot";
 import { SSR_NODE, createSSRAsync, resolveNode } from "../render/resolve-node";
 
 /**
@@ -112,8 +112,10 @@ export const Await = $cmpnt(function Await(props: {
     const hydrationClaim = beginHydrationClaim();
     const hydrationDiagnostics = beginHydrationDiagnostics();
 
+    let probedChildren: Node[] | undefined;
+
     try {
-      resolveNode(children);
+      probedChildren = resolveNode(children);
       commitHydrationClaim(hydrationClaim);
       commitHydrationDiagnostics(hydrationDiagnostics);
     } catch (error) {
@@ -124,6 +126,7 @@ export const Await = $cmpnt(function Await(props: {
       rollbackHydrationDiagnostics(hydrationDiagnostics);
 
       if (error instanceof NotReadyError) {
+        probedChildren = undefined;
         // The child slot may have memoized a structure containing a server
         // text node claimed from the fallback. Rebuild that slot when the
         // resolved branch becomes active instead of reusing the fallback node.
@@ -134,10 +137,29 @@ export const Await = $cmpnt(function Await(props: {
     }
 
     try {
+      // A successful probe already claimed and synchronized the server nodes.
+      // Reuse those exact nodes for the branch's first render, while resolving
+      // the source once without claims so the render effect still subscribes
+      // to every reactive child slot. Later updates resolve normally without
+      // attempting to consume the hydration queues again.
+      const branchChildren =
+        probedChildren === undefined
+          ? children
+          : createRenderSlotAccessor(
+              () => {
+                const nextChildren = resolveNode(children, false);
+                const initialChildren = probedChildren;
+                probedChildren = undefined;
+
+                return initialChildren ?? (nextChildren as unknown as JSX.Element);
+              },
+              () => ({ owner: runtimeOwner }),
+            );
+
       return $if(
         () => isPending.value,
         () => fallback(),
-        () => children(),
+        () => (branchChildren === children ? children() : branchChildren),
         { keepAlive: true },
       );
     } finally {
