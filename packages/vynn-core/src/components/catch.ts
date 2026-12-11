@@ -159,7 +159,7 @@ export const Catch = $cmpnt(function Catch(props: {
       }
 
       // Fallbacks belong to the parent error boundary. Keep it on both the
-      // replaceable view Owner and the $nodes render-effect Owner. The latter
+      // replaceable view Owner and the render-memo execution Owner. The latter
       // is where reportError() looks after a fallback throws.
       enterErrorBoundary(parentErrorBoundary);
       runWithOwner(renderOwner, () => enterErrorBoundary(parentErrorBoundary));

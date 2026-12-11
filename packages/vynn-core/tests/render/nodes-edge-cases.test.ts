@@ -3,111 +3,90 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
-import { $state } from "../../src/reactivity/state";
+import { onDestroy } from "../../src/life-cycle/on-destroy";
+import { $cmpnt } from "../../src/render/$cmpnt";
 import { $insert } from "../../src/render/$insert";
-import { $nodes } from "../../src/render/$nodes";
+import { $renderMemo } from "../../src/render/$render-memo";
+import { $state } from "../../src/reactivity/state";
 
-describe("render/$nodes.ts range behavior", () => {
-  it("updates nested range content while preserving its boundary markers", () => {
+describe("render memo lifecycle and insertion", () => {
+  it("updates a memo through its parent without adding boundary markers", () => {
     const container = document.createElement("div");
     const value = $state("Before");
     let root!: HTMLElement;
-    let range!: Node[];
 
     const unmount = renderToDOM(() => {
       root = document.createElement("main");
-      range = $nodes(() => document.createTextNode(value.value)) as unknown as Node[];
-      $insert(root, () => range);
+      $insert(root, $renderMemo(() => value.value));
       return root;
     }, container);
 
-    const start = range[0]!;
-    const initialText = range[1]!;
-    const end = range[range.length - 1]!;
-
-    expect(root.firstChild).toBe(start);
-    expect(root.lastChild).toBe(end);
+    const text = root.firstChild;
+    expect(root.childNodes).toHaveLength(1);
     expect(root.textContent).toBe("Before");
 
     value.value = "After";
 
+    expect(root.childNodes).toHaveLength(1);
     expect(root.textContent).toBe("After");
-    expect(root.firstChild).toBe(start);
-    expect(root.lastChild).toBe(end);
-    expect(initialText.parentNode).toBeNull();
-    expect(start.nextSibling).not.toBe(initialText);
+    expect(root.firstChild).toBe(text);
 
     unmount();
     expect(root.childNodes).toHaveLength(0);
   });
 
-  it("removes a complete nested range when its parent range changes", () => {
+  it("disposes memo-owned components when the parent replaces their output", () => {
     const container = document.createElement("div");
     const visible = $state(true);
-    const nestedValue = $state("Nested content");
+    const destroyed: string[] = [];
+    const Child = $cmpnt(() => {
+      onDestroy(() => destroyed.push("child"));
+      return document.createElement("span");
+    });
     let root!: HTMLElement;
-    let nestedRange!: Node[];
 
     const unmount = renderToDOM(() => {
       root = document.createElement("main");
-
-      const nested = $nodes(
-        () => document.createTextNode(nestedValue.value),
+      $insert(
+        root,
+        () => visible.value
+          ? $renderMemo(() => Child())
+          : document.createTextNode("Hidden content"),
       );
-      nestedRange = nested as unknown as Node[];
-
-      const parentRange = $nodes(
-        () =>
-          visible.value
-            ? nested
-            : document.createTextNode("Hidden content"),
-      );
-
-      $insert(root, () => parentRange);
       return root;
     }, container);
 
-    const nestedStart = nestedRange[0]!;
-    const nestedEnd = nestedRange[nestedRange.length - 1]!;
-
-    expect(root.textContent).toBe("Nested content");
-    expect(nestedStart.parentNode).toBe(root);
-    expect(nestedEnd.parentNode).toBe(root);
+    expect(root.querySelector("span")).not.toBeNull();
+    expect(destroyed).toEqual([]);
 
     visible.value = false;
 
+    expect(root.querySelector("span")).toBeNull();
     expect(root.textContent).toBe("Hidden content");
-    expect(nestedStart.parentNode).toBeNull();
-    expect(nestedEnd.parentNode).toBeNull();
-
-    nestedValue.value = "Updated while detached";
-    expect(root.textContent).toBe("Hidden content");
+    expect(destroyed).toEqual(["child"]);
 
     unmount();
     expect(root.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["child"]);
   });
 
-  it("ignores an outdated initial commit when newer content has already rendered", async () => {
+  it("updates a memo before its parent performs the initial insertion", () => {
     const container = document.createElement("div");
     const value = $state("Initial");
     let root!: HTMLElement;
 
     const unmount = renderToDOM(() => {
       root = document.createElement("main");
+      $insert(root, $renderMemo(() => value.value));
 
-      const range = $nodes(() => document.createTextNode(value.value));
-      $insert(root, () => range);
-
-      // The initial range commit was queued before its markers were mounted.
-      // A newer evaluation must invalidate that queued work.
+      // The memo and child insertion are already live, but the root has not
+      // been committed yet. The parent must consume the latest memo value.
       value.value = "Latest";
-
       return root;
     }, container);
 
-    await Promise.resolve();
-
     expect(root.textContent).toBe("Latest");
+    expect(root.childNodes).toHaveLength(1);
 
     unmount();
     expect(root.childNodes).toHaveLength(0);

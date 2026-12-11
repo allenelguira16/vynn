@@ -17,6 +17,7 @@ import {
   removeManagedNode,
 } from "./$cmpnt.util";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
+import { createRenderSlotAccessor } from "./render-slot";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 import {
   reconcileRenderedNodes,
@@ -52,6 +53,8 @@ export function $renderMemo(
     existingRange ? [existingRange.start, ...existingRange.nodes, existingRange.end] : undefined,
   );
   let renderedOwner: Owner | undefined;
+  let hasRenderedValue = false;
+  let previousValue: JSX.Element;
   let previousNodes: Node[] = existingRange ? [...existingRange.nodes] : [];
 
   if (existingRange && parentOwner) {
@@ -105,6 +108,14 @@ export function $renderMemo(
       throw error;
     }
 
+    if (!retainOwner && !existingRange && hasRenderedValue && Object.is(previousValue, nextValue)) {
+      // Preserve the existing render Owner when the memo result is unchanged.
+      // This is important for stable Node/component references: disposing the
+      // previous scope would otherwise invalidate the very value being kept.
+      if (nextOwner) disposeOwner(nextOwner);
+      return;
+    }
+
     if (existingRange && nextNodes) {
       const { start, end } = existingRange;
       const parent = end.parentNode;
@@ -116,6 +127,8 @@ export function $renderMemo(
       previousNodes = nextNodes;
     }
 
+    previousValue = nextValue;
+    hasRenderedValue = true;
     value.value = nextValue;
 
     if (!retainOwner) {
@@ -131,5 +144,12 @@ export function $renderMemo(
     $renderEffect(render);
   }
 
-  return (() => value.value) as unknown as JSX.Element;
+  return createRenderSlotAccessor(
+    () => value.value,
+    () => existingRange
+      ? undefined
+      : retainOwner
+        ? parentOwner ?? undefined
+        : renderedOwner,
+  ) as unknown as JSX.Element;
 }

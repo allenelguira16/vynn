@@ -7,6 +7,8 @@ import { getErrorBoundary } from "../context/error-boundary";
 
 import { JSX } from "../jsx-runtime";
 import { getOwner, runWithOwner } from "../life-cycle/owner";
+import { registerOwnerNode } from "./$cmpnt.util";
+import { getRenderSlotOwner } from "./render-slot";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
 import { getCurrentDOMNamespace, getElementNamespace, withDOMNamespace } from "./namespace";
 
@@ -287,7 +289,16 @@ export function resolveElement(element: JSX.Element, claimText = true): Node[] {
   }
 
   if (typeof element === "function") {
-    return resolveElement((element as unknown as () => JSX.Element)(), claimText);
+    const nodes = resolveElement((element as unknown as () => JSX.Element)(), claimText);
+    const owner = getRenderSlotOwner(element);
+
+    // A render slot uses its final real DOM node as a lifecycle anchor. This
+    // preserves subtree disposal without inserting sentinel nodes into markup.
+    if (owner && nodes.length > 0) {
+      registerOwnerNode(nodes[nodes.length - 1]!, owner);
+    }
+
+    return nodes;
   }
 
   return element.flatMap((child) => resolveElement(child, claimText));
