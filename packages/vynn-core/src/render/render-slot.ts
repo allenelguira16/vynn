@@ -55,6 +55,11 @@ export function resolveRenderSlotValue(value: unknown): unknown {
  */
 const childrenAccessors = new WeakMap<object, () => unknown>();
 
+/** Invalidates a memoized JSX children tree after a speculative render suspends. */
+export function invalidateChildren(receiver: object): void {
+  childrenAccessors.delete(receiver);
+}
+
 export function $children<T>(
   receiver: object,
   render: () => T,
