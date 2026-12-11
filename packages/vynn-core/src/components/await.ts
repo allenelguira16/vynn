@@ -17,6 +17,7 @@ import { NotReadyError } from "../reactivity/async/not-ready-error";
 import { $state } from "../reactivity/state";
 import { $cmpnt } from "../render/$cmpnt";
 import { $if } from "../render/$if";
+import { invalidateChildren } from "../render/render-slot";
 import { SSR_NODE, createSSRAsync, resolveNode } from "../render/resolve-node";
 
 /**
@@ -109,7 +110,14 @@ export const Await = $cmpnt(function Await(props: {
       rollbackHydrationClaim(hydrationClaim);
       rollbackHydrationDiagnostics(hydrationDiagnostics);
 
-      if (!(error instanceof NotReadyError)) throw error;
+      if (error instanceof NotReadyError) {
+        // The child slot may have memoized a structure containing a server
+        // text node claimed from the fallback. Rebuild that slot when the
+        // resolved branch becomes active instead of reusing the fallback node.
+        invalidateChildren(props);
+      } else {
+        throw error;
+      }
     }
 
     try {
