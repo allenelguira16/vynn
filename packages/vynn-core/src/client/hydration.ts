@@ -910,12 +910,14 @@ export function finishServerRenderedLazy(lazyID: string): void {
   const scope = serverRenderedLazy.get(id);
 
   if (!scope) {
+    recordPendingLazy(id);
     pendingLazyHydration.delete(id);
     releaseRootHydrationNodes();
     scheduleAfterHydrationCheck();
     return;
   }
 
+  recordHydrationScope(scope);
   scope.finished = true;
   finishIfClaimed(scope);
 }
