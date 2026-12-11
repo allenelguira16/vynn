@@ -9,6 +9,53 @@ import { disposeOwner, getOwnerCleanups, type Owner } from "../life-cycle/owner"
 export const rootNodes = new WeakMap<Node, Owner>();
 const nodeOwners = new WeakMap<Node, Set<Owner>>();
 const ownerNodes = new WeakMap<Owner, Set<Node>>();
+
+/**
+ * Registers an Owner for a DOM anchor or host node.
+ *
+ * rootNodes retains the first Owner for component marker lookups. nodeOwners
+ * tracks every scope associated with the same Node.
+ */
+export function registerOwnerNode(node: Node, owner: Owner): void {
+  if (owner.disposed) return;
+
+  let nodes = ownerNodes.get(owner);
+
+  if (!nodes) {
+    nodes = new Set<Node>();
+    ownerNodes.set(owner, nodes);
+
+    // Release reverse references when this Owner is disposed. This matters
+    // when a renderer reuses a DOM node for a later list row or branch.
+    getOwnerCleanups(owner).push(() => {
+      for (const registeredNode of nodes!) {
+        unregisterOwnerNode(registeredNode, owner);
+      }
+
+      nodes!.clear();
+      ownerNodes.delete(owner);
+    });
+  }
+
+  if (nodes.has(node)) return;
+  nodes.add(node);
+
+  let owners = nodeOwners.get(node);
+
+  if (!owners) {
+    owners = new Set<Owner>();
+    nodeOwners.set(node, owners);
+  }
+
+  owners.add(owner);
+  if (!rootNodes.has(node)) rootNodes.set(node, owner);
+}
+
+/** Returns whether a DOM node already belongs to a more specific lifecycle scope. */
+export function hasRegisteredOwnerNode(node: Node): boolean {
+  return nodeOwners.has(node);
+}
+
 /** Removes one Owner association without affecting other Owners on the node. */
 export function unregisterOwnerNode(node: Node, owner: Owner): void {
   const nodes = ownerNodes.get(owner);
