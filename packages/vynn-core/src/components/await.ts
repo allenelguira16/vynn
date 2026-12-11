@@ -43,10 +43,20 @@ export const Await = $cmpnt(function Await(props: {
   // in a tracked computation so accessors such as $for can publish later updates.
   const fallback = () =>
     runWithOwner(runtimeOwner, () => props.fallback);
-  // Await children own a private hydration range. Nested Await branches and
-  // parent rerenders must never consume each other's text claim cursors.
+  // Await children own one stable private hydration range. Keep the scope
+  // and its Owner across the probe and the actual branch render so both passes
+  // use the same SSR identity and private claim queues.
+  let scopedChildren: JSX.Element;
+  let hasScopedChildren = false;
   const children = () =>
-    runWithOwner(runtimeOwner, () => $scope(() => props.children));
+    runWithOwner(runtimeOwner, () => {
+      if (!hasScopedChildren) {
+        scopedChildren = $scope(() => (() => props.children) as unknown as JSX.Element);
+        hasScopedChildren = true;
+      }
+
+      return scopedChildren;
+    });
 
   if (import.meta.env.SSR) {
     return runWithOwner(runtimeOwner, () => {
