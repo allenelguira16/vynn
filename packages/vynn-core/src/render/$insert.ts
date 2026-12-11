@@ -15,6 +15,7 @@ import {
 import { withTitleText } from "./title-text-context";
 
 import { $renderEffect } from "../reactivity/effect";
+import { NotReadyError } from "../reactivity/async/not-ready-error";
 import {
   createOwner,
   disposeOwner,
@@ -321,6 +322,7 @@ export function $insert<E extends Element>(
   };
 
   let branchOwner: Owner | undefined;
+  let pendingOwner: Owner | undefined;
   let previousSource: JSX.Element;
   let hasPreviousSource = false;
 
@@ -328,7 +330,9 @@ export function $insert<E extends Element>(
     // The outer computation tracks the authored child expression. If that
     // expression returns another accessor, a nested computation consumes it
     // without rerunning the child factory when the nested value changes.
-    const nextOwner = createOwner(getOwner(), { identity: false });
+    const nextOwner = pendingOwner && !pendingOwner.disposed
+      ? pendingOwner
+      : createOwner(getOwner(), { identity: false });
     let source: JSX.Element;
 
     try {
@@ -336,12 +340,22 @@ export function $insert<E extends Element>(
         ? runWithOwner(slotMetadata.owner, renderChild)
         : runWithOwner(nextOwner, renderChild);
     } catch (error) {
-      disposeOwner(nextOwner);
+      if (error instanceof NotReadyError) {
+        // Pending async reads may have registered promise callbacks against
+        // this Owner. Keep it alive and reuse it when the computation retries.
+        pendingOwner = nextOwner;
+      } else {
+        if (pendingOwner === nextOwner) pendingOwner = undefined;
+        disposeOwner(nextOwner);
+      }
       throw error;
     }
 
     if (hasPreviousSource && Object.is(previousSource, source)) {
-      disposeOwner(nextOwner);
+      if (nextOwner !== branchOwner && nextOwner !== pendingOwner) {
+        disposeOwner(nextOwner);
+      }
+      if (pendingOwner === nextOwner) pendingOwner = undefined;
       return;
     }
 
@@ -357,12 +371,18 @@ export function $insert<E extends Element>(
         updateValue(source, nextOwner);
       }
     } catch (error) {
-      disposeOwner(nextOwner);
+      if (error instanceof NotReadyError) {
+        pendingOwner = nextOwner;
+      } else {
+        if (pendingOwner === nextOwner) pendingOwner = undefined;
+        disposeOwner(nextOwner);
+      }
       throw error;
     }
 
     const previousOwner = branchOwner;
     branchOwner = nextOwner;
+    if (pendingOwner === nextOwner) pendingOwner = undefined;
     previousSource = source;
     hasPreviousSource = true;
 
@@ -390,6 +410,10 @@ export function $insert<E extends Element>(
       if (branchOwner && !branchOwner.disposed) {
         disposeOwner(branchOwner);
         branchOwner = undefined;
+      }
+      if (pendingOwner && !pendingOwner.disposed) {
+        disposeOwner(pendingOwner);
+        pendingOwner = undefined;
       }
 
       for (const node of oldNodes ?? []) {
