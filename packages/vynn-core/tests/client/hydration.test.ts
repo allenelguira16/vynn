@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
@@ -10,6 +10,11 @@ import { $template } from "../../src/render/$template";
 import { $state } from "../../src/reactivity/state";
 
 describe("client/hydration.ts", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.head.replaceChildren();
+    document.body.replaceChildren();
+  });
   it("reuses and synchronizes a server-rendered text node", () => {
     const root = document.createElement("div");
     const serverText = document.createTextNode("server text");
@@ -72,7 +77,7 @@ describe("client/hydration.ts", () => {
 
   it("recovers when a document body root has an incompatible server tag", () => {
     document.head.replaceChildren();
-    document.body.innerHTML = "<article>Server content</article>";
+    document.body.innerHTML = "<article>Client content</article>";
 
     const visible = $state(true);
     const createRoot = $template<HTMLDivElement>("<div>Client content</div>");
