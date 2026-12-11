@@ -155,6 +155,7 @@ export function $renderMemo(
   }
 
   return createRenderSlotAccessor(
+    () => value.value,
     () => ({
       owner: existingRange
         ? parentOwner ?? undefined
