@@ -32,19 +32,22 @@ function hydrateStaticTemplate(root: Element): Element {
     root.namespaceURI,
   );
 
-  const claimChildren = (expectedParent: Node): void => {
+  const claimChildren = (expectedParent: Node, serverParent: Node): void => {
     // The authored document head is managed by the document shell. Its
     // descendants are not part of the body-level application claim queues.
     if (expectedParent instanceof Element && expectedParent.localName === "head") return;
 
     let child = expectedParent.firstChild;
+    let serverChild = serverParent.firstChild;
 
     while (child) {
       const next = child.nextSibling;
+      const serverNext = serverChild?.nextSibling ?? null;
 
       if (child.nodeType === Node.ELEMENT_NODE) {
         const expected = child as Element;
-        const claimed = claimHydrationElement<Element>(expected.localName);
+        const actual = serverChild instanceof Element ? serverChild : undefined;
+        const claimed = claimHydrationElement<Element>(expected.localName, actual);
 
         if (
           !isHydrationElementCompatible(
@@ -56,23 +59,33 @@ function hydrateStaticTemplate(root: Element): Element {
           compatible = false;
         }
 
-        claimChildren(expected);
+        // Static templates contain no dynamic slots, so their descendant
+        // structure can be paired directly with the claimed server subtree.
+        if (claimed) claimChildren(expected, claimed);
       } else if (child.nodeType === Node.TEXT_NODE) {
-        if (!synchronizeHydrationText(claimHydrationText(), child.nodeValue ?? "")) {
+        const actual = serverChild instanceof Text ? serverChild : undefined;
+        if (
+          !synchronizeHydrationText(
+            claimHydrationText(actual),
+            child.nodeValue ?? "",
+          )
+        ) {
           compatible = false;
         }
       } else if (
         child.nodeType === Node.COMMENT_NODE &&
         (child as Comment).data === EMPTY_TEXT_SSR_MARKER
       ) {
-        if (!claimHydrationText()) compatible = false;
+        const actual = serverChild instanceof Text ? serverChild : undefined;
+        if (!claimHydrationText(actual)) compatible = false;
       }
 
       child = next;
+      serverChild = serverNext;
     }
   };
 
-  claimChildren(root);
+  claimChildren(root, claimedRoot);
 
   if (compatible && claimedRoot) return claimedRoot;
 
