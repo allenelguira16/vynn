@@ -1,6 +1,7 @@
 import type { JSX } from "../types/jsx";
 
 import {
+  discardServerRenderedLazy,
   finishServerRenderedLazy,
   getServerRenderedLazyRange,
   withServerRenderedLazy,
@@ -124,6 +125,10 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
       const component = $computed(loadComponent);
 
       const slotOwner = getOwner();
+
+      if (slotOwner) {
+        getOwnerCleanups(slotOwner).push(() => discardServerRenderedLazy(lazyID));
+      }
 
       if (existingRange && slotOwner) {
         registerNodeRange(existingRange.start, existingRange.end);
