@@ -1,4 +1,5 @@
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
+import { $cmpnt } from "../render/$cmpnt";
 import { getOwner } from "../life-cycle/owner";
 import { createRenderSlotAccessor } from "../render/render-slot";
 import { JSX } from "../types/jsx";
@@ -15,7 +16,7 @@ import { JSX } from "../types/jsx";
 export function createContext<T>() {
   const id = Symbol();
 
-  function Provider(props: { value: T; children: JSX.Element }) {
+  const Provider = $cmpnt(function Provider(props: { value: T; children: JSX.Element }) {
     const owner = getOwner();
 
     if (!owner) {
@@ -41,7 +42,7 @@ export function createContext<T>() {
       },
       () => ({ owner }),
     ) as JSX.Element;
-  }
+  });
 
   function useContext() {
     const entry = getOwnerContext<{ value: T }>(id);
