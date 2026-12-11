@@ -96,7 +96,7 @@ describe("components/provider-context.ts", () => {
     }));
 
     const slot = getProviderSlot(rendered);
-    const providerOwner = getRenderSlotMetadata(slot)?.owner!;
+    const providerOwner = getProviderOwner(slot);
     const readChildren = () => readRenderSlotAccessor(slot);
     const child = runWithOwner(unrelated, readChildren);
     const retriedChild = runWithOwner(unrelated, readChildren);
