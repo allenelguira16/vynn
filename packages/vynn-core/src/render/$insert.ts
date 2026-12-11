@@ -359,16 +359,25 @@ export function $insert<E extends Element>(
       return;
     }
 
+    const sourceOwner = slotMetadata?.owner ?? nextOwner;
+
     try {
       if (typeof source === "function") {
+        const nestedOwner = getRenderSlotMetadata(source)?.owner ?? sourceOwner;
+
         runWithOwner(nextOwner, () =>
           $renderEffect(() => {
             const nestedValue = readRenderSlotAccessor(source as () => JSX.Element);
-            updateValue(resolveRenderSlotValue(nestedValue) as JSX.Element, nextOwner);
+            runWithOwner(nestedOwner, () => {
+              updateValue(resolveRenderSlotValue(nestedValue) as JSX.Element, nextOwner);
+            });
           }),
         );
       } else {
-        updateValue(source, nextOwner);
+        // Resolve arrays and nested accessors while the Owner that evaluated
+        // the authored expression is still active. Providers write context to
+        // this Owner, and deferred descendants must inherit it.
+        runWithOwner(sourceOwner, () => updateValue(source, nextOwner));
       }
     } catch (error) {
       if (error instanceof NotReadyError) {

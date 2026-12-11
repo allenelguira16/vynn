@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
+import { createContext } from "../../src/components/provider-context";
+import { $cmpnt } from "../../src/render/$cmpnt";
 import { $insert } from "../../src/render/$insert";
 import { $for } from "../../src/render/$for";
 import { $state } from "../../src/reactivity/state";
@@ -46,6 +48,27 @@ describe("parent-owned render accessors", () => {
 
     expect(parent.textContent).toBe("second");
     expect(parent.firstChild).toBe(text);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("preserves provider context while resolving deferred children in an accessor result", () => {
+    const container = document.createElement("div");
+    const [Provider, useValue] = createContext<string>();
+    const Child = $cmpnt(() => document.createTextNode(useValue()));
+    let root!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      root = document.createElement("div");
+      $insert(root, () => Provider({
+        value: "provided",
+        children: [() => Child()],
+      }));
+      return root;
+    }, container);
+
+    expect(root.textContent).toBe("provided");
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
