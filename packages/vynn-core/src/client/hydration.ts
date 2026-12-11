@@ -30,8 +30,12 @@ import { removeInternalRangeMarkers } from "../dom/internal-range";
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
 import {
   type Owner,
+  type OwnerIdentityState,
+  captureOwnerIdentityState,
+  commitOwnerIdentityState,
   createOwner,
   getOwner,
+  restoreOwnerIdentityState,
   runWithOwner,
 } from "../life-cycle/owner";
 
@@ -90,6 +94,7 @@ export type HydrationClaimSnapshot = {
   pendingScopes: Map<string, boolean>;
   scopeSnapshots: Map<LazyHydrationNodes, HydrationScopeSnapshot>;
   mutationIndex: number;
+  ownerIdentityState: OwnerIdentityState;
 };
 
 const afterHydrationTasks = new Set<AfterHydrationTask>();
@@ -709,6 +714,7 @@ export function beginHydrationClaim(): HydrationClaimSnapshot | undefined {
     pendingScopes: new Map(),
     scopeSnapshots: new Map(),
     mutationIndex: hydrationMutationLog.length,
+    ownerIdentityState: captureOwnerIdentityState(getOwner()),
   };
 
   hydrationClaimTransactions.push(snapshot);
@@ -807,6 +813,7 @@ export function commitHydrationClaim(snapshot: HydrationClaimSnapshot | undefine
   if (!snapshot) return;
 
   closeHydrationMutationTransaction(snapshot, false);
+  commitOwnerIdentityState(snapshot.ownerIdentityState);
   if (hydrationClaimTransactionDepth > 0) return;
 
   for (const scope of serverRenderedLazy.values()) finishIfClaimed(scope);
@@ -854,6 +861,7 @@ export function rollbackHydrationClaim(snapshot: HydrationClaimSnapshot | undefi
 
   hydrationElementIndex = snapshot.elementIndex;
   hydrationTextIndex = snapshot.textIndex;
+  restoreOwnerIdentityState(snapshot.ownerIdentityState);
 
   hydrationClaimTransactions.pop();
   hydrationClaimTransactionDepth = Math.max(0, hydrationClaimTransactionDepth - 1);
