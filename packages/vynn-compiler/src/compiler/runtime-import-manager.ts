@@ -5,6 +5,7 @@ import {
   importDeclaration,
   importSpecifier,
   isIdentifier,
+  isArrowFunctionExpression,
   isCallExpression,
   isImportDeclaration,
   isImportSpecifier,
@@ -13,7 +14,6 @@ import {
 } from "../ast.ts";
 
 export type RuntimeHelperName =
-  | "$renderMemo"
   | "$scope"
   | "$text"
   | "$template"
@@ -93,8 +93,8 @@ export class RuntimeImportManager {
     return this.isRuntimeHelperCall(expression, "$if");
   }
 
-  isNodesExpression(expression: Node): boolean {
-    return this.isRuntimeHelperCall(expression, "$renderMemo");
+  isDynamicExpression(expression: Node): boolean {
+    return isArrowFunctionExpression(expression);
   }
 
   injectRuntimeImports(): void {

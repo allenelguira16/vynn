@@ -51,7 +51,7 @@ export type ExpressionLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
 };
 
-export type ExpressionRuntimeHelperName = "$renderMemo" | "$if";
+export type ExpressionRuntimeHelperName = "$if";
 
 export type ExpressionLowererOptions = {
   generatedForExpressions: WeakSet<object>;
@@ -73,7 +73,7 @@ export type ExpressionLowererOptions = {
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ExpressionLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
+  isDynamicExpression(expression: Node): boolean;
   transformForCallbackItemParameter(parameters: Node[], body: Node): Node;
   transformBlockStatement(block: NodeOfType<"BlockStatement">, allocator: ExpressionLowererAllocator): NodeOfType<"BlockStatement">;
   withForCallback<T>(parameters: Node[], callback: () => T, keyed?: boolean): T;
@@ -90,9 +90,7 @@ export class ExpressionLowerer {
   constructor(private readonly options: ExpressionLowererOptions) {}
 
   createDynamicExpression(expression: ExpressionNode): ExpressionNode {
-    return callExpression(this.options.getRuntimeHelper("$renderMemo"), [
-      arrowFunctionExpression([], expression),
-    ]);
+    return arrowFunctionExpression([], expression);
   }
 
   private createRenderableDynamicExpression(expression: ExpressionNode): ExpressionNode {
@@ -112,16 +110,16 @@ export class ExpressionLowerer {
       ),
     ]);
 
-    return callExpression(this.options.getRuntimeHelper("$renderMemo"), [arrowFunctionExpression([], body)]);
+    return arrowFunctionExpression([], body);
   }
 
   /**
    * Creates a compiler-managed conditional boundary.
    *
-   * Branches stay lazy. Scalar branches need their own dynamic range so
+   * Branches stay lazy. Scalar branches need their own reactive accessor so
    * reactive values keep updating while that branch is active. Existing
    * control-flow helpers retain their own lifecycle and must not be wrapped
-   * by another render memo.
+   * by another accessor.
    */
   private createIfExpression(
     test: ExpressionNode,
@@ -134,11 +132,11 @@ export class ExpressionLowerer {
       if (
         this.options.isForExpression(expression) ||
         this.options.isIfExpression(expression) ||
-        this.options.isNodesExpression(expression) ||
+        this.options.isDynamicExpression(expression) ||
         this.options.containsJSX(source)
       ) {
-        // JSX, lists, conditionals and existing dynamic ranges already
-        // produce renderable nodes; another $nodes wrapper is redundant.
+        // JSX, lists, conditionals and existing dynamic accessors already
+        // produce renderable nodes; another accessor wrapper is redundant.
         return expression;
       }
 
@@ -161,7 +159,7 @@ export class ExpressionLowerer {
       }
 
       // Unknown scalar expressions may depend on reactive state, so keep
-      // them inside a dynamic range when their branch is active.
+      // them inside a reactive accessor when their branch is active.
       return this.createDynamicExpression(expression);
     };
 
@@ -257,7 +255,7 @@ export class ExpressionLowerer {
 
       if (hasJSX) {
         // || and ?? can return either operand. Preserve their native JavaScript
-        // result inside a dynamic range rather than adding an alternate branch
+        // result inside a reactive accessor rather than adding an alternate branch
         // to $if for a logical expression.
         setNodeProperty(expression, "left", left);
         setNodeProperty(expression, "right", right);
