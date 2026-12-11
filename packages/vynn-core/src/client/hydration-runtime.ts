@@ -23,6 +23,9 @@ type HydrationRuntime = {
   isHydrating: (waitForLazy?: boolean) => boolean;
   claimElement: <T extends Element>(expectedTag?: string, expected?: Element) => T | undefined;
   claimText: (expected?: Text) => Text | undefined;
+  beginClaim: () => object | undefined;
+  commitClaim: (snapshot: object | undefined) => void;
+  rollbackClaim: (snapshot: object | undefined) => void;
   isElementCompatible: (
     node: Element | undefined,
     expectedTag: string,
@@ -80,6 +83,21 @@ export function claimHydrationElement<T extends Element>(
 
 export function claimHydrationText(expected?: Text): Text | undefined {
   return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimText(expected);
+}
+
+/** Starts a rollback-capable hydration claim transaction when hydration is active. */
+export function beginHydrationClaim(): object | undefined {
+  return hydrationRuntime?.beginClaim();
+}
+
+/** Commits a hydration claim transaction after a successful speculative render. */
+export function commitHydrationClaim(snapshot: object | undefined): void {
+  hydrationRuntime?.commitClaim(snapshot);
+}
+
+/** Rolls back a suspended speculative render without consuming SSR nodes. */
+export function rollbackHydrationClaim(snapshot: object | undefined): void {
+  hydrationRuntime?.rollbackClaim(snapshot);
 }
 
 export function isHydrationElementCompatible(
