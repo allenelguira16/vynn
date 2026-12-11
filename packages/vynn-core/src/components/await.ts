@@ -8,6 +8,11 @@ import {
 } from "../client/hydration-runtime";
 import { enterAsyncBoundary } from "../context/async-boundary";
 import { isPromiseFromLazy } from "./lazy-metadata";
+import {
+  beginHydrationDiagnostics,
+  commitHydrationDiagnostics,
+  rollbackHydrationDiagnostics,
+} from "../client/hydration-diagnostics";
 import { bindOwner, createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
@@ -93,15 +98,18 @@ export const Await = $cmpnt(function Await(props: {
     // to create the children branch first and the pending read escapes before
     // the fallback branch can be mounted.
     const hydrationClaim = beginHydrationClaim();
+    const hydrationDiagnostics = beginHydrationDiagnostics();
 
     try {
       resolveNode(children);
       commitHydrationClaim(hydrationClaim);
+      commitHydrationDiagnostics(hydrationDiagnostics);
     } catch (error) {
       // A pending child may have claimed and synchronized part of the server
-      // fallback before its async read suspended. Restore those claims and DOM
-      // mutations so the fallback branch can hydrate the original SSR range.
+      // fallback before its async read suspended. Restore those claims, DOM
+      // mutations, and diagnostics so fallback hydration starts from clean SSR.
       rollbackHydrationClaim(hydrationClaim);
+      rollbackHydrationDiagnostics(hydrationDiagnostics);
 
       if (!(error instanceof NotReadyError)) throw error;
     }
