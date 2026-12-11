@@ -8,6 +8,7 @@ import { $text } from "../../src/render/$text";
 import { $if } from "../../src/render/$if";
 import { $staticTemplate, $template } from "../../src/render/$template";
 import { $state } from "../../src/reactivity/state";
+import { $scope } from "../../src/render/$scope";
 
 describe("client/hydration.ts", () => {
   afterEach(() => {
@@ -27,6 +28,38 @@ describe("client/hydration.ts", () => {
     expect(root.firstChild).toBe(serverText);
     expect(serverText.data).toBe("client text");
     expect(warn).toHaveBeenCalled();
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("claims static text around deferred accessors in hydration-scope order", () => {
+    const root = document.createElement("div");
+    const serverStart = document.createComment("vynn:scope:start:0.");
+    const serverLabel = document.createTextNode("Name: ");
+    const serverName = document.createTextNode("asd");
+    const serverSuffix = document.createTextNode(" Hi ");
+    const serverEnd = document.createComment("vynn:scope:end:0.");
+
+    root.append(serverStart, serverLabel, serverName, serverSuffix, serverEnd);
+
+    const name = $state("asd");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const unmount = hydrateToDOM(
+      () => $scope(() => [$text("Name: "), () => name.value, $text(" Hi ")]),
+      root,
+    );
+
+    expect(root.textContent).toBe("Name: asd Hi ");
+    expect(root.contains(serverLabel)).toBe(true);
+    expect(root.contains(serverName)).toBe(true);
+    expect(root.contains(serverSuffix)).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+
+    name.value = "updated";
+    expect(root.textContent).toBe("Name: updated Hi ");
+    expect(warn).not.toHaveBeenCalled();
 
     unmount();
     expect(root.childNodes).toHaveLength(0);
