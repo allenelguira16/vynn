@@ -170,6 +170,12 @@ export function isHydrationClaimActive(): boolean {
   return lazyScope ? lazyScope.hydrating : rootHydrationDepth > 0;
 }
 
+/** Static text in a private scope must claim only when its position is traversed. */
+export function shouldDeferHydrationTextClaim(): boolean {
+  if (areHydrationClaimsDisabled()) return false;
+  return getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE)?.hydrating === true;
+}
+
 /**
  * Checks whether hydration is still in progress.
  *
@@ -1069,6 +1075,7 @@ function getServerRenderedNodes(root: Node) {
 installHydrationRuntime({
   isClaimActive: isHydrationClaimActive,
   isHydrating,
+  shouldDeferTextClaim: shouldDeferHydrationTextClaim,
   claimElement: <T extends Element>(expectedTag?: string, expected?: Element) =>
     claimHydrationElement<T>(expectedTag, expected),
   claimText: claimHydrationText,
