@@ -44,6 +44,28 @@ function getSSRTextContent(node: SSR_NODE): string {
   return "";
 }
 
+/** Static arrays can be resolved directly without a nested render computation. */
+function hasDeferredChildren(value: unknown): boolean {
+  if (typeof value === "function") return true;
+  if (!Array.isArray(value)) return false;
+
+  for (const child of value) {
+    if (hasDeferredChildren(child)) return true;
+  }
+
+  return false;
+}
+
+function isPrimitiveChild(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    value === false ||
+    typeof value === "string" ||
+    typeof value === "number"
+  );
+}
+
 /**
  * Inserts missing nodes around hydrated nodes without moving nodes that are
  * already in their correct parent.
@@ -330,9 +352,20 @@ export function $insert<E extends Element>(
     // The outer computation tracks the authored child expression. If that
     // expression returns another accessor, a nested computation consumes it
     // without rerunning the child factory when the nested value changes.
+    // Primitive-to-primitive updates reuse their existing slot Owner. This
+    // avoids allocating and unlinking an Owner for every signal-driven text
+    // change, while structural branch changes still get an isolated Owner.
+    const reusePrimitiveOwner =
+      hasPreviousSource &&
+      isPrimitiveChild(previousSource) &&
+      branchOwner &&
+      !branchOwner.disposed;
+
     const nextOwner = pendingOwner && !pendingOwner.disposed
       ? pendingOwner
-      : createOwner(getOwner(), { identity: false });
+      : reusePrimitiveOwner
+        ? branchOwner
+        : createOwner(getOwner(), { identity: false });
     let source: JSX.Element;
 
     try {
@@ -362,7 +395,10 @@ export function $insert<E extends Element>(
     const sourceOwner = slotMetadata?.owner ?? nextOwner;
 
     try {
-      if (typeof source === "function" || Array.isArray(source)) {
+      if (
+        typeof source === "function" ||
+        (Array.isArray(source) && hasDeferredChildren(source))
+      ) {
         // Keep the authored child factory separate from resolving its output.
         // A component commonly returns an array containing deferred children.
         // If one of those children suspends, retry only this nested effect;
@@ -401,7 +437,7 @@ export function $insert<E extends Element>(
     previousSource = source;
     hasPreviousSource = true;
 
-    if (previousOwner) disposeOwner(previousOwner);
+    if (previousOwner && previousOwner !== nextOwner) disposeOwner(previousOwner);
   };
 
   const dispose = owner
