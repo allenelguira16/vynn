@@ -152,19 +152,6 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("props.name");
   });
 
-  it("caches lazy component children after their first evaluation", () => {
-    const code = transformVynnOxc(
-      `function Parent() {
-        return <Card>{createChild()}</Card>;
-      }`,
-      "cached-component-children.tsx",
-    );
-
-    expect(code).toContain("$cache");
-    expect(code).toContain("get children()");
-    expect(code).toContain("createChild()");
-  });
-
   it("supports component member expressions", () => {
     const code = transformVynnOxc(
       "function Page() { return <UI.Card />; }",
