@@ -54,7 +54,7 @@ describe("render/$scope.ts", () => {
   it("discards an unfinished hydration scope when its range unmounts", () => {
     const container = document.createElement("main");
     container.innerHTML =
-      "<!--vynn:scope:start:0.-->Server content<!--vynn:scope:end:0-->";
+      "<!--vynn:scope:start:0.-->Server content<!--vynn:scope:end:0.-->";
 
     const unmount = hydrateToDOM(
       () => $scope(() => document.createTextNode("Client content")),
