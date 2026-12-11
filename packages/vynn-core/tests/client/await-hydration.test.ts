@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Await } from "../../src/components/await";
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
+import { appendOwnerIdentityID } from "../../src/life-cycle/owner";
 import { $state } from "../../src/reactivity/state";
 import { $children } from "../../src/render/render-slot";
 import { $text } from "../../src/render/$text";
