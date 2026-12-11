@@ -271,7 +271,12 @@ function RouteView<TContext>(props: {
     return <RenderRoute />;
   };
 
-  return <>{render()}</>;
+  // Establish the RouteView Owner before reading async guard or search
+  // resources. If render() is evaluated here, a pending value throws while
+  // the component is still being constructed; the parent then retries the
+  // whole RouteView and recreates its guard/schema computation. Returning a
+  // deferred accessor lets $insert own the retry while retaining this Owner.
+  return () => render();
 }
 
 /**
