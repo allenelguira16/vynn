@@ -53,6 +53,7 @@ let rootHydrationDepth = 0;
 let hydrationClaimTransactionDepth = 0;
 let activeHydrationDocument: Document | undefined;
 let activeHydrationRoot: Node | undefined;
+let hydrationMutationRoot: Node | undefined;
 
 const LAZY_HYDRATION = Symbol("vynn.lazy-hydration");
 const HYDRATION_SCOPE = Symbol("vynn.hydration-scope");
@@ -176,11 +177,12 @@ function observeHydrationMutations(): void {
   if (
     hydrationMutationObserver ||
     typeof MutationObserver === "undefined" ||
-    !activeHydrationRoot
+    !(activeHydrationRoot ?? hydrationMutationRoot)
   ) return;
 
+  const root = activeHydrationRoot ?? hydrationMutationRoot!;
   hydrationMutationObserver = new MutationObserver(() => undefined);
-  hydrationMutationObserver.observe(activeHydrationRoot, {
+  hydrationMutationObserver.observe(root, {
     subtree: true,
     childList: true,
     characterData: true,
@@ -204,6 +206,7 @@ export function withHydration(callback: () => void, root: Node) {
   activeHydrationDocument =
     root.nodeType === Node.DOCUMENT_NODE ? (root as Document) : undefined;
   activeHydrationRoot = root;
+  hydrationMutationRoot = root;
 
   claimedHydrationElements = new Set<Element>();
   serverRenderedElementScopes = new WeakMap<Element, LazyHydrationNodes | undefined>();
@@ -259,6 +262,7 @@ function releaseRootHydrationNodes(): void {
   if (pendingLazyHydration.size === 0 && pendingHydrationScopes.size === 0) {
     claimedHydrationElements.clear();
     claimedHydrationTexts.clear();
+    hydrationMutationRoot = undefined;
   }
 }
 
