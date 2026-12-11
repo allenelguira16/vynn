@@ -309,7 +309,7 @@ export function claimHydrationElement<T extends Element>(expectedTag?: string): 
             ? activeHydrationDocument.body
             : undefined;
 
-    if (shellElement) return shellElement as T;
+    if (shellElement) return shellElement as unknown as T;
   }
 
   try {

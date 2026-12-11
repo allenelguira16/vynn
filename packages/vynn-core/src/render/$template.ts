@@ -1143,7 +1143,7 @@ function hydrateDynamicTemplate(
     }
 
     if (claimedParent) {
-      if (claimed.parentNode === claimedParent) {
+      if (claimed && claimed.parentNode === claimedParent) {
         claimedParent.replaceChild(hydratedRoot, claimed);
       } else {
         claimedParent.insertBefore(
