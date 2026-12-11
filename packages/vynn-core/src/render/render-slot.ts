@@ -1,4 +1,4 @@
-import { getOwner, getOwnerCleanups, runWithOwner, type Owner } from "../life-cycle/owner";
+import { createOwner, disposeOwner, getOwner, getOwnerCleanups, runWithOwner, type Owner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 
 export const RENDER_SLOT = Symbol("vynn.render-slot");
@@ -53,11 +53,20 @@ export function resolveRenderSlotValue(value: unknown): unknown {
  * once. Accessors returned inside that tree remain reactive and are resolved
  * by the renderer's separate child-resolution computation.
  */
-const childrenAccessors = new WeakMap<object, () => unknown>();
+type ChildrenMemo = {
+  accessor: () => unknown;
+  dispose(): void;
+};
 
-/** Invalidates a memoized JSX children tree after a speculative render suspends. */
+const childrenAccessors = new WeakMap<object, ChildrenMemo>();
+
+/** Invalidates and disposes a memoized JSX children tree after a suspended probe. */
 export function invalidateChildren(receiver: object): void {
+  const memo = childrenAccessors.get(receiver);
+  if (!memo) return;
+
   childrenAccessors.delete(receiver);
+  memo.dispose();
 }
 
 export function $children<T>(
@@ -65,36 +74,83 @@ export function $children<T>(
   render: () => T,
 ): () => T {
   const existing = childrenAccessors.get(receiver);
-  if (existing) return existing as () => T;
+  if (existing) return existing.accessor as () => T;
 
-  const owner = getOwner();
+  const parentOwner = getOwner() ?? undefined;
+  let treeOwner: Owner | undefined;
   let hasResolved = false;
   let resolved: T;
+  let disposed = false;
+
+  const parentMetadata: RenderSlotMetadata = { owner: parentOwner };
+  let treeMetadata: RenderSlotMetadata | undefined;
+
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+
+    if (treeOwner && !treeOwner.disposed) {
+      disposeOwner(treeOwner);
+    }
+
+    treeOwner = undefined;
+    resolved = undefined as T;
+    hasResolved = false;
+  };
 
   const accessor = createRenderSlotAccessor(
     () => {
+      if (disposed) {
+        throw new Error("[Vynn] Cannot read an invalidated children accessor.");
+      }
+
       if (!hasResolved) {
-        const next = owner
-          ? runWithOwner(owner, () => untrack(render))
-          : untrack(render);
-        resolved = next;
-        hasResolved = true;
+        const nextOwner = parentOwner
+          ? createOwner(parentOwner, { identity: false })
+          : undefined;
+
+        try {
+          const next = nextOwner
+            ? runWithOwner(nextOwner, () => untrack(render))
+            : untrack(render);
+
+          treeOwner = nextOwner;
+          treeMetadata = nextOwner ? { owner: nextOwner } : undefined;
+          resolved = next;
+          hasResolved = true;
+        } catch (error) {
+          if (nextOwner && !nextOwner.disposed) {
+            try {
+              disposeOwner(nextOwner);
+            } catch (cleanupError) {
+              throw new AggregateError(
+                [error, cleanupError],
+                "[Vynn] JSX children construction failed and partial cleanup also failed.",
+              );
+            }
+          }
+
+          throw error;
+        }
       }
 
       return resolved;
     },
-    () => ({ owner: owner ?? undefined }),
+    () => treeMetadata ?? parentMetadata,
   );
 
-  childrenAccessors.set(receiver, accessor);
+  const memo: ChildrenMemo = { accessor, dispose };
+  childrenAccessors.set(receiver, memo);
 
-  if (owner) {
-    getOwnerCleanups(owner).push(() => {
-      if (childrenAccessors.get(receiver) === accessor) {
+  if (parentOwner) {
+    getOwnerCleanups(parentOwner).push(() => {
+      if (childrenAccessors.get(receiver) === memo) {
         childrenAccessors.delete(receiver);
       }
+
+      dispose();
     });
   }
 
-  return accessor;
+  return accessor as () => T;
 }
