@@ -6,6 +6,7 @@ import { Await } from "../../src/components/await";
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $insert } from "../../src/render/$insert";
 import { $state } from "../../src/reactivity/state";
+import { $store } from "../../src/reactivity/store";
 import type { JSX } from "../../src/types/jsx";
 
 async function flushUpdates(): Promise<void> {
@@ -30,6 +31,45 @@ describe("components/await.ts", () => {
 
     unmount();
     expect(container.textContent).toBe("");
+  });
+
+  it("shows the fallback when a child directly reads a pending async store", async () => {
+    const container = document.createElement("div");
+    let resolveInitial!: (value: { results: Array<{ name: string }> }) => void;
+    let initializerCalls = 0;
+
+    const initial = new Promise<{ results: Array<{ name: string }> }>(resolve => {
+      resolveInitial = resolve;
+    });
+
+    const unmount = renderToDOM(() => {
+      const pokeDex = $store(async () => {
+        initializerCalls++;
+        return initial;
+      });
+
+      const children = (() => pokeDex.results.map(({ name }) => {
+        const row = document.createElement("span");
+        row.textContent = name;
+        return row;
+      })) as unknown as JSX.Element;
+
+      return Await({
+        fallback: "Loading",
+        children,
+      });
+    }, container);
+
+    expect(initializerCalls).toBe(1);
+    expect(container.textContent).toBe("Loading");
+
+    resolveInitial({ results: [{ name: "bulbasaur" }, { name: "ivysaur" }] });
+    await initial;
+    await flushUpdates();
+
+    expect(container.textContent).toBe("bulbasaurivysaur");
+
+    unmount();
   });
 
   it("shows the fallback until an async state value resolves", async () => {
