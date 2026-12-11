@@ -40,12 +40,14 @@ let pendingHydrationScopes = new Set<string>();
 
 let hydrationElementIndex = 0;
 let hydrationTextIndex = 0;
-let claimedHydrationElements = new WeakSet<Element>();
+let claimedHydrationElements = new Set<Element>();
 let serverRenderedElementScopes = new WeakMap<Element, LazyHydrationNodes | undefined>();
-let claimedHydrationTexts = new WeakSet<Text>();
+let claimedHydrationTexts = new Set<Text>();
 let serverRenderedTextScopes = new WeakMap<Text, LazyHydrationNodes | undefined>();
 let rootHydrationDepth = 0;
+let hydrationClaimTransactionDepth = 0;
 let activeHydrationDocument: Document | undefined;
+let activeHydrationRoot: Node | undefined;
 
 const LAZY_HYDRATION = Symbol("vynn.lazy-hydration");
 const HYDRATION_SCOPE = Symbol("vynn.hydration-scope");
@@ -59,10 +61,30 @@ type AfterHydrationTask = {
   waitForLazy: boolean;
 };
 
+type HydrationScopeSnapshot = {
+  scope: LazyHydrationNodes;
+  elementIndex: number;
+  textIndex: number;
+  hydrating: boolean;
+  finished: boolean;
+  elements: Element[];
+  texts: Text[];
+  start?: Text;
+  end?: Text;
+};
+
 export type HydrationClaimSnapshot = {
   scope: LazyHydrationNodes | undefined;
   elementIndex: number;
   textIndex: number;
+  claimedElements: Set<Element>;
+  claimedTexts: Set<Text>;
+  lazy: Map<string, LazyHydrationNodes>;
+  scopes: Map<string, LazyHydrationNodes>;
+  pendingLazy: Set<string>;
+  pendingScopes: Set<string>;
+  scopeSnapshots: HydrationScopeSnapshot[];
+  observer?: MutationObserver;
 };
 
 const afterHydrationTasks = new Set<AfterHydrationTask>();
@@ -72,12 +94,14 @@ export function withHydration(callback: () => void, root: Node) {
   installDynamicTemplateHydration();
 
   const previousDocument = activeHydrationDocument;
+  const previousRoot = activeHydrationRoot;
   activeHydrationDocument =
     root.nodeType === Node.DOCUMENT_NODE ? (root as Document) : undefined;
+  activeHydrationRoot = root;
 
-  claimedHydrationElements = new WeakSet<Element>();
+  claimedHydrationElements = new Set<Element>();
   serverRenderedElementScopes = new WeakMap<Element, LazyHydrationNodes | undefined>();
-  claimedHydrationTexts = new WeakSet<Text>();
+  claimedHydrationTexts = new Set<Text>();
   serverRenderedTextScopes = new WeakMap<Text, LazyHydrationNodes | undefined>();
   [serverRenderedElements, serverRenderedTexts, serverRenderedLazy, serverRenderedScopes] =
     getServerRenderedNodes(root);
@@ -95,6 +119,7 @@ export function withHydration(callback: () => void, root: Node) {
   } finally {
     rootHydrationDepth = Math.max(0, rootHydrationDepth - 1);
     activeHydrationDocument = previousDocument;
+    activeHydrationRoot = previousRoot;
     releaseRootHydrationNodes();
     scheduleAfterHydrationCheck();
   }
@@ -112,7 +137,11 @@ function hasUnclaimedHydrationNodes(): boolean {
  * Lazy ranges own separate queues and are released by finishIfClaimed().
  */
 function releaseRootHydrationNodes(): void {
-  if (rootHydrationDepth > 0 || hasUnclaimedHydrationNodes()) return;
+  if (
+    rootHydrationDepth > 0 ||
+    hydrationClaimTransactionDepth > 0 ||
+    hasUnclaimedHydrationNodes()
+  ) return;
 
   serverRenderedElements = [];
   serverRenderedTexts = [];
@@ -210,6 +239,8 @@ function scheduleAfterHydrationCheck(): void {
 }
 
 function finishIfClaimed(scope: LazyHydrationNodes): void {
+  if (hydrationClaimTransactionDepth > 0) return;
+
   if (
     scope.id !== undefined &&
     scope.finished &&
@@ -233,6 +264,8 @@ function finishIfClaimed(scope: LazyHydrationNodes): void {
 }
 
 function finishHydrationScopeIfClaimed(scope: LazyHydrationNodes): void {
+  if (hydrationClaimTransactionDepth > 0) return;
+
   if (
     scope.id !== undefined &&
     scope.finished &&
@@ -479,33 +512,160 @@ export function withServerRenderedLazy<T>(lazyID: string, callback: () => T): T 
   });
 }
 
-/** Capture the current cursor before a render-effect attempt. */
-export function beginHydrationClaim(): HydrationClaimSnapshot {
+/** Capture hydration state and DOM mutations before a speculative render. */
+export function beginHydrationClaim(): HydrationClaimSnapshot | undefined {
+  if (!isHydrationClaimActive()) return undefined;
+
   const scope =
     getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE) ??
     getOwnerContext<LazyHydrationNodes>(LAZY_HYDRATION);
+
+  const knownScopes = new Set<LazyHydrationNodes>([
+    ...serverRenderedLazy.values(),
+    ...serverRenderedScopes.values(),
+  ]);
+  if (scope) knownScopes.add(scope);
+
+  const observer =
+    typeof MutationObserver !== "undefined" && activeHydrationRoot
+      ? new MutationObserver(() => undefined)
+      : undefined;
+
+  observer?.observe(activeHydrationRoot!, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    characterDataOldValue: true,
+    attributes: true,
+    attributeOldValue: true,
+  });
+
+  hydrationClaimTransactionDepth++;
 
   return {
     scope,
     elementIndex: scope?.elementIndex ?? hydrationElementIndex,
     textIndex: scope?.textIndex ?? hydrationTextIndex,
+    claimedElements: new Set(claimedHydrationElements),
+    claimedTexts: new Set(claimedHydrationTexts),
+    lazy: new Map(serverRenderedLazy),
+    scopes: new Map(serverRenderedScopes),
+    pendingLazy: new Set(pendingLazyHydration),
+    pendingScopes: new Set(pendingHydrationScopes),
+    scopeSnapshots: [...knownScopes].map((current) => ({
+      scope: current,
+      elementIndex: current.elementIndex,
+      textIndex: current.textIndex,
+      hydrating: current.hydrating,
+      finished: current.finished,
+      elements: [...current.elements],
+      texts: [...current.texts],
+      start: current.start,
+      end: current.end,
+    })),
+    observer,
   };
 }
 
+/** Reverse DOM mutations made by a speculative render, in reverse order. */
+function restoreHydrationDOM(observer: MutationObserver | undefined): void {
+  if (!observer) return;
+
+  const records = observer.takeRecords();
+  observer.disconnect();
+
+  for (let index = records.length - 1; index >= 0; index--) {
+    const record = records[index];
+    const target = record.target;
+
+    if (record.type === "characterData" && target instanceof CharacterData) {
+      target.data = record.oldValue ?? "";
+      continue;
+    }
+
+    if (record.type === "attributes" && target instanceof Element && record.attributeName) {
+      const name = record.attributeName;
+      if (record.oldValue === null) target.removeAttribute(name);
+      else target.setAttribute(name, record.oldValue);
+      continue;
+    }
+
+    if (record.type !== "childList") continue;
+
+    for (const added of Array.from(record.addedNodes)) {
+      if (added.parentNode === target) target.removeChild(added);
+    }
+
+    let reference: Node | null =
+      record.nextSibling?.parentNode === target ? record.nextSibling : null;
+
+    if (!reference && record.previousSibling?.parentNode === target) {
+      reference = record.previousSibling.nextSibling;
+    }
+
+    for (const removed of Array.from(record.removedNodes)) {
+      target.insertBefore(removed, reference);
+    }
+  }
+}
+
+/** Commit a successful speculative render and finalize any completed scopes. */
+export function commitHydrationClaim(snapshot: HydrationClaimSnapshot | undefined): void {
+  if (!snapshot) return;
+
+  snapshot.observer?.disconnect();
+  hydrationClaimTransactionDepth = Math.max(0, hydrationClaimTransactionDepth - 1);
+
+  if (hydrationClaimTransactionDepth > 0) return;
+
+  for (const scope of serverRenderedLazy.values()) finishIfClaimed(scope);
+  for (const scope of serverRenderedScopes.values()) finishHydrationScopeIfClaimed(scope);
+
+  releaseRootHydrationNodes();
+  scheduleAfterHydrationCheck();
+}
+
 /**
- * A suspended render attempt must not consume nodes. Its next attempt starts
- * from the same cursor, while other lazy owners keep their own independent
- * positions.
+ * Roll back a suspended speculative render, restoring both claim cursors and
+ * any server DOM the probe reused or temporarily replaced.
  */
-export function rollbackHydrationClaim(snapshot: HydrationClaimSnapshot): void {
+export function rollbackHydrationClaim(snapshot: HydrationClaimSnapshot | undefined): void {
+  if (!snapshot) return;
+
+  restoreHydrationDOM(snapshot.observer);
+
+  claimedHydrationElements = new Set(snapshot.claimedElements);
+  claimedHydrationTexts = new Set(snapshot.claimedTexts);
+  serverRenderedLazy = new Map(snapshot.lazy);
+  serverRenderedScopes = new Map(snapshot.scopes);
+  pendingLazyHydration = new Set(snapshot.pendingLazy);
+  pendingHydrationScopes = new Set(snapshot.pendingScopes);
+
+  for (const state of snapshot.scopeSnapshots) {
+    state.scope.elementIndex = state.elementIndex;
+    state.scope.textIndex = state.textIndex;
+    state.scope.hydrating = state.hydrating;
+    state.scope.finished = state.finished;
+    state.scope.elements = [...state.elements];
+    state.scope.texts = [...state.texts];
+    state.scope.start = state.start;
+    state.scope.end = state.end;
+  }
+
   if (snapshot.scope) {
     snapshot.scope.elementIndex = snapshot.elementIndex;
     snapshot.scope.textIndex = snapshot.textIndex;
-    return;
+  } else {
+    hydrationElementIndex = snapshot.elementIndex;
+    hydrationTextIndex = snapshot.textIndex;
   }
 
-  hydrationElementIndex = snapshot.elementIndex;
-  hydrationTextIndex = snapshot.textIndex;
+  hydrationClaimTransactionDepth = Math.max(0, hydrationClaimTransactionDepth - 1);
+
+  if (hydrationClaimTransactionDepth === 0) {
+    releaseRootHydrationNodes();
+    scheduleAfterHydrationCheck();
+  }
 }
 
 /**
@@ -880,8 +1040,12 @@ function getServerRenderedNodes(root: Node) {
 installHydrationRuntime({
   isClaimActive: isHydrationClaimActive,
   isHydrating,
-  claimElement: <T extends Element>(expectedTag?: string) => claimHydrationElement<T>(expectedTag),
+  claimElement: <T extends Element>(expectedTag?: string, expected?: Element) =>
+    claimHydrationElement<T>(expectedTag, expected),
   claimText: claimHydrationText,
+  beginClaim: () => beginHydrationClaim(),
+  commitClaim: (snapshot) => commitHydrationClaim(snapshot as HydrationClaimSnapshot | undefined),
+  rollbackClaim: (snapshot) => rollbackHydrationClaim(snapshot as HydrationClaimSnapshot | undefined),
   isElementCompatible: isHydrationElementCompatible,
   synchronizeText: synchronizeHydrationText,
   diagnoseAttribute: diagnoseHydrationAttribute,
