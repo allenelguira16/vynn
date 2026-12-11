@@ -74,6 +74,23 @@ describe("parent-owned render accessors", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("preserves provider context for deferred children returned by a component", () => {
+    const container = document.createElement("div");
+    const [Provider, useValue] = createContext<string>();
+    const Child = $cmpnt(() => document.createTextNode(useValue()));
+    const Parent = $cmpnt(() => {
+      Provider({ value: "provided", children: null });
+      return () => Child();
+    });
+
+    const unmount = renderToDOM(() => Parent(), container);
+
+    expect(container.textContent).toBe("provided");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("keeps a nested list factory stable while its accessor updates", () => {
     const container = document.createElement("div");
     const items = $state(["first", "second"]);

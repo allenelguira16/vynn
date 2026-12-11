@@ -5,6 +5,41 @@ import { runAfterHydration } from "../client/hydration-runtime";
 import { bindOwner, createOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { isRootNode, registerOwnerNode, rootNodes } from "./$cmpnt.util";
+import { createRenderSlotAccessor, getRenderSlotMetadata } from "./render-slot";
+
+/**
+ * Component output is resolved by the parent renderer after the component
+ * function has returned. Capture this component's Owner on any deferred child
+ * accessors so they still execute inside the component's context/lifecycle
+ * subtree when the parent later resolves them.
+ *
+ * Existing Owner-scoped slots keep their own boundary. Arrays are copied only
+ * when a nested accessor actually needs binding.
+ */
+function bindRenderSlotOwner(value: JSX.Element, owner: Owner): JSX.Element {
+  if (Array.isArray(value)) {
+    let next: JSX.Element[] | undefined;
+
+    for (let index = 0; index < value.length; index++) {
+      const child = value[index]!;
+      const bound = bindRenderSlotOwner(child, owner);
+
+      if (bound !== child) {
+        next ??= value.slice();
+        next[index] = bound;
+      }
+    }
+
+    return next ?? value;
+  }
+
+  if (typeof value !== "function" || getRenderSlotMetadata(value)) {
+    return value;
+  }
+
+  return createRenderSlotAccessor(value as () => JSX.Element, () => ({ owner }));
+}
+
 
 /**
  * Creates a component function with its own reactive owner and lifecycle.
@@ -43,7 +78,7 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
 
         if (!import.meta.env.SSR) nodes.push(marker!);
 
-        return nodes;
+        return bindRenderSlotOwner(nodes, owner);
       } finally {
         const mounts = owner.mount;
         if (!import.meta.env.SSR && mounts?.length) {

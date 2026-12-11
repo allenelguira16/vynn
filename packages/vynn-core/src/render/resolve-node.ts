@@ -310,9 +310,13 @@ export function resolveElementString(element: JSX.Element): SSR_NODE[] {
     return [createSSRText(String(element))];
   }
 
-  // Resolve functions before treating other non-array values as SSR elements.
+  // Resolve deferred component children in the Owner that created the slot.
+  // Client resolution follows the same rule in resolveElement().
   if (typeof element === "function") {
-    return resolveElementString((element as unknown as () => JSX.Element)());
+    const metadata = getRenderSlotMetadata(element);
+    const resolve = () =>
+      resolveElementString((element as unknown as () => JSX.Element)());
+    return metadata?.owner ? runWithOwner(metadata.owner, resolve) : resolve();
   }
 
   if (!Array.isArray(element)) {
