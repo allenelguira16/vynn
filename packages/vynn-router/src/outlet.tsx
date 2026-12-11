@@ -56,7 +56,7 @@ function RouteView<TContext>(props: {
 
   let renderedRoute: ReturnType<MatchedRoute<TContext>["route"]["component"]> | null = null;
   let hasRenderedRoute = false;
-  let renderedSearchProvider: JSX.Element | null = null;
+  let renderedSearchProvider: ReturnType<typeof RouteSearchProvider> | null = null;
 
   const renderRoute = () => {
     // Keep this as a plain helper, not an uppercase JSX component. The
