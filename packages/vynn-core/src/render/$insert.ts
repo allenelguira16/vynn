@@ -13,7 +13,6 @@ import { withTitleText } from "./title-text-context";
 import { $renderEffect } from "../reactivity/effect";
 import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
 import { reconcileRenderedNodes, removeRenderedNode } from "./node-range";
-import { registerRenderSlotOwnerNodes } from "./$cmpnt.util";
 import { hasRawHTMLContent } from "./$attr";
 import { getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import {
@@ -241,11 +240,10 @@ export function $insert<E extends Element>(
         };
       }
 
-      const nodes = resolveNode(() => value);
-      if (slotMetadata?.owner && slotMetadata.trackOwner) {
-        registerRenderSlotOwnerNodes(nodes, slotMetadata.owner);
-      }
-      return { kind: "nodes" as const, nodes };
+      return {
+        kind: "nodes" as const,
+        nodes: resolveNode(() => value as JSX.Element),
+      };
     });
 
     if (resolved.kind === "text") {

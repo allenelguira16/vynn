@@ -135,11 +135,6 @@ export function $for<T>(
   const renderEach = (item: T | State<T>, index?: State<number>): JSX.Element =>
     withDOMNamespace(namespace, () => invokeEach(item, index as State<number>));
 
-  const createRowNode = (
-    item: T | State<T>,
-    index: State<number> | undefined,
-  ): JSX.Element => renderEach(item, index);
-
   const createRow = (
     item: T,
     identity: unknown,
@@ -166,9 +161,7 @@ export function $for<T>(
         entry[FOR_IDENTITY] = identity;
         entry[FOR_ITEM_STATE] = itemState;
         entry[FOR_INDEX_STATE] = indexState;
-        const rendered = stableRow
-          ? renderEach(renderedItem, indexState)
-          : createRowNode(renderedItem, indexState);
+        const rendered = renderEach(renderedItem, indexState);
 
         if (stableRow) {
           registerRenderedNodes(rendered, owner);
@@ -398,7 +391,7 @@ export function $for<T>(
 
   return createRenderSlotAccessor(
     () => value.value,
-    () => ({ owner: listOwner, trackOwner: true }),
+    () => ({ owner: listOwner }),
   ) as unknown as JSX.Element;
 }
 

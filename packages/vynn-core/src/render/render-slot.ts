@@ -4,7 +4,6 @@ export const RENDER_SLOT = Symbol("vynn.render-slot");
 
 export type RenderSlotMetadata = {
   owner?: Owner;
-  trackOwner: boolean;
 };
 
 type RenderSlotAccessor = (() => unknown) & {
@@ -29,13 +28,11 @@ export function getRenderSlotMetadata(accessor: Function): RenderSlotMetadata | 
   return (accessor as RenderSlotAccessor)[RENDER_SLOT]?.();
 }
 
-/** Unwrap nested accessors while preserving any captured lifecycle Owner. */
+/** Resolve plain nested accessors, leaving Owner-scoped slots to resolveNode. */
 export function resolveRenderSlotValue(value: unknown): unknown {
   while (typeof value === "function") {
-    const metadata = getRenderSlotMetadata(value);
-    value = metadata?.owner
-      ? runWithOwner(metadata.owner, value as () => unknown)
-      : (value as () => unknown)();
+    if (getRenderSlotMetadata(value)) return value;
+    value = (value as () => unknown)();
   }
 
   return value;

@@ -7,7 +7,6 @@ import { getErrorBoundary } from "../context/error-boundary";
 
 import { JSX } from "../jsx-runtime";
 import { getOwner, runWithOwner } from "../life-cycle/owner";
-import { registerRenderSlotOwnerNodes } from "./$cmpnt.util";
 import { getRenderSlotMetadata } from "./render-slot";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
 import { getCurrentDOMNamespace, getElementNamespace, withDOMNamespace } from "./namespace";
@@ -295,10 +294,6 @@ export function resolveElement(element: JSX.Element, claimText = true): Node[] {
     const nodes = metadata?.owner
       ? runWithOwner(metadata.owner, resolve)
       : resolve();
-
-    if (metadata?.owner && metadata.trackOwner) {
-      registerRenderSlotOwnerNodes(nodes, metadata.owner);
-    }
 
     return nodes;
   }

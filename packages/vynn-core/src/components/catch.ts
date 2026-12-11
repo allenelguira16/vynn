@@ -19,6 +19,7 @@ import {
   runWithOwner,
 } from "../life-cycle/owner";
 import { $state } from "../reactivity/state";
+import { NotReadyError } from "../reactivity/async/not-ready-error";
 import { $cmpnt } from "../render";
 import { createRenderSlotAccessor } from "../render/render-slot";
 import { createSSRErrorBoundary, resolveNode } from "../render/resolve-node";
@@ -154,7 +155,13 @@ export const Catch = $cmpnt(function Catch(props: {
 
       return runWithOwner(viewOwner, () => {
         if (!error.value) {
-          return resolveNode(() => props.children) as unknown as JSX.Element;
+          try {
+            return resolveNode(() => props.children) as unknown as JSX.Element;
+          } catch (cause) {
+            if (cause instanceof NotReadyError) throw cause;
+            if (!(cause instanceof Error)) throw cause;
+            handleError(cause);
+          }
         }
 
         // Fallbacks belong to the parent error boundary. Install it before
@@ -175,7 +182,7 @@ export const Catch = $cmpnt(function Catch(props: {
         return fallback as unknown as JSX.Element;
       });
     },
-    () => ({ owner: runtimeOwner, trackOwner: false }),
+    () => ({ owner: runtimeOwner }),
   ) as unknown as JSX.Element;
   });
 });

@@ -6,18 +6,17 @@ import { renderToDOM } from "../../src/client/render-to-dom";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
 import { $cmpnt } from "../../src/render/$cmpnt";
 import { $insert } from "../../src/render/$insert";
-import { $renderMemo } from "../../src/render/$render-memo";
 import { $state } from "../../src/reactivity/state";
 
-describe("render memo lifecycle and insertion", () => {
-  it("updates a memo through its parent without adding boundary markers", () => {
+describe("render accessor lifecycle and insertion", () => {
+  it("updates an accessor through its parent without adding boundary markers", () => {
     const container = document.createElement("div");
     const value = $state("Before");
     let root!: HTMLElement;
 
     const unmount = renderToDOM(() => {
       root = document.createElement("main");
-      $insert(root, $renderMemo(() => value.value));
+      $insert(root, () => value.value);
       return root;
     }, container);
 
@@ -35,7 +34,7 @@ describe("render memo lifecycle and insertion", () => {
     expect(root.childNodes).toHaveLength(0);
   });
 
-  it("disposes memo-owned components when the parent replaces their output", () => {
+  it("disposes component Owners when the parent replaces accessor output", () => {
     const container = document.createElement("div");
     const visible = $state(true);
     const destroyed: string[] = [];
@@ -50,7 +49,7 @@ describe("render memo lifecycle and insertion", () => {
       $insert(
         root,
         () => visible.value
-          ? $renderMemo(() => Child())
+          ? Child()
           : document.createTextNode("Hidden content"),
       );
       return root;
@@ -70,17 +69,14 @@ describe("render memo lifecycle and insertion", () => {
     expect(destroyed).toEqual(["child"]);
   });
 
-  it("updates a memo before its parent performs the initial insertion", () => {
+  it("tracks accessor changes before the root is committed", () => {
     const container = document.createElement("div");
     const value = $state("Initial");
     let root!: HTMLElement;
 
     const unmount = renderToDOM(() => {
       root = document.createElement("main");
-      $insert(root, $renderMemo(() => value.value));
-
-      // The memo and child insertion are already live, but the root has not
-      // been committed yet. The parent must consume the latest memo value.
+      $insert(root, () => value.value);
       value.value = "Latest";
       return root;
     }, container);

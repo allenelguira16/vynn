@@ -95,7 +95,7 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
       throw new Error("[vynn]: lazy() requires an active component owner.");
     }
 
-    const runtimeOwner = createOwner(undefined, { identity: false });
+    const runtimeOwner = createOwner(getOwner(), { identity: false });
 
     return runWithOwner(runtimeOwner, () => {
       if (import.meta.env.SSR) {
@@ -178,7 +178,7 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
             throw error;
           }
         }),
-        () => ({ owner: slotOwner ?? undefined, trackOwner: false }),
+        () => ({ owner: slotOwner ?? undefined }),
       ) as unknown as JSX.Element;
     });
   });
