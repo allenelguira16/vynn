@@ -5,12 +5,14 @@ import { renderToDOM } from "vynn/client";
 import { createMemoryHistory } from "../src/history";
 import { createRouter } from "../src/create-router";
 import { Router } from "../src/router";
-import type { Route } from "../src/types";
+import type { Route, RouterInstance, RouterOptions } from "../src/types";
 
 let unmount: (() => void) | undefined;
-const activeRouters = new Set<ReturnType<typeof createRouter>>();
+const activeRouters = new Set<{ dispose(): void }>();
 
-function createTestRouter(options: Parameters<typeof createRouter>[0]) {
+function createTestRouter<TContext = undefined>(
+  options: RouterOptions<TContext>,
+): RouterInstance<TContext> {
   const router = createRouter(options);
   activeRouters.add(router);
   return router;
