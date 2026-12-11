@@ -123,7 +123,7 @@ export function $scope(render: () => JSX.Element): JSX.Element {
   if (import.meta.env.SSR) {
     return runWithOwner(owner, () => [
       createSSRComment(`${HYDRATION_SCOPE_START_SSR_MARKER}:${id}`),
-      render(),
+      bindScopeRenderSlots(render(), owner),
       createSSRComment(`${HYDRATION_SCOPE_END_SSR_MARKER}:${id}`),
     ] as JSX.Element);
   }
