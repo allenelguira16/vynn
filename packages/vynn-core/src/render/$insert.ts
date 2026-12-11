@@ -7,11 +7,22 @@ import {
   synchronizeHydrationText,
 } from "../client/hydration-runtime";
 import { $claimTemplateAnchor } from "./$template";
-import { getRenderSlotMetadata, resolveRenderSlotValue } from "./render-slot";
+import {
+  getRenderSlotMetadata,
+  readRenderSlotAccessor,
+  resolveRenderSlotValue,
+} from "./render-slot";
 import { withTitleText } from "./title-text-context";
 
 import { $renderEffect } from "../reactivity/effect";
-import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import {
+  createOwner,
+  disposeOwner,
+  getOwner,
+  getOwnerCleanups,
+  runWithOwner,
+  type Owner,
+} from "../life-cycle/owner";
 import { reconcileRenderedNodes, removeRenderedNode } from "./node-range";
 import { hasRawHTMLContent } from "./$attr";
 import { getChildDOMNamespace, withDOMNamespace } from "./namespace";
@@ -153,11 +164,13 @@ export function $insert<E extends Element>(
   let rendered = false;
 
   const owner = slotMetadata?.owner ?? getOwner();
-  const render = () => {
-    const initialHydration = !rendered && isHydrating();
+
+  const updateValue = (value: JSX.Element, renderOwner: Owner) => {    const initialHydration = !rendered && isHydrating();
     if (element.localName === "title") {
       const newNodes = withDOMNamespace(childNamespace, () =>
-        withTitleText(() => resolveNode(renderChild, false)),
+        withTitleText(() =>
+          resolveNode(() => resolveRenderSlotValue(value) as JSX.Element, false),
+        ),
       );
 
       // Keep the complete title as one text node. HTML parses <title> as
@@ -208,7 +221,7 @@ export function $insert<E extends Element>(
       const retainedSet = new Set(retained);
       for (const node of [...(oldNodes ?? []), ...initialTitleNodes]) {
         if (!retainedSet.has(node) && node.parentNode === element) {
-          removeRenderedNode(element, node, owner ?? undefined);
+          removeRenderedNode(element, node, renderOwner);
         }
       }
 
@@ -219,30 +232,31 @@ export function $insert<E extends Element>(
     }
 
     const resolved = withDOMNamespace(childNamespace, () => {
-      const value = resolveRenderSlotValue(renderChild());
+      const normalizedValue = resolveRenderSlotValue(value);
 
       // Match resolveElement's primitive semantics, but avoid creating a
       // temporary Text node and singleton Node[] for the common text case.
       if (
-        value === null ||
-        value === undefined ||
-        value === false ||
-        typeof value === "string" ||
-        typeof value === "number"
+        normalizedValue === null ||
+        normalizedValue === undefined ||
+        normalizedValue === false ||
+        typeof normalizedValue === "string" ||
+        typeof normalizedValue === "number"
       ) {
         return {
           kind: "text" as const,
           textValue:
-            typeof value === "string" || typeof value === "number"
-              ? String(value)
+            typeof normalizedValue === "string" || typeof normalizedValue === "number"
+              ? String(normalizedValue)
               : "",
-          claimText: typeof value === "string" || typeof value === "number",
+          claimText:
+            typeof normalizedValue === "string" || typeof normalizedValue === "number",
         };
       }
 
       return {
         kind: "nodes" as const,
-        nodes: resolveNode(() => value as JSX.Element),
+        nodes: resolveNode(() => normalizedValue as JSX.Element),
       };
     });
 
@@ -269,7 +283,7 @@ export function $insert<E extends Element>(
       // Retire a previous non-scalar child before switching to this Text node.
       for (const node of oldNodes ?? []) {
         if (node !== text && node.parentNode === element) {
-          removeRenderedNode(element, node, owner ?? undefined);
+          removeRenderedNode(element, node, renderOwner);
         }
       }
       oldNodes = undefined;
@@ -296,13 +310,63 @@ export function $insert<E extends Element>(
         previousNodes,
         newNodes,
         reference,
-        owner ?? undefined,
+        renderOwner,
       );
     }
 
     oldNodes = newNodes;
     oldText = undefined;
     rendered = true;
+ 
+  };
+
+  let branchOwner: Owner | undefined;
+  let previousSource: JSX.Element;
+  let hasPreviousSource = false;
+
+  const render = (): void => {
+    // The outer computation tracks the authored child expression. If that
+    // expression returns another accessor, a nested computation consumes it
+    // without rerunning the child factory when the nested value changes.
+    const nextOwner = createOwner(getOwner(), { identity: false });
+    let source: JSX.Element;
+
+    try {
+      source = slotMetadata?.owner
+        ? runWithOwner(slotMetadata.owner, renderChild)
+        : runWithOwner(nextOwner, renderChild);
+    } catch (error) {
+      disposeOwner(nextOwner);
+      throw error;
+    }
+
+    if (hasPreviousSource && Object.is(previousSource, source)) {
+      disposeOwner(nextOwner);
+      return;
+    }
+
+    try {
+      if (typeof source === "function") {
+        runWithOwner(nextOwner, () =>
+          $renderEffect(() => {
+            const nestedValue = readRenderSlotAccessor(source as () => JSX.Element);
+            updateValue(resolveRenderSlotValue(nestedValue) as JSX.Element, nextOwner);
+          }),
+        );
+      } else {
+        updateValue(source, nextOwner);
+      }
+    } catch (error) {
+      disposeOwner(nextOwner);
+      throw error;
+    }
+
+    const previousOwner = branchOwner;
+    branchOwner = nextOwner;
+    previousSource = source;
+    hasPreviousSource = true;
+
+    if (previousOwner) disposeOwner(previousOwner);
   };
 
   const dispose = owner
@@ -323,6 +387,11 @@ export function $insert<E extends Element>(
     try {
       dispose();
     } finally {
+      if (branchOwner && !branchOwner.disposed) {
+        disposeOwner(branchOwner);
+        branchOwner = undefined;
+      }
+
       for (const node of oldNodes ?? []) {
         removeRenderedNode(element, node, owner ?? undefined);
       }

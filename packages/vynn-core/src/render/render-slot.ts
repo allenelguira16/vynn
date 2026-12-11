@@ -28,6 +28,12 @@ export function getRenderSlotMetadata(accessor: Function): RenderSlotMetadata | 
   return (accessor as RenderSlotAccessor)[RENDER_SLOT]?.();
 }
 
+/** Read an accessor in the lifecycle context captured by its render slot. */
+export function readRenderSlotAccessor<T>(accessor: () => T): T {
+  const owner = getRenderSlotMetadata(accessor)?.owner;
+  return owner ? runWithOwner(owner, accessor) : accessor();
+}
+
 /** Resolve plain nested accessors, leaving Owner-scoped slots to resolveNode. */
 export function resolveRenderSlotValue(value: unknown): unknown {
   while (typeof value === "function") {
