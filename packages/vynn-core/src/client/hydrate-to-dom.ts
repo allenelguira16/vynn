@@ -2,9 +2,11 @@ import { EMPTY_TEXT_SSR_MARKER } from "../const";
 import { initializeAsyncHydrationRuntime } from "../resource/hydration";
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
+import { $renderEffect } from "../reactivity/effect";
 import { setStaticTemplateHydrator } from "../render/$template";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
+import { reconcileRenderedNodes } from "../render/node-range";
 import {
   claimHydrationElement,
   claimHydrationText,
@@ -19,7 +21,7 @@ import {
 function hydrateStaticTemplate(root: Element): Element {
   if (!isHydrationClaimActive()) return root;
 
-  const claimedRoot = claimHydrationElement<Element>();
+  const claimedRoot = claimHydrationElement<Element>(root.localName);
   if (!claimedRoot) return root;
 
   const parent = claimedRoot.parentNode;
@@ -30,15 +32,22 @@ function hydrateStaticTemplate(root: Element): Element {
     root.namespaceURI,
   );
 
-  const claimChildren = (expectedParent: Node): void => {
+  const claimChildren = (expectedParent: Node, serverParent: Node): void => {
+    // The authored document head is managed by the document shell. Its
+    // descendants are not part of the body-level application claim queues.
+    if (expectedParent instanceof Element && expectedParent.localName === "head") return;
+
     let child = expectedParent.firstChild;
+    let serverChild = serverParent.firstChild;
 
     while (child) {
       const next = child.nextSibling;
+      const serverNext = serverChild?.nextSibling ?? null;
 
       if (child.nodeType === Node.ELEMENT_NODE) {
         const expected = child as Element;
-        const claimed = claimHydrationElement<Element>();
+        const actual = serverChild instanceof Element ? serverChild : undefined;
+        const claimed = claimHydrationElement<Element>(expected.localName, actual);
 
         if (
           !isHydrationElementCompatible(
@@ -50,23 +59,33 @@ function hydrateStaticTemplate(root: Element): Element {
           compatible = false;
         }
 
-        claimChildren(expected);
+        // Static templates contain no dynamic slots, so their descendant
+        // structure can be paired directly with the claimed server subtree.
+        if (claimed) claimChildren(expected, claimed);
       } else if (child.nodeType === Node.TEXT_NODE) {
-        if (!synchronizeHydrationText(claimHydrationText(), child.nodeValue ?? "")) {
+        const actual = serverChild instanceof Text ? serverChild : undefined;
+        if (
+          !synchronizeHydrationText(
+            claimHydrationText(actual),
+            child.nodeValue ?? "",
+          )
+        ) {
           compatible = false;
         }
       } else if (
         child.nodeType === Node.COMMENT_NODE &&
         (child as Comment).data === EMPTY_TEXT_SSR_MARKER
       ) {
-        if (!claimHydrationText()) compatible = false;
+        const actual = serverChild instanceof Text ? serverChild : undefined;
+        if (!claimHydrationText(actual)) compatible = false;
       }
 
       child = next;
+      serverChild = serverNext;
     }
   };
 
-  claimChildren(root);
+  claimChildren(root, claimedRoot);
 
   if (compatible && claimedRoot) return claimedRoot;
 
@@ -121,13 +140,40 @@ export function hydrateToDOM(
       runWithOwner(owner, () => {
         initializeAsyncHydrationRuntime();
 
+        const namespace =
+          node instanceof Element
+            ? getChildDOMNamespace(node.namespaceURI, node.localName)
+            : HTML_NAMESPACE;
+
         withHydration(() => {
-          mountedNodes = withDOMNamespace(
-            node instanceof Element
-              ? getChildDOMNamespace(node.namespaceURI, node.localName)
-              : HTML_NAMESPACE,
-            () => resolveNode(App),
-          );
+          // Evaluate App once while hydration claims are active. Render memos
+          // eagerly resolve their initial nodes here, preserving claim order.
+          const app = withDOMNamespace(namespace, () => App());
+
+          if (node instanceof Document) {
+            const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+            const rendersDocumentElement = nextNodes.includes(node.documentElement);
+
+            // A normal application root is mounted in <body>. Full-document
+            // components already return the existing <html> node and must
+            // leave the document shell in place.
+            if (!rendersDocumentElement) {
+              const parent = node.body ?? node.documentElement;
+              if (parent) {
+                reconcileRenderedNodes(parent, mountedNodes, nextNodes, null, owner);
+              }
+            }
+
+            mountedNodes = nextNodes;
+            return;
+          }
+
+          const parent = node;
+          $renderEffect(() => {
+            const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+            reconcileRenderedNodes(parent, mountedNodes, nextNodes, null, owner);
+            mountedNodes = nextNodes;
+          });
         }, node);
 
       });

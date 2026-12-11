@@ -1,4 +1,7 @@
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
+import { $cmpnt } from "../render/$cmpnt";
+import { getOwner } from "../life-cycle/owner";
+import { createRenderSlotAccessor } from "../render/render-slot";
 import { JSX } from "../types/jsx";
 
 /**
@@ -13,10 +16,33 @@ import { JSX } from "../types/jsx";
 export function createContext<T>() {
   const id = Symbol();
 
-  function Provider(props: { value: T; children: JSX.Element }) {
+  const Provider = $cmpnt(function Provider(props: { value: T; children: JSX.Element }) {
+    const owner = getOwner();
+
+    if (!owner) {
+      throw new Error("[Vynn] Context values require an active Owner.");
+    }
+
     setOwnerContext(id, { value: props.value });
-    return props.children;
-  }
+
+    // JSX children are lazy getters. Resolve them only on the first read,
+    // inside the Provider Owner, then retain that tree across render retries.
+    // Re-running the getter can recreate component Owners on every retry,
+    // especially when a nested route accessor suspends on an async resource.
+    let hasResolvedChildren = false;
+    let resolvedChildren: JSX.Element;
+
+    return createRenderSlotAccessor(
+      () => {
+        if (!hasResolvedChildren) {
+          resolvedChildren = props.children;
+          hasResolvedChildren = true;
+        }
+        return resolvedChildren;
+      },
+      () => ({ owner }),
+    ) as JSX.Element;
+  });
 
   function useContext() {
     const entry = getOwnerContext<{ value: T }>(id);

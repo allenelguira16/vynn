@@ -21,8 +21,15 @@ export type ServerRenderedHydrationScopeRange = {
 type HydrationRuntime = {
   isClaimActive: () => boolean;
   isHydrating: (waitForLazy?: boolean) => boolean;
-  claimElement: <T extends Element>() => T | undefined;
-  claimText: () => Text | undefined;
+  claimElement: <T extends Element>(expectedTag?: string, expected?: Element) => T | undefined;
+  claimText: (expected?: Text) => Text | undefined;
+  shouldDeferTextClaim: () => boolean;
+  beginClaim: () => object | undefined;
+  commitClaim: (snapshot: object | undefined) => void;
+  rollbackClaim: (snapshot: object | undefined) => void;
+  beginDiagnostics: () => number;
+  commitDiagnostics: (transaction: number | undefined) => void;
+  rollbackDiagnostics: (transaction: number | undefined) => void;
   isElementCompatible: (
     node: Element | undefined,
     expectedTag: string,
@@ -33,6 +40,8 @@ type HydrationRuntime = {
   withServerRenderedLazy: <T>(lazyID: string, callback: () => T) => T;
   getServerRenderedLazyRange: (lazyID: string) => ServerRenderedLazyRange | undefined;
   finishServerRenderedLazy: (lazyID: string) => void;
+  discardServerRenderedLazy: (lazyID: string) => void;
+  discardServerRenderedHydrationScope: (id: string) => void;
   withServerRenderedHydrationScope: <T>(id: string, owner: Owner, callback: () => T) => T;
   getServerRenderedHydrationScopeRange: (id: string) => ServerRenderedHydrationScopeRange | undefined;
   runAfterHydration: (callback: () => unknown, waitForLazy?: boolean) => void;
@@ -69,12 +78,52 @@ export function isHydrating(waitForLazy = true): boolean {
   return !areHydrationClaimsDisabled() && (hydrationRuntime?.isHydrating(waitForLazy) ?? false);
 }
 
-export function claimHydrationElement<T extends Element>(): T | undefined {
-  return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimElement<T>();
+export function claimHydrationElement<T extends Element>(
+  expectedTag?: string,
+  expected?: Element,
+): T | undefined {
+  return areHydrationClaimsDisabled()
+    ? undefined
+    : hydrationRuntime?.claimElement<T>(expectedTag, expected);
 }
 
-export function claimHydrationText(): Text | undefined {
-  return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimText();
+export function claimHydrationText(expected?: Text): Text | undefined {
+  return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimText(expected);
+}
+
+/** Whether static text should wait for ordered resolution inside a private scope. */
+export function shouldDeferHydrationTextClaim(): boolean {
+  return !areHydrationClaimsDisabled() && (hydrationRuntime?.shouldDeferTextClaim() ?? false);
+}
+
+/** Starts a rollback-capable hydration claim transaction when hydration is active. */
+export function beginHydrationClaim(): object | undefined {
+  return hydrationRuntime?.beginClaim();
+}
+
+/** Commits a hydration claim transaction after a successful speculative render. */
+export function commitHydrationClaim(snapshot: object | undefined): void {
+  hydrationRuntime?.commitClaim(snapshot);
+}
+
+/** Rolls back a suspended speculative render without consuming SSR nodes. */
+export function rollbackHydrationClaim(snapshot: object | undefined): void {
+  hydrationRuntime?.rollbackClaim(snapshot);
+}
+
+/** Start buffering diagnostics for a speculative hydration render. */
+export function beginHydrationDiagnostics(): number | undefined {
+  return hydrationRuntime?.beginDiagnostics();
+}
+
+/** Publish buffered diagnostics after a speculative hydration render succeeds. */
+export function commitHydrationDiagnostics(transaction: number | undefined): void {
+  if (transaction !== undefined) hydrationRuntime?.commitDiagnostics(transaction);
+}
+
+/** Discard buffered diagnostics after a speculative hydration render rolls back. */
+export function rollbackHydrationDiagnostics(transaction: number | undefined): void {
+  if (transaction !== undefined) hydrationRuntime?.rollbackDiagnostics(transaction);
 }
 
 export function isHydrationElementCompatible(
@@ -126,6 +175,16 @@ export function getServerRenderedLazyRange(
 
 export function finishServerRenderedLazy(lazyID: string): void {
   hydrationRuntime?.finishServerRenderedLazy(lazyID);
+}
+
+/** Release an unfinished lazy hydration range when its Owner is disposed. */
+export function discardServerRenderedLazy(lazyID: string): void {
+  hydrationRuntime?.discardServerRenderedLazy(lazyID);
+}
+
+/** Release an unfinished private hydration scope when its Owner is disposed. */
+export function discardServerRenderedHydrationScope(id: string): void {
+  hydrationRuntime?.discardServerRenderedHydrationScope(id);
 }
 
 export function runAfterHydration(

@@ -490,8 +490,8 @@ export class ListLowerer {
 
     // A direct intrinsic JSX root has no callback-level reactive work outside
     // its own compiled bindings. Those bindings already subscribe to keyed
-    // item state, so the runtime can render the row directly without allocating
-    // a second $nodes range, two marker nodes, and an extra render computation.
+    // item state, so the runtime can render the row directly without a separate
+    // row-level render memo computation.
     args.push(booleanLiteral(stableIntrinsicRow));
     args.push(booleanLiteral(trackIndex));
 

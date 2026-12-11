@@ -13,7 +13,8 @@ import { $computed } from "../reactivity/computed";
 import { untrack } from "../reactivity/effect";
 import { createStateValue, type State } from "../reactivity/state";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
-import { $nodes } from "./$nodes";
+import { resolveSSRChild } from "./resolve-node";
+import { createRenderSlotAccessor } from "./render-slot";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
@@ -134,22 +135,6 @@ export function $for<T>(
   const renderEach = (item: T | State<T>, index?: State<number>): JSX.Element =>
     withDOMNamespace(namespace, () => invokeEach(item, index as State<number>));
 
-  const createRowNode = (
-    item: T | State<T>,
-    index: State<number> | undefined,
-    owner: Owner,
-  ): JSX.Element =>
-    $nodes(() => {
-      // Keep each row associated with its matched item, not its current array
-      // position. Reordering then moves the existing row without invoking its
-      // component callback again or recreating component-local state.
-      //
-      // Keyed callbacks receive a reactive item cell. Replacing an object with
-      // another object having the same key updates this cell while preserving
-      // the row's component owner and local state.
-      return renderEach(item, index);
-    }, undefined, owner);
-
   const createRow = (
     item: T,
     identity: unknown,
@@ -176,9 +161,7 @@ export function $for<T>(
         entry[FOR_IDENTITY] = identity;
         entry[FOR_ITEM_STATE] = itemState;
         entry[FOR_INDEX_STATE] = indexState;
-        const rendered = stableRow
-          ? renderEach(renderedItem, indexState)
-          : createRowNode(renderedItem, indexState, owner);
+        const rendered = renderEach(renderedItem, indexState);
 
         if (stableRow) {
           registerRenderedNodes(rendered, owner);
@@ -202,7 +185,7 @@ export function $for<T>(
   };
 
   if (import.meta.env.SSR) {
-    return $nodes(() => {
+    return resolveSSRChild(() => {
       const values = items();
       warnAboutMissingKey(values.length);
 
@@ -214,7 +197,7 @@ export function $for<T>(
           ? renderEach(createStateValue(item), indexState)
           : renderEach(item, indexState);
       });
-    });
+    }) as unknown as JSX.Element;
   }
 
   const listOwner = createOwner(parentOwner, { identity: false });
@@ -406,7 +389,10 @@ export function $for<T>(
 
   const value = runWithOwner(listOwner, () => $computed(getListValue));
 
-  return $nodes(() => value.value, undefined, listOwner);
+  return createRenderSlotAccessor(
+    () => value.value,
+    () => ({ owner: listOwner }),
+  ) as unknown as JSX.Element;
 }
 
 export function isEqual(a: unknown, b: unknown): boolean {

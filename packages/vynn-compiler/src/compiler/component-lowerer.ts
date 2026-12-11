@@ -1,6 +1,7 @@
 import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
 import {
   arrayExpression,
+  arrowFunctionExpression,
   assignmentExpression,
   binaryExpression,
   blockStatement,
@@ -10,6 +11,7 @@ import {
   conditionalExpression,
   expressionStatement,
   functionExpression,
+  generatedNode,
   getJSXAttributeName,
   identifier,
   inheritSourceLocation,
@@ -48,7 +50,7 @@ import type { ComponentPropsLowerer } from "./component-props-lowerer.ts";
 export type ComponentLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
 };
-export type ComponentRuntimeHelperName = "$cmpnt";
+export type ComponentRuntimeHelperName = "$cmpnt" | "$children";
 export type ComponentLowererOptions = {
   filename: string;
   componentPropsLowerer: ComponentPropsLowerer;
@@ -63,7 +65,7 @@ export type ComponentLowererOptions = {
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ComponentLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
+  isDynamicExpression(expression: Node): boolean;
   createDynamicExpression(expression: ExpressionNode): ExpressionNode;
   throwLocatedError(node: Node | null | undefined, message: string): never;
 };
@@ -245,7 +247,20 @@ export class ComponentLowerer {
     }
 
     const children = this.createComponentChildrenGetterBody(node, allocator);
-    if (children) properties.push(objectMethod("get", identifier("children"), [], children));
+    if (children) {
+      const accessor = callExpression(this.options.getRuntimeHelper("$children"), [
+        generatedNode({ type: "ThisExpression" }),
+        arrowFunctionExpression([], children),
+      ]);
+      properties.push(
+        objectMethod(
+          "get",
+          identifier("children"),
+          [],
+          blockStatement([returnStatement(accessor)]),
+        ),
+      );
+    }
     return objectExpression(properties);
   }
 
@@ -353,7 +368,7 @@ export class ComponentLowerer {
           isStringLiteral(expression) ||
           this.options.isForExpression(transformed) ||
           this.options.isIfExpression(transformed) ||
-          this.options.isNodesExpression(transformed)
+          this.options.isDynamicExpression(transformed)
             ? transformed
             : this.options.createDynamicExpression(transformed);
         children.push(hasLaterHostElement[index] ? captureChild(value) : value);

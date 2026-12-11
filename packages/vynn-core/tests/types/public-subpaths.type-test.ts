@@ -1,5 +1,5 @@
 import type { JSX as RuntimeJSX } from "vynn/jsx-runtime";
-import { $attr, $for, $nodes, $on, $spread } from "vynn/render";
+import { $attr, $for, $on, $spread } from "vynn/render";
 import { hydrateToDOM, renderToDOM } from "vynn/client";
 import {
   createServerFunctionHandler,
@@ -26,7 +26,6 @@ export type ServerResolverContract = ServerFunctionResolver;
 void [
   $attr,
   $for,
-  $nodes,
   $on,
   $spread,
   hydrateToDOM,

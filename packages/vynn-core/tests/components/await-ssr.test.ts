@@ -13,6 +13,9 @@ describe("components/Await server rendering", () => {
       "string",
     );
 
-    expect(result.body).toBe("Ready");
+    expect(result.body).toContain("Ready");
+    expect(result.body).toMatch(
+      /<!--vynn:scope:start:[^>]+-->Ready<!--vynn:scope:end:[^>]+-->/,
+    );
   });
 });

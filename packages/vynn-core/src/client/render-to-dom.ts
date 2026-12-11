@@ -1,8 +1,10 @@
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
+import { $renderEffect } from "../reactivity/effect";
 import { isRootNode } from "../render/$cmpnt";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
+import { reconcileRenderedNodes } from "../render/node-range";
 
 function preserveDocumentResources(
   previousHead: HTMLHeadElement | null,
@@ -63,16 +65,17 @@ export function renderToDOM(
       const initialDocumentHeadNodes =
         node instanceof Document ? Array.from(node.head?.childNodes ?? []) : undefined;
 
-      const app = withDOMNamespace(
+      const namespace =
         node instanceof Element
           ? getChildDOMNamespace(node.namespaceURI, node.localName)
-          : HTML_NAMESPACE,
-        () => resolveNode(App),
-      );
-      const nodes = app;
-      mountedNodes = nodes;
+          : HTML_NAMESPACE;
+      // Execute the component exactly once. The root insertion computation
+      // consumes its dynamic accessors and owns their reactive updates.
+      const app = withDOMNamespace(namespace, () => App());
 
       if (node instanceof Document) {
+        const nodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+        mountedNodes = nodes;
         const documentNode = node;
         const root = nodes[0];
         const markers = nodes.slice(1);
@@ -128,7 +131,12 @@ export function renderToDOM(
           }
         };
       } else {
-        node.append(...nodes);
+        const parent = node;
+        $renderEffect(() => {
+          const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+          reconcileRenderedNodes(parent, mountedNodes, nextNodes, null, owner);
+          mountedNodes = nextNodes;
+        });
       }
 
     });

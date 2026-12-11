@@ -8,7 +8,6 @@ import { $cmpnt } from "../../src/render/$cmpnt";
 import { $for } from "../../src/render/$for";
 import { $if } from "../../src/render/$if";
 import { $insert } from "../../src/render/$insert";
-import { $nodes } from "../../src/render/$nodes";
 import { $state } from "../../src/reactivity/state";
 
 type Item = { id: string; label: string };
@@ -93,7 +92,7 @@ describe("render conditionals and keyed list reconciliation", () => {
       $insert(
         section,
         () => show.value
-          ? $nodes(() => Child())
+          ? () => Child()
           : document.createTextNode("hidden"),
       );
       return section;

@@ -171,6 +171,72 @@ function getOwnerIDTrackers(owner: Owner | null): OwnerIDTracker[] | undefined {
   return undefined;
 }
 
+/** Snapshot identity counters and journal reservations during speculative Owner creation. */
+export type OwnerIdentityState = {
+  identityOwner: Owner | null;
+  nodeCount: number;
+  changes: Map<Map<string, number>, Map<string, { hadValue: boolean; value?: number }>>;
+};
+
+const ownerIdentityTransactions: OwnerIdentityState[] = [];
+
+function recordOwnerIdentityMapWrite(map: Map<string, number>, id: string): void {
+  for (const transaction of ownerIdentityTransactions) {
+    let changes = transaction.changes.get(map);
+    if (!changes) {
+      changes = new Map();
+      transaction.changes.set(map, changes);
+    }
+
+    if (!changes.has(id)) {
+      changes.set(id, {
+        hadValue: map.has(id),
+        value: map.get(id),
+      });
+    }
+  }
+}
+
+export function captureOwnerIdentityState(owner: Owner | null = getOwner()): OwnerIdentityState {
+  const snapshot: OwnerIdentityState = {
+    identityOwner: owner?.identityOwner ?? null,
+    nodeCount: owner?.identityOwner?.nodeCount ?? 0,
+    changes: new Map(),
+  };
+
+  ownerIdentityTransactions.push(snapshot);
+  return snapshot;
+}
+
+function finishOwnerIdentityState(snapshot: OwnerIdentityState): void {
+  if (ownerIdentityTransactions.at(-1) !== snapshot) {
+    throw new Error("[Vynn]: Owner identity transactions must finish in stack order.");
+  }
+
+  ownerIdentityTransactions.pop();
+}
+
+/** Commit identity allocations made by a successful speculative subtree. */
+export function commitOwnerIdentityState(snapshot: OwnerIdentityState): void {
+  finishOwnerIdentityState(snapshot);
+}
+
+/** Restore identity allocations made by a failed speculative subtree. */
+export function restoreOwnerIdentityState(snapshot: OwnerIdentityState): void {
+  finishOwnerIdentityState(snapshot);
+
+  if (snapshot.identityOwner && !snapshot.identityOwner.disposed) {
+    snapshot.identityOwner.nodeCount = snapshot.nodeCount;
+  }
+
+  for (const [map, entries] of snapshot.changes) {
+    for (const [id, previous] of entries) {
+      if (previous.hadValue) map.set(id, previous.value!);
+      else map.delete(id);
+    }
+  }
+}
+
 /** Resolve an owner's committed hydration identity. */
 export function getOwnerIdentityID(owner: Owner | null): string | undefined {
   return owner?.id;
@@ -208,11 +274,15 @@ function recordOwnerIDReservation(
   const trackers = getOwnerIDTrackers(scopeOwner);
 
   for (const tracker of trackers ?? []) {
+    recordOwnerIdentityMapWrite(tracker, id);
     tracker.set(id, Math.max(tracker.get(id) ?? 0, next));
   }
 
   const reservations = getOwnerIDReservations(scopeOwner);
-  reservations?.set(id, Math.max(reservations.get(id) ?? 0, next));
+  if (reservations) {
+    recordOwnerIdentityMapWrite(reservations, id);
+    reservations.set(id, Math.max(reservations.get(id) ?? 0, next));
+  }
 }
 
 /**
@@ -245,6 +315,7 @@ export function reserveOwnerIDReservations(reservations?: Record<string, number>
 
     const previous = registry?.get(id) ?? 0;
     if (registry && next > previous) {
+      recordOwnerIdentityMapWrite(registry, id);
       registry.set(id, next);
     }
 

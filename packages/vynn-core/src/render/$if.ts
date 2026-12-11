@@ -19,6 +19,7 @@ import {
   unregisterOwnerNode,
 } from "./$cmpnt.util";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
+import { reconcileRenderedNodes } from "./node-range";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 
 /**
@@ -33,6 +34,12 @@ type IfBranch = {
   nodes: Node[];
   shortCircuitText?: Text;
 };
+
+/** Whether a child tree still contains accessors that must be resolved reactively. */
+function hasDeferredChildren(value: unknown): boolean {
+  if (typeof value === "function") return true;
+  return Array.isArray(value) && value.some(hasDeferredChildren);
+}
 
 export function $if(
   condition: () => unknown,
@@ -137,19 +144,53 @@ export function $if(
                   : document.createTextNode(renderShortCircuitValue(value))
                 : undefined;
 
-            const content = key
-              ? renderInNamespace(() => resolveNode(consequent))
+            // Evaluate the branch factory once so its structural child tree and
+            // component Owners stay stable. Deferred render-slot accessors inside
+            // that tree are resolved by a branch-owned computation below.
+            const source = key
+              ? renderInNamespace(consequent)
               : alternate
-                ? renderInNamespace(() => resolveNode(alternate))
-                : shortCircuitText
-                  ? [shortCircuitText]
-                  : [];
+                ? renderInNamespace(alternate)
+                : undefined;
 
-            for (const node of content) {
-              if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);
+            let content: Node[] = source === undefined && shortCircuitText
+              ? [shortCircuitText]
+              : [];
+            const nodes: Node[] = [start, end];
+
+            const registerContentNodes = (nextContent: Node[]): void => {
+              for (const node of nextContent) {
+                if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);
+              }
+            };
+
+            if (source !== undefined && hasDeferredChildren(source)) {
+              const renderContent = (): void => {
+                const nextContent = renderInNamespace(() =>
+                  resolveNode(() => source),
+                );
+                registerContentNodes(nextContent);
+
+                const parent = start.parentNode;
+                if (parent && end.parentNode === parent) {
+                  reconcileRenderedNodes(parent, content, nextContent, end, owner);
+                }
+
+                content = nextContent;
+                const endIndex = nodes.indexOf(end);
+                nodes.splice(1, endIndex - 1, ...content);
+              };
+
+              runWithOwner(owner, () => $renderEffect(renderContent));
+            } else if (source !== undefined) {
+              content = renderInNamespace(() => resolveNode(() => source));
+              registerContentNodes(content);
+              nodes.splice(1, 0, ...content);
+            } else {
+              registerContentNodes(content);
+              nodes.splice(1, 0, ...content);
             }
 
-            const nodes = [start, ...content, end];
             const fragment = document.createDocumentFragment();
 
             // During hydration, the initial branch can contain SSR nodes that must

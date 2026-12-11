@@ -1,10 +1,10 @@
 export { $attr } from "./$attr";
 export { $cache } from "./$cache";
 export { $cmpnt } from "./$cmpnt";
+export { $children } from "./render-slot";
 export { $for } from "./$for";
 export { $if } from "./$if";
 export { $insert } from "./$insert";
-export { $nodes } from "./$nodes";
 export { $text } from "./$text";
 export { $on } from "./$on";
 export { $spread } from "./$spread";
