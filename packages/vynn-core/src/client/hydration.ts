@@ -13,8 +13,11 @@ import {
 } from "../const";
 
 import {
+  beginHydrationDiagnostics,
+  commitHydrationDiagnostics,
   diagnoseHydrationAttribute,
   isHydrationElementCompatible,
+  rollbackHydrationDiagnostics,
   synchronizeHydrationText,
 } from "./hydration-diagnostics";
 import {
@@ -1046,6 +1049,9 @@ installHydrationRuntime({
   beginClaim: () => beginHydrationClaim(),
   commitClaim: (snapshot) => commitHydrationClaim(snapshot as HydrationClaimSnapshot | undefined),
   rollbackClaim: (snapshot) => rollbackHydrationClaim(snapshot as HydrationClaimSnapshot | undefined),
+  beginDiagnostics: beginHydrationDiagnostics,
+  commitDiagnostics: commitHydrationDiagnostics,
+  rollbackDiagnostics: rollbackHydrationDiagnostics,
   isElementCompatible: isHydrationElementCompatible,
   synchronizeText: synchronizeHydrationText,
   diagnoseAttribute: diagnoseHydrationAttribute,
