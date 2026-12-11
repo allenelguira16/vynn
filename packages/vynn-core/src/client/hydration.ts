@@ -39,6 +39,8 @@ let serverRenderedElements: Element[] = [];
 let serverRenderedTexts: Text[] = [];
 let serverRenderedLazy = new Map<string, LazyHydrationNodes>();
 let serverRenderedScopes = new Map<string, LazyHydrationNodes>();
+// Keep one context Owner per lazy slot so retries inherit providers without allocating Owners repeatedly.
+const serverRenderedLazyOwners = new WeakMap<Owner, Map<string, Owner>>();
 let pendingHydrationScopes = new Set<string>();
 
 let hydrationElementIndex = 0;
@@ -505,9 +507,29 @@ export function withServerRenderedLazy<T>(lazyID: string, callback: () => T): T 
     serverRenderedLazy.set(id, scope);
   }
 
-  // Keep this scope on a dedicated owner. Writing it to the caller's owner
-  // would leak the lazy boundary into sibling route renders created later.
-  const owner = createOwner(getOwner(), { identity: false });
+  // Keep this scope on a dedicated child of the lazy render slot Owner.
+  // The parent link preserves Provider context, while the dedicated Owner
+  // prevents the lazy hydration scope from leaking into sibling renders.
+  const parent = getOwner();
+  let owner: Owner;
+
+  if (parent) {
+    let owners = serverRenderedLazyOwners.get(parent);
+
+    if (!owners) {
+      owners = new Map<string, Owner>();
+      serverRenderedLazyOwners.set(parent, owners);
+    }
+
+    owner = owners.get(id)!;
+
+    if (!owner || owner.disposed) {
+      owner = createOwner(parent, { identity: false });
+      owners.set(id, owner);
+    }
+  } else {
+    owner = createOwner(undefined, { identity: false });
+  }
 
   return runWithOwner(owner, () => {
     setOwnerContext(LAZY_HYDRATION, scope);
