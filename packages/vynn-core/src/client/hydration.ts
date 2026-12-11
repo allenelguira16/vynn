@@ -67,7 +67,6 @@ type AfterHydrationTask = {
 };
 
 type HydrationScopeSnapshot = {
-  scope: LazyHydrationNodes;
   elementIndex: number;
   textIndex: number;
   hydrating: boolean;
@@ -82,18 +81,120 @@ export type HydrationClaimSnapshot = {
   scope: LazyHydrationNodes | undefined;
   elementIndex: number;
   textIndex: number;
-  claimedElements: Set<Element>;
-  claimedTexts: Set<Text>;
-  lazy: Map<string, LazyHydrationNodes>;
-  scopes: Map<string, LazyHydrationNodes>;
-  pendingLazy: Set<string>;
-  pendingScopes: Set<string>;
-  scopeSnapshots: HydrationScopeSnapshot[];
-  observer?: MutationObserver;
+  claimedElements: Element[];
+  claimedTexts: Text[];
+  lazyEntries: Map<string, LazyHydrationNodes | undefined>;
+  scopeEntries: Map<string, LazyHydrationNodes | undefined>;
+  pendingLazy: Map<string, boolean>;
+  pendingScopes: Map<string, boolean>;
+  scopeSnapshots: Map<LazyHydrationNodes, HydrationScopeSnapshot>;
+  mutationIndex: number;
 };
 
 const afterHydrationTasks = new Set<AfterHydrationTask>();
+const hydrationClaimTransactions: HydrationClaimSnapshot[] = [];
+let hydrationMutationObserver: MutationObserver | undefined;
+let hydrationMutationLog: MutationRecord[] = [];
 let hydrationCheckScheduled = false;
+
+function captureHydrationScope(scope: LazyHydrationNodes): HydrationScopeSnapshot {
+  return {
+    elementIndex: scope.elementIndex,
+    textIndex: scope.textIndex,
+    hydrating: scope.hydrating,
+    finished: scope.finished,
+    elements: scope.elements,
+    texts: scope.texts,
+    start: scope.start,
+    end: scope.end,
+  };
+}
+
+/** Journal the first state of a scope in every active transaction. */
+function recordHydrationScope(scope: LazyHydrationNodes): void {
+  for (const transaction of hydrationClaimTransactions) {
+    if (!transaction.scopeSnapshots.has(scope)) {
+      transaction.scopeSnapshots.set(scope, captureHydrationScope(scope));
+    }
+  }
+}
+
+function recordClaimedElement(node: Element): void {
+  if (claimedHydrationElements.has(node)) return;
+  for (const transaction of hydrationClaimTransactions) {
+    transaction.claimedElements.push(node);
+  }
+  claimedHydrationElements.add(node);
+}
+
+function recordClaimedText(node: Text): void {
+  if (claimedHydrationTexts.has(node)) return;
+  for (const transaction of hydrationClaimTransactions) {
+    transaction.claimedTexts.push(node);
+  }
+  claimedHydrationTexts.add(node);
+}
+
+function recordLazyEntry(id: string): void {
+  for (const transaction of hydrationClaimTransactions) {
+    if (!transaction.lazyEntries.has(id)) {
+      transaction.lazyEntries.set(id, serverRenderedLazy.get(id));
+    }
+  }
+}
+
+function recordScopeEntry(id: string): void {
+  for (const transaction of hydrationClaimTransactions) {
+    if (!transaction.scopeEntries.has(id)) {
+      transaction.scopeEntries.set(id, serverRenderedScopes.get(id));
+    }
+  }
+}
+
+function recordPendingLazy(id: string): void {
+  for (const transaction of hydrationClaimTransactions) {
+    if (!transaction.pendingLazy.has(id)) {
+      transaction.pendingLazy.set(id, pendingLazyHydration.has(id));
+    }
+  }
+}
+
+function recordPendingScope(id: string): void {
+  for (const transaction of hydrationClaimTransactions) {
+    if (!transaction.pendingScopes.has(id)) {
+      transaction.pendingScopes.set(id, pendingHydrationScopes.has(id));
+    }
+  }
+}
+
+function drainHydrationMutationRecords(): void {
+  if (!hydrationMutationObserver) return;
+  hydrationMutationLog.push(...hydrationMutationObserver.takeRecords());
+}
+
+function observeHydrationMutations(): void {
+  if (
+    hydrationMutationObserver ||
+    typeof MutationObserver === "undefined" ||
+    !activeHydrationRoot
+  ) return;
+
+  hydrationMutationObserver = new MutationObserver(() => undefined);
+  hydrationMutationObserver.observe(activeHydrationRoot, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    characterDataOldValue: true,
+    attributes: true,
+    attributeOldValue: true,
+  });
+}
+
+function stopObservingHydrationMutations(): void {
+  hydrationMutationObserver?.disconnect();
+  hydrationMutationObserver = undefined;
+  hydrationMutationLog = [];
+}
 
 export function withHydration(callback: () => void, root: Node) {
   installDynamicTemplateHydration();
