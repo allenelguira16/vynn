@@ -54,7 +54,7 @@ function RouteView<TContext>(props: {
   const routeOwner = getOwner();
   if (routeOwner) props.onOwner(routeOwner);
 
-  let renderedRoute: ReturnType<Route<TContext>["component"]> | null = null;
+  let renderedRoute: ReturnType<MatchedRoute<TContext>["route"]["component"]> | null = null;
   let hasRenderedRoute = false;
 
   const RenderRoute = () => {
