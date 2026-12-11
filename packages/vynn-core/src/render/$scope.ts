@@ -20,7 +20,39 @@ import {
   registerOwnerNode,
   removeManagedNode,
 } from "./$cmpnt.util";
+import { createRenderSlotAccessor, getRenderSlotMetadata } from "./render-slot";
 import { createSSRComment } from "./resolve-node";
+
+/** Preserve the scope Owner when a deferred child accessor is resolved later. */
+function bindScopeRenderSlots(
+  value: JSX.Element,
+  owner: ReturnType<typeof createOwner>,
+): JSX.Element {
+  if (Array.isArray(value)) {
+    let next: JSX.Element[] | undefined;
+
+    for (let index = 0; index < value.length; index++) {
+      const child = value[index]!;
+      const bound = bindScopeRenderSlots(child, owner);
+
+      if (bound !== child) {
+        next ??= value.slice();
+        next[index] = bound;
+      }
+    }
+
+    return next ?? value;
+  }
+
+  if (typeof value !== "function" || getRenderSlotMetadata(value)) {
+    return value;
+  }
+
+  return createRenderSlotAccessor(
+    value as () => JSX.Element,
+    () => ({ owner }),
+  );
+}
 
 function registerScopeNodes(value: JSX.Element, owner: ReturnType<typeof createOwner>): void {
   if (Array.isArray(value)) {
@@ -77,7 +109,7 @@ export function $scope(render: () => JSX.Element): JSX.Element {
 
   if (id === undefined) {
     return runWithOwner(owner, () => {
-      const content = render();
+      const content = bindScopeRenderSlots(render(), owner);
 
       if (!import.meta.env.SSR) {
         registerScopeNodes(content, owner);
@@ -106,7 +138,7 @@ export function $scope(render: () => JSX.Element): JSX.Element {
   registerOwnerNode(end, owner);
 
   return withServerRenderedHydrationScope(id, owner, () => {
-    const content = render();
+    const content = bindScopeRenderSlots(render(), owner);
     registerScopeNodes(content, owner);
     getOwnerCleanups(owner).push(() => removeScopeRange(start, end, owner));
 
