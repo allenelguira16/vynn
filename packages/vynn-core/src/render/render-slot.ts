@@ -93,13 +93,15 @@ export function $children<T>(
     if (disposed) return;
     disposed = true;
 
-    if (treeOwner && !treeOwner.disposed) {
-      disposeOwner(treeOwner);
+    try {
+      if (treeOwner && !treeOwner.disposed) {
+        disposeOwner(treeOwner);
+      }
+    } finally {
+      treeOwner = undefined;
+      resolved = undefined as T;
+      hasResolved = false;
     }
-
-    treeOwner = undefined;
-    resolved = undefined as T;
-    hasResolved = false;
   };
 
   const accessor = createRenderSlotAccessor(
@@ -110,11 +112,13 @@ export function $children<T>(
 
       if (!hasResolved) {
         const identityState = captureOwnerIdentityState(parentOwner ?? null);
-        const nextOwner = parentOwner
-          ? createOwner(parentOwner, { identity: false })
-          : undefined;
+        let nextOwner: Owner | undefined;
 
         try {
+          nextOwner = parentOwner
+            ? createOwner(parentOwner, { identity: false })
+            : undefined;
+
           const next = nextOwner
             ? runWithOwner(nextOwner, () => untrack(render))
             : untrack(render);
