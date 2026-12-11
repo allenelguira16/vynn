@@ -149,6 +149,7 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("get title()");
     expect(code).toContain("get active()");
     expect(code).toContain("get children()");
+    expect(code).toContain("_$children(this");
     expect(code).toContain("props.name");
   });
 
@@ -768,4 +769,16 @@ describe("Vynn JSX compiler", () => {
 
     expect(transformVynnOxc(source, "plain.ts")).toBe(source);
   });
+
+  it("keeps an explicit children prop as a reactive getter", () => {
+    const code = transformVynnOxc(
+      "function Parent(props: { label: string }) { return <Card children={props.label} />; }",
+      "explicit-children.tsx",
+    );
+
+    expect(code).toContain("get children()");
+    expect(code).toContain("props.label");
+    expect(code).not.toContain("_$children");
+  });
+
 });

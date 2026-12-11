@@ -10,6 +10,7 @@ import {
   conditionalExpression,
   expressionStatement,
   functionExpression,
+  generatedNode,
   getJSXAttributeName,
   identifier,
   inheritSourceLocation,
@@ -48,7 +49,7 @@ import type { ComponentPropsLowerer } from "./component-props-lowerer.ts";
 export type ComponentLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
 };
-export type ComponentRuntimeHelperName = "$cmpnt";
+export type ComponentRuntimeHelperName = "$cmpnt" | "$children";
 export type ComponentLowererOptions = {
   filename: string;
   componentPropsLowerer: ComponentPropsLowerer;
@@ -245,7 +246,20 @@ export class ComponentLowerer {
     }
 
     const children = this.createComponentChildrenGetterBody(node, allocator);
-    if (children) properties.push(objectMethod("get", identifier("children"), [], children));
+    if (children) {
+      const accessor = callExpression(this.options.getRuntimeHelper("$children"), [
+        generatedNode({ type: "ThisExpression" }),
+        arrowFunctionExpression([], children),
+      ]);
+      properties.push(
+        objectMethod(
+          "get",
+          identifier("children"),
+          [],
+          blockStatement([returnStatement(accessor)]),
+        ),
+      );
+    }
     return objectExpression(properties);
   }
 

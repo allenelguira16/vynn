@@ -9,6 +9,9 @@ import { $insert } from "../../src/render/$insert";
 import { $for } from "../../src/render/$for";
 import { $computed } from "../../src/reactivity/computed";
 import { $state } from "../../src/reactivity/state";
+import { onDestroy } from "../../src/life-cycle/on-destroy";
+import { $children } from "../../src/render/render-slot";
+import type { JSX } from "../../src/types/jsx";
 
 describe("parent-owned render accessors", () => {
   it("updates a root accessor without allocating a DOM range", () => {
@@ -242,4 +245,80 @@ describe("parent-owned render accessors", () => {
     unmount();
     expect(container.childNodes).toHaveLength(0);
   });
+
+  it("keeps forwarded child components mounted while nested context state updates", () => {
+    const container = document.createElement("div");
+    const [NameProvider, useNameContext] = createContext<{ name: string }>();
+    let childRuns = 0;
+    let childCleanups = 0;
+    let setName!: (value: string) => void;
+    let input!: HTMLInputElement;
+
+    const Input = $cmpnt(() => {
+      childRuns++;
+      const context = useNameContext();
+      input = document.createElement("input");
+      onDestroy(() => childCleanups++);
+      return [input, () => context.name];
+    });
+
+    const Wrapper = $cmpnt((props: { children: JSX.Element }) => [
+      () => props.children,
+    ]);
+
+    const Form = $cmpnt((props: { children: JSX.Element }) => {
+      const name = $state("Ada");
+      setName = (value) => {
+        name.value = value;
+      };
+
+      return NameProvider({
+        value: {
+          get name() {
+            return name.value;
+          },
+        },
+        get children() {
+          return Wrapper({
+            get children() {
+              return props.children;
+            },
+          });
+        },
+      });
+    });
+
+    const App = $cmpnt(() =>
+      Form({
+        get children() {
+          return $children(this, () => Input());
+        },
+      }),
+    );
+
+    const unmount = renderToDOM(() => App(), container);
+    const mountedInput = container.querySelector("input");
+
+    expect(mountedInput).toBe(input);
+    expect(container.textContent).toBe("Ada");
+    expect(childRuns).toBe(1);
+
+    setName("Grace");
+
+    expect(container.textContent).toBe("Grace");
+    expect(container.querySelector("input")).toBe(mountedInput);
+    expect(childRuns).toBe(1);
+
+    setName("Lin");
+
+    expect(container.textContent).toBe("Lin");
+    expect(container.querySelector("input")).toBe(mountedInput);
+    expect(childRuns).toBe(1);
+
+    unmount();
+
+    expect(container.childNodes).toHaveLength(0);
+    expect(childCleanups).toBe(1);
+  });
+
 });
