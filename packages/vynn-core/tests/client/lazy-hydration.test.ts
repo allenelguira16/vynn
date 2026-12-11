@@ -17,8 +17,9 @@ import {
   withServerRenderedHydrationScope,
   withServerRenderedLazy,
 } from "../../src/client/hydration";
-import { appendOwnerIdentityID, createOwner, disposeOwner } from "../../src/life-cycle/owner";
+import { appendOwnerIdentityID, createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
 import { $cmpnt } from "../../src/render/$cmpnt";
+import { getRenderSlotMetadata } from "../../src/render/render-slot";
 import { $text } from "../../src/render/$text";
 import type { JSX } from "../../src/types/jsx";
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
@@ -183,14 +184,27 @@ describe("client lazy and scoped hydration", () => {
     try {
       withHydration(() => {
         withServerRenderedHydrationScope("outer", scopeOwner, () => {
-          Provider({ value: "provided", children: null });
+          const renderedProvider = Provider({ value: "provided", children: null });
+          const providerSlot = Array.isArray(renderedProvider)
+            ? renderedProvider.find((child) => typeof child === "function")
+            : undefined;
+          if (typeof providerSlot !== "function") {
+            throw new Error("Expected the Provider render slot to be present.");
+          }
 
-          withServerRenderedLazy("lazy", () => {
-            expect(useContext()).toBe("provided");
-            expect(isHydrationClaimActive()).toBe(true);
-            expect(claimHydrationElement()).toBe(lazyElement);
-            expect(claimHydrationText()).toBe(lazyElement.firstChild);
-            finishServerRenderedLazy("lazy");
+          const providerOwner = getRenderSlotMetadata(providerSlot)?.owner;
+          if (!providerOwner) {
+            throw new Error("Expected the Provider render slot to capture its Owner.");
+          }
+
+          runWithOwner(providerOwner, () => {
+            withServerRenderedLazy("lazy", () => {
+              expect(useContext()).toBe("provided");
+              expect(isHydrationClaimActive()).toBe(true);
+              expect(claimHydrationElement()).toBe(lazyElement);
+              expect(claimHydrationText()).toBe(lazyElement.firstChild);
+              finishServerRenderedLazy("lazy");
+            });
           });
         });
 
@@ -207,7 +221,8 @@ describe("client lazy and scoped hydration", () => {
 
   it("hydrates a lazy component with context inherited from its Provider", async () => {
     const root = document.createElement("main");
-    const lazyID = appendOwnerIdentityID("0", 0);
+    const providerID = appendOwnerIdentityID("0", 0);
+    const lazyID = appendOwnerIdentityID(providerID, 0);
     root.innerHTML = `<!--l:${lazyID}-->Provided<!--/l:${lazyID}-->`;
 
     const [Provider, useContext] = createContext<string>();
