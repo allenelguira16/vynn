@@ -14,6 +14,7 @@ import {
 
 export type RuntimeHelperName =
   | "$nodes"
+  | "$renderMemo"
   | "$scope"
   | "$text"
   | "$template"
@@ -94,7 +95,10 @@ export class RuntimeImportManager {
   }
 
   isNodesExpression(expression: Node): boolean {
-    return this.isRuntimeHelperCall(expression, "$nodes");
+    return (
+      this.isRuntimeHelperCall(expression, "$nodes") ||
+      this.isRuntimeHelperCall(expression, "$renderMemo")
+    );
   }
 
   injectRuntimeImports(): void {

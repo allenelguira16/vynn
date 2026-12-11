@@ -5,6 +5,7 @@ export { $for } from "./$for";
 export { $if } from "./$if";
 export { $insert } from "./$insert";
 export { $nodes } from "./$nodes";
+export { $renderMemo } from "./$render-memo";
 export { $text } from "./$text";
 export { $on } from "./$on";
 export { $spread } from "./$spread";

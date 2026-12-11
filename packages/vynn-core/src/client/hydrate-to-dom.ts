@@ -2,9 +2,11 @@ import { EMPTY_TEXT_SSR_MARKER } from "../const";
 import { initializeAsyncHydrationRuntime } from "../resource/hydration";
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
+import { $renderEffect } from "../reactivity/effect";
 import { setStaticTemplateHydrator } from "../render/$template";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
+import { removeRenderedNode } from "../render/$nodes";
 import {
   claimHydrationElement,
   claimHydrationText,
@@ -121,13 +123,47 @@ export function hydrateToDOM(
       runWithOwner(owner, () => {
         initializeAsyncHydrationRuntime();
 
+        const namespace =
+          node instanceof Element
+            ? getChildDOMNamespace(node.namespaceURI, node.localName)
+            : HTML_NAMESPACE;
+
         withHydration(() => {
-          mountedNodes = withDOMNamespace(
-            node instanceof Element
-              ? getChildDOMNamespace(node.namespaceURI, node.localName)
-              : HTML_NAMESPACE,
-            () => resolveNode(App),
-          );
+          // Evaluate App once while hydration claims are active. Render memos
+          // eagerly resolve their initial nodes here, preserving claim order.
+          const app = withDOMNamespace(namespace, () => App());
+
+          if (node instanceof Document) {
+            mountedNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+            return;
+          }
+
+          const parent = node;
+          $renderEffect(() => {
+            const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+            const nextSet = new Set(nextNodes);
+
+            for (const previous of mountedNodes) {
+              if (nextSet.has(previous) || previous.parentNode !== parent) continue;
+              removeRenderedNode(parent, previous, owner);
+            }
+
+            let cursor =
+              mountedNodes.find((current) => current.parentNode === parent) ??
+              nextNodes.find((current) => current.parentNode === parent) ??
+              null;
+
+            for (const current of nextNodes) {
+              if (current === cursor) {
+                cursor = cursor.nextSibling;
+                continue;
+              }
+
+              parent.insertBefore(current, cursor);
+            }
+
+            mountedNodes = nextNodes;
+          });
         }, node);
 
       });
