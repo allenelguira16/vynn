@@ -19,15 +19,21 @@ function createTestRouter<TContext = undefined>(
 }
 
 afterEach(() => {
-  unmount?.();
+  const cleanup = unmount;
   unmount = undefined;
 
-  for (const router of activeRouters) {
-    router.dispose();
+  try {
+    cleanup?.();
+  } finally {
+    try {
+      for (const router of activeRouters) {
+        router.dispose();
+      }
+    } finally {
+      activeRouters.clear();
+      document.body.replaceChildren();
+    }
   }
-  activeRouters.clear();
-
-  document.body.replaceChildren();
 });
 
 describe("route outlet reconciliation", () => {
