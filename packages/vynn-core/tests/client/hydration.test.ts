@@ -32,6 +32,32 @@ describe("client/hydration.ts", () => {
     expect(root.childNodes).toHaveLength(0);
   });
 
+  it("claims mapped template text ahead of earlier deferred text bindings", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "0<div>Count: </div>";
+
+    const serverText = root.firstChild;
+    const serverLabel = root.lastChild?.firstChild;
+    const createLabel = $template<HTMLDivElement>("<div>Count: </div>");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const unmount = hydrateToDOM(() => {
+      // Evaluate the later template before the earlier text binding, while
+      // returning the nodes in their original server-rendered order.
+      const label = createLabel();
+      const count = $text("0");
+      return [count, label];
+    }, root);
+
+    expect(root.firstChild).toBe(serverText);
+    expect(root.lastChild?.firstChild).toBe(serverLabel);
+    expect(root.textContent).toBe("0Count: ");
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
   it("disposes the partial owner when initial hydration throws", () => {
     const root = document.createElement("div");
     root.innerHTML = "<span>Server-rendered content</span>";
