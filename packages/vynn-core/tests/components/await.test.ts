@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { Await } from "../../src/components/await";
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $insert } from "../../src/render/$insert";
+import { $children } from "../../src/render/render-slot";
 import { $state } from "../../src/reactivity/state";
 import { $store } from "../../src/reactivity/store";
 import type { JSX } from "../../src/types/jsx";
@@ -48,16 +49,18 @@ describe("components/await.ts", () => {
         return initial;
       });
 
-      const children = (() => pokeDex.results.map(({ name }) => {
-        const row = document.createElement("span");
-        row.textContent = name;
-        return row;
-      })) as unknown as JSX.Element;
-
-      return Await({
+      const props: { fallback: string; children: JSX.Element } = {
         fallback: "Loading",
-        children,
-      });
+        get children() {
+          return $children(this, () => pokeDex.results.map(({ name }) => {
+            const row = document.createElement("span");
+            row.textContent = name;
+            return row;
+          })) as unknown as JSX.Element;
+        },
+      };
+
+      return Await(props);
     }, container);
 
     expect(initializerCalls).toBe(1);
