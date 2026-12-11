@@ -1,4 +1,4 @@
-import { captureOwnerIdentityState, createOwner, disposeOwner, getOwner, getOwnerCleanups, restoreOwnerIdentityState, runWithOwner, type Owner, type OwnerIdentityState } from "../life-cycle/owner";
+import { captureOwnerIdentityState, commitOwnerIdentityState, createOwner, disposeOwner, getOwner, getOwnerCleanups, restoreOwnerIdentityState, runWithOwner, type Owner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 
 export const RENDER_SLOT = Symbol("vynn.render-slot");
@@ -60,7 +60,7 @@ export function resolveRenderSlotValue(value: unknown): unknown {
  */
 type ChildrenMemo = {
   accessor: () => unknown;
-  dispose(rollbackIdentity?: boolean): void;
+  dispose(): void;
 };
 
 const childrenAccessors = new WeakMap<object, ChildrenMemo>();
@@ -71,7 +71,7 @@ export function invalidateChildren(receiver: object): void {
   if (!memo) return;
 
   childrenAccessors.delete(receiver);
-  memo.dispose(true);
+  memo.dispose();
 }
 
 export function $children<T>(
@@ -83,31 +83,23 @@ export function $children<T>(
 
   const parentOwner = getOwner() ?? undefined;
   let treeOwner: Owner | undefined;
-  let treeIdentityState: OwnerIdentityState | undefined;
   let hasResolved = false;
   let resolved: T;
   let disposed = false;
 
   const metadata: RenderSlotMetadata = { owner: parentOwner };
 
-  const dispose = (rollbackIdentity = false): void => {
+  const dispose = (): void => {
     if (disposed) return;
     disposed = true;
 
-    try {
-      if (treeOwner && !treeOwner.disposed) {
-        disposeOwner(treeOwner);
-      }
-    } finally {
-      if (rollbackIdentity && treeIdentityState) {
-        restoreOwnerIdentityState(treeIdentityState);
-      }
-
-      treeOwner = undefined;
-      treeIdentityState = undefined;
-      resolved = undefined as T;
-      hasResolved = false;
+    if (treeOwner && !treeOwner.disposed) {
+      disposeOwner(treeOwner);
     }
+
+    treeOwner = undefined;
+    resolved = undefined as T;
+    hasResolved = false;
   };
 
   const accessor = createRenderSlotAccessor(
@@ -127,8 +119,8 @@ export function $children<T>(
             ? runWithOwner(nextOwner, () => untrack(render))
             : untrack(render);
 
+          commitOwnerIdentityState(identityState);
           treeOwner = nextOwner;
-          treeIdentityState = identityState;
           metadata.owner = nextOwner;
           resolved = next;
           hasResolved = true;
