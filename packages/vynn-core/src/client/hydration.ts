@@ -40,6 +40,8 @@ let pendingHydrationScopes = new Set<string>();
 
 let hydrationElementIndex = 0;
 let hydrationTextIndex = 0;
+let claimedHydrationTexts = new WeakSet<Text>();
+let serverRenderedTextScopes = new WeakMap<Text, LazyHydrationNodes | undefined>();
 let rootHydrationDepth = 0;
 let activeHydrationDocument: Document | undefined;
 
@@ -71,6 +73,8 @@ export function withHydration(callback: () => void, root: Node) {
   activeHydrationDocument =
     root.nodeType === Node.DOCUMENT_NODE ? (root as Document) : undefined;
 
+  claimedHydrationTexts = new WeakSet<Text>();
+  serverRenderedTextScopes = new WeakMap<Text, LazyHydrationNodes | undefined>();
   [serverRenderedElements, serverRenderedTexts, serverRenderedLazy, serverRenderedScopes] =
     getServerRenderedNodes(root);
 
@@ -331,7 +335,7 @@ export function claimHydrationElement<T extends Element>(expectedTag?: string): 
   }
 }
 
-export function claimHydrationText() {
+export function claimHydrationText(expected?: Text): Text | undefined {
   if (areHydrationClaimsDisabled()) return undefined;
 
   const identityScope = getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE);
@@ -340,23 +344,61 @@ export function claimHydrationText() {
 
   if (scope && !scope.hydrating) return undefined;
 
-  try {
-    if (scope) {
-      return scope.texts[scope.textIndex];
+  const texts = scope ? scope.texts : serverRenderedTexts;
+  let claimed: Text | undefined;
+
+  // Dynamic template hydration already mapped static descendants to their
+  // exact server nodes. Claim that node directly instead of assuming template
+  // evaluation order matches the server's document order.
+  if (
+    expected &&
+    serverRenderedTextScopes.has(expected) &&
+    serverRenderedTextScopes.get(expected) === scope
+  ) {
+    claimed = expected;
+    claimedHydrationTexts.add(expected);
+  } else {
+    let index = scope ? scope.textIndex : hydrationTextIndex;
+
+    while (index < texts.length && claimedHydrationTexts.has(texts[index])) {
+      index++;
     }
 
-    return serverRenderedTexts[hydrationTextIndex];
-  } finally {
-    if (scope) {
-      scope.textIndex++;
-      if (identityScope) finishHydrationScopeIfClaimed(scope);
-      else finishIfClaimed(scope);
-    } else {
-      hydrationTextIndex++;
-      releaseRootHydrationNodes();
-      scheduleAfterHydrationCheck();
+    claimed = texts[index];
+    if (claimed) {
+      claimedHydrationTexts.add(claimed);
+      index++;
     }
+
+    if (scope) scope.textIndex = index;
+    else hydrationTextIndex = index;
   }
+
+  // A targeted claim may be ahead of the cursor. Keep the cursor at the first
+  // still-unclaimed node so later dynamic text bindings consume the right one.
+  if (scope) {
+    while (
+      scope.textIndex < texts.length &&
+      claimedHydrationTexts.has(texts[scope.textIndex])
+    ) {
+      scope.textIndex++;
+    }
+
+    if (identityScope) finishHydrationScopeIfClaimed(scope);
+    else finishIfClaimed(scope);
+  } else {
+    while (
+      hydrationTextIndex < texts.length &&
+      claimedHydrationTexts.has(texts[hydrationTextIndex])
+    ) {
+      hydrationTextIndex++;
+    }
+
+    releaseRootHydrationNodes();
+    scheduleAfterHydrationCheck();
+  }
+
+  return claimed;
 }
 
 export type ServerRenderedLazyRange = {
@@ -574,6 +616,7 @@ function getServerRenderedNodes(root: Node) {
 
     if (!activeBoundary) {
       doms.push(node);
+      if (isTextNode(node)) serverRenderedTextScopes.set(node, undefined);
       return;
     }
 
@@ -586,6 +629,7 @@ function getServerRenderedNodes(root: Node) {
       nodes.elements.push(node);
     } else if (isTextNode(node)) {
       nodes.texts.push(node);
+      serverRenderedTextScopes.set(node, nodes);
     }
   }
 
