@@ -3,7 +3,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { Await } from "../../src/components/await";
+import { createContext } from "../../src/components/provider-context";
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
+import { $cmpnt } from "../../src/render/$cmpnt";
 import { appendOwnerIdentityID } from "../../src/life-cycle/owner";
 import { $state } from "../../src/reactivity/state";
 import { $children } from "../../src/render/render-slot";
@@ -83,6 +85,35 @@ describe("client Await hydration", () => {
     await flushUpdates();
 
     expect(container.textContent).toBe("Updated");
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+    expect(container.textContent).toBe("");
+    warn.mockRestore();
+  });
+
+  it("hydrates Provider descendants inside the Await hydration scope", () => {
+    const container = document.createElement("main");
+    const componentID = appendOwnerIdentityID("0", 0);
+    const scopeID = appendOwnerIdentityID(componentID, 0);
+    container.innerHTML =
+      `<!--vynn:scope:start:${scopeID}-->Provided<!--vynn:scope:end:${scopeID}-->`;
+
+    const [Provider, useContext] = createContext<string>();
+    const Consumer = $cmpnt(() => $text(useContext()));
+    const props: { children: JSX.Element } = {
+      children: (() => Provider({
+        value: "Provided",
+        get children() {
+          return Consumer();
+        },
+      })) as unknown as JSX.Element,
+    };
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const unmount = hydrateToDOM(() => Await(props), container);
+
+    expect(container.textContent).toBe("Provided");
     expect(warn).not.toHaveBeenCalled();
 
     unmount();
