@@ -41,20 +41,27 @@ describe("components/provider-context.ts", () => {
     const parent = createOwner(null);
     const unrelated = createOwner(null);
     let getterUsedProviderOwner = false;
+    let getterRuns = 0;
 
     const children = runWithOwner(parent, () => Provider({
       value: "shared",
       get children() {
+        getterRuns++;
         getterUsedProviderOwner = getOwner() === parent;
-        return useContext();
+        return () => useContext();
       },
     }));
 
-    expect(
-      runWithOwner(unrelated, () =>
-        readRenderSlotAccessor(children as () => string),
-      ),
-    ).toBe("shared");
+    const firstChild = runWithOwner(unrelated, () =>
+      readRenderSlotAccessor(children as () => () => string),
+    );
+    const secondChild = runWithOwner(unrelated, () =>
+      readRenderSlotAccessor(children as () => () => string),
+    );
+
+    expect(secondChild).toBe(firstChild);
+    expect(runWithOwner(parent, firstChild)).toBe("shared");
+    expect(getterRuns).toBe(1);
     expect(getterUsedProviderOwner).toBe(true);
 
     disposeOwner(parent);

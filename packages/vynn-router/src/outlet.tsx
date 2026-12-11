@@ -286,6 +286,26 @@ export function RouteOutlet<TContext = undefined>(props: {
   let hasCommitted = false;
   let disposed = false;
 
+  // The view factory changes only when the matched route node changes. Keep
+  // its rendered tree stable across render-effect retries (for example while
+  // a route guard is pending), otherwise each retry creates a fresh RouteView
+  // Owner and a new async guard computation.
+  let resolvedViewFactory: typeof view.value;
+  let resolvedView: ReturnType<typeof RouteView> | null = null;
+  let hasResolvedView = false;
+
+  const renderView = (): ReturnType<typeof RouteView> | null => {
+    const factory = view.value;
+
+    if (!hasResolvedView || factory !== resolvedViewFactory) {
+      resolvedViewFactory = factory;
+      resolvedView = factory?.() ?? null;
+      hasResolvedView = true;
+    }
+
+    return resolvedView;
+  };
+
   const renderBranch = (branch: readonly MatchedRoute<TContext>[]) => {
     const next = branch[depth];
 
@@ -345,5 +365,5 @@ export function RouteOutlet<TContext = undefined>(props: {
   // published immediately afterward cannot be missed.
   renderBranch(untrack(() => matchState.value));
 
-  return <>{view.value?.()}</>;
+  return <>{renderView()}</>;
 }
