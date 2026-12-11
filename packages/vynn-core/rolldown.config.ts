@@ -34,7 +34,7 @@ const clientInput = {
   "jsx-runtime": "src/jsx-runtime.ts",
   render: "src/render/index.ts",
   client: "src/client/index.ts",
-  "internal/server-response": "src/client/internal/server-response.ts",
+  "internal/server-response": "src/context/server-response.ts",
   "server-functions/client": "src/server-functions/client.ts",
 };
 
@@ -44,7 +44,7 @@ const serverInput = {
   render: "src/render/index.ts",
   server: "src/server/index.ts",
   "server/node": "src/server/node.ts",
-  "internal/server-response": "src/server/response.ts",
+  "internal/server-response": "src/context/server-response.ts",
   "server-functions/client": "src/server-functions/client.ts",
   "server-functions/server": "src/server-functions/server.ts",
 };

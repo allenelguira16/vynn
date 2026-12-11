@@ -1,6 +1,6 @@
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
 import { runWithOwnerScope } from "../life-cycle/owner-scope";
-import { setServerResponseStatusWriter } from "./response";
+import { setServerResponseStatusWriter } from "../context/server-response";
 
 export type ServerFunctionCookieOptions = {
   domain?: string;

@@ -9,7 +9,7 @@ import {
   runWithServerFunctionContext,
   runWithServerFunctionInvocation,
 } from "../../src/server/request-context";
-import { setServerResponseStatus } from "../../src/server/response";
+import { setServerResponseStatus } from "../../src/context/server-response";
 import { $computed } from "../../src/reactivity/computed";
 
 describe("server/request-context.ts", () => {
