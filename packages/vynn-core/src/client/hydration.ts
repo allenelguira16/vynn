@@ -152,6 +152,13 @@ function releaseRootHydrationNodes(): void {
   serverRenderedTexts = [];
   hydrationElementIndex = 0;
   hydrationTextIndex = 0;
+
+  // Claimed-node Sets are strong references. Keep them only while another
+  // lazy/private range can still claim or roll back nodes from this hydration.
+  if (pendingLazyHydration.size === 0 && pendingHydrationScopes.size === 0) {
+    claimedHydrationElements.clear();
+    claimedHydrationTexts.clear();
+  }
 }
 
 /**
@@ -270,6 +277,7 @@ function finishIfClaimed(scope: LazyHydrationNodes): void {
 
     pendingLazyHydration.delete(id);
     serverRenderedLazy.delete(id);
+    releaseRootHydrationNodes();
     scheduleAfterHydrationCheck();
   }
 }
@@ -292,6 +300,7 @@ function finishHydrationScopeIfClaimed(scope: LazyHydrationNodes): void {
 
     pendingHydrationScopes.delete(id);
     serverRenderedScopes.delete(id);
+    releaseRootHydrationNodes();
     scheduleAfterHydrationCheck();
   }
 }
@@ -332,6 +341,24 @@ export function getServerRenderedHydrationScopeRange(
   const scope = serverRenderedScopes.get(id);
   if (!scope?.start || !scope.end) return undefined;
   return { start: scope.start, end: scope.end };
+}
+
+/** Abandon an unfinished hydration scope whose rendered subtree was unmounted. */
+export function discardServerRenderedHydrationScope(id: string): void {
+  const scope = serverRenderedScopes.get(id);
+  if (scope) {
+    scope.hydrating = false;
+    scope.finished = true;
+    scope.elements = [];
+    scope.texts = [];
+    scope.start = undefined;
+    scope.end = undefined;
+    serverRenderedScopes.delete(id);
+  }
+
+  pendingHydrationScopes.delete(id);
+  releaseRootHydrationNodes();
+  scheduleAfterHydrationCheck();
 }
 
 /**
@@ -751,12 +778,33 @@ export function finishServerRenderedLazy(lazyID: string): void {
 
   if (!scope) {
     pendingLazyHydration.delete(id);
+    releaseRootHydrationNodes();
     scheduleAfterHydrationCheck();
     return;
   }
 
   scope.finished = true;
   finishIfClaimed(scope);
+}
+
+/** Abandon an unfinished lazy range when its component Owner is disposed. */
+export function discardServerRenderedLazy(lazyID: string): void {
+  const id = String(lazyID);
+  const scope = serverRenderedLazy.get(id);
+
+  if (scope) {
+    scope.hydrating = false;
+    scope.finished = true;
+    scope.elements = [];
+    scope.texts = [];
+    scope.start = undefined;
+    scope.end = undefined;
+    serverRenderedLazy.delete(id);
+  }
+
+  pendingLazyHydration.delete(id);
+  releaseRootHydrationNodes();
+  scheduleAfterHydrationCheck();
 }
 
 function readLazyMarkerID(value: string, marker: string): string | undefined {
@@ -1097,5 +1145,7 @@ installHydrationRuntime({
   withServerRenderedHydrationScope,
   getServerRenderedHydrationScopeRange,
   finishServerRenderedLazy,
+  discardServerRenderedLazy,
+  discardServerRenderedHydrationScope,
   runAfterHydration,
 });
