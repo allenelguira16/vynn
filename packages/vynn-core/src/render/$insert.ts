@@ -7,6 +7,8 @@ import {
   synchronizeHydrationText,
 } from "../client/hydration-runtime";
 import { $claimTemplateAnchor } from "./$template";
+import { $renderMemo } from "./$render-memo";
+import { getRenderSlotMetadata, readRenderSlot } from "./render-slot";
 import { withTitleText } from "./title-text-context";
 
 import { $renderEffect } from "../reactivity/effect";
@@ -140,6 +142,21 @@ export function $insert<E extends Element>(
     typeof before === "string"
       ? ($claimTemplateAnchor(element, before) as Node)
       : before;
+  const childNamespace = getChildDOMNamespace(element.namespaceURI, element.localName);
+  const renderChild = typeof child === "function" ? child : () => child;
+  const renderSlot =
+    typeof child === "function" && getRenderSlotMetadata(child)
+      ? child as () => JSX.Element
+      : typeof child === "function"
+        ? withDOMNamespace(childNamespace, () =>
+            $renderMemo(() =>
+              element.localName === "title"
+                ? withTitleText(renderChild)
+                : renderChild(),
+            ) as unknown as () => JSX.Element,
+          )
+        : () => child;
+
   // Primitive text bindings use a single retained Text reference. The
   // generic Node[] path is created only when a child actually renders a
   // fragment, element, or component.
@@ -150,12 +167,9 @@ export function $insert<E extends Element>(
   const owner = getOwner();
   const dispose = $renderEffect(() => {
     const initialHydration = !rendered && isHydrating();
-    const childNamespace = getChildDOMNamespace(element.namespaceURI, element.localName);
-    const renderChild = typeof child === "function" ? child : () => child;
-
     if (element.localName === "title") {
       const newNodes = withDOMNamespace(childNamespace, () =>
-        withTitleText(() => resolveNode(renderChild, false)),
+        resolveNode(() => readRenderSlot(renderSlot), false),
       );
 
       // Keep the complete title as one text node. HTML parses <title> as
@@ -217,7 +231,7 @@ export function $insert<E extends Element>(
     }
 
     const resolved = withDOMNamespace(childNamespace, () => {
-      const value = renderChild();
+      const value = readRenderSlot(renderSlot);
 
       // Match resolveElement's primitive semantics, but avoid creating a
       // temporary Text node and singleton Node[] for the common text case.

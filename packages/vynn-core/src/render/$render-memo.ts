@@ -20,7 +20,10 @@ import {
   removeManagedNode,
 } from "./$cmpnt.util";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
-import { createRenderSlotAccessor } from "./render-slot";
+import {
+  createRenderSlotAccessor,
+  resolveRenderSlotValue,
+} from "./render-slot";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 import {
   reconcileRenderedNodes,
@@ -110,8 +113,8 @@ export function $renderMemo(
           : resolveNode(renderChild);
       } else {
         nextValue = nextOwner
-          ? runWithOwner(nextOwner, renderChild)
-          : renderChild();
+          ? runWithOwner(nextOwner, () => resolveRenderSlotValue(renderChild()))
+          : resolveRenderSlotValue(renderChild());
       }
     } catch (error) {
       if (nextOwner && !retainOwner) disposeOwner(nextOwner);
