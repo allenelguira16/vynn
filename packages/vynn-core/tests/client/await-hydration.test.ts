@@ -56,4 +56,38 @@ describe("client Await hydration", () => {
     expect(container.textContent).toBe("");
     warn.mockRestore();
   });
+  it("reuses successful probe nodes instead of claiming the same SSR text twice", async () => {
+    const container = document.createElement("main");
+    const componentID = appendOwnerIdentityID("0", 0);
+    const scopeID = appendOwnerIdentityID(componentID, 0);
+    container.innerHTML =
+      `<!--vynn:scope:start:${scopeID}-->Ready<!--vynn:scope:end:${scopeID}-->`;
+
+    const value = $state("Ready");
+    const props: { children: JSX.Element } = {
+      get children() {
+        return $children(
+          this,
+          () => [(() => value.value) as unknown as JSX.Element],
+        ) as unknown as JSX.Element;
+      },
+    };
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const unmount = hydrateToDOM(() => Await(props), container);
+
+    expect(container.textContent).toBe("Ready");
+    expect(warn).not.toHaveBeenCalled();
+
+    value.value = "Updated";
+    await flushUpdates();
+
+    expect(container.textContent).toBe("Updated");
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+    expect(container.textContent).toBe("");
+    warn.mockRestore();
+  });
+
 });
