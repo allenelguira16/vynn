@@ -362,21 +362,27 @@ export function $insert<E extends Element>(
     const sourceOwner = slotMetadata?.owner ?? nextOwner;
 
     try {
-      if (typeof source === "function") {
-        const nestedOwner = getRenderSlotMetadata(source)?.owner ?? sourceOwner;
+      if (typeof source === "function" || Array.isArray(source)) {
+        // Keep the authored child factory separate from resolving its output.
+        // A component commonly returns an array containing deferred children.
+        // If one of those children suspends, retry only this nested effect;
+        // rerunning the factory would recreate the component tree and all of
+        // its descendant Owners on every pending read.
+        const nestedOwner = typeof source === "function"
+          ? getRenderSlotMetadata(source)?.owner ?? sourceOwner
+          : sourceOwner;
 
         runWithOwner(nextOwner, () =>
           $renderEffect(() => {
             runWithOwner(nestedOwner, () => {
-              const nestedValue = readRenderSlotAccessor(source as () => JSX.Element);
+              const nestedValue = typeof source === "function"
+                ? readRenderSlotAccessor(source as () => JSX.Element)
+                : source;
               updateValue(resolveRenderSlotValue(nestedValue) as JSX.Element, nextOwner);
             });
           }),
         );
       } else {
-        // Resolve arrays and nested accessors while the Owner that evaluated
-        // the authored expression is still active. Providers write context to
-        // this Owner, and deferred descendants must inherit it.
         runWithOwner(sourceOwner, () => updateValue(source, nextOwner));
       }
     } catch (error) {

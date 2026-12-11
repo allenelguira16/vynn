@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { createContext } from "../../src/components/provider-context";
 import { $cmpnt } from "../../src/render/$cmpnt";
 import { $insert } from "../../src/render/$insert";
 import { $for } from "../../src/render/$for";
+import { $computed } from "../../src/reactivity/computed";
 import { $state } from "../../src/reactivity/state";
 
 describe("parent-owned render accessors", () => {
@@ -154,6 +155,38 @@ describe("parent-owned render accessors", () => {
     visible.value = true;
     expect(root.textContent).toBe("notmounted");
     expect(factoryRuns).toBe(2);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("does not recreate an array-producing child factory while nested content is pending", async () => {
+    const container = document.createElement("div");
+    let finish!: () => void;
+    const value = $computed(async () => {
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      return "ready";
+    });
+    let factoryRuns = 0;
+    let root!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      root = document.createElement("div");
+      $insert(root, () => {
+        factoryRuns++;
+        return [() => document.createTextNode(value.value)];
+      });
+      return root;
+    }, container);
+
+    expect(root.textContent).toBe("");
+    expect(factoryRuns).toBe(1);
+
+    finish();
+    await vi.waitFor(() => expect(root.textContent).toBe("ready"));
+    expect(factoryRuns).toBe(1);
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
