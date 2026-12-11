@@ -1,6 +1,11 @@
 import type { JSX } from "../types/jsx";
 
-import { isHydrationClaimActive } from "../client/hydration-runtime";
+import {
+  beginHydrationClaim,
+  commitHydrationClaim,
+  isHydrationClaimActive,
+  rollbackHydrationClaim,
+} from "../client/hydration-runtime";
 import { enterAsyncBoundary } from "../context/async-boundary";
 import { isPromiseFromLazy } from "./lazy-metadata";
 import { bindOwner, createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
@@ -87,9 +92,17 @@ export const Await = $cmpnt(function Await(props: {
     // generated JSX children are being resolved. Without this probe, $if tries
     // to create the children branch first and the pending read escapes before
     // the fallback branch can be mounted.
+    const hydrationClaim = beginHydrationClaim();
+
     try {
       resolveNode(children);
+      commitHydrationClaim(hydrationClaim);
     } catch (error) {
+      // A pending child may have claimed and synchronized part of the server
+      // fallback before its async read suspended. Restore those claims and DOM
+      // mutations so the fallback branch can hydrate the original SSR range.
+      rollbackHydrationClaim(hydrationClaim);
+
       if (!(error instanceof NotReadyError)) throw error;
     }
 
