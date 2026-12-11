@@ -13,7 +13,7 @@ import { $computed } from "../reactivity/computed";
 import { untrack } from "../reactivity/effect";
 import { createStateValue, type State } from "../reactivity/state";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
-import { $nodes } from "./$nodes";
+import { resolveSSRChild } from "./resolve-node";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
@@ -202,7 +202,7 @@ export function $for<T>(
   };
 
   if (import.meta.env.SSR) {
-    return $nodes(() => {
+    return resolveSSRChild(() => {
       const values = items();
       warnAboutMissingKey(values.length);
 
@@ -214,7 +214,7 @@ export function $for<T>(
           ? renderEach(createStateValue(item), indexState)
           : renderEach(item, indexState);
       });
-    });
+    }) as unknown as JSX.Element;
   }
 
   const listOwner = createOwner(parentOwner, { identity: false });
@@ -406,7 +406,7 @@ export function $for<T>(
 
   const value = runWithOwner(listOwner, () => $computed(getListValue));
 
-  return $nodes(() => value.value, undefined, listOwner);
+  return (() => value.value) as unknown as JSX.Element;
 }
 
 export function isEqual(a: unknown, b: unknown): boolean {

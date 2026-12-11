@@ -19,7 +19,7 @@ import {
   runWithOwner,
 } from "../life-cycle/owner";
 import { $state } from "../reactivity/state";
-import { $cmpnt, $nodes } from "../render";
+import { $cmpnt, $renderMemo } from "../render";
 import { createSSRErrorBoundary, resolveNode } from "../render/resolve-node";
 
 export type CatchSSRState =
@@ -140,9 +140,9 @@ export const Catch = $cmpnt(function Catch(props: {
     error.value = new Error(ssrData.message);
   }
 
-  return $nodes(() => {
-    // $nodes owns the render effect with a separate range Owner. Error
-    // reporting happens from that Owner, not from this component's Owner.
+  return $renderMemo(() => {
+    // The render memo owns this replaceable view subtree. Errors are reported
+    // through its execution Owner, which inherits this Catch boundary.
     const renderOwner = getOwner();
 
     if (viewOwner) {
