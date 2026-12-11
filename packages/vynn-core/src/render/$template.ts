@@ -823,7 +823,11 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
     return;
   }
 
-  const claimed = claimHydrationText();
+  const existingText =
+    existing instanceof Text && (!parent || existing.parentNode === parent)
+      ? existing
+      : undefined;
+  const claimed = claimHydrationText(existingText);
   const claimedParent = claimed?.parentNode ?? null;
   const claimedNext = claimed?.nextSibling ?? null;
   let text: Text;
