@@ -100,7 +100,7 @@ function RouteView<TContext>(props: {
       setServerResponseStatus(404);
     }
     notifyRouteRendered(props.router, props.depth, props.match.node);
-    return {renderRoute()};
+    return renderRoute();
   }
 
   const searchState = hasSearchSchema
@@ -268,7 +268,7 @@ function RouteView<TContext>(props: {
     }
 
     notifyRouteRendered(props.router, props.depth, props.match.node);
-    return {renderRoute()};
+    return renderRoute();
   };
 
   // Establish the RouteView Owner before reading async guard or search
