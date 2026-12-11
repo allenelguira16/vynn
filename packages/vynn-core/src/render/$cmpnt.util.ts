@@ -9,6 +9,9 @@ import { disposeOwner, getOwnerCleanups, type Owner } from "../life-cycle/owner"
 export const rootNodes = new WeakMap<Node, Owner>();
 const nodeOwners = new WeakMap<Node, Set<Owner>>();
 const ownerNodes = new WeakMap<Owner, Set<Node>>();
+const renderSlotNodeOwners = new WeakMap<Node, Set<Owner>>();
+const renderSlotOwnerNodes = new WeakMap<Owner, Set<Node>>();
+const renderSlotOwnerCleanups = new WeakSet<Owner>();
 
 /**
  * Registers an Owner for a DOM anchor or host node.
@@ -54,6 +57,94 @@ export function registerOwnerNode(node: Node, owner: Owner): void {
 /** Returns whether a DOM node already belongs to a more specific lifecycle scope. */
 export function hasRegisteredOwnerNode(node: Node): boolean {
   return nodeOwners.has(node);
+}
+
+/**
+ * Associates every concrete node produced by an accessor-backed render slot
+ * with its lifecycle Owner. Unlike component markers, these associations are
+ * reference-counted across the complete slot output, so removing one sibling
+ * cannot dispose a slot whose other siblings are still mounted.
+ */
+export function registerRenderSlotOwnerNodes(
+  nodes: readonly Node[],
+  owner: Owner,
+): void {
+  if (owner.disposed || nodes.length === 0) return;
+
+  let ownedNodes = renderSlotOwnerNodes.get(owner);
+  if (!ownedNodes) {
+    ownedNodes = new Set<Node>();
+    renderSlotOwnerNodes.set(owner, ownedNodes);
+
+    if (!renderSlotOwnerCleanups.has(owner)) {
+      renderSlotOwnerCleanups.add(owner);
+      getOwnerCleanups(owner).push(() => {
+        const currentNodes = renderSlotOwnerNodes.get(owner);
+        if (!currentNodes) return;
+
+        for (const node of currentNodes) {
+          const owners = renderSlotNodeOwners.get(node);
+          owners?.delete(owner);
+          if (owners?.size === 0) renderSlotNodeOwners.delete(node);
+        }
+
+        currentNodes.clear();
+        renderSlotOwnerNodes.delete(owner);
+        renderSlotOwnerCleanups.delete(owner);
+      });
+    }
+  }
+
+  for (const node of nodes) {
+    if (ownedNodes.has(node)) continue;
+    ownedNodes.add(node);
+
+    let owners = renderSlotNodeOwners.get(node);
+    if (!owners) {
+      owners = new Set<Owner>();
+      renderSlotNodeOwners.set(node, owners);
+    }
+
+    owners.add(owner);
+  }
+}
+
+/** Releases one node's slot ownership and disposes completed slot scopes. */
+function disposeRenderSlotOwners(
+  node: Node,
+  scopeOwner?: Owner,
+): void {
+  const owners = renderSlotNodeOwners.get(node);
+  if (!owners) return;
+
+  const errors: unknown[] = [];
+
+  for (const owner of [...owners]) {
+    owners.delete(owner);
+    const ownedNodes = renderSlotOwnerNodes.get(owner);
+    ownedNodes?.delete(node);
+
+    if (ownedNodes && ownedNodes.size > 0) continue;
+    renderSlotOwnerNodes.delete(owner);
+
+    // A nested insertion may remove one node while preserving an ancestor
+    // scope. That ancestor remains owned by its own parent lifecycle.
+    if (scopeOwner && isOwnerOrAncestor(owner, scopeOwner)) continue;
+    if (owner.disposed) continue;
+
+    try {
+      disposeOwner(owner);
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+
+  if (owners.size === 0) renderSlotNodeOwners.delete(node);
+
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) {
+    throw new AggregateError(errors, "[Vynn] Multiple render slot cleanups failed.");
+  }
 }
 
 /** Removes one Owner association without affecting other Owners on the node. */
@@ -191,7 +282,29 @@ export function removeManagedNode(
 
   try {
     if (options.disposeOwners !== false) {
-      disposeNodeOwners(node, options.scopeOwner);
+      let failure: unknown;
+      let failed = false;
+
+      try {
+        disposeNodeOwners(node, options.scopeOwner);
+      } catch (error) {
+        failed = true;
+        failure = error;
+      }
+
+      try {
+        disposeRenderSlotOwners(node, options.scopeOwner);
+      } catch (error) {
+        if (failed) {
+          throw new AggregateError(
+            [failure, error],
+            "[Vynn] Node and render slot cleanup both failed.",
+          );
+        }
+        throw error;
+      }
+
+      if (failed) throw failure;
     }
   } finally {
     // A node removed during reconciliation no longer belongs to the preserved

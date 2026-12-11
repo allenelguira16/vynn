@@ -15,6 +15,7 @@ import { createStateValue, type State } from "../reactivity/state";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
 import { $renderMemo } from "./$render-memo";
 import { resolveSSRChild } from "./resolve-node";
+import { createRenderSlotAccessor } from "./render-slot";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
@@ -406,7 +407,10 @@ export function $for<T>(
 
   const value = runWithOwner(listOwner, () => $computed(getListValue));
 
-  return (() => value.value) as unknown as JSX.Element;
+  return createRenderSlotAccessor(
+    () => value.value,
+    () => ({ owner: listOwner, trackOwner: true }),
+  ) as unknown as JSX.Element;
 }
 
 export function isEqual(a: unknown, b: unknown): boolean {

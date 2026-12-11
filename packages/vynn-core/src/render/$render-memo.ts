@@ -155,11 +155,13 @@ export function $renderMemo(
   }
 
   return createRenderSlotAccessor(
-    () => value.value,
-    () => existingRange
-      ? undefined
-      : retainOwner
+    () => ({
+      owner: existingRange
         ? parentOwner ?? undefined
-        : renderedOwner,
+        : retainOwner
+          ? parentOwner ?? undefined
+          : renderedOwner,
+      trackOwner: !existingRange && !retainOwner,
+    }),
   ) as unknown as JSX.Element;
 }
