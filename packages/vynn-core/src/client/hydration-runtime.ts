@@ -26,6 +26,9 @@ type HydrationRuntime = {
   beginClaim: () => object | undefined;
   commitClaim: (snapshot: object | undefined) => void;
   rollbackClaim: (snapshot: object | undefined) => void;
+  beginDiagnostics: () => number;
+  commitDiagnostics: (transaction: number | undefined) => void;
+  rollbackDiagnostics: (transaction: number | undefined) => void;
   isElementCompatible: (
     node: Element | undefined,
     expectedTag: string,
@@ -98,6 +101,21 @@ export function commitHydrationClaim(snapshot: object | undefined): void {
 /** Rolls back a suspended speculative render without consuming SSR nodes. */
 export function rollbackHydrationClaim(snapshot: object | undefined): void {
   hydrationRuntime?.rollbackClaim(snapshot);
+}
+
+/** Start buffering diagnostics for a speculative hydration render. */
+export function beginHydrationDiagnostics(): number | undefined {
+  return hydrationRuntime?.beginDiagnostics();
+}
+
+/** Publish buffered diagnostics after a speculative hydration render succeeds. */
+export function commitHydrationDiagnostics(transaction: number | undefined): void {
+  if (transaction !== undefined) hydrationRuntime?.commitDiagnostics(transaction);
+}
+
+/** Discard buffered diagnostics after a speculative hydration render rolls back. */
+export function rollbackHydrationDiagnostics(transaction: number | undefined): void {
+  if (transaction !== undefined) hydrationRuntime?.rollbackDiagnostics(transaction);
 }
 
 export function isHydrationElementCompatible(
