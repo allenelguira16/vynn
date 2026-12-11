@@ -23,6 +23,7 @@ type HydrationRuntime = {
   isHydrating: (waitForLazy?: boolean) => boolean;
   claimElement: <T extends Element>(expectedTag?: string, expected?: Element) => T | undefined;
   claimText: (expected?: Text) => Text | undefined;
+  shouldDeferTextClaim: () => boolean;
   beginClaim: () => object | undefined;
   commitClaim: (snapshot: object | undefined) => void;
   rollbackClaim: (snapshot: object | undefined) => void;
@@ -86,6 +87,11 @@ export function claimHydrationElement<T extends Element>(
 
 export function claimHydrationText(expected?: Text): Text | undefined {
   return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimText(expected);
+}
+
+/** Whether static text should wait for ordered resolution inside a private scope. */
+export function shouldDeferHydrationTextClaim(): boolean {
+  return !areHydrationClaimsDisabled() && (hydrationRuntime?.shouldDeferTextClaim() ?? false);
 }
 
 /** Starts a rollback-capable hydration claim transaction when hydration is active. */
