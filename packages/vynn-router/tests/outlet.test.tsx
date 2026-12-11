@@ -131,14 +131,14 @@ describe("route outlet reconciliation", () => {
 
     finishParentGuard();
 
-    await vi.waitFor(() => expect(host.textContent).toContain("Settings"));
-    expect(events).toEqual([
+    await vi.waitFor(() => expect(events).toEqual([
       "parent:guard:start",
       "parent:guard:complete",
       "parent:render",
       "child:guard",
       "child:render",
-    ]);
+    ]));
+    await vi.waitFor(() => expect(host.textContent).toContain("Settings"));
     expect(router.state.navigation.status).toBe("idle");
     expect(router.state.navigation.location).toBeNull();
 
