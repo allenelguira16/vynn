@@ -6,7 +6,7 @@ import { $renderEffect } from "../reactivity/effect";
 import { setStaticTemplateHydrator } from "../render/$template";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
-import { removeRenderedNode } from "../render/$nodes";
+import { reconcileRenderedNodes } from "../render/node-range";
 import {
   claimHydrationElement,
   claimHydrationText,
@@ -140,28 +140,8 @@ export function hydrateToDOM(
 
           const parent = node;
           $renderEffect(() => {
-            const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
-            const nextSet = new Set(nextNodes);
-
-            for (const previous of mountedNodes) {
-              if (nextSet.has(previous) || previous.parentNode !== parent) continue;
-              removeRenderedNode(parent, previous, owner);
-            }
-
-            let cursor =
-              mountedNodes.find((current) => current.parentNode === parent) ??
-              nextNodes.find((current) => current.parentNode === parent) ??
-              null;
-
-            for (const current of nextNodes) {
-              if (current === cursor) {
-                cursor = cursor.nextSibling;
-                continue;
-              }
-
-              parent.insertBefore(current, cursor);
-            }
-
+              const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+            reconcileRenderedNodes(parent, mountedNodes, nextNodes, null, owner);
             mountedNodes = nextNodes;
           });
         }, node);

@@ -11,17 +11,13 @@ import {
   type Owner,
 } from "../life-cycle/owner";
 import {
-  disposeNodeOwners,
   hasRegisteredOwnerNode,
   registerOwnerNode,
-  removeManagedNode,
 } from "./$cmpnt.util";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 
-// Associates each region's start marker with its end marker.
-// This allows an outer region to clean up nodes inserted later by nested regions.
-const rangeEndByStart = new WeakMap<Node, Node>();
+import { registerNodeRange, removeRenderedNode } from "./node-range";
 
 export function $nodes(
   child: () => JSX.Element,
@@ -40,7 +36,7 @@ export function $nodes(
 
   const owner = rangeOwner ?? createOwner(getOwner(), { identity: false });
 
-  rangeEndByStart.set(start, end);
+  registerNodeRange(start, end);
   registerOwnerNode(start, owner);
   registerOwnerNode(end, owner);
 
@@ -143,68 +139,4 @@ export function $nodes(
   });
 
   return [start, ...nodes, end];
-}
-
-/**
- * Removes a rendered node and, when it starts a managed $nodes region, the
- * complete range. The containing scope stays alive while child scopes are disposed.
- */
-export function removeRenderedNode(
-  parent: Node,
-  node: Node,
-  scopeOwner?: Owner,
-): void {
-  if (node.parentNode !== parent) return;
-
-  const rangeEnd = rangeEndByStart.get(node);
-  if (!rangeEnd || rangeEnd.parentNode !== parent) {
-    removeManagedNode(node, { scopeOwner });
-    return;
-  }
-
-  const range: Node[] = [];
-  let current: Node | null = node;
-
-  while (current) {
-    range.push(current);
-    if (current === rangeEnd) break;
-    current = current.nextSibling;
-  }
-
-  if (range.at(-1) !== rangeEnd) {
-    removeManagedNode(node, { scopeOwner });
-    return;
-  }
-
-  try {
-    disposeNodeOwners(node, scopeOwner);
-  } finally {
-    for (const rangeNode of range) {
-      removeManagedNode(rangeNode, { scopeOwner, disposeOwners: false });
-    }
-  }
-}
-/**
- * Replaces a rendered node without leaving behind the rest of a nested
- * $nodes range. The insertion anchor is captured after the complete range.
- */
-export function replaceRenderedNode(
-  parent: Node,
-  previousNode: Node,
-  nextNode: Node,
-  scopeOwner?: Owner,
-): void {
-  if (previousNode === nextNode) return;
-
-  const rangeEnd = rangeEndByStart.get(previousNode);
-  const lastNode = rangeEnd?.parentNode === parent ? rangeEnd : previousNode;
-  const reference = lastNode.nextSibling;
-
-  removeRenderedNode(parent, previousNode, scopeOwner);
-
-
-  parent.insertBefore(
-    nextNode,
-    reference?.parentNode === parent ? reference : null,
-  );
 }

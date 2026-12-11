@@ -11,7 +11,7 @@ import { withTitleText } from "./title-text-context";
 
 import { $renderEffect } from "../reactivity/effect";
 import { getOwner, getOwnerCleanups } from "../life-cycle/owner";
-import { removeRenderedNode, replaceRenderedNode } from "./$nodes";
+import { reconcileRenderedNodes, removeRenderedNode } from "./node-range";
 import { hasRawHTMLContent } from "./$attr";
 import { getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import {
@@ -279,53 +279,18 @@ export function $insert<E extends Element>(
 
     const newNodes = resolved.nodes;
     const previousNodes = oldNodes ?? (oldText ? [oldText] : []);
+    const reference = slotAnchor?.parentNode === element ? slotAnchor : null;
 
-    if (previousNodes.length === 0) {
-      if (initialHydration) {
-        insertInitialNodes(element, newNodes, slotAnchor);
-      } else {
-        // Preserve the original CSR insertion behavior. In CSR, nested
-        // render effects may already have inserted nodes that need positioning.
-        const reference = slotAnchor?.parentNode === element ? slotAnchor : null;
-        for (const node of newNodes) {
-                element.insertBefore(node, reference);
-        }
-      }
+    if (previousNodes.length === 0 && initialHydration) {
+      insertInitialNodes(element, newNodes, reference);
     } else {
-      const length = Math.min(previousNodes.length, newNodes.length);
-
-      // Replace existing nodes. Reused nodes are moved without disposing
-      // their Owners; removed ranges are disposed as complete units.
-      const nextSet = new Set(newNodes);
-
-      for (let i = 0; i < length; i++) {
-        const previousNode = previousNodes[i]!;
-        const nextNode = newNodes[i]!;
-
-        if (previousNode === nextNode) continue;
-
-        if (nextSet.has(previousNode)) {
-          element.replaceChild(nextNode, previousNode);
-        } else {
-          replaceRenderedNode(element, previousNode, nextNode, owner ?? undefined);
-        }
-      }
-
-      const reference = slotAnchor?.parentNode === element ? slotAnchor : null;
-
-      // Add new nodes immediately before the caller's anchor, when provided.
-      for (let i = length; i < newNodes.length; i++) {
-        element.insertBefore(newNodes[i], reference);
-      }
-
-      // Remove nodes and complete nested ranges that no longer exist.
-      for (let i = newNodes.length; i < previousNodes.length; i++) {
-        const previousNode = previousNodes[i]!;
-
-        if (previousNode.parentNode === element) {
-          removeRenderedNode(element, previousNode, owner ?? undefined);
-        }
-      }
+      reconcileRenderedNodes(
+        element,
+        previousNodes,
+        newNodes,
+        reference,
+        owner ?? undefined,
+      );
     }
 
     oldNodes = newNodes;

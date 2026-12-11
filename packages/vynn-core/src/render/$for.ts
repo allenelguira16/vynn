@@ -13,6 +13,7 @@ import { $computed } from "../reactivity/computed";
 import { untrack } from "../reactivity/effect";
 import { createStateValue, type State } from "../reactivity/state";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
+import { $renderMemo } from "./$render-memo";
 import { resolveSSRChild } from "./resolve-node";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
@@ -139,16 +140,15 @@ export function $for<T>(
     index: State<number> | undefined,
     owner: Owner,
   ): JSX.Element =>
-    $nodes(() => {
-      // Keep each row associated with its matched item, not its current array
-      // position. Reordering then moves the existing row without invoking its
-      // component callback again or recreating component-local state.
-      //
-      // Keyed callbacks receive a reactive item cell. Replacing an object with
-      // another object having the same key updates this cell while preserving
-      // the row's component owner and local state.
-      return renderEach(item, index);
-    }, undefined, owner);
+    $renderMemo(
+      () => {
+        // Keep each row associated with its matched item, not its current array
+        // position. Reordering moves the row accessor without recreating the
+        // row lifecycle scope.
+        return renderEach(item, index);
+      },
+      { owner, retainOwner: true },
+    );
 
   const createRow = (
     item: T,

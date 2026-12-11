@@ -4,7 +4,7 @@ import { $renderEffect } from "../reactivity/effect";
 import { isRootNode } from "../render/$cmpnt";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
-import { removeRenderedNode } from "../render/$nodes";
+import { reconcileRenderedNodes } from "../render/node-range";
 
 function preserveDocumentResources(
   previousHead: HTMLHeadElement | null,
@@ -135,29 +135,7 @@ export function renderToDOM(
         const parent = node;
         $renderEffect(() => {
           const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
-          const nextSet = new Set(nextNodes);
-
-          for (const previous of mountedNodes) {
-            if (nextSet.has(previous) || previous.parentNode !== parent) continue;
-            removeRenderedNode(parent, previous, owner);
-          }
-
-          // Keep already-mounted nodes in place when possible. This is the
-          // root equivalent of Solid's insertExpression reconciliation.
-          let cursor =
-            mountedNodes.find((current) => current.parentNode === parent) ??
-            nextNodes.find((current) => current.parentNode === parent) ??
-            null;
-
-          for (const current of nextNodes) {
-            if (current === cursor) {
-              cursor = cursor.nextSibling;
-              continue;
-            }
-
-            parent.insertBefore(current, cursor);
-          }
-
+          reconcileRenderedNodes(parent, mountedNodes, nextNodes, null, owner);
           mountedNodes = nextNodes;
         });
       }

@@ -1,48 +1,83 @@
 import type { JSX } from "../types/jsx";
 
-import { createOwner, disposeOwner, getOwner, runWithOwner, type Owner } from "../life-cycle/owner";
+import {
+  createOwner,
+  disposeOwner,
+  getOwner,
+  runWithOwner,
+  type Owner,
+} from "../life-cycle/owner";
 import { $renderEffect } from "../reactivity/effect";
 import { createStateValue } from "../reactivity/state";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 
+export type RenderMemoOptions = {
+  /**
+   * Existing lifecycle scope to render under. Used by keyed list rows, whose
+   * item/index cells and component state must remain associated with the row.
+   */
+  owner?: Owner | null;
+  /**
+   * Reuse the supplied owner rather than creating and retiring a child Owner
+   * for each successful evaluation. The caller then owns the whole subtree.
+   */
+  retainOwner?: boolean;
+};
+
 /**
  * Creates an accessor-backed render value without allocating a DOM range.
  *
- * The memo owns the component subtree produced by its getter. Re-evaluation
- * builds the next subtree under a fresh transparent Owner, then retires the
- * previous Owner only after the new value has been produced successfully.
- * The eventual parent insertion operation owns DOM placement and reconciliation.
+ * The accessor is consumed by the nearest parent insertion operation. That
+ * parent owns placement and reconciliation; the memo only publishes the
+ * current resolved nodes and the lifecycle scope that produced them.
  */
-export function $renderMemo(child: () => JSX.Element): JSX.Element {
+export function $renderMemo(
+  child: () => JSX.Element,
+  options: RenderMemoOptions = {},
+): JSX.Element {
   if (import.meta.env.SSR) {
     return resolveSSRChild(child) as unknown as JSX.Element;
   }
 
-  const parentOwner = getOwner();
+  const parentOwner = options.owner === undefined ? getOwner() : options.owner;
+  const retainOwner = options.retainOwner ?? false;
   const value = createStateValue<Node[]>([]);
   let renderedOwner: Owner | undefined;
 
-  $renderEffect(() => {
-    const nextOwner = createOwner(parentOwner, { identity: false });
+  const render = (): void => {
+    const nextOwner = retainOwner
+      ? (parentOwner ?? undefined)
+      : createOwner(parentOwner, { identity: false });
     let nextNodes: Node[];
 
     try {
-      nextNodes = runWithOwner(nextOwner, () => resolveNode(child));
+      nextNodes = nextOwner
+        ? runWithOwner(nextOwner, () => resolveNode(child))
+        : resolveNode(child);
     } catch (error) {
-      disposeOwner(nextOwner);
+      if (nextOwner && !retainOwner) disposeOwner(nextOwner);
       throw error;
     }
 
-    const previousOwner = renderedOwner;
-    renderedOwner = nextOwner;
+    if (!retainOwner) {
+      const previousOwner = renderedOwner;
+      renderedOwner = nextOwner;
 
-    // Publishing the next node value invalidates the parent insertion
-    // computation. The previous subtree remains available until resolution
-    // succeeds, so a suspended update does not destroy currently rendered UI.
+      // Publish first. The consuming insertion effect then sees the new output;
+      // disposing the old owner retires the replaced component subtree.
+      value.value = nextNodes;
+      if (previousOwner) disposeOwner(previousOwner);
+      return;
+    }
+
     value.value = nextNodes;
+  };
 
-    if (previousOwner) disposeOwner(previousOwner);
-  });
+  if (retainOwner && parentOwner) {
+    runWithOwner(parentOwner, () => $renderEffect(render));
+  } else {
+    $renderEffect(render);
+  }
 
   return (() => value.value) as unknown as JSX.Element;
 }
