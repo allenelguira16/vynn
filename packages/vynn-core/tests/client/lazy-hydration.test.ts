@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { createContext } from "../../src/components/provider-context";
+import { lazy } from "../../src/components/lazy";
 import {
   claimHydrationElement,
   claimHydrationText,
@@ -16,7 +17,10 @@ import {
   withServerRenderedHydrationScope,
   withServerRenderedLazy,
 } from "../../src/client/hydration";
-import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
+import { createOwner, disposeOwner, runWithOwner, appendOwnerIdentityID } from "../../src/life-cycle/owner";
+import { $cmpnt } from "../../src/render/$cmpnt";
+import { $text } from "../../src/render/$text";
+import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
 
 describe("client lazy and scoped hydration", () => {
   it("hydrates sibling lazy boundaries independently and in either order", () => {
@@ -198,6 +202,49 @@ describe("client lazy and scoped hydration", () => {
     }
 
     expect(isHydrating()).toBe(false);
+  });
+
+  it("hydrates a lazy component with context inherited from its Provider", async () => {
+    const root = document.createElement("main");
+    const lazyID = appendOwnerIdentityID("0", 0);
+    root.innerHTML = `<!--l:${lazyID}-->Provided<!--/l:${lazyID}-->`;
+
+    const [Provider, useContext] = createContext<string>();
+    const Consumer = $cmpnt(() => $text(useContext()));
+
+    let resolveModule!: (module: { default: typeof Consumer }) => void;
+    const modulePromise = new Promise<{ default: typeof Consumer }>((resolve) => {
+      resolveModule = resolve;
+    });
+    const LazyConsumer = lazy(() => modulePromise);
+    const providerProps: {
+      value: string;
+      children: JSX.Element;
+    } = {
+      value: "Provided",
+      get children() {
+        return LazyConsumer();
+      },
+    };
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const unmount = hydrateToDOM(() => Provider(providerProps), root);
+
+    expect(root.textContent).toBe("Provided");
+    expect(warn).not.toHaveBeenCalled();
+
+    resolveModule({ default: Consumer });
+    await modulePromise;
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(root.textContent).toBe("Provided");
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+    expect(root.textContent).toBe("");
+    warn.mockRestore();
   });
 
 });
