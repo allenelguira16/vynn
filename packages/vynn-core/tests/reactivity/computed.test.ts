@@ -236,12 +236,12 @@ describe("reactivity/computed.ts", () => {
     );
   });
 
-  it("rejects creation inside an already disposed owner", () => {
+  it("rejects entering an already disposed owner before creating a computed", () => {
     const owner = createOwner(null);
     disposeOwner(owner);
 
     expect(() => runWithOwner(owner, () => $computed(() => 1))).toThrow(
-      "Cannot create a computed value inside a disposed owner.",
+      "Cannot run code inside a disposed Owner.",
     );
   });
 

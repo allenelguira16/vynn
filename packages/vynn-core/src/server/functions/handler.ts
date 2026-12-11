@@ -3,7 +3,8 @@ import {
   getCurrentRequestContext,
   runWithServerFunctionContext,
   runWithServerFunctionInvocation,
-} from "./function-context.ts";
+  type RequestContext,
+} from "../request-context.ts";
 import {
   DEFAULT_MAX_SERVER_FUNCTION_REQUEST_BYTES,
   DEFAULT_SERVER_FUNCTION_ENDPOINT,
@@ -374,7 +375,7 @@ function createServerFunctionPreflightResponse(request: Request, origin: string)
  */
 export function createServerFunctionHandler(
   options: ServerFunctionHandlerOptions = {},
-): (request: Request) => Promise<Response | null> {
+): (request: Request, requestContext?: RequestContext) => Promise<Response | null> {
   const endpoint = options.endpoint ?? DEFAULT_SERVER_FUNCTION_ENDPOINT;
   validateEndpoint(endpoint);
 
@@ -394,7 +395,10 @@ export function createServerFunctionHandler(
   const allowedOrigins = new Set((options.allowedOrigins ?? []).map(normalizeServerFunctionOrigin));
   const exposeErrors = options.exposeErrors ?? options.development ?? false;
 
-  const handlePostRequest = async (request: Request): Promise<Response> => {
+  const handlePostRequest = async (
+    request: Request,
+    requestContext?: RequestContext,
+  ): Promise<Response> => {
     const contentType = (request.headers.get("content-type") ?? "")
       .split(";", 1)[0]
       .trim()
@@ -496,7 +500,7 @@ export function createServerFunctionHandler(
         });
       }
 
-      const activeContext = getCurrentRequestContext();
+      const activeContext = requestContext ?? getCurrentRequestContext();
       const context =
         activeContext?.request === request
           ? activeContext
@@ -576,7 +580,7 @@ export function createServerFunctionHandler(
     }
   };
 
-  return async (request: Request): Promise<Response | null> => {
+  return async (request: Request, requestContext?: RequestContext): Promise<Response | null> => {
     let url: URL;
     try {
       url = new URL(request.url);
@@ -625,7 +629,14 @@ export function createServerFunctionHandler(
       );
     }
 
-    return applyServerFunctionCorsHeaders(await handlePostRequest(request), origin);
+    // Capture a matching active request context before the async body parser
+    // yields. Owner activation is synchronous and is not implicitly restored
+    // after await boundaries.
+    const activeRequestContext = requestContext ?? getCurrentRequestContext();
+    return applyServerFunctionCorsHeaders(
+      await handlePostRequest(request, activeRequestContext),
+      origin,
+    );
   };
 }
 

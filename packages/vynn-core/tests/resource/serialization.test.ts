@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   deserializeAsyncHydrationValue,
   serializeAsyncHydrationValue,
-} from "../../../src/runtime/async/serialization";
+} from "../../src/resource/serialization";
 
-describe("runtime/async/serialization.ts", () => {
+describe("resource/serialization.ts", () => {
   it("keeps ordinary JSON values in their native shape", () => {
     const value = {
       name: "Vynn",

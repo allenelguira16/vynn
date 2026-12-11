@@ -1,16 +1,11 @@
-import { ASYNC_DATA_SSR_KEY } from "../../const";
+import { ASYNC_DATA_SSR_KEY } from "../const";
 import {
   allocateOwnerIdentityID,
   appendOwnerIdentityID,
   getOwner,
   getOwnerIdentityID,
   type Owner,
-} from "../../life-cycle/owner";
-import {
-  getContext,
-  runWithRuntimeContextScope,
-  setContext,
-} from "../context";
+} from "../life-cycle/owner";
 
 export type ResourceValue<T = unknown> = {
   found: boolean;
@@ -30,41 +25,71 @@ type ResourceScope = {
 };
 
 const runtimes = new WeakMap<Owner, AsyncRuntime>();
-const ASYNC_RESOURCE_READ_OWNER = Symbol("vynn.async-resource-read-owner");
 let activeScope: ResourceScope | undefined;
 let deserialize: ((value: unknown) => unknown) | undefined;
 let hydrationProbe: (<T>(callback: () => T) => T) | undefined;
 
+type AsyncContextVariable<T> = {
+  get(): T | undefined;
+  run<R>(value: T | undefined, callback: () => R): R;
+};
+
+type AsyncContextRuntime = {
+  Variable: new <T>() => AsyncContextVariable<T>;
+};
+
+const AsyncContextAPI = (globalThis as typeof globalThis & {
+  AsyncContext?: AsyncContextRuntime;
+}).AsyncContext;
+
+const asyncResourceReadOwner = AsyncContextAPI
+  ? new AsyncContextAPI.Variable<Owner | null>()
+  : undefined;
+
+let activeResourceReadOwner: Owner | null | undefined;
 
 /**
  * Resolve the Owner used only to associate nested async resource reads with
  * the active render root. Computation execution may still run with no
  * lifecycle Owner.
  */
+function getScopedAsyncResourceReadOwner(): Owner | null | undefined {
+  return asyncResourceReadOwner
+    ? asyncResourceReadOwner.get()
+    : activeResourceReadOwner;
+}
+
 export function getAsyncResourceReadOwner(): Owner | null {
-  const owner = getContext<Owner | null>(ASYNC_RESOURCE_READ_OWNER);
+  const owner = getScopedAsyncResourceReadOwner();
   return owner === undefined ? getOwner() : owner;
 }
 
 /**
- * Preserve a render root while an owner-independent derived computation runs.
- * The runtime context keeps concurrent SSR requests isolated and allows nested
- * computations to inherit the same resource-read identity without restoring
- * their lifecycle Owner.
+ * Preserve the render root during nested async resource reads without adding a
+ * lifecycle Owner to the reactive graph. This scope is separate from Owner
+ * context because computed getters may intentionally execute without an active
+ * lifecycle Owner. AsyncContext keeps concurrent async renders isolated where
+ * the runtime supports it; the local stack covers synchronous runtimes.
  */
 export function withAsyncResourceReadOwner<T>(
   owner: Owner | null,
   callback: () => T,
 ): T {
-  return runWithRuntimeContextScope(() => {
-    const inherited = getContext<Owner | null>(ASYNC_RESOURCE_READ_OWNER);
-    setContext(
-      ASYNC_RESOURCE_READ_OWNER,
-      owner ?? (inherited === undefined ? getOwner() : inherited),
-    );
+  const inherited = getScopedAsyncResourceReadOwner();
+  const readOwner = owner ?? (inherited === undefined ? getOwner() : inherited);
 
+  if (asyncResourceReadOwner) {
+    return asyncResourceReadOwner.run(readOwner, callback);
+  }
+
+  const previous = activeResourceReadOwner;
+  activeResourceReadOwner = readOwner;
+
+  try {
     return callback();
-  });
+  } finally {
+    activeResourceReadOwner = previous;
+  }
 }
 
 function getRootOwner(owner: Owner | null): Owner | undefined {

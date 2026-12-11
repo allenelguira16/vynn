@@ -7,7 +7,7 @@ import {
   TEXT_SSR_SEPARATOR,
   RAW_HTML_SSR_ATTRIBUTE,
 } from "../const";
-import { getAsyncResourceValues } from "../runtime/async/runtime";
+import { getAsyncResourceValues } from "../resource/registry";
 import { getErrorBoundaryValues } from "../context/error-boundary";
 import { assertSafeAttributeName } from "../render/attribute-name";
 import { assertSafeURLAttribute } from "../render/safe-url";
@@ -18,8 +18,9 @@ import {
   type SSR_NODE,
   SSR_TEXT,
 } from "../render/resolve-node";
-import { serializeAsyncHydrationValue } from "../runtime/async/serialization";
+import { serializeAsyncHydrationValue } from "../resource/serialization";
 import { renderNonceAttribute } from "./render-script";
+import { getOwner, runWithOwner, type Owner } from "../life-cycle/owner";
 import { escapeHtml } from "../utils/escape-html";
 
 const voidElements = new Set([
@@ -106,26 +107,29 @@ export async function renderErrorBoundaryAsync(
   node: SSR_ERROR_BOUNDARY,
   resolve: (nodes: SSR_NODE[]) => Promise<string>,
   shouldPropagateError?: (error: unknown) => boolean,
+  owner: Owner | null = getOwner(),
 ): Promise<string> {
+  const resolveOwned = (createNodes: () => SSR_NODE[]) =>
+    runWithOwner(owner, () => resolve(createNodes()));
+
   if (node.error) {
-    return renderErrorBoundaryRange(node.id, await resolve(node.fallback()));
+    return renderErrorBoundaryRange(node.id, await resolveOwned(node.fallback));
   }
 
   try {
-    return renderErrorBoundaryRange(node.id, await resolve(node.children()));
+    return renderErrorBoundaryRange(node.id, await resolveOwned(node.children));
   } catch (error) {
-    if (
-      shouldPropagateError?.(error) ||
-      !(error instanceof Error) ||
-      node.errorBoundary?.(error) !== node
-    ) {
+    const handled =
+      error instanceof Error &&
+      runWithOwner(owner, () => node.errorBoundary?.(error) === node);
+
+    if (shouldPropagateError?.(error) || !handled) {
       throw error;
     }
 
-    return renderErrorBoundaryRange(node.id, await resolve(node.fallback()));
+    return renderErrorBoundaryRange(node.id, await resolveOwned(node.fallback));
   }
 }
-
 export function renderNode(props: {
   type: string;
   attributes: SSR_ELEMENT["attributes"];

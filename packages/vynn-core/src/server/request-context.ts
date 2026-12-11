@@ -1,15 +1,6 @@
-import "./context";
-import "../../life-cycle/server-context";
-
-import {
-  createRuntimeContext,
-  getContext,
-  getRuntimeContextStore,
-  runWithRuntimeContext,
-  runWithRuntimeContextScope,
-  setContext,
-} from "../context";
-import { setServerResponseStatusWriter } from "../server-response";
+import { getOwnerContext, setOwnerContext } from "../context/owner-context";
+import { runWithOwnerScope } from "../life-cycle/owner-scope";
+import { setServerResponseStatusWriter } from "./response";
 
 export type ServerFunctionCookieOptions = {
   domain?: string;
@@ -81,6 +72,10 @@ const REQUEST_CONTEXT = Symbol.for("vynn.server-function-context");
 const createdContexts = new WeakSet<object>();
 const responseStatusOverrides = new WeakSet<object>();
 const responseStatusSetters = new WeakMap<object, (status: number) => void>();
+
+// Synchronous request-context overlay for nested server-function invocations.
+// This is deliberately separate from lifecycle Owner state.
+let activeInvocationContext: RequestContext | undefined;
 
 function validateServerFunctionResponseStatus(status: number): void {
   if (
@@ -232,27 +227,32 @@ export function createServerFunctionContext(input: ServerFunctionContextInput): 
   return context;
 }
 
-/** Runs a server request with request-local context that survives await. */
+/**
+ * Runs a request callback in an Owner scope.
+ *
+ * The RequestContext is passed explicitly because Owner activation is
+ * synchronous and does not implicitly cross native await continuations.
+ */
 export function runWithServerFunctionContext<T>(
   context: RequestContext | ServerFunctionContextInput,
-  callback: () => T,
+  callback: (context: RequestContext) => T,
 ): T {
   const normalized = createdContexts.has(context)
     ? (context as RequestContext)
     : createServerFunctionContext(context as ServerFunctionContextInput);
 
-  const parent = getRuntimeContextStore() ?? null;
-
-  return runWithRuntimeContext(createRuntimeContext(parent), () => {
-    setContext(REQUEST_CONTEXT, normalized);
-
-    const setResponseStatus = responseStatusSetters.get(normalized.response);
-    if (setResponseStatus) {
-      setServerResponseStatusWriter(setResponseStatus);
-    }
-
-    return callback();
+  return runWithOwnerScope(() => {
+    setRequestContextOwner(normalized);
+    return callback(normalized);
   });
+}
+
+/** Stores request metadata on the currently active Owner. */
+export function setRequestContextOwner(context: RequestContext): void {
+  setOwnerContext(REQUEST_CONTEXT, context);
+
+  const setResponseStatus = responseStatusSetters.get(context.response);
+  if (setResponseStatus) setServerResponseStatusWriter(setResponseStatus);
 }
 
 /**
@@ -261,25 +261,35 @@ export function runWithServerFunctionContext<T>(
  *
  * When called outside a request scope, the implementation runs unchanged.
  */
-export function runWithServerFunctionInvocation<T>(functionId: string, callback: () => T): T {
-  const current = getContext<RequestContext>(REQUEST_CONTEXT);
-  if (!current) return callback();
+export function runWithServerFunctionInvocation<T>(
+  functionId: string,
+  callback: (context?: RequestContext) => T,
+): T {
+  const current = getCurrentRequestContext();
+  if (!current) return callback(undefined);
 
-  return runWithRuntimeContextScope(() => {
-    setContext(REQUEST_CONTEXT, {
-      ...current,
-      functionId,
-    });
-    return callback();
-  });
+  // A function ID is a temporary request-context override, not a lifecycle
+  // boundary. Keep it on a synchronous stack so server references can be
+  // called from computed getters without allocating a child Owner. Like Owner
+  // activation, this scope ends when the callback returns; async continuations
+  // must use the explicit RequestContext argument.
+  const invocationContext = { ...current, functionId };
+  const previous = activeInvocationContext;
+  activeInvocationContext = invocationContext;
+
+  try {
+    return callback(invocationContext);
+  } finally {
+    activeInvocationContext = previous;
+  }
 }
 
 /** Returns the active SSR or server-function request context. */
 export function getRequestContext(): RequestContext {
-  const context = getContext<RequestContext>(REQUEST_CONTEXT);
+  const context = getCurrentRequestContext();
   if (!context) {
     throw new Error(
-      "[Vynn] No request context is active. This API is only available during a Vynn server request or server-function invocation.",
+      "[Vynn] No request context is active in the current Owner scope. Pass the RequestContext argument to async request handlers across await boundaries.",
     );
   }
   return context;
@@ -287,7 +297,7 @@ export function getRequestContext(): RequestContext {
 
 /** Returns the active request context without throwing when no request is active. */
 export function getCurrentRequestContext(): RequestContext | undefined {
-  return getContext<RequestContext>(REQUEST_CONTEXT);
+  return activeInvocationContext ?? getOwnerContext<RequestContext>(REQUEST_CONTEXT);
 }
 
 /**
@@ -302,7 +312,7 @@ export function runWithRequestContext<T>(
   if (current?.request === request) return callback(current);
 
   const context = createServerFunctionContext({ request });
-  return runWithServerFunctionContext(context, () => callback(context));
+  return runWithServerFunctionContext(context, callback);
 }
 
 function getSetCookieValues(headers: Headers): string[] {

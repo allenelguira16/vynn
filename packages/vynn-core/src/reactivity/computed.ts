@@ -11,12 +11,13 @@ import {
   assertNotInComputedGetter,
   type Source,
 } from "./graph";
-import { runWithOwnerContext } from "../context/owner-context";
 import {
+  bindOwner,
   getOwner,
   getOwnerCleanups,
   runWithOwner,
 } from "../life-cycle/owner";
+import { runWithOwnerContext } from "../context/owner-context";
 import {
   allocateAsyncResourceID,
   allocateAsyncResourceIDFor,
@@ -27,9 +28,8 @@ import {
   writeAsyncResourceValue,
   getAsyncResourceReadOwner,
   withAsyncResourceReadOwner,
-} from "../runtime/async/runtime";
-import { bindRuntimeContext } from "../runtime/context";
-import { isAsyncGetterFromLazy, registerPromiseFromLazy } from "../runtime/lazy";
+} from "../resource/registry";
+import { isAsyncGetterFromLazy, registerPromiseFromLazy } from "../components/lazy-metadata";
 import { createAbortControllerSlot, settleAsync } from "./async/resource";
 import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 import { registerPending } from "./async/pending";
@@ -316,7 +316,7 @@ export function $computed<T>(
         void settleAsync({
           promise,
           isCurrent: () => current === version && !computation.disposed,
-          resolve: bindRuntimeContext(nextValue => batch(() => {
+          resolve: bindOwner(nextValue => batch(() => {
             controllerSlot.finish(controller);
             generatorController = undefined;
 
@@ -330,7 +330,7 @@ export function $computed<T>(
             updatePending();
             if (changed) notify(source);
           })),
-          reject: bindRuntimeContext(cause => batch(() => {
+          reject: bindOwner(cause => batch(() => {
             controllerSlot.finish(controller);
             generatorController = undefined;
 
@@ -379,7 +379,7 @@ export function $computed<T>(
       void settleAsync({
         promise,
         isCurrent: () => current === version && !computation.disposed,
-        resolve: bindRuntimeContext(next => batch(() => {
+        resolve: bindOwner(next => batch(() => {
           controllerSlot.finish(controller);
           generatorController = undefined;
           const valueChanged = pending || hasError || !isEqual(next as T);
@@ -392,7 +392,7 @@ export function $computed<T>(
           updatePending();
           if (valueChanged) notify(source);
         })),
-        reject: bindRuntimeContext(cause => batch(() => {
+        reject: bindOwner(cause => batch(() => {
           controllerSlot.finish(controller);
           generatorController = undefined;
           let errorChanged: boolean;

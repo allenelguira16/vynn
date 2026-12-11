@@ -140,9 +140,10 @@ const ServerIntegrationPage = () => (
 
     <h2>Read request-scoped server context</h2>
     <p>
-      <code>getRequestContext()</code> returns the context active for an SSR render or server
-      function invocation. It is request-scoped and remains available across awaited work in that
-      request.
+      <code>getRequestContext()</code> returns the context active in the current synchronous Owner
+      scope. Capture it before the first <code>await</code> and keep the returned object for later
+      asynchronous work. Owner activation is synchronous and does not automatically propagate
+      through native Promise continuations.
     </p>
     <div class="not-prose my-5 overflow-x-auto">
       <table class="table table-zebra">
@@ -240,8 +241,9 @@ const ServerIntegrationPage = () => (
       <code>get&lt;T&gt;()</code> for typed reads.
     </p>
     <p>
-      Calling <code>getRequestContext()</code> outside an active server request throws. Keep this
-      import in server-only modules. For a nonce-based Content Security Policy, generate a fresh
+      Calling <code>getRequestContext()</code> outside an active Owner-backed server request throws.
+      Capture the context before awaiting, or accept it as the explicit second argument of a custom
+      <code>VynnRequestHandler</code>. Keep this import in server-only modules. For a nonce-based Content Security Policy, generate a fresh
       unpredictable nonce for each request, assign it to <code>response.nonce</code>, and use that
       exact value in the <code>Content-Security-Policy</code> header before the document starts
       streaming.

@@ -1,25 +1,18 @@
-import "../runtime/server/context";
-import "../life-cycle/server-context";
-
 import type { JSX } from "../types/jsx";
 
-import { initializeAsyncHydrationRuntime } from "../runtime/async/hydration";
+import { initializeAsyncHydrationRuntime } from "../resource/hydration";
 import { initializeErrorBoundaryContext } from "../context/error-boundary";
-import { type RenderMode, setRenderMode } from "../runtime/render-mode";
+import { type RenderMode, setRenderMode } from "../render/render-mode";
 import { getSsrModuleContext, initializeSsrModuleContext } from "../context/ssr-modules";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
-import {
-  createRuntimeContext,
-  getRuntimeContextStore,
-  runWithRuntimeContext,
-} from "../runtime/context";
 import { resolveString } from "./render-to-server.string";
 import { resolveStream } from "./render-to-server.stream";
 import {
   getCurrentRequestContext,
   runWithRequestContext,
+  setRequestContextOwner,
   type RequestContext,
-} from "../runtime/server/function-context";
+} from "./request-context";
 
 export interface SsrRenderResult<TBody> {
   readonly body: TBody;
@@ -31,78 +24,84 @@ export interface SsrRenderResult<TBody> {
 export function renderToServer(
   App: () => JSX.Element,
   mode: "string",
-  request?: Request,
+  request?: Request | RequestContext,
 ): Promise<SsrRenderResult<string>>;
 export function renderToServer(
   App: () => JSX.Element,
   mode: "stream",
-  request?: Request,
+  request?: Request | RequestContext,
 ): SsrRenderResult<ReadableStream<Uint8Array>>;
 export function renderToServer(
   App: () => JSX.Element,
   mode: RenderMode,
-  request?: Request,
+  request?: Request | RequestContext,
 ):
   | Promise<SsrRenderResult<string>>
   | SsrRenderResult<ReadableStream<Uint8Array>>;
-export function renderToServer(App: () => JSX.Element, mode: RenderMode, request?: Request) {
-  // Each render owns an independent root. Reuse the enclosing request context
-  // when middleware has already established one for this Request.
-  const owner = createOwner(null);
-  const render = (requestContext?: RequestContext) =>
-    runWithRuntimeContext(
-      createRuntimeContext(getRuntimeContextStore() ?? null),
-      () =>
-        runWithOwner(owner, () => {
-          let disposeOnExit = true;
+export function renderToServer(
+  App: () => JSX.Element,
+  mode: RenderMode,
+  request?: Request | RequestContext,
+) {
+  const render = (requestContext?: RequestContext) => {
+    // A streaming render can outlive its middleware callback. Give it an
+    // independent root Owner and copy the request context onto that Owner.
+    const owner = createOwner(null);
 
-          try {
-            setRenderMode(mode);
+    return runWithOwner(owner, () => {
+      if (requestContext) setRequestContextOwner(requestContext);
 
-            initializeSsrModuleContext();
-            initializeAsyncHydrationRuntime();
-            initializeErrorBoundaryContext();
+      let disposeOnExit = true;
 
-            const modules = getSsrModuleContext();
-            const createResult = <TBody>(body: TBody): SsrRenderResult<TBody> => ({
-              body,
-              modules,
-              ...(requestContext ? { response: requestContext.response } : {}),
-            });
+      try {
+        setRenderMode(mode);
 
-            const getNonce = () => requestContext?.response.nonce;
+        initializeSsrModuleContext();
+        initializeAsyncHydrationRuntime();
+        initializeErrorBoundaryContext();
 
-            switch (mode) {
-              case "string": {
-                const body = resolveString(App, owner, getNonce, requestContext?.signal);
-                disposeOnExit = false;
+        const modules = getSsrModuleContext();
+        const createResult = <TBody>(body: TBody): SsrRenderResult<TBody> => ({
+          body,
+          modules,
+          ...(requestContext ? { response: requestContext.response } : {}),
+        });
 
-                return body.then((html) => createResult(html)).finally(() => disposeOwner(owner));
-              }
+        const getNonce = () => requestContext?.response.nonce;
 
-              case "stream": {
-                const body = resolveStream(
-                  App,
-                      () => disposeOwner(owner),
-                  getNonce,
-                  requestContext?.signal,
-                );
-                disposeOnExit = false;
+        switch (mode) {
+          case "string": {
+            const body = resolveString(App, owner, getNonce, requestContext?.signal);
+            disposeOnExit = false;
 
-                return createResult(body);
-              }
-
-              default: {
-                throw new Error("[vynn]: Unsupported SSR render mode: " + String(mode));
-              }
-            }
-          } finally {
-            if (disposeOnExit) {
-              disposeOwner(owner);
-            }
+            return body.then((html) => createResult(html)).finally(() => disposeOwner(owner));
           }
-        }),
-    );
+
+          case "stream": {
+            const body = resolveStream(
+              App,
+              () => disposeOwner(owner),
+              getNonce,
+              requestContext?.signal,
+            );
+            disposeOnExit = false;
+
+            return createResult(body);
+          }
+
+          default: {
+            throw new Error("[vynn]: Unsupported SSR render mode: " + String(mode));
+          }
+        }
+      } finally {
+        if (disposeOnExit) disposeOwner(owner);
+      }
+    });
+  };
+
+  if (request && "request" in request && "response" in request) {
+    return render(request);
+  }
 
   return request
     ? runWithRequestContext(request, render)

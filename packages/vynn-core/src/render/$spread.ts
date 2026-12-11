@@ -1,6 +1,4 @@
-import { bindRuntimeContext } from "../runtime/context";
-
-import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import { bindOwner, getOwner, getOwnerCleanups } from "../life-cycle/owner";
 import { $renderEffect } from "../reactivity/effect";
 import { $attr, setDOMAttributeValue, type AttributeValue } from "./$attr";
 
@@ -102,12 +100,9 @@ export function $spread<E extends Element, P extends Record<string, any>>(
       listener: (() => undefined) as EventListener,
     };
 
-    binding.listener = bindRuntimeContext((eventObject: Event) => {
+    binding.listener = bindOwner((eventObject: Event) => {
       if (typeof binding.handler !== "function") return;
-
-      runWithOwner(owner, () => {
-        (binding.handler as (event: Event) => void)(eventObject);
-      });
+      (binding.handler as (event: Event) => void)(eventObject);
     });
 
     eventBindings.set(name, binding);

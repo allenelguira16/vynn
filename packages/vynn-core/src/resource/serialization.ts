@@ -1,7 +1,7 @@
 import {
   deserializeServerFunctionValue,
   serializeServerFunctionValue,
-} from "../../server-functions/serialization";
+} from "../server-functions/serialization";
 
 const ASYNC_VALUE_TAG = "$vynn:async";
 

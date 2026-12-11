@@ -2,8 +2,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ASYNC_DATA_SSR_KEY } from "../../../src/const";
-import { createOwner, runWithOwner } from "../../../src/life-cycle/owner";
+import { ASYNC_DATA_SSR_KEY } from "../../src/const";
+import { createOwner, getOwner, runWithOwner } from "../../src/life-cycle/owner";
+import { $computed } from "../../src/reactivity/computed";
 import {
   allocateAsyncResourceID,
   allocateAsyncResourceIDFor,
@@ -15,9 +16,9 @@ import {
   readAsyncResourceValue,
   withAsyncResourceReadOwner,
   withAsyncResourceScope,
-} from "../../../src/runtime/async/runtime";
+} from "../../src/resource/registry";
 
-describe("runtime/async/runtime.ts", () => {
+describe("resource/registry.ts", () => {
   it("peeks at the next identity without reserving it", () => {
     const owner = createOwner();
 
@@ -118,6 +119,21 @@ describe("runtime/async/runtime.ts", () => {
       if (hadPreviousValue) target[ASYNC_DATA_SSR_KEY] = previousValue;
       else delete target[ASYNC_DATA_SSR_KEY];
     }
+  });
+
+  it("does not create a lifecycle Owner while scoping a computed resource read", () => {
+    const owner = createOwner();
+
+    runWithOwner(owner, () => {
+      const value = $computed(() =>
+        withAsyncResourceReadOwner(null, () => {
+          expect(getOwner()).toBeNull();
+          return getAsyncResourceReadOwner();
+        }),
+      );
+
+      expect(value.value).toBe(owner);
+    });
   });
 
   it("keeps the resource-read owner available without restoring its lifecycle owner", () => {

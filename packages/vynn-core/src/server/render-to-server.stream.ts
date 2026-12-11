@@ -126,7 +126,6 @@ export function resolveStream(
 
     if (streamClosed) return "";
 
-    
     // Keep the fallback in the initial HTML while the real children resolve.
     pendingTasks++;
     void renderAsyncChildren(node, id);
@@ -148,22 +147,24 @@ export function resolveStream(
       // disposed the render owner while this boundary was waiting.
       if (streamClosed) return;
 
-      const html = await resolve(node.children());
+      const html = await runWithOwner(owner, () => resolve(node.children()));
       enqueuePatch(renderPatch(boundaryId, html, getNonce()));
-          } catch (error) {
+    } catch (error) {
       if (streamClosed) return;
 
       try {
-        const boundary = error instanceof Error ? node.errorBoundary?.(error) : undefined;
+        const boundary = error instanceof Error
+          ? runWithOwner(owner, () => node.errorBoundary?.(error))
+          : undefined;
 
         if (!(boundary instanceof SSR_ERROR_BOUNDARY)) {
           failStream(error);
           return;
         }
 
-        const fallbackHTML = await resolve(boundary.fallback());
+        const fallbackHTML = await runWithOwner(owner, () => resolve(boundary.fallback()));
         enqueuePatch(renderErrorBoundaryPatch(boundary.id, fallbackHTML, getNonce()));
-              } catch (boundaryError) {
+      } catch (boundaryError) {
         failStream(boundaryError);
       }
     } finally {
@@ -185,7 +186,7 @@ export function resolveStream(
     // been released.
     if (streamClosed) return "";
 
-    return await resolve(node.children());
+    return await runWithOwner(owner, () => resolve(node.children()));
   }
 
   async function resolve(app: SSR_NODE[]): Promise<string> {
@@ -206,10 +207,13 @@ export function resolveStream(
 
       if (node instanceof SSR_ERROR_BOUNDARY) {
         html.push(
-          await renderErrorBoundaryAsync(
-            node,
-            resolve,
-            () => requestSignal?.aborted ?? false,
+          await runWithOwner(owner, () =>
+            renderErrorBoundaryAsync(
+              node,
+              resolve,
+              () => requestSignal?.aborted ?? false,
+              owner,
+            ),
           ),
         );
         continue;
@@ -226,7 +230,8 @@ export function resolveStream(
       }
 
       if (node instanceof SSR_ELEMENT) {
-        html.push(renderElement(node, await resolve(node.children)));
+        const children = await resolve(node.children);
+        html.push(runWithOwner(owner, () => renderElement(node, children)));
       }
     }
 
@@ -237,7 +242,7 @@ export function resolveStream(
     try {
       const app = runWithOwner(owner, () => resolveNode(App)) as unknown as SSR_NODE[];
 
-      const html = await resolve(app);
+      const html = await runWithOwner(owner, () => resolve(app));
       if (streamClosed) return;
 
       enqueueChunk((nextBoundaryId > 0 ? renderPatchRuntime(getNonce()) : "") + html);

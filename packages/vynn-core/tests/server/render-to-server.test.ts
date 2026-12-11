@@ -5,11 +5,11 @@ import {
   createServerFunctionContext,
   getRequestContext,
   runWithServerFunctionContext,
-} from "../../src/runtime/server/function-context";
+} from "../../src/server/request-context";
 import {
   allocateAsyncResourceID,
   writeAsyncResourceValue,
-} from "../../src/runtime/async/runtime";
+} from "../../src/resource/registry";
 import {
   createSSRAsync,
   createSSRNode,

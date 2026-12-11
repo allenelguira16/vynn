@@ -7,6 +7,7 @@ export interface Owner {
   cleanups?: (() => void)[];
   mount?: (() => void | (() => void))[];
   disposed?: boolean;
+  disposing?: boolean;
   context?: Map<string | symbol, unknown>;
   /** Stable hydration identity for this owner, when it owns an identity slot. */
   id: string | undefined;
@@ -281,6 +282,10 @@ export function getOwner(): Owner | null {
 export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Owner {
   assertNotInComputedGetter("createOwner");
 
+  if (parent?.disposed) {
+    throw new Error("[Vynn] Cannot create an Owner under a disposed Owner.");
+  }
+
   const hasIdentity = options.identity !== false;
   const identityParent = parent?.identityOwner ?? null;
   const identityParentID = getOwnerIdentityID(identityParent);
@@ -317,17 +322,44 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
 }
 
 /**
- * Runs a function with the specified owner as the current owner.
+ * Runs a synchronous callback with the specified Owner as current.
  *
- * The previous owner is restored after execution, including when the
- * function throws an error.
+ * The previous Owner is restored as soon as the callback returns or throws.
+ * If the callback returns a Promise, this does not keep the Owner active
+ * during that Promise's later continuations. Re-enter the Owner explicitly
+ * after each await.
  *
  * @param owner The owner to activate.
  * @param fn The function to execute.
  * @returns The function's return value.
  */
 export function runWithOwner<T>(owner: Owner | null, fn: () => T): T {
+  if (owner?.disposed && !owner.disposing) {
+    throw new Error("[Vynn] Cannot run code inside a disposed Owner.");
+  }
+
   return runWithOwnerExecution(owner, fn);
+}
+
+/** Captures the Owner active in the current synchronous execution. */
+export function captureOwner(): Owner | null {
+  return getOwner();
+}
+
+/**
+ * Binds a synchronous callback to the current Owner.
+ *
+ * Useful for Promise.then handlers, event handlers, and other callbacks
+ * invoked later. The callback body must remain synchronous: wrapping an
+ * async function does not preserve the Owner after its first await. For
+ * async functions, capture the Owner and explicitly use runWithOwner()
+ * around each continuation that needs it.
+ */
+export function bindOwner<TArgs extends unknown[], TResult>(
+  callback: (...args: TArgs) => TResult,
+): (...args: TArgs) => TResult {
+  const owner = getOwner();
+  return (...args: TArgs) => runWithOwner(owner, () => callback(...args));
 }
 
 /**
@@ -343,6 +375,7 @@ export function disposeOwner(owner: Owner): void {
   }
 
   owner.disposed = true;
+  owner.disposing = true;
   const errors: unknown[] = [];
 
   // Child disposal unlinks each child from this array. Walking from the end
@@ -366,7 +399,7 @@ export function disposeOwner(owner: Owner): void {
   if (cleanups) {
     for (const cleanup of cleanups) {
       try {
-        cleanup();
+        runWithOwner(owner, cleanup);
       } catch (error) {
         errors.push(error);
       }
@@ -377,7 +410,7 @@ export function disposeOwner(owner: Owner): void {
   if (disposeCallback) {
     delete (owner as OwnerWithDisposeCallback)[OWNER_DISPOSE_CALLBACK];
     try {
-      disposeCallback(owner);
+      runWithOwner(owner, () => disposeCallback(owner));
     } catch (error) {
       errors.push(error);
     }
@@ -391,6 +424,8 @@ export function disposeOwner(owner: Owner): void {
 
   owner.parent = null;
   owner.identityOwner = null;
+  owner.context = undefined;
+  owner.disposing = false;
 
   if (errors.length === 1) {
     throw errors[0];
@@ -400,4 +435,3 @@ export function disposeOwner(owner: Owner): void {
     throw new AggregateError(errors, "[Vynn] Multiple owner cleanups failed.");
   }
 }
-

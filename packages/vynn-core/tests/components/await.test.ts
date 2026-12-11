@@ -65,6 +65,42 @@ describe("components/await.ts", () => {
     unmount();
   });
 
+  it("shows the inner fallback for a pending nested Await", async () => {
+    const container = document.createElement("div");
+    let resolveInner!: (value: string) => void;
+    const innerPromise = new Promise<string>(resolve => {
+      resolveInner = resolve;
+    });
+
+    const unmount = renderToDOM(() => {
+      const innerValue = $state(() => innerPromise);
+      const innerChildren = (() => {
+        const output = document.createElement("span");
+        $insert(output, () => innerValue.value);
+        return output;
+      }) as unknown as JSX.Element;
+
+      const outerChildren = (() => Await({
+        fallback: "Inner loading",
+        children: innerChildren,
+      })) as unknown as JSX.Element;
+
+      return Await({
+        fallback: "Outer loading",
+        children: outerChildren,
+      });
+    }, container);
+
+    expect(container.textContent).toBe("Inner loading");
+
+    resolveInner("Inner ready");
+    await innerPromise;
+    await flushUpdates();
+
+    expect(container.textContent).toBe("Inner ready");
+    unmount();
+  });
+
   it("keeps resolved content visible during a refresh unless suspense is enabled", async () => {
     const container = document.createElement("div");
     const revision = $state(0);

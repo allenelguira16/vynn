@@ -1,6 +1,5 @@
-import { runWithRuntimeContextRoot } from "../runtime/context";
 import { EMPTY_TEXT_SSR_MARKER } from "../const";
-import { initializeAsyncHydrationRuntime } from "../runtime/async/hydration";
+import { initializeAsyncHydrationRuntime } from "../resource/hydration";
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
 import { setStaticTemplateHydrator } from "../render/$template";
@@ -119,7 +118,7 @@ export function hydrateToDOM(
     const owner = createOwner();
 
     try {
-      runWithRuntimeContextRoot(() => runWithOwner(owner, () => {
+      runWithOwner(owner, () => {
         initializeAsyncHydrationRuntime();
 
         withHydration(() => {
@@ -131,7 +130,7 @@ export function hydrateToDOM(
           );
         }, node);
 
-      }));
+      });
     } catch (error) {
       // A failed initial hydration is not a mounted tree. Dispose the partial
       // owner before rethrowing so registered lifecycle cleanup still runs.

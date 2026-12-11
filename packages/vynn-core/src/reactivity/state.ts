@@ -1,5 +1,4 @@
-import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
-import { bindRuntimeContext } from "../runtime/context";
+import { bindOwner, getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
 import {
   allocateAsyncResourceID,
   allocateAsyncResourceIDFor,
@@ -8,7 +7,7 @@ import {
   createAsyncResourceScopeRunner,
   writeAsyncResourceValue,
   getAsyncResourceReadOwner,
-} from "../runtime/async/runtime";
+} from "../resource/registry";
 import {
   batch,
   createComputation,
@@ -348,10 +347,10 @@ export function $state<T>(
     void settleAsync({
       promise,
       isCurrent: () => current === version && !!computation && !computation.disposed,
-      resolve: bindRuntimeContext(() => {
+      resolve: bindOwner(() => {
         if (computation) runComputation(computation);
       }),
-      reject: bindRuntimeContext(cause => {
+      reject: bindOwner(cause => {
         if (cause instanceof PendingReadError && computation && hasDependency(computation, cause.source)) {
           batch(() => {
             setPending(cause.promise);
@@ -472,14 +471,14 @@ export function $state<T>(
     void settleAsync({
       promise,
       isCurrent: () => current === version && !activeComputation.disposed,
-      resolve: bindRuntimeContext(value => runWithOwner(owner, () => batch(() => {
+      resolve: bindOwner(value => runWithOwner(owner, () => batch(() => {
         controllerSlot.finish(controller);
         resolve(value as T);
         pending = false;
         updatePending();
         stopIfUnobserved();
       }))),
-      reject: bindRuntimeContext(cause => {
+      reject: bindOwner(cause => {
         if (cause instanceof PendingReadError && hasDependency(activeComputation, cause.source)) {
           controllerSlot.finish(controller);
           batch(() => {
@@ -559,14 +558,14 @@ export function $state<T>(
             current === version &&
             !!computation &&
             !computation.disposed,
-          resolve: bindRuntimeContext(value => runWithOwner(owner, () => batch(() => {
+          resolve: bindOwner(value => runWithOwner(owner, () => batch(() => {
             generatorController = undefined;
             resolve(value);
             pending = false;
             updatePending();
             stopIfUnobserved();
           }))),
-          reject: bindRuntimeContext(cause => runWithOwner(owner, () => batch(() => {
+          reject: bindOwner(cause => runWithOwner(owner, () => batch(() => {
             generatorController = undefined;
             fail(cause);
             pending = false;

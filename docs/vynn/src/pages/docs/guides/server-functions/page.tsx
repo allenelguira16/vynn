@@ -98,7 +98,9 @@ const ServerFunctionsPage = () => (
     <p>
       <code>getRequestContext()</code> is available from <code>vynn/server</code> during an SSR
       request or server-function invocation. It exposes the incoming Web Request, an abort signal,
-      response metadata, cookie helpers, and request-local values.
+      response metadata, cookie helpers, and request-local values. Capture the context before the
+      first <code>await</code>; later async continuations should use that saved object rather than
+      calling <code>getRequestContext()</code> again.
     </p>
     <CodeBlock
       lang="ts"

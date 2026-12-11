@@ -89,12 +89,12 @@ describe("reactivity/state.ts", () => {
     expect(() => state.value).toThrow(failure);
   });
 
-  it("rejects initializers created inside a disposed owner", () => {
+  it("rejects entering a disposed owner before creating state", () => {
     const owner = createOwner(null);
     disposeOwner(owner);
 
     expect(() => runWithOwner(owner, () => $state(() => 1))).toThrow(
-      "Cannot create state inside a disposed owner.",
+      "Cannot run code inside a disposed Owner.",
     );
   });
 

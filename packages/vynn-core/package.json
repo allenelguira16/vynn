@@ -62,7 +62,7 @@
       "import": "./dist/server/server/node.js"
     },
     "./internal/server-response": {
-      "types": "./dist/types/runtime/server-response.d.ts",
+      "types": "./dist/types/server/response.d.ts",
       "node": "./dist/server/internal/server-response.js",
       "import": "./dist/server/internal/server-response.js"
     },

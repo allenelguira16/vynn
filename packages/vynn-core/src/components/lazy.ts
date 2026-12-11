@@ -7,10 +7,9 @@ import {
 } from "../client/hydration-runtime";
 import { LAZY_END_SSR_MARKER, LAZY_START_SSR_MARKER } from "../const";
 
-import { getOwner, getOwnerIdentityID } from "../life-cycle/owner";
-import { regsterAsyncGetterFromLazy } from "../runtime/lazy";
+import { createOwner, getOwner, getOwnerIdentityID, runWithOwner } from "../life-cycle/owner";
+import { regsterAsyncGetterFromLazy } from "./lazy-metadata";
 import { registerSsrModule } from "../context/ssr-modules";
-import { createRuntimeContext, runWithRuntimeContext } from "../runtime/context";
 import { $computed } from "../reactivity/computed";
 import { $cmpnt, $nodes } from "../render";
 import { createSSRComment } from "../render/resolve-node";
@@ -82,9 +81,9 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
       throw new Error("[vynn]: lazy() requires an active component owner.");
     }
 
-    const runtimeContext = createRuntimeContext();
+    const runtimeOwner = createOwner(undefined, { identity: false });
 
-    return runWithRuntimeContext(runtimeContext, () => {
+    return runWithOwner(runtimeOwner, () => {
       if (import.meta.env.SSR) {
         registerSsrModule(moduleId);
         regsterAsyncGetterFromLazy(loadComponent);
