@@ -367,8 +367,8 @@ export function $insert<E extends Element>(
 
         runWithOwner(nextOwner, () =>
           $renderEffect(() => {
-            const nestedValue = readRenderSlotAccessor(source as () => JSX.Element);
             runWithOwner(nestedOwner, () => {
+              const nestedValue = readRenderSlotAccessor(source as () => JSX.Element);
               updateValue(resolveRenderSlotValue(nestedValue) as JSX.Element, nextOwner);
             });
           }),
