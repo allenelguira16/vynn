@@ -2,17 +2,15 @@ import type { JSX } from "../types/jsx";
 
 import {
   beginHydrationClaim,
+  beginHydrationDiagnostics,
   commitHydrationClaim,
+  commitHydrationDiagnostics,
   isHydrationClaimActive,
   rollbackHydrationClaim,
+  rollbackHydrationDiagnostics,
 } from "../client/hydration-runtime";
 import { enterAsyncBoundary } from "../context/async-boundary";
 import { isPromiseFromLazy } from "./lazy-metadata";
-import {
-  beginHydrationDiagnostics,
-  commitHydrationDiagnostics,
-  rollbackHydrationDiagnostics,
-} from "../client/hydration-diagnostics";
 import { bindOwner, createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
