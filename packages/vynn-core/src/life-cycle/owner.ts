@@ -171,6 +171,53 @@ function getOwnerIDTrackers(owner: Owner | null): OwnerIDTracker[] | undefined {
   return undefined;
 }
 
+/** Snapshot identity counters and active SSR reservations around speculative Owner creation. */
+export type OwnerIdentityState = {
+  identityOwner: Owner | null;
+  nodeCount: number;
+  reservations?: Map<string, number>;
+  reservationValues?: Map<string, number>;
+  trackers: Array<{
+    tracker: Map<string, number>;
+    values: Map<string, number>;
+  }>;
+};
+
+export function captureOwnerIdentityState(owner: Owner | null = getOwner()): OwnerIdentityState {
+  const reservations = getOwnerIDReservations(owner);
+  const trackers = getOwnerIDTrackers(owner) ?? [];
+
+  return {
+    identityOwner: owner?.identityOwner ?? null,
+    nodeCount: owner?.identityOwner?.nodeCount ?? 0,
+    reservations,
+    reservationValues: reservations ? new Map(reservations) : undefined,
+    trackers: trackers.map((tracker) => ({
+      tracker,
+      values: new Map(tracker),
+    })),
+  };
+}
+
+/** Restore identity allocations after a speculative subtree is discarded. */
+export function restoreOwnerIdentityState(state: OwnerIdentityState): void {
+  if (state.identityOwner && !state.identityOwner.disposed) {
+    state.identityOwner.nodeCount = state.nodeCount;
+  }
+
+  if (state.reservations && state.reservationValues) {
+    state.reservations.clear();
+    for (const [id, count] of state.reservationValues) {
+      state.reservations.set(id, count);
+    }
+  }
+
+  for (const { tracker, values } of state.trackers) {
+    tracker.clear();
+    for (const [id, count] of values) tracker.set(id, count);
+  }
+}
+
 /** Resolve an owner's committed hydration identity. */
 export function getOwnerIdentityID(owner: Owner | null): string | undefined {
   return owner?.id;
