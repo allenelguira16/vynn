@@ -10,10 +10,60 @@ import { $for } from "../../src/render/$for";
 import { $computed } from "../../src/reactivity/computed";
 import { $state } from "../../src/reactivity/state";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
+import { onMount } from "../../src/life-cycle/on-mount";
+import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
+import { NotReadyError } from "../../src/reactivity/async/not-ready-error";
 import { $children } from "../../src/render/render-slot";
 import type { JSX } from "../../src/types/jsx";
 
 describe("parent-owned render accessors", () => {
+  it("disposes a partially initialized component when its render throws", () => {
+    const owner = createOwner();
+    const cleanup = vi.fn();
+    const mount = vi.fn();
+    const Broken = $cmpnt(() => {
+      onDestroy(cleanup);
+      onMount(mount);
+      throw new Error("component failed");
+    });
+
+    try {
+      expect(() => runWithOwner(owner, () => Broken())).toThrow("component failed");
+      expect(owner.children ?? []).toHaveLength(0);
+      expect(cleanup).toHaveBeenCalledOnce();
+      expect(mount).not.toHaveBeenCalled();
+    } finally {
+      disposeOwner(owner);
+    }
+  });
+
+  it("disposes a partial children tree when its memoized factory suspends", () => {
+    const owner = createOwner();
+    const cleanup = vi.fn();
+    const Child = $cmpnt(() => {
+      onDestroy(cleanup);
+      return document.createTextNode("partial");
+    });
+    const pending = new Promise<void>(() => undefined);
+    const props = {};
+    let children!: () => JSX.Element;
+
+    try {
+      runWithOwner(owner, () => {
+        children = $children(props, () => {
+          Child();
+          throw new NotReadyError(pending);
+        });
+      });
+
+      expect(() => runWithOwner(owner, children)).toThrow(NotReadyError);
+      expect(cleanup).toHaveBeenCalledOnce();
+      expect(owner.children ?? []).toHaveLength(0);
+    } finally {
+      disposeOwner(owner);
+    }
+  });
+
   it("updates a root accessor without allocating a DOM range", () => {
     const container = document.createElement("div");
     const value = $state("first");
