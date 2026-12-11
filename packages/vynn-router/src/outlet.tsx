@@ -56,6 +56,7 @@ function RouteView<TContext>(props: {
 
   let renderedRoute: ReturnType<MatchedRoute<TContext>["route"]["component"]> | null = null;
   let hasRenderedRoute = false;
+  let renderedSearchProvider: JSX.Element | null = null;
 
   const renderRoute = () => {
     // Keep this as a plain helper, not an uppercase JSX component. The
@@ -258,11 +259,17 @@ function RouteView<TContext>(props: {
         setServerResponseStatus(404);
       }
 
-      return (
+      // Keep the Provider Owner stable with the memoized route component.
+      // render() can rerun when router state changes, but the route subtree is
+      // intentionally reused; recreating its Provider would strand that tree
+      // under the first Provider Owner while later renders create another one.
+      renderedSearchProvider ??= (
         <RouteSearchProvider value={searchState}>
           {renderRoute()}
         </RouteSearchProvider>
       );
+
+      return renderedSearchProvider;
     }
 
     if (import.meta.env.SSR && isNotFoundRoute(route)) {
