@@ -2,7 +2,7 @@ import type { JSX } from "../jsx-runtime";
 
 import { runAfterHydration } from "../client/hydration-runtime";
 
-import { bindOwner, captureOwnerIdentityState, createOwner, disposeOwner, getOwner, getOwnerCleanups, restoreOwnerIdentityState, runWithOwner, type Owner } from "../life-cycle/owner";
+import { bindOwner, captureOwnerIdentityState, commitOwnerIdentityState, createOwner, disposeOwner, getOwner, getOwnerCleanups, restoreOwnerIdentityState, runWithOwner, type Owner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { isRootNode, registerOwnerNode, rootNodes } from "./$cmpnt.util";
 import { createRenderSlotAccessor, getRenderSlotMetadata } from "./render-slot";
@@ -62,7 +62,14 @@ export function $cmpnt<P>(Component: (props: P) => JSX.Element): (props?: P) => 
 export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.Element)) {
   return (props?: P): JSX.Element => {
     const identityState = captureOwnerIdentityState(getOwner());
-    const owner = createOwner();
+    let owner: Owner;
+
+    try {
+      owner = createOwner();
+    } catch (error) {
+      restoreOwnerIdentityState(identityState);
+      throw error;
+    }
     // owner.Component = Component;
     let marker: Node | undefined;
 
@@ -81,6 +88,7 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
         if (!import.meta.env.SSR) nodes.push(marker!);
 
         const output = bindRenderSlotOwner(nodes, owner);
+        commitOwnerIdentityState(identityState);
         initialized = true;
         return output;
       } catch (error) {
