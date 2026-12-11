@@ -56,8 +56,11 @@ describe("render/$scope.ts", () => {
     container.innerHTML =
       "<!--vynn:scope:start:0.-->Server content<!--vynn:scope:end:0.-->";
 
+    // Reuse the existing server node so this test isolates scope disposal
+    // rather than testing a separate static-DOM mismatch/reconciliation path.
+    const serverText = container.childNodes[1] as Text;
     const unmount = hydrateToDOM(
-      () => $scope(() => document.createTextNode("Client content")),
+      () => $scope(() => serverText),
       container,
     );
 
