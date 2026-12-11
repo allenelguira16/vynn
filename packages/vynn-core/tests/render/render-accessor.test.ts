@@ -107,6 +107,35 @@ describe("parent-owned render accessors", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("reuses its branch Owner across primitive insertion updates", () => {
+    const owner = createOwner();
+    const element = document.createElement("div");
+    const value = $state("first");
+    let cleanup!: () => void;
+
+    try {
+      runWithOwner(owner, () => {
+        cleanup = $insert(element, () => value.value) as () => void;
+      });
+
+      const childCount = owner.children?.length ?? 0;
+      expect(childCount).toBe(1);
+
+      value.value = "second";
+      expect(element.textContent).toBe("second");
+      expect(owner.children?.length ?? 0).toBe(childCount);
+
+      value.value = "third";
+      expect(element.textContent).toBe("third");
+      expect(owner.children?.length ?? 0).toBe(childCount);
+    } finally {
+      cleanup?.();
+      disposeOwner(owner);
+    }
+
+    expect(element.childNodes).toHaveLength(0);
+  });
+
   it("preserves provider context while resolving deferred children in an accessor result", () => {
     const container = document.createElement("div");
     const [Provider, useValue] = createContext<string>();
