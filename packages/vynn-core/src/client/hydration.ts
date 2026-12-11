@@ -41,6 +41,7 @@ let pendingHydrationScopes = new Set<string>();
 let hydrationElementIndex = 0;
 let hydrationTextIndex = 0;
 let rootHydrationDepth = 0;
+let activeHydrationDocument: Document | undefined;
 
 const LAZY_HYDRATION = Symbol("vynn.lazy-hydration");
 const HYDRATION_SCOPE = Symbol("vynn.hydration-scope");
@@ -65,6 +66,11 @@ let hydrationCheckScheduled = false;
 
 export function withHydration(callback: () => void, root: Node) {
   installDynamicTemplateHydration();
+
+  const previousDocument = activeHydrationDocument;
+  activeHydrationDocument =
+    root.nodeType === Node.DOCUMENT_NODE ? (root as Document) : undefined;
+
   [serverRenderedElements, serverRenderedTexts, serverRenderedLazy, serverRenderedScopes] =
     getServerRenderedNodes(root);
 
@@ -80,6 +86,7 @@ export function withHydration(callback: () => void, root: Node) {
     callback();
   } finally {
     rootHydrationDepth = Math.max(0, rootHydrationDepth - 1);
+    activeHydrationDocument = previousDocument;
     releaseRootHydrationNodes();
     scheduleAfterHydrationCheck();
   }
@@ -280,7 +287,7 @@ export function getServerRenderedHydrationScopeRange(
  * independent, so sibling boundaries can hydrate in whichever order their
  * dynamic imports resolve.
  */
-export function claimHydrationElement<T extends Element>() {
+export function claimHydrationElement<T extends Element>(expectedTag?: string): T | undefined {
   if (areHydrationClaimsDisabled()) return undefined;
 
   const identityScope = getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE);
@@ -288,6 +295,22 @@ export function claimHydrationElement<T extends Element>() {
   const scope = identityScope ?? lazyScope;
 
   if (scope && !scope.hydrating) return undefined;
+
+  // Document shell elements are resolved directly. The root hydration queues
+  // contain only application content from <body>, never <html>, <head>, or <body>.
+  if (!scope && activeHydrationDocument && expectedTag) {
+    const tag = expectedTag.toLowerCase();
+    const shellElement =
+      tag === "html"
+        ? activeHydrationDocument.documentElement
+        : tag === "head"
+          ? activeHydrationDocument.head
+          : tag === "body"
+            ? activeHydrationDocument.body
+            : undefined;
+
+    if (shellElement) return shellElement as T;
+  }
 
   try {
     if (scope) {
@@ -750,7 +773,11 @@ function getServerRenderedNodes(root: Node) {
     return nextSibling;
   }
 
-  let child: Node | null = root.firstChild;
+  const hydrationContainer =
+    root.nodeType === Node.DOCUMENT_NODE
+      ? (root as Document).body ?? (root as Document).documentElement ?? root
+      : root;
+  let child: Node | null = hydrationContainer.firstChild;
   while (child) {
     child = flattenNode(child);
   }
@@ -763,7 +790,7 @@ function getServerRenderedNodes(root: Node) {
 installHydrationRuntime({
   isClaimActive: isHydrationClaimActive,
   isHydrating,
-  claimElement: <T extends Element>() => claimHydrationElement<T>(),
+  claimElement: <T extends Element>(expectedTag?: string) => claimHydrationElement<T>(expectedTag),
   claimText: claimHydrationText,
   isElementCompatible: isHydrationElementCompatible,
   synchronizeText: synchronizeHydrationText,

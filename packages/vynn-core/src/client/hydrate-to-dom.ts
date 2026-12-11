@@ -21,7 +21,7 @@ import {
 function hydrateStaticTemplate(root: Element): Element {
   if (!isHydrationClaimActive()) return root;
 
-  const claimedRoot = claimHydrationElement<Element>();
+  const claimedRoot = claimHydrationElement<Element>(root.localName);
   if (!claimedRoot) return root;
 
   const parent = claimedRoot.parentNode;
@@ -33,6 +33,10 @@ function hydrateStaticTemplate(root: Element): Element {
   );
 
   const claimChildren = (expectedParent: Node): void => {
+    // The document head's descendants are mapped from the document shell,
+    // rather than claimed from the application body queues.
+    if (expectedParent instanceof Element && expectedParent.localName === "head") return;
+
     let child = expectedParent.firstChild;
 
     while (child) {
@@ -40,7 +44,7 @@ function hydrateStaticTemplate(root: Element): Element {
 
       if (child.nodeType === Node.ELEMENT_NODE) {
         const expected = child as Element;
-        const claimed = claimHydrationElement<Element>();
+        const claimed = claimHydrationElement<Element>(expected.localName);
 
         if (
           !isHydrationElementCompatible(
@@ -134,7 +138,17 @@ export function hydrateToDOM(
           const app = withDOMNamespace(namespace, () => App());
 
           if (node instanceof Document) {
-            mountedNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+            const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+            const rendersDocumentElement = nextNodes.includes(node.documentElement);
+
+            if (!rendersDocumentElement) {
+              const parent = node.body ?? node.documentElement;
+              if (parent) {
+                reconcileRenderedNodes(parent, mountedNodes, nextNodes, null, owner);
+              }
+            }
+
+            mountedNodes = nextNodes;
             return;
           }
 
