@@ -17,7 +17,7 @@ import {
   withServerRenderedHydrationScope,
   withServerRenderedLazy,
 } from "../../src/client/hydration";
-import { createOwner, disposeOwner, runWithOwner, appendOwnerIdentityID } from "../../src/life-cycle/owner";
+import { appendOwnerIdentityID, createOwner, disposeOwner } from "../../src/life-cycle/owner";
 import { $cmpnt } from "../../src/render/$cmpnt";
 import { $text } from "../../src/render/$text";
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
