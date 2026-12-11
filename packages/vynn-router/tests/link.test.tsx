@@ -5,36 +5,15 @@ import { createMemoryHistory } from "../src/history";
 import { isActiveRoute, Link } from "../src/link";
 import { createRouter } from "../src/create-router";
 import { Router } from "../src/router";
-import type { Route, RouterInstance, RouterOptions } from "../src/types";
+import type { Route } from "../src/types";
 
 let unmount: (() => void) | undefined;
-const activeRouters = new Set<{ dispose(): void }>();
-
-function createTestRouter<TContext = undefined>(
-  options: RouterOptions<TContext>,
-): RouterInstance<TContext> {
-  const router = createRouter(options);
-  activeRouters.add(router);
-  return router;
-}
 
 afterEach(() => {
-  const cleanup = unmount;
+  unmount?.();
   unmount = undefined;
-
-  try {
-    cleanup?.();
-  } finally {
-    try {
-      for (const router of activeRouters) {
-        router.dispose();
-      }
-    } finally {
-      activeRouters.clear();
-      document.body.replaceChildren();
-      window.history.replaceState(null, "", "/");
-    }
-  }
+  document.body.replaceChildren();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("isActiveRoute", () => {
@@ -80,7 +59,7 @@ describe("Link", () => {
         ),
       },
     ];
-    const router = createTestRouter({
+    const router = createRouter({
       routes,
       history: createMemoryHistory({ initialEntries: ["/users?tab=profile"] }),
     });
@@ -116,7 +95,7 @@ describe("Link", () => {
         children: [{ path: ":id", component: () => <p>User detail</p> }],
       },
     ];
-    const router = createTestRouter({
+    const router = createRouter({
       routes,
       history: createMemoryHistory({ initialEntries: ["/users"] }),
     });
@@ -148,7 +127,7 @@ describe("Link", () => {
     const history = createMemoryHistory({
       initialEntries: ["/users/profile"],
     });
-    const router = createTestRouter({
+    const router = createRouter({
       routes: [{
         path: "/users/:id",
         component: () => <Link href="settings">Settings</Link>,
@@ -180,7 +159,7 @@ describe("Link", () => {
   });
 
   it("resolves links from nested route contexts and keeps root paths absolute", () => {
-    const router = createTestRouter({
+    const router = createRouter({
       routes: [{
         path: "/users",
         component: (props) => (
@@ -236,7 +215,7 @@ describe("Link", () => {
   });
 
   it("leaves malformed hrefs to native browser behavior", () => {
-    const router = createTestRouter({
+    const router = createRouter({
       routes: [{ path: "/", component: () => <Link href="http://[invalid">Invalid</Link> }],
       history: createMemoryHistory(),
     });
@@ -262,7 +241,7 @@ describe("Link", () => {
       },
       { path: "/users", component: () => <p>Users page</p> },
     ];
-    const router = createTestRouter({ routes, history: createMemoryHistory() });
+    const router = createRouter({ routes, history: createMemoryHistory() });
     const host = document.createElement("div");
     document.body.append(host);
 
@@ -289,7 +268,7 @@ describe("Link", () => {
     const routes: Route[] = [
       { path: "/", component: () => <Link href="/users">Users</Link> },
     ];
-    const router = createTestRouter({ routes, history: createMemoryHistory() });
+    const router = createRouter({ routes, history: createMemoryHistory() });
     const host = document.createElement("div");
     document.body.append(host);
     unmount = renderToDOM(() => <Router router={router} />, host);
@@ -319,7 +298,7 @@ describe("Link", () => {
         ),
       },
     ];
-    const router = createTestRouter({ routes, history: createMemoryHistory() });
+    const router = createRouter({ routes, history: createMemoryHistory() });
     const host = document.createElement("div");
     document.body.append(host);
     unmount = renderToDOM(() => <Router router={router} />, host);

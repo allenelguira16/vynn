@@ -4,36 +4,15 @@ import { renderToDOM } from "vynn/client";
 import { createMemoryHistory } from "../src/history";
 import { createRouter } from "../src/create-router";
 import { Router } from "../src/router";
-import type { Route, RouterInstance, RouterOptions } from "../src/types";
+import type { Route } from "../src/types";
 
 let unmount: (() => void) | undefined;
-const activeRouters = new Set<{ dispose(): void }>();
-
-function createTestRouter<TContext = undefined>(
-  options: RouterOptions<TContext>,
-): RouterInstance<TContext> {
-  const router = createRouter(options);
-  activeRouters.add(router);
-  return router;
-}
 
 afterEach(() => {
-  const cleanup = unmount;
+  unmount?.();
   unmount = undefined;
-
-  try {
-    cleanup?.();
-  } finally {
-    try {
-      for (const router of activeRouters) {
-        router.dispose();
-      }
-    } finally {
-      activeRouters.clear();
-      document.body.replaceChildren();
-      window.history.replaceState(null, "", "/");
-    }
-  }
+  document.body.replaceChildren();
+  window.history.replaceState(null, "", "/");
 });
 
 describe("Router component", () => {
@@ -51,7 +30,7 @@ describe("Router component", () => {
   });
 
   it("does not dispose a router instance supplied by the caller on unmount", () => {
-    const router = createTestRouter({
+    const router = createRouter({
       routes: [{ path: "/", component: () => <p>Home</p> }],
       history: createMemoryHistory(),
     });
