@@ -5,6 +5,7 @@ import { enterAsyncBoundary } from "../context/async-boundary";
 import { isPromiseFromLazy } from "./lazy-metadata";
 import { bindOwner, createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
+import { NotReadyError } from "../reactivity/async/not-ready-error";
 import { $state } from "../reactivity/state";
 import { $cmpnt } from "../render/$cmpnt";
 import { $if } from "../render/$if";
@@ -88,6 +89,17 @@ export const Await = $cmpnt(function Await(props: {
 
       void promise.then(clearPending, clearPending);
     });
+
+    // Probe the child branch while the async boundary is active, before $if
+    // chooses its initial branch. A direct async-store read can throw while
+    // generated JSX children are being resolved. Without this probe, $if tries
+    // to create the children branch first and the pending read escapes before
+    // the fallback branch can be mounted.
+    try {
+      children();
+    } catch (error) {
+      if (!(error instanceof NotReadyError)) throw error;
+    }
 
     try {
       return $if(
