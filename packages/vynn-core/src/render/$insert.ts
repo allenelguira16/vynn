@@ -364,7 +364,7 @@ export function $insert<E extends Element>(
     const nextOwner = pendingOwner && !pendingOwner.disposed
       ? pendingOwner
       : reusePrimitiveOwner
-        ? branchOwner
+        ? branchOwner!
         : createOwner(getOwner(), { identity: false });
     let source: JSX.Element;
 
