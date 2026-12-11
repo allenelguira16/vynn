@@ -8,10 +8,10 @@ import { getOwner, runWithOwner, type Owner } from "../life-cycle/owner";
 type DeferredTextClaim = {
   value: string;
   owner: Owner | null;
+  resolved?: Text;
 };
 
 const deferredTextClaims = new WeakMap<Text, DeferredTextClaim>();
-const resolvedDeferredTextClaims = new WeakMap<Text, Text>();
 
 /** Create a static text node whose hydration claim is resolved in render order. */
 export function createDeferredTextClaim(value: string): Text {
@@ -26,13 +26,9 @@ export function createDeferredTextClaim(value: string): Text {
  * and component renderers are being resolved.
  */
 export function resolveDeferredTextClaim(node: Text, claim = true): Text {
-  const resolved = resolvedDeferredTextClaims.get(node);
-  if (resolved) return resolved;
-
   const pending = deferredTextClaims.get(node);
   if (!pending || !claim) return node;
-
-  deferredTextClaims.delete(node);
+  if (pending.resolved) return pending.resolved;
 
   const resolve = (): Text => {
     const hydrating = isHydrationClaimActive();
@@ -50,7 +46,7 @@ export function resolveDeferredTextClaim(node: Text, claim = true): Text {
       ? runWithOwner(pending.owner, resolve)
       : resolve();
 
-  // Keep the resolved node stable across subsequent reactive tree passes.
-  resolvedDeferredTextClaims.set(node, result);
+  // The placeholder's single record now also memoizes its resolved node.
+  pending.resolved = result;
   return result;
 }
