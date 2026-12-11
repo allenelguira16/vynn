@@ -121,7 +121,7 @@ export class ExpressionLowerer {
    * Branches stay lazy. Scalar branches need their own dynamic range so
    * reactive values keep updating while that branch is active. Existing
    * control-flow helpers retain their own lifecycle and must not be wrapped
-   * by another $nodes call.
+   * by another render memo.
    */
   private createIfExpression(
     test: ExpressionNode,

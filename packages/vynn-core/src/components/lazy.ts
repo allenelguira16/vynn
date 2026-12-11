@@ -11,8 +11,8 @@ import { createOwner, getOwner, getOwnerIdentityID, runWithOwner } from "../life
 import { regsterAsyncGetterFromLazy } from "./lazy-metadata";
 import { registerSsrModule } from "../context/ssr-modules";
 import { $computed } from "../reactivity/computed";
-import { $cmpnt, $nodes } from "../render";
-import { createSSRComment } from "../render/resolve-node";
+import { $cmpnt, $renderMemo } from "../render";
+import { createSSRComment, resolveSSRChild } from "../render/resolve-node";
 
 type AnyComponent = (props: never) => JSX.Element;
 
@@ -89,11 +89,11 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
         regsterAsyncGetterFromLazy(loadComponent);
         const component = $computed(loadComponent);
 
-        return $nodes(() => [
+        return resolveSSRChild(() => [
           createSSRComment(`${LAZY_START_SSR_MARKER}:${lazyID}`),
           component.value(props),
           createSSRComment(`${LAZY_END_SSR_MARKER}:${lazyID}`),
-        ] as JSX.Element);
+        ] as JSX.Element) as unknown as JSX.Element;
       }
 
       const existingRange = getServerRenderedLazyRange(lazyID);
@@ -110,11 +110,14 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
       const component = $computed(loadComponent);
 
       return withServerRenderedLazy(lazyID, () =>
-        $nodes(() => {
-          const rendered = component.value(props);
-          finishServerRenderedLazy(lazyID);
-          return rendered;
-        }, existingRange),
+        $renderMemo(
+          () => {
+            const rendered = component.value(props);
+            finishServerRenderedLazy(lazyID);
+            return rendered;
+          },
+          { existingRange },
+        ),
       );
     });
   });

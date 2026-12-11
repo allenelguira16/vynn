@@ -13,7 +13,6 @@ import {
 } from "../ast.ts";
 
 export type RuntimeHelperName =
-  | "$nodes"
   | "$renderMemo"
   | "$scope"
   | "$text"
@@ -95,10 +94,7 @@ export class RuntimeImportManager {
   }
 
   isNodesExpression(expression: Node): boolean {
-    return (
-      this.isRuntimeHelperCall(expression, "$nodes") ||
-      this.isRuntimeHelperCall(expression, "$renderMemo")
-    );
+    return this.isRuntimeHelperCall(expression, "$renderMemo");
   }
 
   injectRuntimeImports(): void {

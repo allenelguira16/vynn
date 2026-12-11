@@ -1,7 +1,7 @@
 import { onMount } from "../life-cycle/on-mount";
 import { getOwner, getOwnerIdentityID, runWithOwner, type Owner } from "../life-cycle/owner";
 import { removeManagedNode } from "../render/$cmpnt.util";
-import { removeRenderedNode } from "../render/$nodes";
+import { removeRenderedNode } from "../render/node-range";
 import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "../const";
 import { $cmpnt, $insert } from "../render";
 import { createSSRComment, SSR_ELEMENT } from "../render/resolve-node";

@@ -1,35 +1,37 @@
 import type { JSX } from "../types/jsx";
+import type { ServerRenderedLazyRange } from "../client/hydration-runtime";
 
 import {
   createOwner,
   disposeOwner,
   getOwner,
+  getOwnerCleanups,
   runWithOwner,
   type Owner,
 } from "../life-cycle/owner";
 import { $renderEffect } from "../reactivity/effect";
 import { createStateValue } from "../reactivity/state";
+import {
+  hasRegisteredOwnerNode,
+  registerOwnerNode,
+  removeManagedNode,
+} from "./$cmpnt.util";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
+import {
+  reconcileRenderedNodes,
+  registerNodeRange,
+  removeRenderedNode,
+} from "./node-range";
 
 export type RenderMemoOptions = {
-  /**
-   * Existing lifecycle scope to render under. Used by keyed list rows, whose
-   * item/index cells and component state must remain associated with the row.
-   */
   owner?: Owner | null;
-  /**
-   * Reuse the supplied owner rather than creating and retiring a child Owner
-   * for each successful evaluation. The caller then owns the whole subtree.
-   */
   retainOwner?: boolean;
+  existingRange?: ServerRenderedLazyRange;
 };
 
 /**
  * Creates an accessor-backed render value without allocating a DOM range.
- *
- * The accessor is consumed by the nearest parent insertion operation. That
- * parent owns placement and reconciliation; the memo only publishes the
- * current resolved nodes and the lifecycle scope that produced them.
+ * The nearest parent insertion operation owns placement and reconciliation.
  */
 export function $renderMemo(
   child: () => JSX.Element,
@@ -41,8 +43,36 @@ export function $renderMemo(
 
   const parentOwner = options.owner === undefined ? getOwner() : options.owner;
   const retainOwner = options.retainOwner ?? false;
-  const value = createStateValue<Node[]>([]);
+  const existingRange = options.existingRange;
+  const value = createStateValue<Node[]>(
+    existingRange ? [existingRange.start, ...existingRange.nodes, existingRange.end] : [],
+  );
   let renderedOwner: Owner | undefined;
+  let previousNodes: Node[] = existingRange ? [...existingRange.nodes] : [];
+
+  if (existingRange && parentOwner) {
+    registerNodeRange(existingRange.start, existingRange.end);
+    registerOwnerNode(existingRange.start, parentOwner);
+    registerOwnerNode(existingRange.end, parentOwner);
+
+    for (const node of existingRange.nodes) {
+      if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, parentOwner);
+    }
+
+    getOwnerCleanups(parentOwner).push(() => {
+      const { start, end } = existingRange;
+      const parent = start.parentNode;
+
+      if (parent && end.parentNode === parent) {
+        while (start.nextSibling && start.nextSibling !== end) {
+          removeRenderedNode(parent, start.nextSibling, parentOwner);
+        }
+      }
+
+      removeManagedNode(start, { scopeOwner: parentOwner, disposeOwners: false });
+      removeManagedNode(end, { scopeOwner: parentOwner, disposeOwners: false });
+    });
+  }
 
   const render = (): void => {
     const nextOwner = retainOwner
@@ -59,18 +89,25 @@ export function $renderMemo(
       throw error;
     }
 
+    if (existingRange) {
+      const { start, end } = existingRange;
+      const parent = end.parentNode;
+
+      if (parent && start.parentNode === parent) {
+        reconcileRenderedNodes(parent, previousNodes, nextNodes, end, parentOwner ?? undefined);
+      }
+
+      previousNodes = nextNodes;
+      value.value = [start, ...nextNodes, end];
+    } else {
+      value.value = nextNodes;
+    }
+
     if (!retainOwner) {
       const previousOwner = renderedOwner;
       renderedOwner = nextOwner;
-
-      // Publish first. The consuming insertion effect then sees the new output;
-      // disposing the old owner retires the replaced component subtree.
-      value.value = nextNodes;
       if (previousOwner) disposeOwner(previousOwner);
-      return;
     }
-
-    value.value = nextNodes;
   };
 
   if (retainOwner && parentOwner) {
