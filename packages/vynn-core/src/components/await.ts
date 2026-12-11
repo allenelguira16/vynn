@@ -11,7 +11,7 @@ import {
 } from "../client/hydration-runtime";
 import { enterAsyncBoundary } from "../context/async-boundary";
 import { isPromiseFromLazy } from "./lazy-metadata";
-import { bindOwner, createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
+import { createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
 import { $state } from "../reactivity/state";
@@ -96,10 +96,17 @@ export const Await = $cmpnt(function Await(props: {
       pendingPromises.add(promise);
       isPending.value = true;
 
-      const clearPending = bindOwner(() => {
-        pendingPromises.delete(promise);
-        isPending.value = pendingPromises.size > 0;
-      });
+      // The promise may be registered while a speculative children tree is
+      // active. That tree can be discarded when it suspends, so completion
+      // must update Await's stable Owner rather than the transient child Owner.
+      const clearPending = () => {
+        if (runtimeOwner.disposed) return;
+
+        runWithOwner(runtimeOwner, () => {
+          pendingPromises.delete(promise);
+          isPending.value = pendingPromises.size > 0;
+        });
+      };
 
       void promise.then(clearPending, clearPending);
     });
