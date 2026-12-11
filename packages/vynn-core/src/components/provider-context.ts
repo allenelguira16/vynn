@@ -1,5 +1,5 @@
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
-import { createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
+import { getOwner, runWithOwner } from "../life-cycle/owner";
 import { createRenderSlotAccessor } from "../render/render-slot";
 import { JSX } from "../types/jsx";
 
@@ -16,21 +16,16 @@ export function createContext<T>() {
   const id = Symbol();
 
   function Provider(props: { value: T; children: JSX.Element }) {
-    const value = props.value;
-    const parentOwner = getOwner();
+    const owner = getOwner();
 
-    if (!parentOwner) {
-      throw new Error("[Vynn] Context providers require an active Owner.");
+    if (!owner) {
+      throw new Error("[Vynn] Context values require an active Owner.");
     }
 
-    // A provider is a transparent lifecycle scope: its descendants inherit
-    // context from this Owner, while siblings remain outside the provider.
-    const owner = createOwner(parentOwner, { identity: false });
-    runWithOwner(owner, () => setOwnerContext(id, { value }));
+    setOwnerContext(id, { value: props.value });
 
-    // JSX children are lazy getters. Keep their evaluation inside the
-    // provider Owner instead of letting the parent insertion scope invoke
-    // them after this Provider call has returned.
+    // JSX children are lazy getters. Preserve the Owner where the Provider
+    // wrote its value so deferred descendants still inherit that context.
     return createRenderSlotAccessor(
       () => props.children,
       () => ({ owner }),
