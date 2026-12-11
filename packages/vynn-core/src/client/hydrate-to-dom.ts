@@ -140,7 +140,7 @@ export function hydrateToDOM(
 
           const parent = node;
           $renderEffect(() => {
-              const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+            const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
             reconcileRenderedNodes(parent, mountedNodes, nextNodes, null, owner);
             mountedNodes = nextNodes;
           });

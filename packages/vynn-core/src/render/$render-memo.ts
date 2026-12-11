@@ -16,6 +16,7 @@ import {
   registerOwnerNode,
   removeManagedNode,
 } from "./$cmpnt.util";
+import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 import {
   reconcileRenderedNodes,
@@ -37,15 +38,18 @@ export function $renderMemo(
   child: () => JSX.Element,
   options: RenderMemoOptions = {},
 ): JSX.Element {
+  const namespace = getCurrentDOMNamespace();
+  const renderChild = () => withDOMNamespace(namespace, child);
+
   if (import.meta.env.SSR) {
-    return resolveSSRChild(child) as unknown as JSX.Element;
+    return resolveSSRChild(renderChild) as unknown as JSX.Element;
   }
 
   const parentOwner = options.owner === undefined ? getOwner() : options.owner;
   const retainOwner = options.retainOwner ?? false;
   const existingRange = options.existingRange;
-  const value = createStateValue<Node[]>(
-    existingRange ? [existingRange.start, ...existingRange.nodes, existingRange.end] : [],
+  const value = createStateValue<JSX.Element>(
+    existingRange ? [existingRange.start, ...existingRange.nodes, existingRange.end] : undefined,
   );
   let renderedOwner: Owner | undefined;
   let previousNodes: Node[] = existingRange ? [...existingRange.nodes] : [];
@@ -78,18 +82,30 @@ export function $renderMemo(
     const nextOwner = retainOwner
       ? (parentOwner ?? undefined)
       : createOwner(parentOwner, { identity: false });
-    let nextNodes: Node[];
+    let nextValue: JSX.Element;
+    let nextNodes: Node[] | undefined;
 
     try {
-      nextNodes = nextOwner
-        ? runWithOwner(nextOwner, () => resolveNode(child))
-        : resolveNode(child);
+      if (existingRange) {
+        nextNodes = nextOwner
+          ? runWithOwner(nextOwner, () => resolveNode(renderChild))
+          : resolveNode(renderChild);
+        nextValue = [
+          existingRange.start,
+          ...nextNodes,
+          existingRange.end,
+        ] as unknown as JSX.Element;
+      } else {
+        nextValue = nextOwner
+          ? runWithOwner(nextOwner, renderChild)
+          : renderChild();
+      }
     } catch (error) {
       if (nextOwner && !retainOwner) disposeOwner(nextOwner);
       throw error;
     }
 
-    if (existingRange) {
+    if (existingRange && nextNodes) {
       const { start, end } = existingRange;
       const parent = end.parentNode;
 
@@ -98,10 +114,9 @@ export function $renderMemo(
       }
 
       previousNodes = nextNodes;
-      value.value = [start, ...nextNodes, end];
-    } else {
-      value.value = nextNodes;
     }
+
+    value.value = nextValue;
 
     if (!retainOwner) {
       const previousOwner = renderedOwner;
