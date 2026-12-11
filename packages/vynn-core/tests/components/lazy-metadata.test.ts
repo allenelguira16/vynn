@@ -5,9 +5,9 @@ import {
   isPromiseFromLazy,
   registerPromiseFromLazy,
   regsterAsyncGetterFromLazy,
-} from "../../src/runtime/lazy";
+} from "../../src/components/lazy-metadata";
 
-describe("runtime/lazy.ts", () => {
+describe("components/lazy-metadata.ts", () => {
   it("tracks promises created by a lazy component", () => {
     const lazyPromise = Promise.resolve("loaded");
     const ordinaryPromise = Promise.resolve("ordinary");

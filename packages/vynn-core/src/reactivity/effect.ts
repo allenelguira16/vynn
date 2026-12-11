@@ -1,6 +1,11 @@
-import { getRuntimeContext, runWithRuntimeContext } from "../runtime/context";
 import { getErrorBoundary } from "../context/error-boundary";
-import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import {
+  createOwner,
+  disposeOwner,
+  getOwner,
+  getOwnerCleanups,
+  runWithOwner,
+} from "../life-cycle/owner";
 import {
   areHydrationClaimsDisabled,
   withHydrationClaimsDisabled,
@@ -40,7 +45,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
   assertNotInComputedGetter(priority === 1 ? "$renderEffect" : "$effect");
 
   const owner = getOwner();
-  const runtimeContext = getRuntimeContext();
+  const executionOwner = owner ?? createOwner(null, { identity: false });
 
   if (owner?.disposed) {
     throw new Error("[vynn]: Cannot create an effect inside a disposed owner.");
@@ -51,7 +56,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
   // deferred bindings cannot consume the component's hydration claims later.
   const suppressHydration = priority === 2 || areHydrationClaimsDisabled();
   const runInEffectContext = <T>(callback: () => T): T =>
-    runWithOwner(owner, () =>
+    runWithOwner(executionOwner, () =>
       suppressHydration ? withHydrationClaimsDisabled(callback) : callback(),
     );
 
@@ -71,7 +76,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
         try {
           runInEffectContext(() => untrack(previousCleanup));
         } catch (cause) {
-          reportError(cause, owner);
+          reportError(cause, executionOwner);
         }
       }
 
@@ -121,7 +126,7 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
                     return;
                   }
 
-                  runWithRuntimeContext(runtimeContext, () => reportError(cause, owner));
+                  runWithOwner(executionOwner, () => reportError(cause, executionOwner));
                 },
               ).catch(cause => {
                 queueMicrotask(() => {
@@ -137,19 +142,19 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
               : undefined;
           });
         } catch (cause) {
-          reportError(cause, owner);
+          reportError(cause, executionOwner);
           return undefined;
         }
       });
     });
-  }, priority);
+  }, priority, executionOwner);
 
   const stop = () => {
     if (stopped) return;
     stopped = true;
 
-    if (owner) {
-      const cleanups = owner.cleanups;
+    {
+      const cleanups = executionOwner.cleanups;
       if (cleanups) {
         const index = cleanups.indexOf(stop);
         if (index !== -1) cleanups.splice(index, 1);
@@ -162,18 +167,24 @@ function createEffect(callback: EffectCallback, priority: 1 | 2): () => void {
     cancelGenerator = undefined;
     computation.dispose();
 
-    if (finalCleanup) {
-      try {
-        runWithRuntimeContext(runtimeContext, () =>
-          runInEffectContext(() => untrack(finalCleanup)),
-        );
-      } catch (cause) {
-        runWithRuntimeContext(runtimeContext, () => reportError(cause, owner));
+    try {
+      if (finalCleanup) {
+        try {
+          runWithOwner(executionOwner, () =>
+            runInEffectContext(() => untrack(finalCleanup)),
+          );
+        } catch (cause) {
+          runWithOwner(executionOwner, () => reportError(cause, executionOwner));
+        }
       }
+    } finally {
+      // Effects created outside a component own a detached root Owner.
+      // Component-owned effects leave disposal to their parent Owner.
+      if (!owner) disposeOwner(executionOwner);
     }
   };
 
-  if (owner) getOwnerCleanups(owner).push(stop);
+  getOwnerCleanups(executionOwner).push(stop);
 
   try {
     runComputation(computation);

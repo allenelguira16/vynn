@@ -8,10 +8,11 @@ import {
   runWithRequestContext,
   runWithServerFunctionContext,
   runWithServerFunctionInvocation,
-} from "../../../src/runtime/server/function-context";
-import { setServerResponseStatus } from "../../../src/runtime/server-response";
+} from "../../src/server/request-context";
+import { setServerResponseStatus } from "../../src/server/response";
+import { $computed } from "../../src/reactivity/computed";
 
-describe("runtime/server/function-context.ts", () => {
+describe("server/request-context.ts", () => {
   it("throws when request context is read outside a server request", () => {
     expect(() => getRequestContext()).toThrow("No request context is active");
     expect(getCurrentRequestContext()).toBeUndefined();
@@ -96,24 +97,51 @@ describe("runtime/server/function-context.ts", () => {
     })).toThrow("body-bearing 2xx status");
   });
 
-  it("keeps the active request context available across asynchronous work", async () => {
+  it("requires explicit context after await boundaries", async () => {
     const request = new Request("https://app.test/");
     const context = createServerFunctionContext({ request });
 
-    await runWithServerFunctionContext(context, async () => {
-      expect(getRequestContext()).toBe(context);
-      await Promise.resolve();
+    const result = await runWithServerFunctionContext(context, async activeContext => {
       expect(getRequestContext()).toBe(context);
 
-      await runWithServerFunctionInvocation("vynn_0123456789abcdef0123", async () => {
+      runWithServerFunctionInvocation("vynn_0123456789abcdef0123", invocationContext => {
+        expect(invocationContext?.functionId).toBe("vynn_0123456789abcdef0123");
         expect(getRequestContext().functionId).toBe("vynn_0123456789abcdef0123");
-        await Promise.resolve();
-        expect(getRequestContext().request).toBe(request);
       });
 
-      expect(getRequestContext()).toBe(context);
+      await Promise.resolve();
+      expect(getCurrentRequestContext()).toBeUndefined();
+      expect(() => getRequestContext()).toThrow("Pass the RequestContext argument");
+      return activeContext;
     });
 
+    expect(result).toBe(context);
+
+    expect(getCurrentRequestContext()).toBeUndefined();
+  });
+
+  it("runs server-function invocations inside computed getters without creating Owners", () => {
+    const functionId = "vynn_0123456789abcdef0123";
+    const context = createServerFunctionContext({
+      request: new Request("https://app.test/"),
+    });
+
+    const result = runWithServerFunctionContext(context, () => {
+      const value = $computed(() =>
+        runWithServerFunctionInvocation(functionId, invocationContext => {
+          expect(invocationContext?.functionId).toBe(functionId);
+          expect(getRequestContext().functionId).toBe(functionId);
+          return getRequestContext().functionId;
+        }),
+      );
+
+      expect(value.value).toBe(functionId);
+      // The invocation overlay must be restored after the nested call.
+      expect(getRequestContext()).toBe(context);
+      return value.value;
+    });
+
+    expect(result).toBe(functionId);
     expect(getCurrentRequestContext()).toBeUndefined();
   });
 

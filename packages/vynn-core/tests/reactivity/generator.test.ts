@@ -11,7 +11,7 @@ import {
   peekAsyncResourceID,
   setAsyncHydrationProbe,
   setAsyncValueDeserializer,
-} from "../../src/runtime/async/runtime";
+} from "../../src/resource/registry";
 import { withFakeAsyncApis } from "../../src/utils/fake-async";
 
 function createGate() {

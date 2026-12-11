@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { ASYNC_DATA_SSR_KEY } from "../../src/const";
 import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
 import { $computed } from "../../src/reactivity/computed";
-import { initializeAsyncHydrationRuntime } from "../../src/runtime/async/hydration";
-import { serializeAsyncHydrationValue } from "../../src/runtime/async/serialization";
+import { initializeAsyncHydrationRuntime } from "../../src/resource/hydration";
+import { serializeAsyncHydrationValue } from "../../src/resource/serialization";
 
 function setHydrationValues(values: Record<string, unknown>): void {
   (window as unknown as Record<string, unknown>)[ASYNC_DATA_SSR_KEY] = values;

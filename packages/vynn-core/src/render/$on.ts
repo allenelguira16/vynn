@@ -1,6 +1,4 @@
-import { bindRuntimeContext } from "../runtime/context";
-
-import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import { bindOwner, getOwner, getOwnerCleanups } from "../life-cycle/owner";
 
 type VynnHTMLElementEventMap = Omit<
   HTMLElementEventMap,
@@ -47,10 +45,8 @@ export function $on<E extends Element, K extends keyof VynnHTMLElementEventMap>(
     throw new Error(`[vynn]: $on must be used inside component`);
   }
 
-  const invoke = bindRuntimeContext((event: Event) => {
-    runWithOwner(owner, () => {
-      handler(event as VynnEvent<E, K>);
-    });
+  const invoke = bindOwner((event: Event) => {
+    handler(event as VynnEvent<E, K>);
   });
 
   function handle(event: Event) {

@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
       ? {
           server: source("server/index.ts"),
           "server/node": source("server/node.ts"),
-          "internal/server-response": source("runtime/server-response.ts"),
+          "internal/server-response": source("server/response.ts"),
           "server-functions/client": source("server-functions/client.ts"),
           "server-functions/server": source("server-functions/server.ts"),
         }

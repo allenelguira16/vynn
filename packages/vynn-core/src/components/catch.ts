@@ -18,7 +18,6 @@ import {
   reserveOwnerIDReservations,
   runWithOwner,
 } from "../life-cycle/owner";
-import { createRuntimeContext, runWithRuntimeContext } from "../runtime/context";
 import { $state } from "../reactivity/state";
 import { $cmpnt, $nodes } from "../render";
 import { createSSRErrorBoundary, resolveNode } from "../render/resolve-node";
@@ -44,7 +43,7 @@ export const Catch = $cmpnt(function Catch(props: {
     throw new Error("Catch requires an owner.");
   }
 
-  const runtimeContext = createRuntimeContext();
+  const runtimeOwner = createOwner(currentOwner, { identity: false });
 
   if (import.meta.env.SSR) {
     const values = getErrorBoundaryValues();
@@ -82,7 +81,7 @@ export const Catch = $cmpnt(function Catch(props: {
     boundary = createSSRErrorBoundary(
       errorBoundaryID,
       () =>
-        runWithRuntimeContext(runtimeContext, () => {
+        runWithOwner(runtimeOwner, () => {
           const renderFallback = () =>
             resolveNode(() =>
               props.fallback?.(boundary.error!, () => undefined),
@@ -96,8 +95,8 @@ export const Catch = $cmpnt(function Catch(props: {
           });
         }),
       () =>
-        runWithRuntimeContext(
-          runtimeContext,
+        runWithOwner(
+          runtimeOwner,
           () => resolveNode(() => props.children) as unknown as SSR_NODE[],
         ),
       undefined,
@@ -109,7 +108,7 @@ export const Catch = $cmpnt(function Catch(props: {
     // Async boundaries created while rendering these children must retain
     // this Catch boundary so failures can be routed back to it after the
     // initial component traversal has completed.
-    runWithRuntimeContext(runtimeContext, () => {
+    runWithOwner(runtimeOwner, () => {
       enterOwnerIDTracker(ownerIDReservations);
       enterErrorBoundary(handleError);
 
@@ -131,7 +130,7 @@ export const Catch = $cmpnt(function Catch(props: {
     error.value = newError;
   };
 
-  return runWithRuntimeContext(runtimeContext, () => {
+  return runWithOwner(runtimeOwner, () => {
     enterErrorBoundary(handleError);
 
   let viewOwner: Owner | undefined;
@@ -142,6 +141,10 @@ export const Catch = $cmpnt(function Catch(props: {
   }
 
   return $nodes(() => {
+    // $nodes owns the render effect with a separate range Owner. Error
+    // reporting happens from that Owner, not from this component's Owner.
+    const renderOwner = getOwner();
+
     if (viewOwner) {
       disposeOwner(viewOwner);
       viewOwner = undefined;
@@ -155,19 +158,24 @@ export const Catch = $cmpnt(function Catch(props: {
         return props.children;
       }
 
-      // Fallbacks belong to the parent error boundary. Keep that boundary on
-      // the replaceable view owner so effects created by the fallback inherit it.
+      // Fallbacks belong to the parent error boundary. Keep it on both the
+      // replaceable view Owner and the $nodes render-effect Owner. The latter
+      // is where reportError() looks after a fallback throws.
       enterErrorBoundary(parentErrorBoundary);
+      runWithOwner(renderOwner, () => enterErrorBoundary(parentErrorBoundary));
 
-      // The render effect itself is owned by this Catch component, so it must
-      // also see the parent boundary while the fallback is being evaluated.
-      runWithOwner(currentOwner, () => enterErrorBoundary(parentErrorBoundary));
+      // Resolve the fallback before restoring this Catch boundary. Otherwise
+      // nested components created by the fallback would inherit the wrong
+      // boundary, and a thrown fallback could be caught by itself again.
+      const fallback = resolveNode(() =>
+        props.fallback?.(error.value!, () => (error.value = undefined)),
+      );
 
-      // A thrown fallback intentionally leaves the parent boundary installed
-      // until the render effect reports the failure.
-      const fallback = props.fallback?.(error.value!, () => (error.value = undefined));
-      runWithOwner(currentOwner, () => enterErrorBoundary(handleError));
-      return fallback;
+      // On success, future child failures belong to this Catch again. If
+      // fallback resolution throws, leave the parent boundary installed so
+      // the render effect can bubble that error outward.
+      runWithOwner(renderOwner, () => enterErrorBoundary(handleError));
+      return fallback as unknown as JSX.Element;
     });
   });
   });

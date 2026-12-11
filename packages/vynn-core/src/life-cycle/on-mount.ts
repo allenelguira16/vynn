@@ -1,6 +1,4 @@
-import { bindRuntimeContext } from "../runtime/context";
-
-import { getOwner, getOwnerMounts } from "./owner";
+import { bindOwner, getOwner, getOwnerMounts } from "./owner";
 
 /**
  * Registers a callback to run when the current component is mounted.
@@ -27,5 +25,5 @@ export function onMount(callback: () => void | (() => void)): void {
     throw new Error("onMount must be called within a component");
   }
 
-  getOwnerMounts(owner).push(bindRuntimeContext(callback));
+  getOwnerMounts(owner).push(bindOwner(callback));
 }

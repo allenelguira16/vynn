@@ -4,7 +4,6 @@ import {
   synchronizeHydrationText,
 } from "../client/hydration-runtime";
 import { getErrorBoundary } from "../context/error-boundary";
-import { getRuntimeContext, runWithRuntimeContext } from "../runtime/context";
 
 import { JSX } from "../jsx-runtime";
 import { getOwner, runWithOwner } from "../life-cycle/owner";
@@ -191,12 +190,7 @@ export class SSR_ERROR_BOUNDARY extends SSR_NODE {
 function captureSSRRender(render: () => SSR_NODE[]): () => SSR_NODE[] {
   const owner = getOwner();
   const namespace = getCurrentDOMNamespace();
-  const runtimeContext = getRuntimeContext();
-
-  return () =>
-    runWithRuntimeContext(runtimeContext, () =>
-      runWithOwner(owner, () => withDOMNamespace(namespace, render)),
-    );
+  return () => runWithOwner(owner, () => withDOMNamespace(namespace, render));
 }
 
 export function createSSRErrorBoundary(

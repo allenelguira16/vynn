@@ -44,7 +44,7 @@ export async function resolveString(
       throw requestAbortReason(requestSignal);
     }
 
-    return await resolve(node.children());
+    return await runWithOwner(owner, () => resolve(node.children()));
   }
 
   async function resolve(app: SSR_NODE[]): Promise<string> {
@@ -52,16 +52,19 @@ export async function resolveString(
 
     for (const node of flattenSSRNodes(app)) {
       if (node instanceof SSR_ASYNC || node instanceof SSR_DEFERRED) {
-        html.push(await resolveStringBoundary(node));
+        html.push(await runWithOwner(owner, () => resolveStringBoundary(node)));
         continue;
       }
 
       if (node instanceof SSR_ERROR_BOUNDARY) {
         html.push(
-          await renderErrorBoundaryAsync(
-            node,
-            resolve,
-            () => requestSignal?.aborted ?? false,
+          await runWithOwner(owner, () =>
+            renderErrorBoundaryAsync(
+              node,
+              resolve,
+              () => requestSignal?.aborted ?? false,
+              owner,
+            ),
           ),
         );
         continue;
@@ -78,7 +81,8 @@ export async function resolveString(
       }
 
       if (node instanceof SSR_ELEMENT) {
-        html.push(renderElement(node, await resolve(node.children)));
+        const children = await resolve(node.children);
+        html.push(runWithOwner(owner, () => renderElement(node, children)));
       }
     }
 

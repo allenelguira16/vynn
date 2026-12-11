@@ -1,4 +1,10 @@
-import { getRuntimeContext, runWithRuntimeContext } from "../runtime/context";
+import {
+  createOwner,
+  disposeOwner,
+  getOwner,
+  runWithOwner,
+  type Owner,
+} from "../life-cycle/owner";
 
 export type Source = {
   firstObserver: Computation | null;
@@ -11,7 +17,8 @@ export type Source = {
 export type Computation = {
   dependencies: Source | Set<Source> | undefined;
   callback: () => void;
-  runtimeContext: ReturnType<typeof getRuntimeContext>;
+  owner: Owner;
+  ownsOwner: boolean;
   run: () => void;
   invalidate: () => void;
   dispose: () => void;
@@ -403,7 +410,7 @@ function runInExecutionContext<T>(
   executionDepth++;
 
   try {
-    return runWithRuntimeContext(computation.runtimeContext, () =>
+    return runWithOwner(computation.owner, () =>
       asyncExecutionContext
         ? asyncExecutionContext.run(execution, callback)
         : callback(),
@@ -471,7 +478,7 @@ export function runComputation(computation: Computation): void {
 }
 
 function runComputationInContext(this: Computation): void {
-  runWithRuntimeContext(this.runtimeContext, this.callback);
+  runWithOwner(this.owner, this.callback);
 }
 
 function disposeComputation(this: Computation): void {
@@ -482,16 +489,23 @@ function disposeComputation(this: Computation): void {
   renderQueue.delete(this);
   effectQueue.delete(this);
   cleanup(this);
+  if (this.ownsOwner) disposeOwner(this.owner);
 }
 
 export function createComputation(
   callback: () => void,
   priority: 0 | 1 | 2 = 2,
+  owner?: Owner,
 ): Computation {
+  const currentOwner = getOwner();
+  const ownsOwner = owner === undefined && currentOwner === null;
+  const activeOwner = owner ?? currentOwner ?? createOwner(null, { identity: false });
+
   return {
     dependencies: undefined,
     callback,
-    runtimeContext: getRuntimeContext(),
+    owner: activeOwner,
+    ownsOwner,
     run: runComputationInContext,
     invalidate: runComputationInContext,
     disposed: false,

@@ -1,1 +1,1 @@
-export * from "../runtime/server/functions.ts";
+export * from "../server/functions/handler.ts";

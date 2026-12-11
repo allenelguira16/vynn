@@ -1,13 +1,13 @@
-import { getContext, setContext } from "./context";
+import { getOwnerContext, setOwnerContext } from "../context/owner-context";
 
 export type RenderMode = "string" | "stream";
 
 const RENDER_MODE = Symbol("vynn.render-mode");
 
 export function getRenderMode(): RenderMode | null {
-  return getContext<RenderMode>(RENDER_MODE) ?? null;
+  return getOwnerContext<RenderMode>(RENDER_MODE) ?? null;
 }
 
 export function setRenderMode(mode: RenderMode): void {
-  setContext(RENDER_MODE, mode);
+  setOwnerContext(RENDER_MODE, mode);
 }

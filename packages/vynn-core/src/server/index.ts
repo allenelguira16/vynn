@@ -3,14 +3,14 @@ export {
   createMiddlewareHandler,
   type VynnMiddleware,
   type VynnRequestHandler,
-} from "../runtime/server/middleware";
+} from "./middleware";
 
 export {
   getRequestContext,
   type RequestContext,
   type ServerFunctionCookieOptions,
   RequestContextLocals,
-} from "../runtime/server/function-context";
+} from "./request-context";
 
 export { injectSsrPreloadLinks } from "./preload.inject-links";
 

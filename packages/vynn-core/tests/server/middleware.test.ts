@@ -3,10 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   createMiddlewareHandler,
   type VynnMiddleware,
-} from "../../../src/runtime/server/middleware";
-import { getRequestContext } from "../../../src/runtime/server/function-context";
+} from "../../src/server/middleware";
 
-describe("runtime/server/middleware.ts", () => {
+describe("server/middleware.ts", () => {
   it("runs middleware in order around the request handler", async () => {
     const events: string[] = [];
     const middleware: VynnMiddleware[] = [
@@ -25,10 +24,10 @@ describe("runtime/server/middleware.ts", () => {
       },
     ];
 
-    const handler = createMiddlewareHandler(middleware, async (request) => {
+    const handler = createMiddlewareHandler(middleware, async (request, context) => {
       events.push("handler");
-      expect(getRequestContext().request).toBe(request);
-      expect(getRequestContext().locals.get<string>("trace")).toBe("middleware");
+      expect(context.request).toBe(request);
+      expect(context.locals.get<string>("trace")).toBe("middleware");
       await Promise.resolve();
       return new Response("handled");
     });
@@ -131,7 +130,7 @@ describe("runtime/server/middleware.ts", () => {
         await new Promise((resolve) => setTimeout(resolve, 1));
         return next();
       },
-      () => new Response(getRequestContext().locals.get<string>("requestId")),
+      (_request, context) => new Response(context.locals.get<string>("requestId")),
     );
 
     const [first, second] = await Promise.all([

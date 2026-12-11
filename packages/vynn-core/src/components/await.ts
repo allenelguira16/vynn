@@ -1,10 +1,9 @@
 import type { JSX } from "../types/jsx";
 
 import { isHydrationClaimActive } from "../client/hydration-runtime";
-import { bindRuntimeContext, createRuntimeContext, runWithRuntimeContext } from "../runtime/context";
 import { enterAsyncBoundary } from "../context/async-boundary";
-import { isPromiseFromLazy } from "../runtime/lazy";
-import { getOwner, runWithOwner } from "../life-cycle/owner";
+import { isPromiseFromLazy } from "./lazy-metadata";
+import { bindOwner, createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { $state } from "../reactivity/state";
 import { $cmpnt } from "../render/$cmpnt";
@@ -28,17 +27,24 @@ export const Await = $cmpnt(function Await(props: {
   children: JSX.Element;
 }): JSX.Element {
   const owner = getOwner()!;
-  const runtimeContext = createRuntimeContext();
+  const runtimeOwner = createOwner(owner, { identity: false });
 
+  // Resolve the complete branch while the boundary Owner is active.
+  // Merely reading props.children here is insufficient because the renderer
+  // invokes function-valued children after this memo getter has returned.
   const fallback = memo(() =>
-    runWithRuntimeContext(runtimeContext, () => runWithOwner(owner, () => props.fallback)),
+    runWithOwner(runtimeOwner, () =>
+      resolveNode(() => props.fallback) as unknown as JSX.Element,
+    ),
   );
   const children = memo(() =>
-    runWithRuntimeContext(runtimeContext, () => runWithOwner(owner, () => props.children)),
+    runWithOwner(runtimeOwner, () =>
+      resolveNode(() => props.children) as unknown as JSX.Element,
+    ),
   );
 
   if (import.meta.env.SSR) {
-    return runWithRuntimeContext(runtimeContext, () => {
+    return runWithOwner(runtimeOwner, () => {
       const pending: Promise<any>[] = [];
 
       enterAsyncBoundary((promise) => {
@@ -61,7 +67,7 @@ export const Await = $cmpnt(function Await(props: {
     });
   }
 
-  return runWithRuntimeContext(runtimeContext, () => untrack(() => {
+  return runWithOwner(runtimeOwner, () => untrack(() => {
     let isResolved = false;
     const isPending = $state(false);
     const pendingPromises = new Set<Promise<unknown>>();
@@ -75,7 +81,7 @@ export const Await = $cmpnt(function Await(props: {
       pendingPromises.add(promise);
       isPending.value = true;
 
-      const clearPending = bindRuntimeContext(() => {
+      const clearPending = bindOwner(() => {
         pendingPromises.delete(promise);
         isPending.value = pendingPromises.size > 0;
       });

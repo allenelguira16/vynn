@@ -2,14 +2,17 @@ import {
   applyRequestContextResponse,
   runWithRequestContext,
   type RequestContext,
-} from "./function-context";
+} from "./request-context";
 
 export type VynnMiddleware = (
   context: RequestContext,
   next: () => Promise<Response>,
 ) => Response | Promise<Response>;
 
-export type VynnRequestHandler = (request: Request) => Response | Promise<Response>;
+export type VynnRequestHandler = (
+  request: Request,
+  context: RequestContext,
+) => Response | Promise<Response>;
 
 function isWebResponse(value: unknown): value is Response {
   if (typeof value !== "object" || value === null) return false;
@@ -72,7 +75,7 @@ export function createMiddlewareHandler(
         try {
           response = current
             ? await current(context, () => dispatch(index + 1))
-            : await handler(request);
+            : await handler(request, context);
         } catch (error) {
           // Throwing a Fetch Response is a convenient short-circuit for
           // redirects and other intentional HTTP responses.

@@ -7,7 +7,15 @@ export { $computed, type Computed, type ComputedOptions } from "./reactivity/com
 export { type Async, isPending, resolve } from "./reactivity";
 export { $store, type Store, type StoreValue } from "./reactivity/store";
 
-export { getOwner, runWithOwner, createOwner, disposeOwner } from "./life-cycle/owner";
+export {
+  getOwner,
+  runWithOwner,
+  createOwner,
+  disposeOwner,
+  captureOwner,
+  bindOwner,
+  type Owner,
+} from "./life-cycle/owner";
 
 export { createContext } from "./components/provider-context";
 
@@ -24,4 +32,4 @@ export * from "./types/jsx";
 export * from "./types/props";
 export * from "./types/svg-attributes";
 
-export type { RenderMode } from "./runtime/render-mode";
+export type { RenderMode } from "./render/render-mode";

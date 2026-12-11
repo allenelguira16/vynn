@@ -1,9 +1,8 @@
-import { bindRuntimeContext } from "../runtime/context";
 import type { JSX } from "../jsx-runtime";
 
 import { runAfterHydration } from "../client/hydration-runtime";
 
-import { createOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import { bindOwner, createOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { isRootNode, registerOwnerNode, rootNodes } from "./$cmpnt.util";
 
@@ -53,7 +52,7 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
               const cleanup = mount();
 
               if (typeof cleanup === "function") {
-                getOwnerCleanups(owner).push(bindRuntimeContext(cleanup));
+                getOwnerCleanups(owner).push(bindOwner(cleanup));
               }
             }
           });

@@ -9,7 +9,7 @@ import {
   FALLBACK_START_SSR_MARKER,
 } from "../../src/const";
 import { renderToServer } from "../../src/server/render-to-server";
-import { getRequestContext } from "../../src/runtime/server/function-context";
+import { getRequestContext } from "../../src/server/request-context";
 import {
   createSSRAsync,
   createSSRDeferred,

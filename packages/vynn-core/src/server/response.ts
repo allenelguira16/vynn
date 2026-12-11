@@ -1,4 +1,4 @@
-import { getContext, setContext } from "./context";
+import { getOwnerContext, setOwnerContext } from "../context/owner-context";
 
 type ServerResponseStatusWriter = (status: number) => void;
 
@@ -6,7 +6,7 @@ const SERVER_RESPONSE_STATUS_WRITER = Symbol.for("vynn.server-response-status-wr
 
 /** Installs the request-local status writer used by server integrations. */
 export function setServerResponseStatusWriter(writer: ServerResponseStatusWriter): void {
-  setContext(SERVER_RESPONSE_STATUS_WRITER, writer);
+  setOwnerContext(SERVER_RESPONSE_STATUS_WRITER, writer);
 }
 
 /**
@@ -18,7 +18,7 @@ export function setServerResponseStatus(status: number): boolean {
     throw new RangeError("[Vynn] Server response status must be an integer between 200 and 599.");
   }
 
-  const writer = getContext<ServerResponseStatusWriter>(SERVER_RESPONSE_STATUS_WRITER);
+  const writer = getOwnerContext<ServerResponseStatusWriter>(SERVER_RESPONSE_STATUS_WRITER);
   if (!writer) return false;
 
   writer(status);

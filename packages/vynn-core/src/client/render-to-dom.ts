@@ -1,4 +1,3 @@
-import { runWithRuntimeContextRoot } from "../runtime/context";
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
 import { isRootNode } from "../render/$cmpnt";
@@ -59,7 +58,7 @@ export function renderToDOM(
   if (node instanceof Document || node instanceof Element || node instanceof DocumentFragment) {
     const owner = createOwner();
 
-    runWithRuntimeContextRoot(() => runWithOwner(owner, () => {
+    runWithOwner(owner, () => {
       // Capture the original document head so it can be restored on unmount.
       const initialDocumentHeadNodes =
         node instanceof Document ? Array.from(node.head?.childNodes ?? []) : undefined;
@@ -132,7 +131,7 @@ export function renderToDOM(
         node.append(...nodes);
       }
 
-    }));
+    });
 
     cleanup = () => {
       try {

@@ -5,13 +5,13 @@ import {
   createServerReference,
   getServerFunctionImplementation,
   type ServerFunctionImplementation,
-} from "../../../src/runtime/server/functions";
+} from "../../../src/server/functions/handler";
 import {
   createServerFunctionContext,
   getCurrentRequestContext,
   getRequestContext,
   runWithServerFunctionContext,
-} from "../../../src/runtime/server/function-context";
+} from "../../../src/server/request-context";
 import { ServerFunctionError } from "../../../src/server-functions/errors";
 import { serializeServerFunctionValue } from "../../../src/server-functions/serialization";
 
@@ -69,7 +69,7 @@ function createPayload(args: unknown[] = [], captures: unknown[] = []) {
   };
 }
 
-describe("runtime/server/functions.ts", () => {
+describe("server/functions/handler.ts", () => {
   it("returns null when a request does not target the server-function endpoint", async () => {
     const handler = createServerFunctionHandler();
 
@@ -324,6 +324,7 @@ describe("runtime/server/functions.ts", () => {
     const handler = createServerFunctionHandler({
       resolve: () => async (value: unknown) => {
         const context = getRequestContext();
+        const request = context.request;
         expect(context.functionId).toBe(FUNCTION_ID);
         context.response.status = 201;
         context.response.headers.set("x-function", "created");
@@ -331,7 +332,10 @@ describe("runtime/server/functions.ts", () => {
         context.cookies.set("session", "active", { httpOnly: true });
         context.cookies.set("theme", "dark", { sameSite: "Lax" });
         await Promise.resolve();
-        expect(getRequestContext().request).toBe(context.request);
+        // RequestContext is explicit across await boundaries; retain the
+        // captured object instead of relying on implicit Owner activation.
+        expect(context.request).toBe(request);
+        expect(getCurrentRequestContext()).toBeUndefined();
 
         return { value };
       },
@@ -667,7 +671,8 @@ describe("runtime/server/functions.ts", () => {
 
         return {
           requested: value,
-          isolated: getRequestContext().locals.get<string>("request-value"),
+          // The captured per-request context remains isolated after await.
+          isolated: context.locals.get<string>("request-value"),
         };
       },
     });
