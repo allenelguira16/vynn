@@ -80,10 +80,14 @@ describe("parent-owned render accessors", () => {
 
     visible.value = false;
     expect(root.textContent).toBe("hidden");
-    expect(factoryRuns).toBe(2);
+    expect(factoryRuns).toBe(1);
 
     items.value = ["not", "mounted"];
     expect(root.textContent).toBe("hidden");
+    expect(factoryRuns).toBe(1);
+
+    visible.value = true;
+    expect(root.textContent).toBe("notmounted");
     expect(factoryRuns).toBe(2);
 
     unmount();
