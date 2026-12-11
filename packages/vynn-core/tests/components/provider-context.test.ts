@@ -27,6 +27,11 @@ function getProviderSlot(rendered: JSX.Element): () => JSX.Element {
 
   return slot as () => JSX.Element;
 }
+function getProviderOwner(slot: () => JSX.Element) {
+  const owner = getRenderSlotMetadata(slot)?.owner;
+  if (!owner) throw new Error("Expected the Provider render slot to capture its Owner.");
+  return owner;
+}
 
 describe("components/provider-context.ts", () => {
   it("provides a value inside its own component Owner, not the caller Owner", () => {
@@ -62,7 +67,7 @@ describe("components/provider-context.ts", () => {
     });
 
     const slot = getProviderSlot(rendered);
-    const providerOwner = getRenderSlotMetadata(slot)?.owner!;
+    const providerOwner = getProviderOwner(slot);
     const child = runWithOwner(providerOwner, () => createOwner());
     const sibling = runWithOwner(parent, () => createOwner());
 
