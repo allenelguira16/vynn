@@ -57,6 +57,30 @@ describe("render/$render-memo.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("reorders root output without retaining stale insertion cursors", () => {
+    const container = document.createElement("div");
+    const first = document.createElement("a");
+    const second = document.createElement("b");
+    const third = document.createElement("i");
+    const nodes = $state<Node[]>([first, second]);
+
+    const unmount = renderToDOM(
+      () => $renderMemo(() => nodes.value),
+      container,
+    );
+
+    expect([...container.childNodes]).toEqual([first, second]);
+
+    nodes.value = [second, third];
+    expect([...container.childNodes]).toEqual([second, third]);
+
+    nodes.value = [third, first];
+    expect([...container.childNodes]).toEqual([third, first]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("reconciles multiple memo outputs around stable root siblings", () => {
     const container = document.createElement("div");
     const first = $state("left");
