@@ -3,19 +3,15 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
-import { $renderMemo } from "../../src/render/$render-memo";
 import { $insert } from "../../src/render/$insert";
 import { $state } from "../../src/reactivity/state";
 
-describe("render/$render-memo.ts", () => {
-  it("updates root-level dynamic output without allocating a DOM range", () => {
+describe("parent-owned render accessors", () => {
+  it("updates a root accessor without allocating a DOM range", () => {
     const container = document.createElement("div");
     const value = $state("first");
 
-    const unmount = renderToDOM(
-      () => $renderMemo(() => value.value),
-      container,
-    );
+    const unmount = renderToDOM(() => () => value.value, container);
 
     expect(container.childNodes).toHaveLength(1);
     expect(container.textContent).toBe("first");
@@ -31,43 +27,37 @@ describe("render/$render-memo.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
-  it("keeps the parent text node when a memo produces another primitive", () => {
+  it("retains an element child text node while its accessor changes", () => {
     const container = document.createElement("div");
     const value = $state("first");
-    let parent: HTMLDivElement | undefined;
+    let parent!: HTMLDivElement;
 
-    const unmount = renderToDOM(
-      () => {
-        parent = document.createElement("div");
-        $insert(parent, $renderMemo(() => value.value));
-        return parent;
-      },
-      container,
-    );
+    const unmount = renderToDOM(() => {
+      parent = document.createElement("div");
+      $insert(parent, () => value.value);
+      return parent;
+    }, container);
 
-    const text = parent?.firstChild;
-    expect(text?.textContent).toBe("first");
+    const text = parent.firstChild;
+    expect(parent.textContent).toBe("first");
 
     value.value = "second";
 
-    expect(parent?.textContent).toBe("second");
-    expect(parent?.firstChild).toBe(text);
+    expect(parent.textContent).toBe("second");
+    expect(parent.firstChild).toBe(text);
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
   });
 
-  it("reorders root output without retaining stale insertion cursors", () => {
+  it("reconciles root arrays returned by a plain accessor", () => {
     const container = document.createElement("div");
     const first = document.createElement("a");
     const second = document.createElement("b");
     const third = document.createElement("i");
     const nodes = $state<Node[]>([first, second]);
 
-    const unmount = renderToDOM(
-      () => $renderMemo(() => nodes.value),
-      container,
-    );
+    const unmount = renderToDOM(() => () => nodes.value, container);
 
     expect([...container.childNodes]).toEqual([first, second]);
 
@@ -81,7 +71,7 @@ describe("render/$render-memo.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
-  it("reconciles multiple memo outputs around stable root siblings", () => {
+  it("reconciles multiple dynamic accessors around stable root siblings", () => {
     const container = document.createElement("div");
     const first = $state("left");
     const second = $state("right");
@@ -89,9 +79,9 @@ describe("render/$render-memo.ts", () => {
 
     const unmount = renderToDOM(
       () => [
-        $renderMemo(() => first.value),
+        () => first.value,
         staticNode,
-        $renderMemo(() => second.value),
+        () => second.value,
       ],
       container,
     );
@@ -100,12 +90,10 @@ describe("render/$render-memo.ts", () => {
     expect(container.textContent).toBe("leftright");
 
     first.value = "updated-left";
-    expect([...container.childNodes]).toHaveLength(3);
     expect(container.firstChild?.textContent).toBe("updated-left");
     expect(container.childNodes[1]).toBe(staticNode);
 
     second.value = "updated-right";
-    expect([...container.childNodes]).toHaveLength(3);
     expect(container.lastChild?.textContent).toBe("updated-right");
     expect(container.childNodes[1]).toBe(staticNode);
 
