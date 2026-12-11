@@ -28,6 +28,27 @@ describe("render/$scope.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("resolves deferred children inside the scope Owner", () => {
+    const container = document.createElement("main");
+    const onDispose = vi.fn();
+
+    const unmount = renderToDOM(
+      () =>
+        $scope(() => () => {
+          onDestroy(onDispose);
+          return document.createTextNode("Deferred scoped content");
+        }),
+      container,
+    );
+
+    expect(container.textContent).toBe("Deferred scoped content");
+
+    unmount();
+
+    expect(onDispose).toHaveBeenCalledOnce();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("renders transparently when no owner is active", () => {
     const node = document.createTextNode("Unowned content");
 
