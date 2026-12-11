@@ -1,5 +1,5 @@
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
-import { getOwner, runWithOwner } from "../life-cycle/owner";
+import { getOwner } from "../life-cycle/owner";
 import { createRenderSlotAccessor } from "../render/render-slot";
 import { JSX } from "../types/jsx";
 
