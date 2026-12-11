@@ -10,7 +10,6 @@ import { $state } from "../reactivity/state";
 import { $cmpnt } from "../render/$cmpnt";
 import { $if } from "../render/$if";
 import { SSR_NODE, createSSRAsync, resolveNode } from "../render/resolve-node";
-import { memo } from "../utils/memo";
 
 /**
  * Displays a fallback while the children are initially loading.
@@ -30,19 +29,12 @@ export const Await = $cmpnt(function Await(props: {
   const owner = getOwner()!;
   const runtimeOwner = createOwner(owner, { identity: false });
 
-  // Resolve the complete branch while the boundary Owner is active.
-  // Merely reading props.children here is insufficient because the renderer
-  // invokes function-valued children after this memo getter has returned.
-  const fallback = memo(() =>
-    runWithOwner(runtimeOwner, () =>
-      resolveNode(() => props.fallback) as unknown as JSX.Element,
-    ),
-  );
-  const children = memo(() =>
-    runWithOwner(runtimeOwner, () =>
-      resolveNode(() => props.children) as unknown as JSX.Element,
-    ),
-  );
+  // Keep the original child slots intact. The branch renderer resolves them
+  // in a tracked computation so accessors such as $for can publish later updates.
+  const fallback = () =>
+    runWithOwner(runtimeOwner, () => props.fallback);
+  const children = () =>
+    runWithOwner(runtimeOwner, () => props.children);
 
   if (import.meta.env.SSR) {
     return runWithOwner(runtimeOwner, () => {
@@ -53,7 +45,7 @@ export const Await = $cmpnt(function Await(props: {
       });
 
       try {
-        children();
+        resolveNode(children);
       } finally {
         if (!pending.length) {
           return resolveNode(children);
@@ -96,7 +88,7 @@ export const Await = $cmpnt(function Await(props: {
     // to create the children branch first and the pending read escapes before
     // the fallback branch can be mounted.
     try {
-      children();
+      resolveNode(children);
     } catch (error) {
       if (!(error instanceof NotReadyError)) throw error;
     }
