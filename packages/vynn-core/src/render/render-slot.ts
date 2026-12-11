@@ -15,10 +15,15 @@ export function createRenderSlotAccessor<T extends () => unknown>(
   accessor: T,
   getMetadata: () => RenderSlotMetadata,
 ): T {
+  // Metadata is immutable by convention after slot creation. Dynamic owners
+  // (notably $children) mutate the returned object rather than allocating a
+  // fresh metadata object on every renderer lookup.
+  const metadata = getMetadata();
+
   Object.defineProperty(accessor, RENDER_SLOT, {
     configurable: false,
     enumerable: false,
-    value: getMetadata,
+    value: () => metadata,
     writable: false,
   });
 
@@ -82,8 +87,7 @@ export function $children<T>(
   let resolved: T;
   let disposed = false;
 
-  const parentMetadata: RenderSlotMetadata = { owner: parentOwner };
-  let treeMetadata: RenderSlotMetadata | undefined;
+  const metadata: RenderSlotMetadata = { owner: parentOwner };
 
   const dispose = (): void => {
     if (disposed) return;
@@ -115,7 +119,7 @@ export function $children<T>(
             : untrack(render);
 
           treeOwner = nextOwner;
-          treeMetadata = nextOwner ? { owner: nextOwner } : undefined;
+          metadata.owner = nextOwner;
           resolved = next;
           hasResolved = true;
         } catch (error) {
@@ -136,7 +140,7 @@ export function $children<T>(
 
       return resolved;
     },
-    () => treeMetadata ?? parentMetadata,
+    () => metadata,
   );
 
   const memo: ChildrenMemo = { accessor, dispose };
