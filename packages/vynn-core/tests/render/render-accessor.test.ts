@@ -30,6 +30,7 @@ describe("parent-owned render accessors", () => {
     try {
       expect(() => runWithOwner(owner, () => Broken())).toThrow("component failed");
       expect(owner.children ?? []).toHaveLength(0);
+      expect(owner.nodeCount).toBe(0);
       expect(cleanup).toHaveBeenCalledOnce();
       expect(mount).not.toHaveBeenCalled();
     } finally {
@@ -59,6 +60,7 @@ describe("parent-owned render accessors", () => {
       expect(() => runWithOwner(owner, children)).toThrow(NotReadyError);
       expect(cleanup).toHaveBeenCalledOnce();
       expect(owner.children ?? []).toHaveLength(0);
+      expect(owner.nodeCount).toBe(0);
     } finally {
       disposeOwner(owner);
     }
