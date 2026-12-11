@@ -12,6 +12,7 @@ import {
   runWithOwner,
 } from "../life-cycle/owner";
 import {
+  discardServerRenderedHydrationScope,
   getServerRenderedHydrationScopeRange,
   withServerRenderedHydrationScope,
 } from "../client/hydration-runtime";
@@ -140,7 +141,10 @@ export function $scope(render: () => JSX.Element): JSX.Element {
   return withServerRenderedHydrationScope(id, owner, () => {
     const content = bindScopeRenderSlots(render(), owner);
     registerScopeNodes(content, owner);
-    getOwnerCleanups(owner).push(() => removeScopeRange(start, end, owner));
+    getOwnerCleanups(owner).push(() => {
+      discardServerRenderedHydrationScope(id);
+      removeScopeRange(start, end, owner);
+    });
 
     return [start, content, end] as JSX.Element;
   });
