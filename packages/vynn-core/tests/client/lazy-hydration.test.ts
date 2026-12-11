@@ -219,6 +219,38 @@ describe("client lazy and scoped hydration", () => {
     expect(isHydrating()).toBe(false);
   });
 
+  it("abandons an unresolved lazy hydration range when its component unmounts", async () => {
+    const root = document.createElement("main");
+    const providerID = appendOwnerIdentityID("0", 0);
+    const lazyID = appendOwnerIdentityID(providerID, 0);
+    root.innerHTML = `<!--l:${lazyID}-->Server content<!--/l:${lazyID}-->`;
+
+    const [Provider] = createContext<string>();
+    let resolveModule!: (module: { default: typeof Consumer }) => void;
+    const modulePromise = new Promise<{ default: typeof Consumer }>((resolve) => {
+      resolveModule = resolve;
+    });
+    const LazyConsumer = lazy(() => modulePromise);
+    const props: { value: string; children: JSX.Element } = {
+      value: "provided",
+      get children() {
+        return LazyConsumer();
+      },
+    };
+
+    const unmount = hydrateToDOM(() => Provider(props), root);
+
+    expect(isHydrating()).toBe(true);
+    unmount();
+    expect(isHydrating()).toBe(false);
+
+    resolveModule({ default: Consumer });
+    await modulePromise;
+    await Promise.resolve();
+    expect(root.textContent).toBe("");
+    expect(isHydrating()).toBe(false);
+  });
+
   it("hydrates a lazy component with context inherited from its Provider", async () => {
     const root = document.createElement("main");
     const providerID = appendOwnerIdentityID("0", 0);
