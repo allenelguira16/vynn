@@ -21,7 +21,7 @@ export type ServerRenderedHydrationScopeRange = {
 type HydrationRuntime = {
   isClaimActive: () => boolean;
   isHydrating: (waitForLazy?: boolean) => boolean;
-  claimElement: <T extends Element>() => T | undefined;
+  claimElement: <T extends Element>(expectedTag?: string) => T | undefined;
   claimText: () => Text | undefined;
   isElementCompatible: (
     node: Element | undefined,
@@ -69,8 +69,10 @@ export function isHydrating(waitForLazy = true): boolean {
   return !areHydrationClaimsDisabled() && (hydrationRuntime?.isHydrating(waitForLazy) ?? false);
 }
 
-export function claimHydrationElement<T extends Element>(): T | undefined {
-  return areHydrationClaimsDisabled() ? undefined : hydrationRuntime?.claimElement<T>();
+export function claimHydrationElement<T extends Element>(expectedTag?: string): T | undefined {
+  return areHydrationClaimsDisabled()
+    ? undefined
+    : hydrationRuntime?.claimElement<T>(expectedTag);
 }
 
 export function claimHydrationText(): Text | undefined {
