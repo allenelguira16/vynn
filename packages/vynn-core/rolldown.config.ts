@@ -11,6 +11,7 @@ const nodeBuiltins = new Set([
 
 const packageRoot = fileURLToPath(new URL(".", import.meta.url));
 const tsconfig = resolve(packageRoot, "tsconfig.json");
+const devDist = resolve(packageRoot, "dist/dev");
 
 const common = {
   cwd: packageRoot,
@@ -28,59 +29,82 @@ const commonOutput = {
   preserveModulesRoot: "src",
 };
 
-export default defineConfig([
-  {
+const clientInput = {
+  index: "src/index.ts",
+  "jsx-runtime": "src/jsx-runtime.ts",
+  render: "src/render/index.ts",
+  client: "src/client/index.ts",
+  "server-functions/client": "src/server-functions/client.ts",
+};
+
+const serverInput = {
+  index: "src/index.ts",
+  "jsx-runtime": "src/jsx-runtime.ts",
+  render: "src/render/index.ts",
+  server: "src/server/index.ts",
+  "server/node": "src/server/node.ts",
+  "internal/server-response": "src/server/response.ts",
+  "server-functions/client": "src/server-functions/client.ts",
+  "server-functions/server": "src/server-functions/server.ts",
+};
+
+function createClientBuild(development: boolean) {
+  return {
     ...common,
-    input: {
-      index: "src/index.ts",
-      "jsx-runtime": "src/jsx-runtime.ts",
-      render: "src/render/index.ts",
-      client: "src/client/index.ts",
-      "server-functions/client": "src/server-functions/client.ts",
-    },
+    input: clientInput,
     transform: {
       target: "es2022",
       define: {
-        "import.meta.env.DEV": "false",
+        "import.meta.env.DEV": development ? "true" : "false",
         "import.meta.env.SSR": "false",
       },
     },
     output: {
       ...commonOutput,
-      // Clean the shared dist directory exactly once, before client output.
+      dir: development ? devDist : commonOutput.dir,
+      // Each output root is cleaned once before its paired client/server builds.
       cleanDir: true,
       entryFileNames: "client/[name].js",
       chunkFileNames: "client/chunks/[name]-[hash].js",
       assetFileNames: "client/assets/[name]-[hash][extname]",
     },
-  },
-  {
+  };
+}
+
+function createServerBuild(development: boolean) {
+  return {
     ...common,
-    input: {
-      index: "src/index.ts",
-      "jsx-runtime": "src/jsx-runtime.ts",
-      render: "src/render/index.ts",
-      server: "src/server/index.ts",
-      "server/node": "src/server/node.ts",
-      "internal/server-response": "src/server/response.ts",
-      "server-functions/client": "src/server-functions/client.ts",
-      "server-functions/server": "src/server-functions/server.ts",
-    },
+    input: serverInput,
     transform: {
       target: "es2022",
       define: {
-        "import.meta.env.DEV": "false",
+        "import.meta.env.DEV": development ? "true" : "false",
         "import.meta.env.SSR": "true",
       },
     },
     output: {
       ...commonOutput,
-      // This config shares dist with the client build and must not clean it.
+      dir: development ? devDist : commonOutput.dir,
+      // The paired client build has already cleaned this output root.
+      cleanDir: false,
       entryFileNames: "server/[name].js",
       chunkFileNames: "server/chunks/[name]-[hash].js",
       assetFileNames: "server/assets/[name]-[hash][extname]",
     },
-  },
+  };
+}
+
+export default defineConfig([
+  // Production artifacts are the package's default exports.
+  createClientBuild(false),
+  createServerBuild(false),
+
+  // Vite selects these artifacts with its "development" export condition.
+  // Keep development and production builds separate so dev diagnostics remain
+  // available without shipping them in production runtime bundles.
+  createClientBuild(true),
+  createServerBuild(true),
+
   {
     cwd: packageRoot,
     input: {
@@ -93,7 +117,6 @@ export default defineConfig([
       "server/response": "src/server/response.ts",
       "server-functions/client": "src/server-functions/client.ts",
       "server-functions/server": "src/server-functions/server.ts",
-
     },
     platform: "neutral",
     external: (id: string) => nodeBuiltins.has(id),
@@ -101,7 +124,7 @@ export default defineConfig([
       dts({
         generator: "tsgo",
         dtsOnly: true,
-        tsconfig: resolve(packageRoot, "tsconfig.json"),
+        tsconfig,
         tsgo: {
           moduleUrl: import.meta.resolve("typescript"),
         },
@@ -111,8 +134,8 @@ export default defineConfig([
       dir: resolve(packageRoot, "dist/types"),
       format: "es",
       entryFileNames: "[name].d.ts",
-      // The preceding JavaScript build already cleans the parent dist directory.
+      // The JavaScript builds already clean the parent dist directory.
       cleanDir: false,
     },
-  }
+  },
 ]);
