@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $renderMemo } from "../../src/render/$render-memo";
+import { $insert } from "../../src/render/$insert";
 import { $state } from "../../src/reactivity/state";
 
 describe("render/$render-memo.ts", () => {
@@ -25,6 +26,32 @@ describe("render/$render-memo.ts", () => {
     expect(container.childNodes).toHaveLength(1);
     expect(container.textContent).toBe("second");
     expect(container.firstChild).not.toBe(previous);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("keeps the parent text node when a memo produces another primitive", () => {
+    const container = document.createElement("div");
+    const value = $state("first");
+    let parent: HTMLDivElement | undefined;
+
+    const unmount = renderToDOM(
+      () => {
+        parent = document.createElement("div");
+        $insert(parent, $renderMemo(() => value.value));
+        return parent;
+      },
+      container,
+    );
+
+    const text = parent?.firstChild;
+    expect(text?.textContent).toBe("first");
+
+    value.value = "second";
+
+    expect(parent?.textContent).toBe("second");
+    expect(parent?.firstChild).toBe(text);
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
