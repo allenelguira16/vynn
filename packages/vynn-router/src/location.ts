@@ -3,7 +3,6 @@ import { $store, batch } from "vynn";
 import type { Location, RouterInstance } from "./types";
 
 import { useRouterLocation } from "./context";
-import { isServer } from "./environment";
 
 type LocationNavigation = Pick<RouterInstance<unknown>, "navigate" | "replace">;
 
@@ -23,7 +22,7 @@ export function registerLocationNavigation(
 
   // The fallback registry is only needed for browser calls made outside an
   // owner. Keeping it server-side would retain every request's router.
-  if (!isServer) {
+  if (!import.meta.env.SSR) {
     navigationRegistrations.push(registration);
   }
 
@@ -32,7 +31,7 @@ export function registerLocationNavigation(
       locationNavigations.delete(location);
     }
 
-    if (!isServer) {
+    if (!import.meta.env.SSR) {
       const index = navigationRegistrations.indexOf(registration);
       if (index !== -1) {
         navigationRegistrations.splice(index, 1);
@@ -47,9 +46,9 @@ export function registerLocationNavigation(
  * renders never share request-specific state.
  */
 const defaultLocation = $store<Location>({
-  pathname: !isServer ? window.location.pathname : "/",
-  search: !isServer ? window.location.search : "",
-  hash: !isServer ? window.location.hash : "",
+  pathname: !import.meta.env.SSR ? window.location.pathname : "/",
+  search: !import.meta.env.SSR ? window.location.search : "",
+  hash: !import.meta.env.SSR ? window.location.hash : "",
 });
 
 /**
@@ -82,7 +81,7 @@ export const $location = new Proxy(defaultLocation, {
   },
 }) as Readonly<Location>;
 
-if (!isServer) {
+if (!import.meta.env.SSR) {
   const syncDefaultLocation = () => {
     updateDefaultLocation({
       pathname: window.location.pathname,
@@ -111,10 +110,10 @@ export function currentLocation(): Location {
 
 /** Parses a URL into the location shape used by the router. */
 export function parseLocation(url?: string): Location {
-  const fallback = !isServer
+  const fallback = !import.meta.env.SSR
     ? window.location.pathname + window.location.search + window.location.hash
     : "/";
-  const base = !isServer ? window.location.origin : "http://vynn.local";
+  const base = !import.meta.env.SSR ? window.location.origin : "http://vynn.local";
   const parsed = new URL(url || fallback, base);
 
   return {
@@ -147,12 +146,12 @@ export function updateDefaultLocation(next: Location): void {
 }
 
 function updateUrl(path: string, location: Location, historyAction: "push" | "replace"): void {
-  const base = !isServer
+  const base = !import.meta.env.SSR
     ? window.location.origin + location.pathname + location.search + location.hash
     : "http://vynn.local" + location.pathname + location.search + location.hash;
   const target = new URL(path, base);
 
-  if (!isServer && target.origin !== window.location.origin) {
+  if (!import.meta.env.SSR && target.origin !== window.location.origin) {
     window.location.assign(target.href);
     return;
   }
@@ -171,7 +170,7 @@ function updateUrl(path: string, location: Location, historyAction: "push" | "re
     return;
   }
 
-  if (!isServer) {
+  if (!import.meta.env.SSR) {
     const url = target.pathname + target.search + target.hash;
 
     if (historyAction === "replace") {
@@ -214,7 +213,7 @@ function getLocationNavigation(location: Location): LocationNavigation | undefin
   // Preserve the no-argument navigate()/replace() helpers for browser code
   // running outside a route owner. In a multi-router app, use the instance
   // methods to avoid relying on this most-recently-created fallback.
-  if (!isServer && location === $location) {
+  if (!import.meta.env.SSR && location === $location) {
     return navigationRegistrations[navigationRegistrations.length - 1]?.navigation;
   }
 

@@ -2,7 +2,6 @@ import type { PropsWithChildren } from "vynn";
 
 import type { Location } from "./types";
 
-import { isServer } from "./environment";
 import { currentLocation, navigate } from "./location";
 import { useRoutePath } from "./context";
 import { matchRoute, normalizePath, toSegments } from "./path";
@@ -132,7 +131,7 @@ export function Link(
         (isActiveRoute(props.href, location, exact, routePath) ? " " + (props.activeClass ?? "") : "")
       ).trim()}
       onClick={(event) => {
-        if (isServer || event.defaultPrevented) return;
+        if (import.meta.env.SSR || event.defaultPrevented) return;
 
         // Preserve native anchor behavior for modified clicks, non-primary
         // buttons, downloads, and links targeting another browsing context.
