@@ -1050,8 +1050,12 @@ installHydrationRuntime({
   commitClaim: (snapshot) => commitHydrationClaim(snapshot as HydrationClaimSnapshot | undefined),
   rollbackClaim: (snapshot) => rollbackHydrationClaim(snapshot as HydrationClaimSnapshot | undefined),
   beginDiagnostics: beginHydrationDiagnostics,
-  commitDiagnostics: commitHydrationDiagnostics,
-  rollbackDiagnostics: rollbackHydrationDiagnostics,
+  commitDiagnostics: (transaction) => {
+    if (transaction !== undefined) commitHydrationDiagnostics(transaction);
+  },
+  rollbackDiagnostics: (transaction) => {
+    if (transaction !== undefined) rollbackHydrationDiagnostics(transaction);
+  },
   isElementCompatible: isHydrationElementCompatible,
   synchronizeText: synchronizeHydrationText,
   diagnoseAttribute: diagnoseHydrationAttribute,
