@@ -3,12 +3,7 @@ import { runWithOwner, type Owner } from "../life-cycle/owner";
 export const RENDER_SLOT = Symbol("vynn.render-slot");
 
 export type RenderSlotMetadata = {
-  /** Owner used while resolving the slot's JSX functions. */
   owner?: Owner;
-  /**
-   * Whether the parent insertion pipeline should retain this owner until all
-   * of this slot's currently rendered nodes have been removed.
-   */
   trackOwner: boolean;
 };
 
@@ -34,27 +29,14 @@ export function getRenderSlotMetadata(accessor: Function): RenderSlotMetadata | 
   return (accessor as RenderSlotAccessor)[RENDER_SLOT]?.();
 }
 
-
-/**
- * Evaluates ordinary JSX callbacks inside the render memo while preserving
- * nested render-slot accessors for their own parent insertion effects.
- */
-export function resolveRenderSlotValue<T>(value: T): T {
-  if (typeof value === "function") {
-    if (getRenderSlotMetadata(value)) return value;
-
-    return resolveRenderSlotValue((value as () => unknown)()) as T;
-  }
-
-  if (Array.isArray(value)) {
-    return value.map((child) => resolveRenderSlotValue(child)) as T;
+/** Unwrap nested accessors while preserving any captured lifecycle Owner. */
+export function resolveRenderSlotValue(value: unknown): unknown {
+  while (typeof value === "function") {
+    const metadata = getRenderSlotMetadata(value);
+    value = metadata?.owner
+      ? runWithOwner(metadata.owner, value as () => unknown)
+      : (value as () => unknown)();
   }
 
   return value;
-}
-
-/** Reads a render-slot accessor under the lifecycle context that produced it. */
-export function readRenderSlot<T>(accessor: () => T): T {
-  const owner = getRenderSlotMetadata(accessor)?.owner;
-  return owner ? runWithOwner(owner, accessor) : accessor();
 }

@@ -7,17 +7,13 @@ import {
   synchronizeHydrationText,
 } from "../client/hydration-runtime";
 import { $claimTemplateAnchor } from "./$template";
-import { $renderMemo } from "./$render-memo";
-import {
-  getRenderSlotMetadata,
-  readRenderSlot,
-  resolveRenderSlotValue,
-} from "./render-slot";
+import { getRenderSlotMetadata, resolveRenderSlotValue } from "./render-slot";
 import { withTitleText } from "./title-text-context";
 
 import { $renderEffect } from "../reactivity/effect";
-import { getOwner, getOwnerCleanups } from "../life-cycle/owner";
+import { getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
 import { reconcileRenderedNodes, removeRenderedNode } from "./node-range";
+import { registerRenderSlotOwnerNodes } from "./$cmpnt.util";
 import { hasRawHTMLContent } from "./$attr";
 import { getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import {
@@ -148,19 +144,7 @@ export function $insert<E extends Element>(
       : before;
   const childNamespace = getChildDOMNamespace(element.namespaceURI, element.localName);
   const renderChild = typeof child === "function" ? child : () => child;
-  const renderSlot =
-    typeof child === "function" && getRenderSlotMetadata(child)
-      ? child as () => JSX.Element
-      : typeof child === "function"
-        ? withDOMNamespace(childNamespace, () =>
-            $renderMemo(
-              () => element.localName === "title"
-                ? withTitleText(() => resolveRenderSlotValue(renderChild()))
-                : renderChild(),
-              { deferHydrationResolution: true },
-            ) as unknown as () => JSX.Element,
-          )
-        : () => child;
+  const slotMetadata = typeof child === "function" ? getRenderSlotMetadata(child) : undefined;
 
   // Primitive text bindings use a single retained Text reference. The
   // generic Node[] path is created only when a child actually renders a
@@ -169,12 +153,12 @@ export function $insert<E extends Element>(
   let oldText: Text | undefined;
   let rendered = false;
 
-  const owner = getOwner();
-  const dispose = $renderEffect(() => {
+  const owner = slotMetadata?.owner ?? getOwner();
+  const render = () => {
     const initialHydration = !rendered && isHydrating();
     if (element.localName === "title") {
       const newNodes = withDOMNamespace(childNamespace, () =>
-        withTitleText(() => resolveNode(() => readRenderSlot(renderSlot), false)),
+        withTitleText(() => resolveNode(renderChild, false)),
       );
 
       // Keep the complete title as one text node. HTML parses <title> as
@@ -236,7 +220,7 @@ export function $insert<E extends Element>(
     }
 
     const resolved = withDOMNamespace(childNamespace, () => {
-      const value = readRenderSlot(renderSlot);
+      const value = resolveRenderSlotValue(renderChild());
 
       // Match resolveElement's primitive semantics, but avoid creating a
       // temporary Text node and singleton Node[] for the common text case.
@@ -257,7 +241,11 @@ export function $insert<E extends Element>(
         };
       }
 
-      return { kind: "nodes" as const, nodes: resolveNode(() => value) };
+      const nodes = resolveNode(() => value);
+      if (slotMetadata?.owner && slotMetadata.trackOwner) {
+        registerRenderSlotOwnerNodes(nodes, slotMetadata.owner);
+      }
+      return { kind: "nodes" as const, nodes };
     });
 
     if (resolved.kind === "text") {
@@ -317,7 +305,11 @@ export function $insert<E extends Element>(
     oldNodes = newNodes;
     oldText = undefined;
     rendered = true;
-  });
+  };
+
+  const dispose = owner
+    ? runWithOwner(owner, () => $renderEffect(render))
+    : $renderEffect(render);
 
   let disposed = false;
 

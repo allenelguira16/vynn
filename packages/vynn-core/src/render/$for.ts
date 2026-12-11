@@ -13,7 +13,6 @@ import { $computed } from "../reactivity/computed";
 import { untrack } from "../reactivity/effect";
 import { createStateValue, type State } from "../reactivity/state";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
-import { $renderMemo } from "./$render-memo";
 import { resolveSSRChild } from "./resolve-node";
 import { createRenderSlotAccessor } from "./render-slot";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
@@ -139,17 +138,7 @@ export function $for<T>(
   const createRowNode = (
     item: T | State<T>,
     index: State<number> | undefined,
-    owner: Owner,
-  ): JSX.Element =>
-    $renderMemo(
-      () => {
-        // Keep each row associated with its matched item, not its current array
-        // position. Reordering moves the row accessor without recreating the
-        // row lifecycle scope.
-        return renderEach(item, index);
-      },
-      { owner, retainOwner: true },
-    );
+  ): JSX.Element => renderEach(item, index);
 
   const createRow = (
     item: T,
@@ -179,7 +168,7 @@ export function $for<T>(
         entry[FOR_INDEX_STATE] = indexState;
         const rendered = stableRow
           ? renderEach(renderedItem, indexState)
-          : createRowNode(renderedItem, indexState, owner);
+          : createRowNode(renderedItem, indexState);
 
         if (stableRow) {
           registerRenderedNodes(rendered, owner);
