@@ -532,6 +532,10 @@ export function withServerRenderedLazy<T>(lazyID: string, callback: () => T): T 
   }
 
   return runWithOwner(owner, () => {
+    // A lazy boundary nested inside a compiler scope owns its own hydration
+    // queue. Mask the inherited outer scope; a scope created inside this lazy
+    // Owner can still install a closer HYDRATION_SCOPE and take precedence.
+    setOwnerContext(HYDRATION_SCOPE, undefined);
     setOwnerContext(LAZY_HYDRATION, scope);
     return callback();
   });
