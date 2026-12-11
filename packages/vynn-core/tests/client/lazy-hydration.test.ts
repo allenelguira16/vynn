@@ -225,7 +225,8 @@ describe("client lazy and scoped hydration", () => {
     const lazyID = appendOwnerIdentityID(providerID, 0);
     root.innerHTML = `<!--l:${lazyID}-->Server content<!--/l:${lazyID}-->`;
 
-    const [Provider] = createContext<string>();
+    const [Provider, useContext] = createContext<string>();
+    const Consumer = $cmpnt(() => $text(useContext()));
     let resolveModule!: (module: { default: typeof Consumer }) => void;
     const modulePromise = new Promise<{ default: typeof Consumer }>((resolve) => {
       resolveModule = resolve;
