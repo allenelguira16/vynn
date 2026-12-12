@@ -220,6 +220,7 @@ describe("reactivity/computed.ts", () => {
     expect(isAsyncComputed(asynchronous)).toBe(true);
   });
 
+
   it("keeps an initialized value readable after its owner is disposed", () => {
     const owner = createOwner(null);
     const value = runWithOwner(owner, () => $computed(() => 42));
@@ -227,6 +228,20 @@ describe("reactivity/computed.ts", () => {
     expect(value.value).toBe(42);
     disposeOwner(owner);
 
+    expect(value.value).toBe(42);
+  });
+
+  it("registers a synchronous computed as a disposable owner entry without a cleanup closure", () => {
+    const owner = createOwner(null);
+    const value = runWithOwner(owner, () => $computed(() => 42));
+    const [entry] = owner.cleanups ?? [];
+
+    expect(entry).toBeDefined();
+    expect(typeof entry).not.toBe("function");
+    expect(entry).toHaveProperty("dispose");
+    expect(entry).not.toHaveProperty("onDispose");
+
+    disposeOwner(owner);
     expect(value.value).toBe(42);
   });
 

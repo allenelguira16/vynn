@@ -188,9 +188,7 @@ export class ModuleLowerer {
               node.params ?? [],
               () =>
                 this.options.transformBlockStatement(
-                  this.options.keyedForCallbacks.has(node)
-                    ? this.options.transformForCallbackItemParameter(node.params ?? [], body)
-                    : body,
+                  this.options.transformForCallbackItemParameter(node.params ?? [], body),
                   allocator,
                 ),
               this.options.keyedForCallbacks.has(node),

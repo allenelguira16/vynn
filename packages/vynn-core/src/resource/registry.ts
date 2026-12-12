@@ -25,7 +25,15 @@ type ResourceScope = {
 };
 
 const runtimes = new WeakMap<Owner, AsyncRuntime>();
+const runtimesWithoutHydrationValues = new WeakSet<Owner>();
 let activeScope: ResourceScope | undefined;
+
+function hasHydrationValues(values: Record<string, unknown>): boolean {
+  for (const key in values) {
+    if (Object.prototype.hasOwnProperty.call(values, key)) return true;
+  }
+  return false;
+}
 let deserialize: ((value: unknown) => unknown) | undefined;
 let hydrationProbe: (<T>(callback: () => T) => T) | undefined;
 
@@ -78,6 +86,10 @@ export function withAsyncResourceReadOwner<T>(
   const inherited = getScopedAsyncResourceReadOwner();
   const readOwner = owner ?? (inherited === undefined ? getOwner() : inherited);
 
+  // Computed execution already establishes this scope before invoking user
+  // getters. Avoid re-entering AsyncContext for nested reads with the same Owner.
+  if (inherited === readOwner) return callback();
+
   if (asyncResourceReadOwner) {
     return asyncResourceReadOwner.run(readOwner, callback);
   }
@@ -121,6 +133,7 @@ function ensureRuntime(owner = getOwner()): AsyncRuntime | undefined {
       resourceIDs: new WeakMap(),
     };
     runtimes.set(root, runtime);
+    runtimesWithoutHydrationValues.add(root);
   }
 
   return runtime;
@@ -137,6 +150,12 @@ export function initializeAsyncRuntime(): void {
     hydrationValues,
     resourceIDs: new WeakMap(),
   });
+
+  if (hasHydrationValues(hydrationValues)) {
+    runtimesWithoutHydrationValues.delete(root);
+  } else {
+    runtimesWithoutHydrationValues.add(root);
+  }
 }
 
 /** Install the async hydration decoder in client hydration entry points. */
@@ -170,6 +189,32 @@ export function allocateAsyncResourceID(owner = getOwner()): string | undefined 
   }
 
   return allocateOwnerIdentityID(owner);
+}
+
+/**
+ * Peek at a resource identity only when the current render root has hydration
+ * values to probe. Most CSR renders have no payload, so cache that fact once
+ * per root instead of walking the Owner tree for every synchronous computed.
+ */
+export function peekAsyncHydrationResourceID(owner = getOwner()): string | undefined {
+  if (import.meta.env.SSR || typeof window === "undefined" || !owner) {
+    return undefined;
+  }
+
+  const root = getRootOwner(owner);
+  if (!root || runtimesWithoutHydrationValues.has(root)) return undefined;
+
+  const runtime = ensureRuntime(owner);
+  if (!runtime || !hasHydrationValues(runtime.hydrationValues)) {
+    runtimesWithoutHydrationValues.add(root);
+    return undefined;
+  }
+
+  const identityOwner = owner.identityOwner ?? owner;
+  const identityID = getOwnerIdentityID(identityOwner);
+  return identityID === undefined
+    ? undefined
+    : appendOwnerIdentityID(identityID, identityOwner.nodeCount);
 }
 
 /** Peek at the next resource identity without reserving its slot. */
@@ -282,6 +327,11 @@ export function readAsyncResourceValue<T = unknown>(
 
   const encoded = runtime.hydrationValues[resourceID];
   delete runtime.hydrationValues[resourceID];
+
+  if (!hasHydrationValues(runtime.hydrationValues)) {
+    const root = getRootOwner(owner);
+    if (root) runtimesWithoutHydrationValues.add(root);
+  }
 
   return {
     found: true,

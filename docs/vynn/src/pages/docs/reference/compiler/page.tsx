@@ -285,7 +285,7 @@ export default function Document(props: { children: JSX.Element }) {
             <td>
               <code>$for()</code>
             </td>
-            <td>Reconciles repeated list entries by item identity.</td>
+            <td>Reconciles by array position by default; an explicit JSX `key` preserves row identity across reorders.</td>
           </tr>
           <tr>
             <td>

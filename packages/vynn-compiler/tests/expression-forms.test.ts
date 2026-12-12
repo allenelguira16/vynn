@@ -224,7 +224,7 @@ describe("JSX embedded expression transforms", () => {
     );
 
     expect(code).toContain("_$for");
-    expect(code).toContain("item.name");
+    expect(code).toContain("item.value.name");
   });
 
   it("does not lower map calls whose callback argument is spread", () => {

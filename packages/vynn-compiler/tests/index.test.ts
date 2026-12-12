@@ -193,7 +193,7 @@ describe("Vynn JSX compiler", () => {
     );
 
     expect(code).toContain("_$for");
-    expect(code).toContain("user.name");
+    expect(code).toContain("user.value.name");
   });
 
   it("uses row keys for keyed host lists without emitting a key attribute", () => {
@@ -209,15 +209,15 @@ describe("Vynn JSX compiler", () => {
     expect(code).not.toContain("key=");
   });
 
-  it("keeps unkeyed list callbacks on the ordinary item path", () => {
+  it("uses positional item accessors for unkeyed list callbacks", () => {
     const code = transformVynnOxc(
       "function List() { return users.map((user) => <li>{user.name}</li>); }",
       "unkeyed-list.tsx",
     );
 
     expect(code).toContain("_$for");
-    expect(code).not.toContain("user => user.id");
-    expect(code).not.toContain("user.value.name");
+    expect(code).toContain("user.value.name");
+    expect(code).not.toContain("return user.id");
   });
 
   it("rejects conditional roots with keys instead of guessing row identity", () => {
@@ -265,6 +265,19 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("__vynn_for_renderUser as");
     expect(code).toContain("__vynn_key_renderUser as");
     expect(code).toContain("_renderRowFor");
+  });
+
+  it("keeps reactive indexes for imported keyed callback companions", () => {
+    const code = transformVynnOxc(
+      `import { renderUser } from "./render-user";
+      export function List() {
+        return <>{users.map(renderUser)}</>;
+      }`,
+      "user-list-keyed-index.tsx",
+    );
+
+    expect(code).toContain("__vynn_key_renderUser");
+    expect(code).toMatch(/_renderUserKey,\s+false,\s+true,\s+true,\s+true/);
   });
 
   it("preserves the map callback thisArg", () => {

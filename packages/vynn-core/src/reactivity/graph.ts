@@ -16,12 +16,16 @@ export type Source = {
 
 export type Computation = {
   dependencies: Source | Set<Source> | undefined;
+  secondDependency: Source | undefined;
+  dependencySet?: Set<Source>;
   callback: () => void;
   owner: Owner;
   ownsOwner: boolean;
   run: () => void;
   invalidate: () => void;
   dispose: () => void;
+  /** Optional resource cancellation for async computations. */
+  onDispose?: () => void;
   disposed: boolean;
   running: boolean;
   runID: number;
@@ -138,19 +142,29 @@ export function track(source: Source): void {
 
   if (
     dependencies === source ||
-    (dependencies instanceof Set && dependencies.has(source))
+    computation.secondDependency === source
   ) {
     return;
   }
 
-  // Most render computations read one source. Keep that edge inline and
-  // allocate a Set only when a computation actually depends on multiple sources.
+  // Most renderer computations read one or two sources. Keep both edges
+  // inline and allocate a Set only for computations with three or more
+  // dependencies.
   if (dependencies === undefined) {
     computation.dependencies = source;
   } else if (dependencies instanceof Set) {
     dependencies.add(source);
+  } else if (computation.secondDependency === undefined) {
+    computation.secondDependency = source;
   } else {
-    computation.dependencies = new Set([dependencies, source]);
+    const dependencySet = computation.dependencySet ?? new Set<Source>();
+    dependencySet.clear();
+    dependencySet.add(dependencies);
+    dependencySet.add(computation.secondDependency);
+    dependencySet.add(source);
+    computation.dependencySet = undefined;
+    computation.dependencies = dependencySet;
+    computation.secondDependency = undefined;
   }
 
   addObserver(source, computation);
@@ -368,6 +382,7 @@ export function untrack<T>(callback: () => T): T {
 
 export function cleanup(computation: Computation, deferStoreSources = false): void {
   const dependencies = computation.dependencies;
+  const secondDependency = computation.secondDependency;
   if (!dependencies) return;
 
   const releaseIfUnobserved = (source: Source): void => {
@@ -390,12 +405,26 @@ export function cleanup(computation: Computation, deferStoreSources = false): vo
       releaseIfUnobserved(source);
     }
     dependencies.clear();
+    computation.dependencySet = dependencies;
   } else {
     removeObserver(dependencies, computation);
     releaseIfUnobserved(dependencies);
+
+    if (secondDependency) {
+      removeObserver(secondDependency, computation);
+      releaseIfUnobserved(secondDependency);
+    }
   }
 
   computation.dependencies = undefined;
+  computation.secondDependency = undefined;
+}
+
+function runWithOwnerIfNeeded<T>(owner: Owner, callback: () => T): T {
+  if (getOwner() === owner && (!owner.disposed || owner.disposing)) {
+    return callback();
+  }
+  return runWithOwner(owner, callback);
 }
 
 function runInExecutionContext<T>(
@@ -410,7 +439,7 @@ function runInExecutionContext<T>(
   executionDepth++;
 
   try {
-    return runWithOwner(computation.owner, () =>
+    return runWithOwnerIfNeeded(computation.owner, () =>
       asyncExecutionContext
         ? asyncExecutionContext.run(execution, callback)
         : callback(),
@@ -478,7 +507,7 @@ export function runComputation(computation: Computation): void {
 }
 
 function runComputationInContext(this: Computation): void {
-  runWithOwner(this.owner, this.callback);
+  runWithOwnerIfNeeded(this.owner, this.callback);
 }
 
 function disposeComputation(this: Computation): void {
@@ -488,21 +517,45 @@ function disposeComputation(this: Computation): void {
   derivedQueue.delete(this);
   renderQueue.delete(this);
   effectQueue.delete(this);
-  cleanup(this);
-  if (this.ownsOwner) disposeOwner(this.owner);
+
+  const onDispose = this.onDispose;
+  this.onDispose = undefined;
+
+  try {
+    onDispose?.();
+  } finally {
+    cleanup(this);
+    // A disposed computation must not retain its reusable dependency buffer.
+    this.dependencySet = undefined;
+    if (this.ownsOwner) disposeOwner(this.owner);
+  }
 }
 
 export function createComputation(
   callback: () => void,
+  priority: 0 | 1 | 2,
+  owner: Owner | undefined,
+  asSource: true,
+): Computation & Source;
+export function createComputation(
+  callback: () => void,
+  priority?: 0 | 1 | 2,
+  owner?: Owner,
+  asSource?: false,
+): Computation;
+export function createComputation(
+  callback: () => void,
   priority: 0 | 1 | 2 = 2,
   owner?: Owner,
-): Computation {
+  asSource = false,
+): Computation | (Computation & Source) {
   const currentOwner = getOwner();
   const ownsOwner = owner === undefined && currentOwner === null;
   const activeOwner = owner ?? currentOwner ?? createOwner(null, { identity: false });
 
-  return {
+  const computation: Computation = {
     dependencies: undefined,
+    secondDependency: undefined,
     callback,
     owner: activeOwner,
     ownsOwner,
@@ -514,6 +567,17 @@ export function createComputation(
     priority,
     dispose: disposeComputation,
   };
+
+  // Most graph computations never act as Sources. Computed values can opt in
+  // so their own identity also represents the value notification edge.
+  if (asSource) {
+    const source = computation as Computation & Source;
+    source.firstObserver = null;
+    source.secondObserver = null;
+    return source;
+  }
+
+  return computation;
 }
 
 export function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
@@ -527,5 +591,6 @@ export function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
 export function hasDependency(computation: Computation, source: Source): boolean {
   const dependencies = computation.dependencies;
   return dependencies === source ||
+    computation.secondDependency === source ||
     (dependencies instanceof Set && dependencies.has(source));
 }

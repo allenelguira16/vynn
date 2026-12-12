@@ -456,8 +456,8 @@ export class NamedMapCallbackLowerer {
         }
       } else if (binding.exportNames.length > 0) {
         // Every exported callback has a companion slot. An undefined selector
-        // lets the importing module keep the normal unkeyed behavior and still
-        // issue the missing-key warning in development.
+        // lets the importing module keep the normal positional behavior when
+        // the callback does not declare an explicit row key.
         const selectorId = this.options.generateUidIdentifier(binding.name + "Key");
         keySelectorName = selectorId.name;
         keySelectorStatement = variableDeclaration("const", [

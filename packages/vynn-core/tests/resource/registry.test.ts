@@ -12,6 +12,7 @@ import {
   getAsyncResourceValues,
   hasAsyncResourceValue,
   initializeAsyncRuntime,
+  peekAsyncHydrationResourceID,
   peekAsyncResourceID,
   readAsyncResourceValue,
   withAsyncResourceReadOwner,
@@ -34,6 +35,41 @@ describe("resource/registry.ts", () => {
       expect(secondPreview).not.toBe(firstPreview);
       expect(allocateAsyncResourceID()).toBe(secondPreview);
     });
+  });
+
+  it("skips hydration identity previews when the root has no payload", () => {
+    const owner = createOwner();
+    const target = window as unknown as Record<string, unknown>;
+    const hadPreviousValue = Object.prototype.hasOwnProperty.call(
+      target,
+      ASYNC_DATA_SSR_KEY,
+    );
+    const previousValue = target[ASYNC_DATA_SSR_KEY];
+
+    try {
+      target[ASYNC_DATA_SSR_KEY] = {};
+
+      runWithOwner(owner, () => {
+        initializeAsyncRuntime();
+        expect(peekAsyncHydrationResourceID()).toBeUndefined();
+
+        const nextID = peekAsyncResourceID();
+        expect(nextID).toBeDefined();
+
+        target[ASYNC_DATA_SSR_KEY] = { [nextID!]: { value: 42 } };
+        initializeAsyncRuntime();
+
+        expect(peekAsyncHydrationResourceID()).toBe(nextID);
+        expect(readAsyncResourceValue(nextID!)).toEqual({
+          found: true,
+          value: { value: 42 },
+        });
+        expect(peekAsyncHydrationResourceID()).toBeUndefined();
+      });
+    } finally {
+      if (hadPreviousValue) target[ASYNC_DATA_SSR_KEY] = previousValue;
+      else delete target[ASYNC_DATA_SSR_KEY];
+    }
   });
 
   it("reuses one identity for the same resource object within a render root", () => {
@@ -145,6 +181,29 @@ describe("resource/registry.ts", () => {
       );
 
       expect(readOwner).toBe(owner);
+      expect(getAsyncResourceReadOwner()).toBe(owner);
+    });
+  });
+
+  it("reuses the active resource-read owner and restores changed nested scopes", () => {
+    const owner = createOwner();
+    const nestedOwner = createOwner();
+
+    runWithOwner(owner, () => {
+      withAsyncResourceReadOwner(owner, () => {
+        expect(getAsyncResourceReadOwner()).toBe(owner);
+
+        withAsyncResourceReadOwner(owner, () => {
+          expect(getAsyncResourceReadOwner()).toBe(owner);
+        });
+
+        withAsyncResourceReadOwner(nestedOwner, () => {
+          expect(getAsyncResourceReadOwner()).toBe(nestedOwner);
+        });
+
+        expect(getAsyncResourceReadOwner()).toBe(owner);
+      });
+
       expect(getAsyncResourceReadOwner()).toBe(owner);
     });
   });

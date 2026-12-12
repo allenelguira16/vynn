@@ -67,6 +67,34 @@ describe("render/$for.ts reconciliation edge cases", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("does not warn when a list uses positional identity by default", () => {
+    const container = document.createElement("div");
+    const items = $state(["first", "second"]);
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => document.createTextNode(item.value),
+        ),
+      );
+      return list;
+    }, container);
+
+    expect(list.textContent).toBe("firstsecond");
+    expect(warning).not.toHaveBeenCalled();
+
+    items.value = ["updated", "second"];
+    expect(list.textContent).toBe("updatedsecond");
+    expect(warning).not.toHaveBeenCalled();
+
+    unmount();
+  });
+
   it("matches duplicate keys deterministically in their original order", () => {
     const container = document.createElement("div");
     const items = $state<Item[]>([

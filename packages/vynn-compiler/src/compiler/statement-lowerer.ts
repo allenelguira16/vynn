@@ -194,12 +194,10 @@ export class StatementLowerer {
               statement.params ?? [],
               () =>
                 this.transformBlockStatement(
-                  this.options.keyedForCallbacks.has(statement)
-                    ? this.options.transformForCallbackItemParameter(
-                        statement.params ?? [],
-                        body,
-                      )
-                    : body,
+                  this.options.transformForCallbackItemParameter(
+                    statement.params ?? [],
+                    body,
+                  ),
                   nestedAllocator,
                 ),
               this.options.keyedForCallbacks.has(statement),
