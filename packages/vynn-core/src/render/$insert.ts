@@ -311,6 +311,18 @@ export function $insert<E extends Element>(
               text ??= document.createTextNode(resolved.textValue);
             }
 
+            if (
+              element.localName === "td" &&
+              element.parentElement?.firstElementChild?.textContent === "501"
+            ) {
+              console.log("[insert-debug:row-501-commit]", {
+                textValue: resolved.textValue,
+                oldText: oldText?.data,
+                oldTextAttached: oldText?.parentNode === element,
+                elementConnected: element.isConnected,
+                textConnected: text.isConnected,
+              });
+            }
             text.data = resolved.textValue;
             if (
               currentRenderOwner &&
