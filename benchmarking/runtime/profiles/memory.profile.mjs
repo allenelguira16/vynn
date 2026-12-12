@@ -292,35 +292,41 @@ async function profileVynnAllocations(runtime, rowCount) {
 
   const totals = new Map();
 
-  const visit = (node) => {
+  const visit = (node, parents = []) => {
     const frame = node.callFrame;
+    const stack = frame
+      ? [
+          ...parents,
+          (frame.functionName || "(anonymous)") + "@" +
+            (frame.url || "(runtime)") + ":" +
+            (frame.lineNumber + 1) + ":" + (frame.columnNumber + 1),
+        ]
+      : parents;
+
     if (node.selfSize > 0 && frame) {
-      const functionName = frame.functionName || "(anonymous)";
-      const source = frame.url || "(runtime)";
-      const key = functionName + "\\n" + source + ":" +
-        (frame.lineNumber + 1) + ":" + (frame.columnNumber + 1);
-      const current = totals.get(key) ?? {
-        function: functionName,
-        source,
-        line: frame.lineNumber + 1,
+      // Keep the caller chain so generic constructors such as Set and Map can
+      // be attributed to the Vynn operation that caused their allocation.
+      const stackKey = stack.slice(-8).reverse().join("\\n  <- ");
+      const current = totals.get(stackKey) ?? {
+        allocationSite: stack[0],
+        stack: stackKey,
         allocatedBytes: 0,
       };
       current.allocatedBytes += node.selfSize;
-      totals.set(key, current);
+      totals.set(stackKey, current);
     }
 
-    for (const child of node.children ?? []) visit(child);
+    for (const child of node.children ?? []) visit(child, stack);
   };
 
   visit(profile.head);
 
   const top = [...totals.values()]
     .sort((left, right) => right.allocatedBytes - left.allocatedBytes)
-    .slice(0, 30)
+    .slice(0, 35)
     .map((entry) => ({
-      function: entry.function,
-      source: entry.source,
-      line: entry.line,
+      allocationSite: entry.allocationSite,
+      stack: entry.stack,
       "sampled allocated MiB": roundMiB(entry.allocatedBytes),
     }));
 
