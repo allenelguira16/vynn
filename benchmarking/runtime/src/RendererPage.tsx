@@ -1,4 +1,5 @@
 import { batch, $store } from "vynn";
+import { $nodes } from "vynn/render";
 
 type Row = {
   id: number;
@@ -172,6 +173,52 @@ export function createDirectComponentHarness() {
       </tbody>
     </table>
   );
+
+  return {
+    App,
+    updateOne(): void {
+      row.value++;
+    },
+    updateAll(): void {
+      row.value++;
+    },
+    reverse(): void {},
+    append(): void {},
+    removeFirst(): Row[] {
+      return [];
+    },
+    removeLast(): Row[] {
+      return [];
+    },
+    prepend(): void {},
+    get length(): number {
+      return 1;
+    },
+    get firstRow(): Row {
+      return row;
+    },
+    get middleRow(): Row {
+      return row;
+    },
+    get lastRow(): Row {
+      return row;
+    },
+  };
+}
+
+
+/** A component rendered by a standalone $nodes range, outside $for. */
+export function createNodesComponentHarness() {
+  const row = $store({ id: 1, value: 1 });
+
+  const App = () => {
+    const nodes = $nodes(() => <RowItem row={row} />);
+    return (
+      <table>
+        <tbody>{nodes}</tbody>
+      </table>
+    );
+  };
 
   return {
     App,
