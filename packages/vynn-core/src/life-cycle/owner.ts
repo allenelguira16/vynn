@@ -376,7 +376,7 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
 
   owner.disposed = true;
   owner.disposing = true;
-  const errors: unknown[] = [];
+  let errors: unknown[] | undefined;
 
   // Dispose children in reverse creation order. A child being disposed by a
   // surrounding batch can still be present in this array; remove that stale
@@ -393,7 +393,7 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
       try {
         disposeOwnerInternal(child, true);
       } catch (error) {
-        errors.push(error);
+        (errors ??= []).push(error);
       }
     }
   }
@@ -407,7 +407,7 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
       try {
         runWithOwner(owner, cleanup);
       } catch (error) {
-        errors.push(error);
+        (errors ??= []).push(error);
       }
     }
   }
@@ -418,7 +418,7 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
     try {
       runWithOwner(owner, () => disposeCallback(owner));
     } catch (error) {
-      errors.push(error);
+      (errors ??= []).push(error);
     }
   }
 
@@ -443,11 +443,11 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
   owner.context = undefined;
   owner.disposing = false;
 
-  if (errors.length === 1) {
+  if (errors?.length === 1) {
     throw errors[0];
   }
 
-  if (errors.length > 1) {
+  if (errors && errors.length > 1) {
     throw new AggregateError(errors, "[Vynn] Multiple owner cleanups failed.");
   }
 }
@@ -478,22 +478,35 @@ export function disposeOwners(
   owners: readonly Owner[],
   aggregateMessage = "[Vynn] Multiple owner cleanups failed.",
 ): void {
-  const parents = new Set<Owner>();
-  const errors: unknown[] = [];
+  if (owners.length === 0) return;
+
+  let commonParent: Owner | null | undefined;
+  let multipleParents: Set<Owner> | undefined;
+  let errors: unknown[] | undefined;
 
   for (const owner of owners) {
-    if (owner.parent) parents.add(owner.parent);
+    const parent = owner.parent;
+
+    if (commonParent === undefined) {
+      commonParent = parent;
+    } else if (parent !== commonParent) {
+      if (!multipleParents) {
+        multipleParents = new Set<Owner>();
+        if (commonParent) multipleParents.add(commonParent);
+      }
+      if (parent) multipleParents.add(parent);
+    }
 
     try {
       disposeOwnerInternal(owner, false);
     } catch (error) {
-      errors.push(error);
+      (errors ??= []).push(error);
     }
   }
 
-  for (const parent of parents) {
+  const compactChildren = (parent: Owner): void => {
     const children = parent.children;
-    if (!children) continue;
+    if (!children) return;
 
     let writeIndex = 0;
     for (let readIndex = 0; readIndex < children.length; readIndex++) {
@@ -503,13 +516,19 @@ export function disposeOwners(
       children[writeIndex++] = child;
     }
     children.length = writeIndex;
+  };
+
+  if (multipleParents) {
+    for (const parent of multipleParents) compactChildren(parent);
+  } else if (commonParent) {
+    compactChildren(commonParent);
   }
 
-  if (errors.length === 1) {
+  if (errors?.length === 1) {
     throw errors[0];
   }
 
-  if (errors.length > 1) {
+  if (errors && errors.length > 1) {
     throw new AggregateError(errors, aggregateMessage);
   }
 }
