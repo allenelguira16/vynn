@@ -66,12 +66,17 @@ const solidRow = template("<tr><td></td><td></td></tr>");
 
 function createSolidHarness(rowCount: number): Harness {
   let rows: Row[] = [];
+  let getRowOrder: () => Row[] = () => [];
+  let setRowOrder: (next: Row[]) => void = () => {};
   let mutateRows: (recipe: (draft: Row[]) => void) => void;
   let nextId = rowCount + 1;
 
   const App = (): Element => {
     const [store, setStore] = createStore(createRows(rowCount));
+    const [order, setOrder] = createSignal<Row[]>(store.slice());
     rows = store;
+    getRowOrder = order;
+    setRowOrder = setOrder;
     mutateRows = (recipe) => setStore(recipe);
 
     const table = solidTable();
