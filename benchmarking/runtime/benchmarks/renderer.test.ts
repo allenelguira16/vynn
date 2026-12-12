@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
-import { createRenderEffect, createSignal, createStore, For, flush } from "solid-js";
+import { createComponent, createRenderEffect, createSignal, createStore, For, flush } from "solid-js";
 import { insert, render, template } from "@solidjs/web";
 import { describe, it } from "vitest";
 
@@ -86,7 +86,7 @@ function createSolidHarness(rowCount: number): Harness {
       throw new Error("Solid benchmark template is missing its tbody.");
     }
 
-    const list = For({
+    const list = createComponent(For, {
       get each() {
         return getRowOrder();
       },
