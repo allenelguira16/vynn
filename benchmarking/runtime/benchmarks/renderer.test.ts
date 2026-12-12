@@ -89,11 +89,11 @@ function createSolidHarness(rowCount: number): Harness {
       throw new Error("Solid benchmark template is missing its tbody.");
     }
 
-    const list = createComponent(For, {
+    const list = createComponent(For<number>, {
       get each() {
         return getRowOrder();
       },
-      children: (id) => {
+      children: (id: number) => {
         const row = getRow(id);
         const element = solidRow();
         const idCell = element.children.item(0);
