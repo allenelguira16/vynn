@@ -309,6 +309,30 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("option");
   });
 
+  it("omits render-generation owners for simple scalar child expressions", () => {
+    const code = transformVynnOxc(
+      `function Row(props) {
+        return <td>{props.row.id}</td>;
+      }`,
+      "scalar-child-owner.tsx",
+    );
+
+    expect(code).toContain("props.row.id");
+    expect(code).toContain("false");
+  });
+
+  it("keeps render-generation owners for component child expressions", () => {
+    const code = transformVynnOxc(
+      `function Row(props) {
+        return <td><Cell value={props.row.id} /></td>;
+      }`,
+      "component-child-owner.tsx",
+    );
+
+    expect(code).toContain("Cell(");
+    expect(code).toContain("true");
+  });
+
   it("normalizes static aliases and boolean attributes in regular element setup", () => {
     const code = transformVynnOxc(
       `function Input() {

@@ -8,6 +8,7 @@ import {
   cloneNode,
   conditionalExpression,
   expressionStatement,
+  forEachChild,
   getJSXAttributeName,
   isArrowFunctionExpression,
   isCallExpression,
@@ -305,6 +306,28 @@ export class HostElementLowerer {
 
 
 
+  private requiresRenderOwner(expression: Node): boolean {
+    let requiresOwner = false;
+
+    const visit = (node: Node): void => {
+      if (
+        isCallExpression(node) ||
+        isArrowFunctionExpression(node) ||
+        isFunctionExpression(node) ||
+        node.type === "NewExpression" ||
+        (isJSXElement(node) && isComponentElement(node))
+      ) {
+        requiresOwner = true;
+        return;
+      }
+
+      forEachChild(node, visit);
+    };
+
+    visit(expression);
+    return requiresOwner;
+  }
+
   createInsert(elementId: Node, expression: Node, slotId?: string): Node {
     let child: Node;
 
@@ -333,7 +356,8 @@ export class HostElementLowerer {
     }
 
     const args = [elementId, child];
-    if (slotId !== undefined) args.push(stringLiteral(slotId));
+    args.push(slotId !== undefined ? stringLiteral(slotId) : voidZero());
+    args.push(booleanLiteral(this.requiresRenderOwner(expression)));
     return callExpression(this.options.getRuntimeHelper("$insert"), args);
   }
 

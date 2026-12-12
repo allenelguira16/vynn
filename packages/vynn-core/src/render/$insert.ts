@@ -21,8 +21,9 @@ import {
 import {
   hasRegisteredOwnerNodeInScope,
   hasRegisteredOwnerNodeOutsideScope,
-  registerChildOwnerScope,
+  registerNodeCleanup,
   registerOwnerNode,
+  unregisterNodeCleanup,
 } from "./$cmpnt.util";
 import { removeRenderedNode, replaceRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";
@@ -97,16 +98,19 @@ export function $insert<E extends Element>(
   element: E,
   child: (() => JSX.Element) | JSX.Element,
   slotId: string,
+  requiresRenderOwner?: boolean,
 ): Node;
 export function $insert<E extends Element>(
   element: E,
   child: (() => JSX.Element) | JSX.Element,
   before?: Node | null,
+  requiresRenderOwner?: boolean,
 ): void | (() => void);
 export function $insert<E extends Element>(
   element: E,
   child: (() => JSX.Element) | JSX.Element,
   before: Node | string | null = null,
+  requiresRenderOwner = true,
 ): void | (() => void) | Node {
 
   if (import.meta.env.SSR) {
@@ -164,19 +168,19 @@ export function $insert<E extends Element>(
   let rendered = false;
 
   const parentOwner = getOwner();
-  const scopeOwner = createOwner(parentOwner, { identity: false });
-  registerChildOwnerScope(element, scopeOwner);
-  if (slotAnchor) registerOwnerNode(slotAnchor, scopeOwner);
+  const ownsScopeOwner = !parentOwner;
+  const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
 
   let renderOwner: Owner | undefined;
 
-  runWithOwner(scopeOwner, () =>
+  const stopRenderEffect = runWithOwner(scopeOwner, () =>
     $renderEffect(() => {
       const previousRenderOwner = renderOwner;
-      const currentRenderOwner = createOwner(scopeOwner, { identity: false });
+      const currentRenderOwner = requiresRenderOwner
+        ? createOwner(scopeOwner, { identity: false })
+        : undefined;
 
-      try {
-        runWithOwner(currentRenderOwner, () => {
+      const render = () => {
           const initialHydration = !rendered && isHydrating();
 
           const childNamespace = getChildDOMNamespace(element.namespaceURI, element.localName);
@@ -186,12 +190,14 @@ export function $insert<E extends Element>(
             const newNodes = withDOMNamespace(childNamespace, () =>
               withTitleText(() => resolveNode(renderChild, false)),
             );
-            for (const node of newNodes) {
-              if (
-                !hasRegisteredOwnerNodeInScope(node, currentRenderOwner) &&
-                !hasRegisteredOwnerNodeOutsideScope(node, previousRenderOwner)
-              ) {
-                registerOwnerNode(node, currentRenderOwner);
+            if (currentRenderOwner && !slotAnchor) {
+              for (const node of newNodes) {
+                if (
+                  !hasRegisteredOwnerNodeInScope(node, currentRenderOwner) &&
+                  !hasRegisteredOwnerNodeOutsideScope(node, previousRenderOwner)
+                ) {
+                  registerOwnerNode(node, currentRenderOwner);
+                }
               }
             }
 
@@ -278,7 +284,7 @@ export function $insert<E extends Element>(
             return { kind: "nodes" as const, nodes: resolveNode(() => value) };
           });
 
-          if (resolved.kind === "nodes") {
+          if (resolved.kind === "nodes" && currentRenderOwner && !slotAnchor) {
             for (const node of resolved.nodes) {
               if (
                 !hasRegisteredOwnerNodeInScope(node, currentRenderOwner) &&
@@ -307,6 +313,8 @@ export function $insert<E extends Element>(
 
             text.data = resolved.textValue;
             if (
+              currentRenderOwner &&
+              !slotAnchor &&
               !hasRegisteredOwnerNodeInScope(text, currentRenderOwner) &&
               !hasRegisteredOwnerNodeOutsideScope(text, previousRenderOwner)
             ) {
@@ -385,9 +393,16 @@ export function $insert<E extends Element>(
           oldNodes = newNodes;
           oldText = undefined;
           rendered = true;
-        });
+      };
+
+      try {
+        if (currentRenderOwner) {
+          runWithOwner(currentRenderOwner, render);
+        } else {
+          render();
+        }
       } catch (error) {
-        disposeOwner(currentRenderOwner);
+        if (currentRenderOwner) disposeOwner(currentRenderOwner);
         throw error;
       }
 
@@ -396,21 +411,69 @@ export function $insert<E extends Element>(
     }),
   );
 
-  getOwnerCleanups(scopeOwner).push(() => {
-    for (const node of oldNodes ?? []) {
-      removeRenderedNode(element, node, scopeOwner);
+  let disposed = false;
+  const cleanupTarget = slotAnchor ?? element;
+
+  const cleanup = () => {
+    if (disposed) return;
+    disposed = true;
+    unregisterNodeCleanup(cleanupTarget, cleanup);
+
+    const cleanups = scopeOwner.cleanups;
+    if (cleanups) {
+      const index = cleanups.indexOf(cleanup);
+      if (index !== -1) cleanups.splice(index, 1);
     }
 
-    if (oldText) {
-      removeRenderedNode(element, oldText, scopeOwner);
+    const currentRenderOwner = renderOwner;
+    renderOwner = undefined;
+
+    const errors: unknown[] = [];
+    try {
+      stopRenderEffect();
+    } catch (error) {
+      errors.push(error);
     }
 
-    oldNodes = undefined;
-    oldText = undefined;
+    if (currentRenderOwner) {
+      try {
+        disposeOwner(currentRenderOwner);
+      } catch (error) {
+        errors.push(error);
+      }
+    }
 
-  });
+    try {
+      for (const node of oldNodes ?? []) {
+        removeRenderedNode(element, node, scopeOwner);
+      }
 
-  const cleanup = () => disposeOwner(scopeOwner);
+      if (oldText) {
+        removeRenderedNode(element, oldText, scopeOwner);
+      }
+
+      oldNodes = undefined;
+      oldText = undefined;
+    } catch (error) {
+      errors.push(error);
+    }
+
+    if (ownsScopeOwner && !scopeOwner.disposed) {
+      try {
+        disposeOwner(scopeOwner);
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) {
+      throw new AggregateError(errors, "[Vynn] Multiple dynamic slot cleanups failed.");
+    }
+  };
+
+  getOwnerCleanups(scopeOwner).push(cleanup);
+  registerNodeCleanup(cleanupTarget, cleanup);
 
   return typeof before === "string" ? slotAnchor! : cleanup;
 }

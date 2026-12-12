@@ -9,6 +9,9 @@ import { disposeOwner, getOwnerCleanups, type Owner } from "../life-cycle/owner"
 export const rootNodes = new WeakMap<Node, Owner>();
 const nodeOwners = new WeakMap<Node, Set<Owner>>();
 const ownerNodes = new WeakMap<Owner, Set<Node>>();
+type NodeCleanupEntry = (() => void) | Set<() => void>;
+
+const nodeCleanups = new WeakMap<Node, NodeCleanupEntry>();
 const childOwnerScopes = new WeakMap<Element, Set<Owner>>();
 
 /**
@@ -75,15 +78,38 @@ export function registerChildOwnerScope(element: Element, owner: Owner): void {
 
 /** Returns whether the element currently has a live renderer child scope. */
 export function hasChildOwnerScopes(element: Element): boolean {
-  return (childOwnerScopes.get(element)?.size ?? 0) > 0;
+  if (
+    (childOwnerScopes.get(element)?.size ?? 0) > 0 ||
+    nodeCleanups.has(element)
+  ) {
+    return true;
+  }
+
+  let found = false;
+  visitNodeTree(element, (node) => {
+    if (node === element) return;
+
+    if (
+      nodeOwners.has(node) ||
+      nodeCleanups.has(node) ||
+      (node.nodeType === Node.ELEMENT_NODE &&
+        (childOwnerScopes.get(node as Element)?.size ?? 0) > 0)
+    ) {
+      found = true;
+    }
+  });
+
+  return found;
 }
 
-/** Disposes the renderer child scopes registered against an element. */
+/** Disposes renderer child scopes and slot effects registered under an element. */
 export function disposeChildOwnerScopes(element: Element): void {
-  const scopes = childOwnerScopes.get(element);
-  if (!scopes || scopes.size === 0) return;
+  const scopes = new Set(childOwnerScopes.get(element) ?? []);
+  const cleanups = new Set<() => void>();
+  collectNodeCleanups(element, cleanups);
 
-  disposeOwners(new Set(scopes));
+  if (scopes.size === 0 && cleanups.size === 0) return;
+  disposeNodeScopes(scopes, cleanups);
 }
 
 /**
@@ -137,6 +163,47 @@ export function hasRegisteredOwnerNodeOutsideScope(
   return false;
 }
 
+/**
+ * Registers slot cleanup against a stable DOM anchor without allocating an
+ * Owner. This is used by anchored insertions whose lifecycle is already
+ * contained by the surrounding structural Owner.
+ */
+export function registerNodeCleanup(node: Node, cleanup: () => void): void {
+  const current = nodeCleanups.get(node);
+
+  if (!current) {
+    nodeCleanups.set(node, cleanup);
+  } else if (typeof current === "function") {
+    nodeCleanups.set(node, new Set([current, cleanup]));
+  } else {
+    current.add(cleanup);
+  }
+}
+
+/** Removes a slot cleanup and releases its registry entry when empty. */
+export function unregisterNodeCleanup(node: Node, cleanup: () => void): void {
+  const current = nodeCleanups.get(node);
+  if (!current) return;
+
+  if (current === cleanup) {
+    nodeCleanups.delete(node);
+    return;
+  }
+
+  if (typeof current === "function" || !current.delete(cleanup)) return;
+
+  if (current.size === 0) {
+    nodeCleanups.delete(node);
+  } else if (current.size === 1) {
+    nodeCleanups.set(node, current.values().next().value!);
+  }
+}
+
+/** Returns whether a node has a slot cleanup registered against it. */
+export function hasRegisteredNodeCleanup(node: Node): boolean {
+  return nodeCleanups.has(node);
+}
+
 /** Returns whether a DOM node already belongs to a more specific lifecycle scope. */
 export function hasRegisteredOwnerNode(node: Node): boolean {
   return nodeOwners.has(node);
@@ -180,8 +247,41 @@ function visitNodeTree(node: Node, callback: (node: Node) => void): void {
   }
 }
 
-function disposeOwners(owners: Set<Owner>): void {
+/** Collects every Owner anchored in the supplied subtree. */
+function collectNodeOwners(node: Node, owners: Set<Owner>): void {
+  visitNodeTree(node, (current) => {
+    const associatedOwners = nodeOwners.get(current);
+
+    if (associatedOwners) {
+      for (const owner of associatedOwners) owners.add(owner);
+    }
+  });
+}
+
+/** Collects slot cleanups anchored in the supplied subtree. */
+function collectNodeCleanups(node: Node, cleanups: Set<() => void>): void {
+  visitNodeTree(node, (current) => {
+    const associatedCleanups = nodeCleanups.get(current);
+
+    if (typeof associatedCleanups === "function") {
+      cleanups.add(associatedCleanups);
+    } else if (associatedCleanups) {
+      for (const cleanup of associatedCleanups) cleanups.add(cleanup);
+    }
+  });
+}
+
+function disposeNodeScopes(owners: Set<Owner>, cleanups: Set<() => void>): void {
   const errors: unknown[] = [];
+
+  // Stop slot effects before disposing their current render generations.
+  for (const cleanup of cleanups) {
+    try {
+      cleanup();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
 
   for (const owner of owners) {
     try {
@@ -192,21 +292,9 @@ function disposeOwners(owners: Set<Owner>): void {
   }
 
   if (errors.length === 1) throw errors[0];
-
   if (errors.length > 1) {
     throw new AggregateError(errors, "[Vynn] Multiple removed node cleanups failed.");
   }
-}
-
-/** Collects every Owner anchored in the supplied subtree. */
-function collectNodeOwners(node: Node, owners: Set<Owner>): void {
-  visitNodeTree(node, (current) => {
-    const associatedOwners = nodeOwners.get(current);
-
-    if (associatedOwners) {
-      for (const owner of associatedOwners) owners.add(owner);
-    }
-  });
 }
 
 function isOwnerOrAncestor(owner: Owner, scopeOwner: Owner): boolean {
@@ -226,7 +314,9 @@ function isOwnerOrAncestor(owner: Owner, scopeOwner: Owner): boolean {
  */
 export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
   const owners = new Set<Owner>();
+  const cleanups = new Set<() => void>();
   collectNodeOwners(node, owners);
+  collectNodeCleanups(node, cleanups);
 
   if (scopeOwner) {
     for (const owner of owners) {
@@ -234,16 +324,18 @@ export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
     }
   }
 
-  disposeOwners(owners);
+  disposeNodeScopes(owners, cleanups);
 }
 
 /** Disposes descendant Owners while preserving an element's own scope. */
 export function disposeDescendantNodeOwners(node: Node, scopeOwner?: Owner): void {
   const owners = new Set<Owner>();
+  const cleanups = new Set<() => void>();
   let child = node.firstChild;
 
   while (child) {
     collectNodeOwners(child, owners);
+    collectNodeCleanups(child, cleanups);
     child = child.nextSibling;
   }
 
@@ -253,7 +345,7 @@ export function disposeDescendantNodeOwners(node: Node, scopeOwner?: Owner): voi
     }
   }
 
-  disposeOwners(owners);
+  disposeNodeScopes(owners, cleanups);
 }
 
 export type ManagedNodeRemovalOptions = {

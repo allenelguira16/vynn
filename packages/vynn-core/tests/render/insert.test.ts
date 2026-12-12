@@ -5,7 +5,16 @@ import { describe, expect, it } from "vitest";
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $insert } from "../../src/render/$insert";
 import { setDOMAttributeValue } from "../../src/render/$attr";
+import { onDestroy } from "../../src/life-cycle/on-destroy";
+import {
+  disposeNodeOwners,
+  hasRegisteredNodeCleanup,
+  hasRegisteredOwnerNode,
+  removeManagedNode,
+} from "../../src/render/$cmpnt.util";
+import { $cmpnt } from "../../src/render/$cmpnt";
 import { $state } from "../../src/reactivity/state";
+import { getOwner } from "../../src/life-cycle/owner";
 import type { JSX } from "../../src/types/jsx";
 
 describe("render/$insert.ts", () => {
@@ -31,6 +40,31 @@ describe("render/$insert.ts", () => {
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("does not allocate a render Owner for compiler-proven scalar slots", () => {
+    const container = document.createElement("div");
+    const value = $state("first");
+    let element!: HTMLDivElement;
+    let ownerChildrenBefore = 0;
+    let ownerChildrenAfter = 0;
+
+    const unmount = renderToDOM(() => {
+      const owner = getOwner();
+      ownerChildrenBefore = owner?.children?.length ?? 0;
+      element = document.createElement("div");
+      $insert(element, () => value.value, undefined, false);
+      ownerChildrenAfter = owner?.children?.length ?? 0;
+      return element;
+    }, container);
+
+    expect(ownerChildrenAfter).toBe(ownerChildrenBefore);
+    expect(element.textContent).toBe("first");
+
+    value.value = "second";
+    expect(element.textContent).toBe("second");
+
+    unmount();
   });
 
   it("switches between text and node content without leaving stale nodes", () => {
@@ -86,6 +120,143 @@ describe("render/$insert.ts", () => {
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("uses the slot anchor instead of registering each produced node", () => {
+    const container = document.createElement("div");
+    let element!: HTMLDivElement;
+    let anchor!: Comment;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      anchor = document.createComment("slot");
+      element.append(anchor);
+      $insert(element, () => "anchored text", anchor);
+      return element;
+    }, container);
+
+    const text = element.firstChild;
+    expect(text).toBeInstanceOf(Text);
+    expect(hasRegisteredNodeCleanup(anchor)).toBe(true);
+    expect(hasRegisteredOwnerNode(anchor)).toBe(false);
+    expect(hasRegisteredOwnerNode(text!)).toBe(false);
+
+    unmount();
+  });
+
+  it("disposes anchored slot owners without per-node output registrations", () => {
+    const container = document.createElement("div");
+    let element!: HTMLDivElement;
+    let anchor!: Comment;
+    let childNode!: HTMLSpanElement;
+    let destroyCount = 0;
+
+    const Child = $cmpnt(() => {
+      onDestroy(() => destroyCount++);
+      childNode = document.createElement("span");
+      return childNode;
+    });
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      anchor = document.createComment("slot");
+      element.append(anchor);
+      $insert(element, () => Child(), anchor);
+      return element;
+    }, container);
+
+    expect(hasRegisteredNodeCleanup(anchor)).toBe(true);
+    expect(hasRegisteredOwnerNode(anchor)).toBe(false);
+    expect(hasRegisteredOwnerNode(childNode)).toBe(false);
+
+    disposeNodeOwners(element);
+    expect(destroyCount).toBe(1);
+
+    unmount();
+  });
+
+  it("keeps multiple unanchored slot cleanups on the same host", () => {
+    const container = document.createElement("div");
+    const first = $state("one");
+    const second = $state("two");
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => first.value);
+      $insert(element, () => second.value);
+      return element;
+    }, container);
+
+    expect(element.textContent).toBe("onetwo");
+    expect(hasRegisteredNodeCleanup(element)).toBe(true);
+
+    setDOMAttributeValue(element, "html", "<b>replacement</b>");
+    expect(element.innerHTML).toBe("<b>replacement</b>");
+    expect(hasRegisteredNodeCleanup(element)).toBe(false);
+
+    first.value = "changed one";
+    second.value = "changed two";
+    expect(element.innerHTML).toBe("<b>replacement</b>");
+
+    unmount();
+  });
+
+  it("stops only the anchored slot effect when its anchor is removed", () => {
+    const container = document.createElement("div");
+    const firstValue = $state("first");
+    const secondValue = $state("second");
+    let element!: HTMLDivElement;
+    let firstAnchor!: Comment;
+    let secondAnchor!: Comment;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      firstAnchor = document.createComment("first");
+      secondAnchor = document.createComment("second");
+      element.append(firstAnchor, secondAnchor);
+      $insert(element, () => firstValue.value, firstAnchor);
+      $insert(element, () => secondValue.value, secondAnchor);
+      return element;
+    }, container);
+
+    expect(element.textContent).toBe("firstsecond");
+    expect(hasRegisteredNodeCleanup(firstAnchor)).toBe(true);
+    expect(hasRegisteredNodeCleanup(secondAnchor)).toBe(true);
+
+    removeManagedNode(firstAnchor);
+    expect(element.textContent).toBe("second");
+    expect(hasRegisteredNodeCleanup(firstAnchor)).toBe(false);
+
+    firstValue.value = "first updated";
+    secondValue.value = "second updated";
+    expect(element.textContent).toBe("second updated");
+
+    unmount();
+  });
+
+  it("stops anchored slot effects when raw HTML replaces their host content", () => {
+    const container = document.createElement("div");
+    const value = $state("before");
+    let element!: HTMLDivElement;
+    let anchor!: Comment;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      anchor = document.createComment("slot");
+      element.append(anchor);
+      $insert(element, () => value.value, anchor);
+      return element;
+    }, container);
+
+    setDOMAttributeValue(element, "html", "<strong>raw</strong>");
+    expect(element.innerHTML).toBe("<strong>raw</strong>");
+    expect(hasRegisteredNodeCleanup(anchor)).toBe(false);
+
+    value.value = "after";
+    expect(element.innerHTML).toBe("<strong>raw</strong>");
+
+    unmount();
   });
 
   it("keeps a title as one reusable text node and removes it when empty", () => {

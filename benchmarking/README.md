@@ -35,6 +35,20 @@ The compiler suite lives in `benchmarking/compiler/` and measures large JSX
 module transformation and source-map generation with the module runner disabled.
 This avoids counting Vitest's export-getter wrappers as compiler work.
 
+## Memory profiling
+
+Run `pnpm profile:memory` to profile the compiled, keyed 1,000-row component workload. The script compares it with matching DOM-only rows, forces V8 garbage collection before each sample, and reports mounted heap usage separately from post-unmount residual heap. It also repeats mount/unmount cycles to reveal retained-heap trends.
+
+The workload is defined in `benchmarking/runtime/src/RowsPage.tsx`: it creates row objects, wraps them in `$store`, and renders a keyed `rows.map()` of `RowItem` components. Each row renders two dynamic text bindings. The Vite profile build uses the Vynn Oxc compiler and aliases the runtime imports to the source under test.
+
+The default profile covers 100, 500, 1,000, 2,000, and 5,000 rows with five samples each, followed by ten 1,000-row mount/unmount cycles. To focus on the 1,000-row comparison, run:
+
+```sh
+pnpm profile:memory --rows=1000 --samples=5 --cycle-rows=1000 --cycles=10
+```
+
+The profiler measures Node/V8 heap using jsdom, not browser-native DOM memory or Chrome Task Manager. Use the same Node version and machine, close other memory-heavy applications, and compare master and candidate runs under equivalent conditions. Heap deltas after forced GC are the primary signal; RSS is affected by V8 and native allocator behavior.
+
 ## Compare against a local baseline
 
 Vitest stores and replays benchmark results through `writeResult` and

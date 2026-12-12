@@ -1,0 +1,82 @@
+name: Core memory profile
+
+on:
+  push:
+    branches:
+      - perf/core-memory-footprint
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 10
+
+      - name: Preserve the profiler harness
+        run: |
+          mkdir -p /tmp/vynn-memory-profiler/benchmarking/runtime/src
+          mkdir -p /tmp/vynn-memory-profiler/benchmarking/runtime/profiles
+          cp package.json /tmp/vynn-memory-profiler/package.json
+          cp benchmarking/runtime/package.json /tmp/vynn-memory-profiler/benchmarking/runtime/package.json
+          cp benchmarking/runtime/vite.config.ts /tmp/vynn-memory-profiler/benchmarking/runtime/vite.config.ts
+          cp benchmarking/runtime/src/entry.ts /tmp/vynn-memory-profiler/benchmarking/runtime/src/entry.ts
+          cp benchmarking/runtime/src/RowsPage.tsx /tmp/vynn-memory-profiler/benchmarking/runtime/src/RowsPage.tsx
+          cp benchmarking/runtime/profiles/memory.profile.mjs /tmp/vynn-memory-profiler/benchmarking/runtime/profiles/memory.profile.mjs
+
+      - name: Profile master baseline
+        run: |
+          git checkout --detach 9b08f310af6ef3eeab7dd32a055d7e0dd27f3202
+          mkdir -p benchmarking/runtime/src benchmarking/runtime/profiles
+          cp /tmp/vynn-memory-profiler/package.json package.json
+          cp /tmp/vynn-memory-profiler/benchmarking/runtime/package.json benchmarking/runtime/package.json
+          cp /tmp/vynn-memory-profiler/benchmarking/runtime/vite.config.ts benchmarking/runtime/vite.config.ts
+          cp /tmp/vynn-memory-profiler/benchmarking/runtime/src/entry.ts benchmarking/runtime/src/entry.ts
+          cp /tmp/vynn-memory-profiler/benchmarking/runtime/src/RowsPage.tsx benchmarking/runtime/src/RowsPage.tsx
+          cp /tmp/vynn-memory-profiler/benchmarking/runtime/profiles/memory.profile.mjs benchmarking/runtime/profiles/memory.profile.mjs
+          pnpm --filter=./benchmarking/runtime build
+          node --expose-gc benchmarking/runtime/profiles/memory.profile.mjs --rows=1000 --samples=3 --cycle-rows=1000 --cycles=3 | tee /tmp/memory-master.log
+
+      - name: Profile transparent component branch
+        run: |
+          git reset --hard
+          git clean -fd
+          git checkout --detach 2b5ce9f7093fc6c20c90efbb38661c0f27d04e53
+          mkdir -p benchmarking/runtime/src benchmarking/runtime/profiles
+          cp /tmp/vynn-memory-profiler/package.json package.json
+          cp /tmp/vynn-memory-profiler/benchmarking/runtime/package.json benchmarking/runtime/package.json
+          cp /tmp/vynn-memory-profiler/benchmarking/runtime/vite.config.ts benchmarking/runtime/vite.config.ts
+          cp /tmp/vynn-memory-profiler/benchmarking/runtime/src/entry.ts benchmarking/runtime/src/entry.ts
+          cp /tmp/vynn-memory-profiler/benchmarking/runtime/src/RowsPage.tsx benchmarking/runtime/src/RowsPage.tsx
+          cp /tmp/vynn-memory-profiler/benchmarking/runtime/profiles/memory.profile.mjs benchmarking/runtime/profiles/memory.profile.mjs
+          pnpm --filter=./benchmarking/runtime build
+          node --expose-gc benchmarking/runtime/profiles/memory.profile.mjs --rows=1000 --samples=3 --cycle-rows=1000 --cycles=3 | tee /tmp/memory-transparent.log
+
+      - name: Profile optimized branch
+        run: |
+          git reset --hard
+          git clean -fd
+          git checkout --detach "${GITHUB_SHA}"
+          pnpm --filter=./benchmarking/runtime build
+          node --expose-gc benchmarking/runtime/profiles/memory.profile.mjs --rows=1000 --samples=3 --cycle-rows=1000 --cycles=3 | tee /tmp/memory-optimized.log

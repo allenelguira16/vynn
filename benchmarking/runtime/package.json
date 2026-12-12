@@ -5,7 +5,8 @@
   "scripts": {
     "build": "vite build",
     "check": "tsc --noEmit",
-    "bench": "pnpm build && vitest bench --run"
+    "bench": "pnpm build && vitest bench --run",
+    "profile:memory": "pnpm build && node --expose-gc profiles/memory.profile.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
