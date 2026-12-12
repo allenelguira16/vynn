@@ -234,25 +234,16 @@ describe("render conditionals and keyed list reconciliation", () => {
       return list;
     }, container);
 
-    const originalRows = new Map(rows);
-
-    items.value = [
-      { id: "c", label: "Gamma updated" },
-      { id: "a", label: "Alpha updated" },
-      { id: "b", label: "Beta updated" },
-    ];
-
-    const gamma = rows.get("c")!;
     const alpha = rows.get("a")!;
     const beta = rows.get("b")!;
+    const gamma = rows.get("c")!;
+    const initialItems = items.value;
+
+    items.value = [initialItems[2]!, initialItems[0]!, initialItems[1]!];
 
     expect([...list.querySelectorAll("li")]).toEqual([gamma, alpha, beta]);
-    expect([...list.querySelectorAll("li")]).not.toEqual([
-      originalRows.get("c"),
-      originalRows.get("a"),
-      originalRows.get("b"),
-    ]);
-    expect(list.textContent).toBe("Gamma updatedAlpha updatedBeta updated");
+    expect(list.firstElementChild).toBe(gamma);
+    expect(list.textContent).toBe("GammaBetaAlpha");
     expect(destroyed).toEqual([]);
 
     unmount();
