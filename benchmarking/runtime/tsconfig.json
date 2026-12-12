@@ -2,15 +2,27 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "preserve",
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "types": ["vite/client", "node"],
-    "ignoreDeprecations": "6.0"
+    "lib": [
+      "ESNext",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "vite/client",
+      "node"
+    ],
+    "ignoreDeprecations": "6.0",
+    "jsxImportSource": "vynn"
   },
   "include": [
     "src/**/*.ts",
     "benchmarks/**/*.ts",
     "vite.config.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "src/**/*.tsx"
   ],
-  "exclude": [".cache", "node_modules"]
+  "exclude": [
+    ".cache",
+    "node_modules"
+  ]
 }

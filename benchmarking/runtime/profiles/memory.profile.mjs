@@ -1,0 +1,431 @@
+import { JSDOM } from "jsdom";
+import { memoryUsage } from "node:process";
+
+const DEFAULT_ROW_COUNTS = [100, 500, 1_000, 2_000, 5_000];
+const DEFAULT_SAMPLE_COUNT = 5;
+const DEFAULT_CYCLE_ROW_COUNT = 1_000;
+const DEFAULT_CYCLE_COUNT = 10;
+const MIB = 1024 * 1024;
+
+function readPositiveIntegerOption(name, fallback) {
+  const argument = process.argv.find((value) => value.startsWith("--" + name + "="));
+  if (!argument) return fallback;
+
+  const value = Number(argument.slice(name.length + 3));
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error("--" + name + " must be a positive safe integer.");
+  }
+
+  return value;
+}
+
+function readPositiveIntegerListOption(name, fallback) {
+  const argument = process.argv.find((value) => value.startsWith("--" + name + "="));
+  if (!argument) return fallback;
+
+  const values = argument.slice(name.length + 3).split(",").map(Number);
+  if (
+    values.length === 0 ||
+    values.some((value) => !Number.isSafeInteger(value) || value < 1)
+  ) {
+    throw new Error(
+      "--" + name + " must be a comma-separated list of positive safe integers.",
+    );
+  }
+
+  return [...new Set(values)].sort((a, b) => a - b);
+}
+
+function roundMiB(bytes) {
+  return Number((bytes / MIB).toFixed(2));
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
+}
+
+function snapshotMemory() {
+  const usage = memoryUsage();
+  return { heapUsed: usage.heapUsed, rss: usage.rss };
+}
+
+async function nextTurn() {
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function collectGarbage() {
+  for (let pass = 0; pass < 3; pass++) {
+    globalThis.gc();
+    await nextTurn();
+  }
+}
+
+function createItems(rowCount) {
+  return Array.from({ length: rowCount }, (_, index) => ({
+    id: index + 1,
+    value: index + 1,
+  }));
+}
+
+function createDOMOnlyRowsView(rowCount) {
+  const items = createItems(rowCount);
+  const main = document.createElement("div");
+  main.className = "max-h-[70vh] overflow-auto rounded-box border border-base-300";
+  main._memoryProfileItems = items;
+
+  const table = document.createElement("table");
+  table.className = "table table-sm table-zebra";
+  const head = document.createElement("thead");
+  head.className = "sticky top-0 z-10";
+  const headerRow = document.createElement("tr");
+  const idHeader = document.createElement("th");
+  idHeader.className = "w-24";
+  const valueHeader = document.createElement("th");
+  idHeader.textContent = "ID";
+  valueHeader.textContent = "Value";
+  headerRow.append(idHeader, valueHeader);
+  head.append(headerRow);
+
+  const body = document.createElement("tbody");
+  for (const item of items) {
+    const row = document.createElement("tr");
+    const idCell = document.createElement("td");
+    idCell.className = "font-mono";
+    idCell.textContent = String(item.id);
+
+    const valueCell = document.createElement("td");
+    valueCell.textContent = "Hi key-" + item.value;
+
+    row.append(idCell, valueCell);
+    body.append(row);
+  }
+
+  table.append(head, body);
+  main.append(table);
+  return main;
+}
+
+function createVynnRowsView(runtime, rowCount) {
+  return runtime.RowsPage({ rowCount });
+}
+
+function mountDOMOnly(createView, mountPoint) {
+  const view = createView();
+  mountPoint.append(view);
+  return () => view.remove();
+}
+
+function mountVynn(runtime, createView, mountPoint) {
+  return runtime.renderToDOM(createView, mountPoint);
+}
+
+function assertRenderedRows(mountPoint, rowCount, context) {
+  const rows = mountPoint.querySelectorAll("tbody > tr");
+  if (rows.length !== rowCount) {
+    throw new Error(
+      context + ": expected " + rowCount.toLocaleString() +
+        " rendered rows, found " + rows.length + ".",
+    );
+  }
+
+  const firstCells = rows[0]?.querySelectorAll("td");
+  const lastCells = rows[rows.length - 1]?.querySelectorAll("td");
+  if (
+    firstCells?.length !== 2 ||
+    firstCells[0].textContent !== "1" ||
+    firstCells[1].textContent !== "Hi key-1" ||
+    lastCells?.length !== 2 ||
+    lastCells[0].textContent !== String(rowCount) ||
+    lastCells[1].textContent !== "Hi key-" + rowCount
+  ) {
+    throw new Error(context + ": the first or last table row did not render the expected values.");
+  }
+}
+
+async function profileSample(createView, mountView, rowCount, verify = true) {
+  await collectGarbage();
+  const before = snapshotMemory();
+
+  const mountPoint = document.createElement("div");
+  mountPoint.dataset.memoryProfileMount = "";
+  document.body.append(mountPoint);
+
+  let unmount = mountView(() => createView(rowCount), mountPoint);
+  await nextTurn();
+
+  if (verify) assertRenderedRows(mountPoint, rowCount, "Component render");
+
+  await collectGarbage();
+  const mounted = snapshotMemory();
+
+  unmount();
+  unmount = undefined;
+
+  if (mountPoint.childNodes.length !== 0) {
+    throw new Error("Unmount left DOM nodes attached to the memory-profile mount point.");
+  }
+
+  mountPoint.remove();
+  await nextTurn();
+  await collectGarbage();
+
+  const disposed = snapshotMemory();
+  return { before, mounted, disposed };
+}
+
+function getMedianDelta(samples, phase, metric) {
+  return median(samples.map((sample) => sample[phase][metric] - sample.before[metric]));
+}
+
+async function profileRowCount(runtime, rowCount, sampleCount) {
+  const domSamples = [];
+  const vynnSamples = [];
+
+  for (let index = 0; index < sampleCount; index++) {
+    const measureDOM = () =>
+      profileSample(
+        createDOMOnlyRowsView,
+        (createView, mountPoint) => mountDOMOnly(createView, mountPoint),
+        rowCount,
+      );
+    const measureVynn = () =>
+      profileSample(
+        (count) => createVynnRowsView(runtime, count),
+        (createView, mountPoint) => mountVynn(runtime, createView, mountPoint),
+        rowCount,
+      );
+
+    // Alternating order reduces systematic warm-up and allocator bias.
+    if (index % 2 === 0) {
+      domSamples.push(await measureDOM());
+      vynnSamples.push(await measureVynn());
+    } else {
+      vynnSamples.push(await measureVynn());
+      domSamples.push(await measureDOM());
+    }
+  }
+
+  const domLiveHeap = getMedianDelta(domSamples, "mounted", "heapUsed");
+  const vynnLiveHeap = getMedianDelta(vynnSamples, "mounted", "heapUsed");
+  const vynnDisposedHeap = getMedianDelta(vynnSamples, "disposed", "heapUsed");
+  const vynnLiveRss = getMedianDelta(vynnSamples, "mounted", "rss");
+  const vynnDisposedRss = getMedianDelta(vynnSamples, "disposed", "rss");
+  const incrementalHeap = vynnLiveHeap - domLiveHeap;
+
+  return {
+    rows: rowCount,
+    "DOM-only heap MiB": roundMiB(domLiveHeap),
+    "Vynn component heap MiB": roundMiB(vynnLiveHeap),
+    "Vynn component heap bytes/row": Math.round(vynnLiveHeap / rowCount),
+    "Vynn over DOM MiB": roundMiB(incrementalHeap),
+    "over DOM bytes/row": Math.round(incrementalHeap / rowCount),
+    "Vynn residual heap MiB": roundMiB(vynnDisposedHeap),
+    "Vynn live RSS MiB": roundMiB(vynnLiveRss),
+    "Vynn residual RSS MiB": roundMiB(vynnDisposedRss),
+  };
+}
+
+async function profileRepeatedCycles(runtime, rowCount, cycleCount) {
+  await collectGarbage();
+  const baseline = snapshotMemory();
+  const cycles = [];
+
+  for (let index = 0; index < cycleCount; index++) {
+    const mountPoint = document.createElement("div");
+    mountPoint.dataset.memoryProfileMount = "";
+    document.body.append(mountPoint);
+
+    let unmount = mountVynn(
+      runtime,
+      () => createVynnRowsView(runtime, rowCount),
+      mountPoint,
+    );
+    await nextTurn();
+
+    assertRenderedRows(mountPoint, rowCount, "Cycle " + (index + 1));
+
+    await collectGarbage();
+    const mounted = snapshotMemory();
+
+    unmount();
+    unmount = undefined;
+
+    if (mountPoint.childNodes.length !== 0) {
+      throw new Error("Cycle " + (index + 1) + ": unmount left DOM nodes attached.");
+    }
+
+    mountPoint.remove();
+    await nextTurn();
+    await collectGarbage();
+
+    const disposed = snapshotMemory();
+    cycles.push({
+      cycle: index + 1,
+      "live heap MiB": roundMiB(mounted.heapUsed - baseline.heapUsed),
+      "residual heap MiB": roundMiB(disposed.heapUsed - baseline.heapUsed),
+      "live RSS MiB": roundMiB(mounted.rss - baseline.rss),
+      "residual RSS MiB": roundMiB(disposed.rss - baseline.rss),
+    });
+  }
+
+  console.log(
+    "\nRepeated Vynn component mount/unmount: " + rowCount.toLocaleString() +
+      " rows x " + cycleCount + " cycles",
+  );
+  console.table(cycles);
+
+  const comparisonCount = Math.min(3, cycles.length);
+  const earlyResidual = median(
+    cycles.slice(0, comparisonCount).map((cycle) => cycle["residual heap MiB"]),
+  );
+  const lateResidual = median(
+    cycles.slice(-comparisonCount).map((cycle) => cycle["residual heap MiB"]),
+  );
+
+  console.log("  Early residual heap median: " + earlyResidual.toFixed(2) + " MiB");
+  console.log("  Late residual heap median:  " + lateResidual.toFixed(2) + " MiB");
+  console.log("  Late minus early:           " + (lateResidual - earlyResidual).toFixed(2) + " MiB");
+}
+
+async function main() {
+  if (typeof globalThis.gc !== "function") {
+    throw new Error(
+      "Garbage collection is unavailable. Run this script with node --expose-gc.",
+    );
+  }
+
+  const rowCounts = readPositiveIntegerListOption("rows", DEFAULT_ROW_COUNTS);
+  const sampleCount = readPositiveIntegerOption("samples", DEFAULT_SAMPLE_COUNT);
+  const cycleRowCount = readPositiveIntegerOption("cycle-rows", DEFAULT_CYCLE_ROW_COUNT);
+  const cycleCount = readPositiveIntegerOption("cycles", DEFAULT_CYCLE_COUNT);
+
+  const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+    pretendToBeVisual: true,
+    url: "http://localhost/",
+  });
+
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    Node: dom.window.Node,
+    Element: dom.window.Element,
+    Document: dom.window.Document,
+    DocumentFragment: dom.window.DocumentFragment,
+    Text: dom.window.Text,
+    Comment: dom.window.Comment,
+    HTMLElement: dom.window.HTMLElement,
+    HTMLTemplateElement: dom.window.HTMLTemplateElement,
+    MutationObserver: dom.window.MutationObserver,
+    DOMParser: dom.window.DOMParser,
+    NodeFilter: dom.window.NodeFilter,
+    Event: dom.window.Event,
+    CustomEvent: dom.window.CustomEvent,
+  });
+
+  // Measure module evaluation separately. The compiled RowItem and RowsPage
+  // declare their reusable $template factories at module scope, so this delta
+  // includes those one-time factory closures and the runtime bundle setup.
+  await collectGarbage();
+  const beforeRuntimeImport = snapshotMemory();
+  const runtime = await import("../.cache/vynn-runtime-bench/runtime.js");
+  await collectGarbage();
+  const afterRuntimeImport = snapshotMemory();
+
+  const runtimeInitialization = {
+    heapUsed: afterRuntimeImport.heapUsed - beforeRuntimeImport.heapUsed,
+    rss: afterRuntimeImport.rss - beforeRuntimeImport.rss,
+  };
+
+  if (typeof runtime.RowsPage !== "function") {
+    throw new Error("The runtime build did not export the compiled RowsPage component.");
+  }
+
+  try {
+    // The first render materializes the markup behind the hoisted template
+    // factories. This captures lazy parsing/cache creation and the first clone.
+    const firstComponentRender = await profileSample(
+      (count) => createVynnRowsView(runtime, count),
+      (createView, mountPoint) => mountVynn(runtime, createView, mountPoint),
+      1,
+      false,
+    );
+
+    // Warm the DOM-only path and the already-materialized component templates.
+    await profileSample(
+      createDOMOnlyRowsView,
+      (createView, mountPoint) => mountDOMOnly(createView, mountPoint),
+      10,
+      false,
+    );
+    await profileSample(
+      (count) => createVynnRowsView(runtime, count),
+      (createView, mountPoint) => mountVynn(runtime, createView, mountPoint),
+      10,
+      false,
+    );
+    await collectGarbage();
+
+    console.log("\nOne-time initialization and first template materialization");
+    console.table([
+      {
+        phase: "Runtime module import (includes hoisted $template factories)",
+        "heap delta MiB": roundMiB(runtimeInitialization.heapUsed),
+        "RSS delta MiB": roundMiB(runtimeInitialization.rss),
+      },
+      {
+        phase: "Cold first component mount (1 row; lazy template parsing/cache)",
+        "heap delta MiB": roundMiB(
+          firstComponentRender.mounted.heapUsed - firstComponentRender.before.heapUsed,
+        ),
+        "RSS delta MiB": roundMiB(
+          firstComponentRender.mounted.rss - firstComponentRender.before.rss,
+        ),
+        "residual heap MiB": roundMiB(
+          firstComponentRender.disposed.heapUsed - firstComponentRender.before.heapUsed,
+        ),
+      },
+    ]);
+
+    const results = [];
+    for (const rowCount of rowCounts) {
+      results.push(await profileRowCount(runtime, rowCount, sampleCount));
+    }
+
+    console.log(
+      "Vynn component memory profile: " +
+        rowCounts.map((count) => count.toLocaleString()).join(", ") +
+        " rows, " + sampleCount + " samples per workload",
+    );
+    console.log(
+      "RowsPage uses $store(createRows(...)) and a keyed rows.map() list of RowItem components. " +
+        "Each RowItem owns a compiled $template factory that is hoisted once and invoked for every row.",
+    );
+    console.log(
+      "The row component path exercises template cloning, $child/$sibling lookup, dynamic $insert bindings, " +
+        "component owners, and keyed-list reconciliation. The DOM-only control creates the matching table " +
+        "structure and row text without those Vynn runtime paths.",
+    );
+    console.log("\nMedian heap and RSS deltas (MiB unless noted)");
+    console.table(results);
+
+    await profileRepeatedCycles(runtime, cycleRowCount, cycleCount);
+
+    console.log(
+      "\nHeap values are V8 process measurements after forced GC. The module-import delta includes " +
+        "the compiled bundle and module-hoisted template factories; it is not an isolated $template-only cost. " +
+        "The cold first mount includes lazy template parsing/cache population. The DOM-only comparison " +
+        "estimates additional JS heap over static jsdom rows, not an exact per-object cost. RSS includes Node, " +
+        "jsdom, and allocator overhead, not browser-native DOM memory.",
+    );
+  } finally {
+    dom.window.close();
+    await collectGarbage();
+  }
+}
+
+await main();
