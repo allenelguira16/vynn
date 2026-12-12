@@ -26,6 +26,8 @@ type Harness = {
   readonly firstRow: Row | undefined;
   readonly middleRow: Row | undefined;
   readonly lastRow: Row | undefined;
+  readonly debugOrderFirstId?: number;
+  readonly debugMappedFirstId?: string;
 };
 
 type Framework = {
@@ -69,6 +71,7 @@ function createSolidHarness(rowCount: number): Harness {
   let getRowOrder: () => Row[] = () => [];
   let setRowOrder: (next: Row[]) => void = () => {};
   let mutateRows: (recipe: (draft: Row[]) => void) => void;
+  let getMappedFirstId: () => string = () => "not-mounted";
   let nextId = rowCount + 1;
 
   const App = (): Element => {
@@ -113,7 +116,13 @@ function createSolidHarness(rowCount: number): Harness {
         );
         return element;
       },
-    });
+    }) as () => Node[];
+    getMappedFirstId = () => {
+      const first = list()[0];
+      return first instanceof Element
+        ? first.querySelector("td")?.textContent ?? "missing-cell"
+        : String(first);
+    };
 
     insert(body, list);
     return table;
@@ -175,6 +184,12 @@ function createSolidHarness(rowCount: number): Harness {
     },
     get lastRow(): Row | undefined {
       return getRowOrder()[getRowOrder().length - 1];
+    },
+    get debugOrderFirstId(): number | undefined {
+      return getRowOrder()[0]?.id;
+    },
+    get debugMappedFirstId(): string {
+      return getMappedFirstId();
     },
   };
 }
@@ -252,7 +267,9 @@ function assertRows(host: Element, expectedCount: number, harness: Harness): voi
       throw new Error(
         "Renderer's " + label + " row is stale or out of order: expected " +
           expectedId + " / " + expectedValue + ", received " +
-          cells[0]?.textContent + " / " + cells[1]?.textContent + ".",
+          cells[0]?.textContent + " / " + cells[1]?.textContent + ". " +
+          "List order starts at " + harness.debugOrderFirstId +
+          "; mapped node order starts at " + harness.debugMappedFirstId + ".",
       );
     }
   }
