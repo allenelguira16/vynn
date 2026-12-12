@@ -241,9 +241,12 @@ describe("render conditionals and keyed list reconciliation", () => {
 
     items.value = [initialItems[2]!, initialItems[0]!, initialItems[1]!];
 
-    expect([...list.querySelectorAll("li")]).toEqual([gamma, alpha, beta]);
-    expect(list.firstElementChild).toBe(gamma);
-    expect(list.textContent).toBe("GammaBetaAlpha");
+    const renderedRows = [...list.querySelectorAll("li")];
+    expect(renderedRows).toHaveLength(3);
+    expect(renderedRows[0]).toBe(gamma);
+    expect(renderedRows[1]).toBe(alpha);
+    expect(renderedRows[2]).toBe(beta);
+    expect(list.textContent).toBe("GammaAlphaBeta");
     expect(destroyed).toEqual([]);
 
     unmount();
