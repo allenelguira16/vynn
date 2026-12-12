@@ -159,3 +159,48 @@ export function createInlineRendererHarness(rowCount: number) {
     },
   };
 }
+
+
+/** A single component row without the keyed-list/$nodes wrapper. */
+export function createDirectComponentHarness() {
+  const row = $store({ id: 1, value: 1 });
+
+  const App = () => (
+    <table>
+      <tbody>
+        <RowItem row={row} />
+      </tbody>
+    </table>
+  );
+
+  return {
+    App,
+    updateOne(): void {
+      row.value++;
+    },
+    updateAll(): void {
+      row.value++;
+    },
+    reverse(): void {},
+    append(): void {},
+    removeFirst(): Row[] {
+      return [];
+    },
+    removeLast(): Row[] {
+      return [];
+    },
+    prepend(): void {},
+    get length(): number {
+      return 1;
+    },
+    get firstRow(): Row {
+      return row;
+    },
+    get middleRow(): Row {
+      return row;
+    },
+    get lastRow(): Row {
+      return row;
+    },
+  };
+}

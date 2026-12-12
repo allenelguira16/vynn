@@ -54,6 +54,7 @@ const LIST_DELTA = 100;
 const vynn = vynnRuntime as typeof vynnRuntime & {
   createRendererHarness(rowCount: number): Harness;
   createInlineRendererHarness(rowCount: number): Harness;
+  createDirectComponentHarness(): Harness;
   renderToDOM(App: () => Node, host: Element): () => void;
 };
 
@@ -337,6 +338,18 @@ function measureUnmount(framework: Framework, rowCount: number): Measurement {
 }
 
 describe("Vynn renderer compared with Solid 2.0", () => {
+  it("updates a direct component prop without a keyed-list range", () => {
+    const host = document.createElement("div");
+    const harness = vynn.createDirectComponentHarness();
+    const dispose = vynn.renderToDOM(harness.App, host);
+
+    harness.updateOne();
+    assertRows(host, 1, harness);
+
+    dispose();
+    host.remove();
+  });
+
   it("isolates keyed inline JSX from keyed component rows", () => {
     const host = document.createElement("div");
     const harness = vynn.createInlineRendererHarness(10);
