@@ -320,6 +320,10 @@ export function $insert<E extends Element>(
                 oldText: oldText?.data,
                 oldTextAttached: oldText?.parentNode === element,
                 elementConnected: element.isConnected,
+                rootNodeName: element.getRootNode().nodeName,
+                tableContainsCell: !!element.closest("table")?.contains(element),
+                tableRowCount: element.closest("table")?.querySelectorAll("tbody > tr").length,
+                tdTextAfterWrite: element.textContent,
                 textConnected: text.isConnected,
               });
             }
