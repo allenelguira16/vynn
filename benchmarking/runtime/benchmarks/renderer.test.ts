@@ -124,7 +124,9 @@ function createSolidHarness(rowCount: number): Harness {
         : String(first);
     };
 
-    insert(body, list);
+    const marker = document.createTextNode("");
+    body.appendChild(marker);
+    insert(body, list, marker);
     return table;
   };
 
