@@ -118,6 +118,9 @@ function sourceFor(target: object, key: unknown): Source {
 }
 
 function trackKey(target: object, key: unknown): void {
+  if (key === "value" && (target as { id?: unknown }).id === 501) {
+    console.log("[store-debug:row-501-value]", { tracking: isTracking() });
+  }
   if (isTracking()) track(sourceFor(target, key));
 }
 
