@@ -91,3 +91,71 @@ export function createRendererHarness(rowCount: number) {
     },
   };
 }
+
+
+/** Same reactive workload without a nested component boundary. */
+export function createInlineRendererHarness(rowCount: number) {
+  let rows: Row[] = [];
+
+  const App = () => {
+    rows = $store(createRows(rowCount));
+    return (
+      <table>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <td>{row.id}</td>
+              <td>Hi key-{row.value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  };
+
+  return {
+    App,
+    updateOne(): void {
+      const index = Math.floor(rows.length / 2);
+      rows[index]!.value++;
+    },
+    updateAll(): void {
+      batch(() => {
+        for (let index = 0; index < rows.length; index++) {
+          rows[index]!.value++;
+        }
+      });
+    },
+    reverse(): void {
+      rows.reverse();
+    },
+    append(count: number): void {
+      const additions = Array.from({ length: count }, (_, index) => ({
+        id: rowCount + index + 1,
+        value: rowCount + index + 1,
+      }));
+      rows.push(...additions);
+    },
+    removeFirst(count: number): Row[] {
+      return rows.splice(0, count);
+    },
+    removeLast(count: number): Row[] {
+      return rows.splice(-count, count);
+    },
+    prepend(items: Row[]): void {
+      rows.unshift(...items);
+    },
+    get length(): number {
+      return rows.length;
+    },
+    get firstRow(): Row | undefined {
+      return rows[0];
+    },
+    get middleRow(): Row | undefined {
+      return rows[Math.floor(rows.length / 2)];
+    },
+    get lastRow(): Row | undefined {
+      return rows[rows.length - 1];
+    },
+  };
+}
