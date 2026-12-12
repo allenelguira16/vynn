@@ -1,6 +1,7 @@
 import { batch, $store } from "vynn";
 import { $nodes } from "vynn/render";
 import { createOwner } from "../../../packages/vynn-core/src/life-cycle/owner";
+import { createStateValue } from "../../../packages/vynn-core/src/reactivity/state";
 
 type Row = {
   id: number;
@@ -267,6 +268,52 @@ export function createOwnedNodesComponentHarness() {
       </table>
     );
   };
+
+  return {
+    App,
+    updateOne(): void {
+      row.value++;
+    },
+    updateAll(): void {
+      row.value++;
+    },
+    reverse(): void {},
+    append(): void {},
+    removeFirst(): Row[] {
+      return [];
+    },
+    removeLast(): Row[] {
+      return [];
+    },
+    prepend(): void {},
+    get length(): number {
+      return 1;
+    },
+    get firstRow(): Row {
+      return row;
+    },
+    get middleRow(): Row {
+      return row;
+    },
+    get lastRow(): Row {
+      return row;
+    },
+  };
+}
+
+
+/** A direct component whose prop getter unwraps a reactive item cell. */
+export function createStateCellComponentHarness() {
+  const row = $store({ id: 1, value: 1 });
+  const item = createStateValue(row);
+
+  const App = () => (
+    <table>
+      <tbody>
+        <RowItem row={item.value} />
+      </tbody>
+    </table>
+  );
 
   return {
     App,
