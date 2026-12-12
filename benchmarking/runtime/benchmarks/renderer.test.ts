@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
-import { createRenderEffect, createStore, For, flush } from "solid-js";
+import { createRenderEffect, createSignal, createStore, For, flush } from "solid-js";
 import { insert, render, template } from "@solidjs/web";
 import { describe, it } from "vitest";
 
@@ -83,7 +83,7 @@ function createSolidHarness(rowCount: number): Harness {
 
     const list = For({
       get each() {
-        return rows;
+        return getRowOrder();
       },
       children: (row) => {
         const element = solidRow();
@@ -117,9 +117,9 @@ function createSolidHarness(rowCount: number): Harness {
   return {
     App,
     updateOne(): void {
+      const targetId = getRowOrder()[Math.floor(getRowOrder().length / 2)]!.id;
       mutateRows((draft) => {
-        const index = Math.floor(draft.length / 2);
-        draft[index]!.value++;
+        draft[targetId - 1]!.value++;
       });
     },
     updateAll(): void {
@@ -128,48 +128,48 @@ function createSolidHarness(rowCount: number): Harness {
       });
     },
     reverse(): void {
-      mutateRows((draft) => {
-        draft.reverse();
-      });
+      setRowOrder([...getRowOrder()].reverse());
     },
     append(count: number): void {
+      const firstId = nextId;
       mutateRows((draft) => {
         for (let index = 0; index < count; index++) {
           draft.push({ id: nextId, value: nextId });
           nextId++;
         }
       });
+      const additions = Array.from(
+        { length: count },
+        (_, index) => rows[firstId + index - 1]!,
+      );
+      setRowOrder([...getRowOrder(), ...additions]);
     },
     removeFirst(count: number): Row[] {
-      let removed: Row[] = [];
-      mutateRows((draft) => {
-        removed = draft.splice(0, count);
-      });
+      const current = getRowOrder();
+      const removed = current.slice(0, count);
+      setRowOrder(current.slice(count));
       return removed;
     },
     removeLast(count: number): Row[] {
-      let removed: Row[] = [];
-      mutateRows((draft) => {
-        removed = draft.splice(-count, count);
-      });
+      const current = getRowOrder();
+      const removed = current.slice(-count);
+      setRowOrder(current.slice(0, -count));
       return removed;
     },
     prepend(items: Row[]): void {
-      mutateRows((draft) => {
-        draft.unshift(...items);
-      });
+      setRowOrder([...items, ...getRowOrder()]);
     },
     get length(): number {
-      return rows.length;
+      return getRowOrder().length;
     },
     get firstRow(): Row | undefined {
-      return rows[0];
+      return getRowOrder()[0];
     },
     get middleRow(): Row | undefined {
-      return rows[Math.floor(rows.length / 2)];
+      return getRowOrder()[Math.floor(getRowOrder().length / 2)];
     },
     get lastRow(): Row | undefined {
-      return rows[rows.length - 1];
+      return getRowOrder()[getRowOrder().length - 1];
     },
   };
 }

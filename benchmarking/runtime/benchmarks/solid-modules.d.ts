@@ -3,6 +3,10 @@ declare module "solid-js" {
     initial: T,
   ): [T, (recipe: (draft: T) => void) => void];
 
+  export function createSignal<T>(
+    initial: T,
+  ): [() => T, (next: T) => void];
+
   export function createRenderEffect<T>(
     compute: () => T,
     effect: (value: T) => void,
