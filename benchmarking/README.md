@@ -50,8 +50,9 @@ Vitest + jsdom. It does not add Solid as a production or workspace dependency.
 The two workloads render the same table and two dynamic text cells per row.
 Both use reactive row stores and stable numeric row identities. Vynn exercises
 its compiled keyed `.map()` component path. Solid uses `For` for keyed row
-mapping, fine-grained render effects for the two cells, and a small range-commit
-effect that places the returned row nodes in DOM order. This keeps row creation,
+mapping to a matching `SolidRowItem` component (created through
+`createComponent`), fine-grained render effects for its two cells, and a small
+range-commit effect that places the returned row nodes in DOM order. This keeps row creation,
 keyed reuse, reactive text updates, and DOM movement in the timed path while
 avoiding the compiler-only `insert()` helper. The suite measures:
 

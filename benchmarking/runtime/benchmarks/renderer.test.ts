@@ -59,6 +59,31 @@ const vynn = vynnRuntime as typeof vynnRuntime & {
 const solidTable = template("<table><tbody></tbody></table>");
 const solidRow = template("<tr><td></td><td></td></tr>");
 
+function SolidRowItem({ row }: { row: Row }): Element {
+  const element = solidRow();
+  const idCell = element.children.item(0);
+  const valueCell = element.children.item(1);
+
+  if (!idCell || !valueCell) {
+    throw new Error("Solid benchmark row template is missing a cell.");
+  }
+
+  createRenderEffect(
+    () => String(row.id),
+    (value) => {
+      idCell.textContent = value;
+    },
+  );
+  createRenderEffect(
+    () => "Hi key-" + row.value,
+    (value) => {
+      valueCell.textContent = value;
+    },
+  );
+
+  return element;
+}
+
 function createSolidHarness(rowCount: number): Harness {
   let rows: Row[] = [];
   let getRowOrder: () => number[] = () => [];
@@ -93,30 +118,8 @@ function createSolidHarness(rowCount: number): Harness {
       get each() {
         return getRowOrder();
       },
-      children: (id: number) => {
-        const row = getRow(id);
-        const element = solidRow();
-        const idCell = element.children.item(0);
-        const valueCell = element.children.item(1);
-
-        if (!idCell || !valueCell) {
-          throw new Error("Solid benchmark row template is missing a cell.");
-        }
-
-        createRenderEffect(
-          () => String(row.id),
-          (value) => {
-            idCell.textContent = value;
-          },
-        );
-        createRenderEffect(
-          () => "Hi key-" + row.value,
-          (value) => {
-            valueCell.textContent = value;
-          },
-        );
-        return element;
-      },
+      children: (id: number) =>
+        createComponent(SolidRowItem, { row: getRow(id) }) as Element,
     }) as () => Node[];
 
     const marker = document.createTextNode("");
