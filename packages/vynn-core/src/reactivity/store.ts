@@ -118,29 +118,12 @@ function sourceFor(target: object, key: unknown): Source {
 }
 
 function trackKey(target: object, key: unknown): void {
-  if (key === "value" && (target as { id?: unknown }).id === 501) {
-    console.log("[store-debug:row-501-value]", { tracking: isTracking() });
-  }
   if (isTracking()) track(sourceFor(target, key));
 }
 
 function triggerKey(target: object, key: unknown): void {
   if (suppressedStoreNotifications > 0) return;
   const source = dependencies.get(target)?.get(key);
-  if (key === "value" && (target as { id?: unknown }).id === 501) {
-    const observerInfo = (observer: Source["firstObserver"]) => observer && ({
-      priority: observer.priority,
-      runID: observer.runID,
-      disposed: observer.disposed,
-      ownerDisposed: observer.owner.disposed,
-      ownerId: observer.owner.id,
-    });
-    console.log("[store-debug:trigger-row-501]", {
-      first: observerInfo(source?.firstObserver ?? null),
-      second: observerInfo(source?.secondObserver ?? null),
-      extra: source?.observers?.size ?? 0,
-    });
-  }
   if (source) notify(source);
 }
 

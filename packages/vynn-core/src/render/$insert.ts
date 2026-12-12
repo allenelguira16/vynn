@@ -311,41 +311,7 @@ export function $insert<E extends Element>(
               text ??= document.createTextNode(resolved.textValue);
             }
 
-            if (
-              element.localName === "td" &&
-              element.parentElement?.firstElementChild?.textContent === "501"
-            ) {
-              console.log("[insert-debug:row-501-commit]", {
-                textValue: resolved.textValue,
-                oldText: oldText?.data,
-                oldTextAttached: oldText?.parentNode === element,
-                elementConnected: element.isConnected,
-                rootNodeName: element.getRootNode().nodeName,
-                tableContainsCell: !!element.closest("table")?.contains(element),
-                tableRowCount: element.closest("table")?.querySelectorAll("tbody > tr").length,
-                tdTextAfterWrite: element.textContent,
-                textConnected: text.isConnected,
-              });
-            }
-            if (
-              element.localName === "td" &&
-              element.parentElement?.firstElementChild?.textContent === "501"
-            ) {
-              element.setAttribute("data-debug-row-501-binding", "true");
-            }
             text.data = resolved.textValue;
-            if (
-              element.localName === "td" &&
-              element.parentElement?.firstElementChild?.textContent === "501" &&
-              resolved.textValue === "502"
-            ) {
-              console.log("[insert-debug:row-501-after-write]", {
-                elementHTML: element.outerHTML,
-                rowHTML: element.parentElement?.outerHTML,
-                tableContainsCell: !!element.closest("table")?.contains(element),
-                rootNodeName: element.getRootNode().nodeName,
-              });
-            }
             if (
               currentRenderOwner &&
               !slotAnchor &&

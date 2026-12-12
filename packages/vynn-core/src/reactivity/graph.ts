@@ -134,23 +134,6 @@ export function track(source: Source): void {
   }
 
   const computation = execution.computation;
-  if (
-    source.storeKey === "value" &&
-    source.storeTarget &&
-    (source.storeTarget as { id?: unknown }).id === 501
-  ) {
-    const ownerChain: (string | undefined)[] = [];
-    let owner: Owner | null = computation.owner;
-    while (owner) {
-      ownerChain.push(owner.id);
-      owner = owner.parent;
-    }
-    console.log("[graph-debug:row-501-value]", {
-      priority: computation.priority,
-      runID: execution.runID,
-      ownerChain,
-    });
-  }
   const dependencies = computation.dependencies;
 
   if (

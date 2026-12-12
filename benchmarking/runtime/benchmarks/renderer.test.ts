@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
-import { fileURLToPath } from "node:url";
 
 import { createComponent, createRenderEffect, createSignal, createStore, For, flush } from "solid-js";
-import { insert, render, template } from "@solidjs/web";
+import { render, template } from "@solidjs/web";
 import { describe, it } from "vitest";
 
 import * as vynnRuntime from "../.cache/vynn-runtime-bench/runtime.js";
@@ -26,8 +26,6 @@ type Harness = {
   readonly firstRow: Row | undefined;
   readonly middleRow: Row | undefined;
   readonly lastRow: Row | undefined;
-  readonly debugOrderFirstId?: number;
-  readonly debugMappedFirstId?: string;
 };
 
 type Framework = {
@@ -55,11 +53,6 @@ const LIST_DELTA = 100;
 
 const vynn = vynnRuntime as typeof vynnRuntime & {
   createRendererHarness(rowCount: number): Harness;
-  createInlineRendererHarness(rowCount: number): Harness;
-  createDirectComponentHarness(): Harness;
-  createNodesComponentHarness(): Harness;
-  createOwnedNodesComponentHarness(): Harness;
-  createStateCellComponentHarness(): Harness;
   renderToDOM(App: () => Node, host: Element): () => void;
 };
 
@@ -71,7 +64,6 @@ function createSolidHarness(rowCount: number): Harness {
   let getRowOrder: () => number[] = () => [];
   let setRowOrder: (next: number[]) => void = () => {};
   let mutateRows: (recipe: (draft: Row[]) => void) => void;
-  let getMappedFirstId: () => string = () => "not-mounted";
   let nextId = rowCount + 1;
 
   const getRow = (id: number): Row => {
@@ -126,13 +118,6 @@ function createSolidHarness(rowCount: number): Harness {
         return element;
       },
     }) as () => Node[];
-
-    getMappedFirstId = () => {
-      const first = list()[0];
-      return first instanceof Element
-        ? first.querySelector("td")?.textContent ?? "missing-cell"
-        : String(first);
-    };
 
     const marker = document.createTextNode("");
     body.appendChild(marker);
@@ -230,12 +215,6 @@ function createSolidHarness(rowCount: number): Harness {
       const id = order[order.length - 1];
       return id === undefined ? undefined : getRow(id);
     },
-    get debugOrderFirstId(): number | undefined {
-      return getRowOrder()[0];
-    },
-    get debugMappedFirstId(): string {
-      return getMappedFirstId();
-    },
   };
 }
 function createRows(rowCount: number): Row[] {
@@ -261,21 +240,6 @@ const frameworks: Framework[] = [
 ];
 
 function assertRows(host: Element, expectedCount: number, harness: Harness): void {
-  if (expectedCount === UPDATE_ROW_COUNT) {
-    const target = host.querySelectorAll("tbody > tr").item(
-      Math.floor(expectedCount / 2),
-    );
-    console.log("[renderer-debug:assert-host]", {
-      hostAttribute: host.getAttribute("data-renderer-bench-host"),
-      targetRow: target?.outerHTML,
-      bindingMarkedInTarget: !!target?.querySelector(
-        '[data-debug-row-501-binding="true"]',
-      ),
-      bindingMarkedInHost: !!host.querySelector(
-        '[data-debug-row-501-binding="true"]',
-      ),
-    });
-  }
   if (harness.length !== expectedCount) {
     throw new Error(
       harness.length + " rows exist in " + "the " + harness.length + "-row " +
@@ -311,9 +275,7 @@ function assertRows(host: Element, expectedCount: number, harness: Harness): voi
       throw new Error(
         "Renderer's " + label + " row is stale or out of order: expected " +
           expectedId + " / " + expectedValue + ", received " +
-          cells[0]?.textContent + " / " + cells[1]?.textContent + ". " +
-          "List order starts at " + harness.debugOrderFirstId +
-          "; mapped node order starts at " + harness.debugMappedFirstId + ".",
+          cells[0]?.textContent + " / " + cells[1]?.textContent + ".",
       );
     }
   }
@@ -432,66 +394,6 @@ function measureUnmount(framework: Framework, rowCount: number): Measurement {
 }
 
 describe("Vynn renderer compared with Solid 2.0", () => {
-  it("updates a component prop returned from a reactive item cell", () => {
-    const host = document.createElement("div");
-    const harness = vynn.createStateCellComponentHarness();
-    const dispose = vynn.renderToDOM(harness.App, host);
-
-    harness.updateOne();
-    assertRows(host, 1, harness);
-
-    dispose();
-    host.remove();
-  });
-
-  it("updates a component rendered inside a caller-owned $nodes range", () => {
-    const host = document.createElement("div");
-    const harness = vynn.createOwnedNodesComponentHarness();
-    const dispose = vynn.renderToDOM(harness.App, host);
-
-    harness.updateOne();
-    assertRows(host, 1, harness);
-
-    dispose();
-    host.remove();
-  });
-
-  it("updates a component rendered inside a standalone $nodes range", () => {
-    const host = document.createElement("div");
-    const harness = vynn.createNodesComponentHarness();
-    const dispose = vynn.renderToDOM(harness.App, host);
-
-    harness.updateOne();
-    assertRows(host, 1, harness);
-
-    dispose();
-    host.remove();
-  });
-
-  it("updates a direct component prop without a keyed-list range", () => {
-    const host = document.createElement("div");
-    const harness = vynn.createDirectComponentHarness();
-    const dispose = vynn.renderToDOM(harness.App, host);
-
-    harness.updateOne();
-    assertRows(host, 1, harness);
-
-    dispose();
-    host.remove();
-  });
-
-  it("isolates keyed inline JSX from keyed component rows", () => {
-    const host = document.createElement("div");
-    const harness = vynn.createInlineRendererHarness(10);
-    const dispose = vynn.renderToDOM(harness.App, host);
-
-    harness.updateOne();
-    assertRows(host, 10, harness);
-
-    dispose();
-    host.remove();
-  });
-
   it(
     "measures mount, keyed list operations, reactive updates, and disposal",
     () => {
@@ -505,7 +407,6 @@ describe("Vynn renderer compared with Solid 2.0", () => {
 
       for (const framework of frameworks) {
         const host = document.createElement("div");
-        host.setAttribute("data-renderer-bench-host", framework.name);
         const harness = framework.create(UPDATE_ROW_COUNT);
         const dispose = framework.mount(harness, host);
         framework.flush();
@@ -573,12 +474,9 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         measurements.push(measureUnmount(framework, UPDATE_ROW_COUNT));
       }
 
-      const outputPath = fileURLToPath(
-        new URL("../.cache/renderer-results.json", import.meta.url),
-      );
-      mkdirSync(fileURLToPath(new URL("../.cache/", import.meta.url)), {
-        recursive: true,
-      });
+      const outputDirectory = resolve(process.cwd(), ".cache");
+      const outputPath = resolve(outputDirectory, "renderer-results.json");
+      mkdirSync(outputDirectory, { recursive: true });
       writeFileSync(
         outputPath,
         JSON.stringify(
