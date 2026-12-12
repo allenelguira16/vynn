@@ -317,7 +317,7 @@ function measureUnmount(framework: Framework, rowCount: number): Measurement {
     const harness = framework.create(rowCount);
     const dispose = framework.mount(harness, host);
     framework.flush();
-    assertRows(host, rowCount);
+    assertRows(host, rowCount, harness);
 
     const start = performance.now();
     dispose();
