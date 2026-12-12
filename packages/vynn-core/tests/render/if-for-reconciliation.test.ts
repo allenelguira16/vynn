@@ -276,7 +276,7 @@ describe("render conditionals and keyed list reconciliation", () => {
         list,
         () => $for(
           () => items.value,
-          (item) => Row({
+          (item: State<Item>) => Row({
             get item() {
               return item.value;
             },
