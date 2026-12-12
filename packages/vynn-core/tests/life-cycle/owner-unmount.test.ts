@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
+import { $renderEffect } from "../../src/reactivity/effect";
+import { $state } from "../../src/reactivity/state";
 import { $cmpnt } from "../../src/render/$cmpnt";
 
 function componentWithCleanup(cleanup: () => void) {
@@ -63,6 +65,30 @@ describe("owner-driven component disposal", () => {
 
     expect(cleanupCount).toBe(1);
     expect(host.childNodes).toHaveLength(0);
+  });
+
+  it("disposes the partial owner when the initial CSR render throws", () => {
+    const host = document.createElement("div");
+    const cleanup = vi.fn();
+    const source = $state(0);
+    const observed: number[] = [];
+    const failure = new Error("component initialization failed");
+
+    const Component = $cmpnt(() => {
+      onDestroy(cleanup);
+      $renderEffect(() => {
+        observed.push(source.value);
+      });
+      throw failure;
+    });
+
+    expect(() => renderToDOM(Component, host)).toThrow(failure);
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(observed).toEqual([0]);
+    expect(host.childNodes).toHaveLength(0);
+
+    source.value = 1;
+    expect(observed).toEqual([0]);
   });
 
   it("keeps independently mounted roots isolated", () => {

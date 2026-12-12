@@ -105,11 +105,70 @@ These are Node-side implementation benchmarks. The hydration workload uses
 jsdom; it is not a real-browser rendering benchmark. The SSR workloads do not
 measure network throughput or end-to-end server latency.
 
+
+## Cross-framework reactivity comparison
+
+Run `pnpm bench:reactivity` from the workspace root to compare Vynn's
+reactivity primitives with Solid 2.0.5. The command builds the Vynn runtime
+bundle, installs Solid into the ignored `benchmarking/runtime/.cache/solid/`
+directory, and runs the comparison without a DOM.
+
+The workloads cover unobserved signal writes, repeated tracked reads,
+one-to-many effect and computed graphs, many-to-one computed graphs, a
+100-level derived chain, a diamond graph, batched writes, dynamic dependency
+switching, computed equality suppression, and create/dispose lifecycles. Vynn's
+synchronous `$renderEffect` is compared with Solid's synchronous
+`createRenderEffect`; this intentionally isolates graph and scheduler behavior
+from DOM work. Setup is excluded from timed sections except in the explicit
+create/dispose workloads.
+
+Each scenario has three warm-up samples and nine measured samples. Execution
+order alternates between frameworks to reduce systematic order bias. The report
+includes median and p95 durations, nanoseconds per operation, and the Vynn to
+Solid time ratio. A ratio above `1` means Vynn took longer; below `1` means
+Vynn was faster. The detailed JSON report is written to
+`benchmarking/runtime/.cache/reactivity-solid-results.json`.
+
+This is a Node.js microbenchmark, not a browser or end-to-end application
+benchmark. It does not cover asynchronous `$effect`, async resources, stores,
+context, DOM bindings, hydration, or SSR. Use it to locate reactivity graph
+costs, not as a universal framework ranking.
+
 ## What this does not measure
 
-The internal suites do not establish that Vynn is faster than Svelte, Solid,
-React, or another framework. Cross-framework claims need equivalent
-implementations and a controlled browser environment. The
+The Node-side reactivity comparison below covers selected primitive workloads,
+not complete applications or UI rendering. Neither it nor the renderer
+microbenchmark establishes that Vynn is faster than Svelte, Solid, React, or
+another framework as a whole. Broader cross-framework claims need equivalent
+applications and a controlled browser environment. The
 [JS Framework Benchmark](https://krausest.github.io/js-framework-benchmark/)
 is a separate reference for that work; this repository does not currently
 contain a Vynn implementation of that suite.
+
+
+## Cross-framework renderer comparison
+
+Run `pnpm bench:renderer` from the workspace root to compare Vynn's compiled
+keyed component rows with Solid 2.0.5. The command builds the Vynn workload,
+installs Solid into the ignored `.cache/solid/` directory, and runs the
+comparison under Vitest + jsdom. Solid is not added as a production or
+workspace dependency.
+
+Both workloads render a table with two dynamic cells per keyed row. Vynn uses
+its compiled `rows.map()` component path. Solid uses keyed `For`, a matching
+`SolidRowItem` component created through `createComponent`, fine-grained
+render effects for the cells, and a range-commit effect for DOM placement.
+The suite validates rendered row count, order, and values after each operation.
+
+The suite measures initial mount at 100, 1,000, and 5,000 rows; single-row and
+all-row updates; keyed reverse; append and removal of 100 rows; and unmount.
+Each measurement uses three warm-up samples and nine measured samples, and
+reports median, p95, and minimum times in milliseconds. CI uploads the JSON
+report as the `renderer-comparison` artifact.
+
+This is a Node-side renderer microbenchmark, not a real-browser benchmark.
+jsdom does not model browser layout, paint, native DOM memory, or event dispatch.
+The Solid fixture uses the same component row abstraction and keyed reuse, but
+its range commit is a small hand-authored DOM operation rather than compiler
+output. Use the results to locate runtime costs, not as a universal framework
+speed ranking.

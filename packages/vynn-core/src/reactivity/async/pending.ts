@@ -1,16 +1,70 @@
 import { PendingReadError } from "./pending-error";
-import { node, track, notify, untrack, type Source } from "../graph";
+import {
+  track,
+  notify,
+  untrack,
+  node,
+  type Computation,
+  type Source,
+} from "../graph";
 
-type PendingRecord = {
-  source: Source;
+export type PendingRecord = Source & {
   value: boolean;
+  promise?: Promise<unknown>;
   getPromise?: () => Promise<unknown> | undefined;
   registerBoundary: boolean;
   refresh?: () => void;
 };
 
-const accessors = new WeakMap<object, PendingRecord>();
+/**
+ * Computed pending metadata lives on the existing computation object. Normal
+ * synchronous computeds keep their original object shape: optional fields are
+ * added only when a computed actually becomes pending or is observed.
+ */
+export type ComputedPendingState = Computation & {
+  pendingValue?: boolean;
+  pendingPromise?: Promise<unknown>;
+  pendingSource?: Source;
+  registerBoundary?: boolean;
+  refresh?: () => void;
+};
 
+type PendingAccessor = PendingRecord | ComputedPendingState;
+
+const accessors = new WeakMap<object, PendingAccessor>();
+
+function isComputedPendingState(
+  accessor: PendingAccessor,
+): accessor is ComputedPendingState {
+  return typeof (accessor as Computation).callback === "function";
+}
+
+function createPendingRecord(
+  value: object,
+  initialValue: boolean,
+  promise: Promise<unknown> | undefined,
+  registerBoundary: boolean,
+  refresh?: () => void,
+  getPromise?: () => Promise<unknown> | undefined,
+): PendingRecord {
+  const record: PendingRecord = {
+    firstObserver: null,
+    secondObserver: null,
+    value: initialValue,
+    promise,
+    getPromise,
+    registerBoundary,
+    refresh,
+  };
+  accessors.set(value, record);
+  return record;
+}
+
+/**
+ * Registers the pending state for an ordinary state/resource primitive.
+ * This compatibility path accepts accessors; computed values use the
+ * allocation-light metadata stored on their existing computation object.
+ */
 export function registerPending(
   value: object,
   accessor: () => boolean,
@@ -18,31 +72,103 @@ export function registerPending(
   registerBoundary = true,
   refresh?: () => void,
 ): (notifyObservers?: boolean) => void {
-  const record: PendingRecord = {
-    source: node(),
-    value: accessor(),
-    getPromise,
+  const record = createPendingRecord(
+    value,
+    accessor(),
+    undefined,
     registerBoundary,
     refresh,
-  };
-  accessors.set(value, record);
+    getPromise,
+  );
 
   return (notifyObservers = true) => {
-    const next = accessor();
-    if (record.value === next) return;
-    record.value = next;
-    if (notifyObservers) notify(record.source);
+    updatePendingRecord(
+      record,
+      accessor(),
+      getPromise?.(),
+      notifyObservers,
+    );
   };
 }
 
+/**
+ * Registers computed pending metadata without allocating a second record.
+ * The pending notification Source is created lazily by the first observer.
+ */
+export function registerComputedPending(
+  value: object,
+  computation: Computation,
+  initialValue: boolean,
+  promise: Promise<unknown> | undefined,
+  registerBoundary = true,
+  refresh?: () => void,
+): ComputedPendingState {
+  const state = computation as ComputedPendingState;
+
+  // Keep the common synchronous case on the original Computation shape.
+  if (initialValue) state.pendingValue = true;
+  if (promise) state.pendingPromise = promise;
+  if (!registerBoundary) state.registerBoundary = false;
+  if (refresh) state.refresh = refresh;
+
+  accessors.set(value, state);
+  return state;
+}
+
+function getComputedPendingSource(state: ComputedPendingState): Source {
+  return state.pendingSource ??= node();
+}
+
+/**
+ * Updates pending metadata without allocating accessor closures. Promise
+ * changes are stored even when the boolean state stays the same.
+ */
+export function updatePendingRecord(
+  record: PendingRecord | ComputedPendingState,
+  value: boolean,
+  promise: Promise<unknown> | undefined,
+  notifyObservers = true,
+): void {
+  if (isComputedPendingState(record)) {
+    const previousValue = record.pendingValue === true;
+    if (previousValue === value && record.pendingPromise === promise) return;
+
+    record.pendingValue = value;
+    record.pendingPromise = promise;
+    if (previousValue !== value && notifyObservers && record.pendingSource) {
+      notify(record.pendingSource);
+    }
+    return;
+  }
+
+  if (record.value === value && record.promise === promise) return;
+
+  const changed = record.value !== value;
+  record.value = value;
+  record.promise = promise;
+  if (changed && notifyObservers) notify(record);
+}
+
 export function getPendingPromise(value: object): Promise<unknown> | undefined {
-  return accessors.get(value)?.getPromise?.();
+  const record = accessors.get(value);
+  if (!record) return undefined;
+
+  if (isComputedPendingState(record)) return record.pendingPromise;
+  return record.getPromise
+    ? record.getPromise()
+    : record.promise;
 }
 
 export function isPendingInternal(value: object): boolean {
   const record = accessors.get(value);
   if (!record) return false;
-  track(record.source);
+
+  if (isComputedPendingState(record)) {
+    track(getComputedPendingSource(record));
+    return record.pendingValue === true;
+  }
+
+  track(record);
   return record.value;
 }
 
@@ -50,15 +176,35 @@ export function isPending(value: object): boolean {
   const record = accessors.get(value);
   if (!record) return false;
 
+  if (isComputedPendingState(record)) {
+    // Ownerless resources can become readable only when first consumed.
+    if (record.refresh) untrack(record.refresh);
+
+    const source = getComputedPendingSource(record);
+    track(source);
+
+    if (import.meta.env.SSR && record.pendingValue === true && record.pendingPromise) {
+      throw new PendingReadError(
+        record.pendingPromise,
+        source,
+        record.registerBoundary !== false,
+      );
+    }
+
+    return record.pendingValue === true;
+  }
+
   // Hydration data may only become available when an ownerless resource is
   // first consumed. Refresh before tracking/returning its cached pending state.
   if (record.refresh) untrack(record.refresh);
 
-  track(record.source);
+  track(record);
 
   if (import.meta.env.SSR && record.value) {
-    const promise = record.getPromise?.();
-    if (promise) throw new PendingReadError(promise, record.source, record.registerBoundary);
+    const promise = record.getPromise
+      ? record.getPromise()
+      : record.promise;
+    if (promise) throw new PendingReadError(promise, record, record.registerBoundary);
   }
 
   return record.value;

@@ -4,7 +4,6 @@ import {
   execute,
   isPromiseLike,
   hasDependency,
-  node,
   notify,
   runComputation,
   track,
@@ -21,7 +20,7 @@ import { runWithOwnerContext } from "../context/owner-context";
 import {
   allocateAsyncResourceID,
   allocateAsyncResourceIDFor,
-  peekAsyncResourceID,
+  peekAsyncHydrationResourceID,
   hasAsyncResourceValue,
   readAsyncResourceValue,
   withAsyncHydrationProbe,
@@ -30,9 +29,17 @@ import {
   withAsyncResourceReadOwner,
 } from "../resource/registry";
 import { isAsyncGetterFromLazy, registerPromiseFromLazy } from "../components/lazy-metadata";
-import { createAbortControllerSlot, settleAsync } from "./async/resource";
+import {
+  createAbortControllerSlot,
+  NO_ABORT_CONTROLLER_SLOT,
+  settleAsync,
+} from "./async/resource";
 import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
-import { registerPending } from "./async/pending";
+import {
+  registerComputedPending,
+  updatePendingRecord,
+  type ComputedPendingState,
+} from "./async/pending";
 import { PendingReadError } from "./async/pending-error";
 import { markRef, type ReactiveRef } from "./ref";
 
@@ -48,6 +55,16 @@ export type ComputedOptions<T> = {
   /** Defaults to Object.is. Set false to notify on every recomputation. */
   equals?: false | ((previous: T, next: T) => boolean);
 };
+
+function isComputedValueEqual<T>(
+  hasValue: boolean,
+  previous: T | undefined,
+  next: T,
+  options?: ComputedOptions<T>,
+): boolean {
+  if (!hasValue || options?.equals === false) return false;
+  return (options?.equals ?? Object.is)(previous as T, next);
+}
 
 export function $computed<T>(
   getter: (signal: AbortSignal) => Generator<unknown, T, unknown>,
@@ -79,7 +96,7 @@ export function $computed<T>(
 ): Computed<T>;
 export function $computed<T>(
   getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
-  options: ComputedOptions<T> = {},
+  options?: ComputedOptions<T>,
 ): Computed<T> {
   assertNotInComputedGetter("$computed");
 
@@ -93,10 +110,10 @@ export function $computed<T>(
   }
 
   const lazyGetter = isAsyncGetterFromLazy(getter);
-  const hydrationResourceID = lazyGetter ? undefined : peekAsyncResourceID(owner);
+  const hydrationResourceID = lazyGetter ? undefined : peekAsyncHydrationResourceID(owner);
   let resourceID: string | undefined;
 
-  const source: Source = node();
+  let source!: Source;
   let value: T | undefined;
   let hasValue = false;
   let pending = false;
@@ -107,15 +124,12 @@ export function $computed<T>(
   let dirty = true;
   let hydrationProbeComplete = false;
   let hydratedValue: { found: boolean; value: T | undefined } | undefined;
-  const controllerSlot = createAbortControllerSlot();
+  const controllerSlot = getter.length > 0
+    ? createAbortControllerSlot()
+    : NO_ABORT_CONTROLLER_SLOT;
   let generatorController: AbortController | undefined;
   let cancelGenerator: (() => void) | undefined;
-  let updatePending = (_notifyObservers?: boolean) => {};
-
-  const isEqual = (next: T): boolean => {
-    if (!hasValue || options.equals === false) return false;
-    return (options.equals ?? Object.is)(value as T, next);
-  };
+  let pendingState!: ComputedPendingState;
 
   const computation = createComputation(() => withAsyncResourceReadOwner(owner, () => {
     dirty = false;
@@ -269,6 +283,17 @@ export function $computed<T>(
           cause instanceof PendingReadError &&
           hasDependency(computation, cause.source)
         ) {
+          computation.onDispose ??= () => {
+            version++;
+            controllerSlot.abort();
+            generatorController?.abort();
+            generatorController = undefined;
+            cancelGenerator?.();
+            cancelGenerator = undefined;
+            pending = false;
+            pendingPromise = undefined;
+            updatePendingRecord(pendingState, pending, pendingPromise, false);
+          };
           changed = !pending || pendingPromise !== cause.promise || hasError;
           error = undefined;
           hasError = false;
@@ -282,7 +307,7 @@ export function $computed<T>(
           pendingPromise = undefined;
         }
 
-        updatePending();
+        updatePendingRecord(pendingState, pending, pendingPromise);
         if (changed) notify(source);
       });
       return;
@@ -299,10 +324,24 @@ export function $computed<T>(
         hasError = true;
         pending = false;
         pendingPromise = undefined;
-        updatePending();
+        updatePendingRecord(pendingState, pending, pendingPromise);
         if (changed) notify(source);
       });
       return;
+    }
+
+    if (asyncResult) {
+      computation.onDispose ??= () => {
+        version++;
+        controllerSlot.abort();
+        generatorController?.abort();
+        generatorController = undefined;
+        cancelGenerator?.();
+        cancelGenerator = undefined;
+        pending = false;
+        pendingPromise = undefined;
+        updatePendingRecord(pendingState, pending, pendingPromise, false);
+      };
     }
 
     if (hydratedValue?.found) {
@@ -320,14 +359,14 @@ export function $computed<T>(
             controllerSlot.finish(controller);
             generatorController = undefined;
 
-            const changed = pending || hasError || !isEqual(nextValue as T);
+            const changed = pending || hasError || !isComputedValueEqual(hasValue, value, nextValue as T, options);
             value = nextValue as T;
             hasValue = true;
             pendingPromise = undefined;
             error = undefined;
             hasError = false;
             pending = false;
-            updatePending();
+            updatePendingRecord(pendingState, pending, pendingPromise);
             if (changed) notify(source);
           })),
           reject: bindOwner(cause => batch(() => {
@@ -339,7 +378,7 @@ export function $computed<T>(
             hasError = true;
             pending = false;
             pendingPromise = undefined;
-            updatePending();
+            updatePendingRecord(pendingState, pending, pendingPromise);
             if (changed) notify(source);
           })),
         });
@@ -349,14 +388,14 @@ export function $computed<T>(
       }
 
       batch(() => {
-        const changed = pending || hasError || !isEqual(next);
+        const changed = pending || hasError || !isComputedValueEqual(hasValue, value, next, options);
         value = next;
         hasValue = true;
         pendingPromise = undefined;
         error = undefined;
         hasError = false;
         pending = false;
-        updatePending();
+        updatePendingRecord(pendingState, pending, pendingPromise);
         if (changed) notify(source);
       });
       return;
@@ -382,14 +421,14 @@ export function $computed<T>(
         resolve: bindOwner(next => batch(() => {
           controllerSlot.finish(controller);
           generatorController = undefined;
-          const valueChanged = pending || hasError || !isEqual(next as T);
+          const valueChanged = pending || hasError || !isComputedValueEqual(hasValue, value, next as T, options);
           value = next as T;
           hasValue = true;
           pendingPromise = undefined;
           error = undefined;
           hasError = false;
           pending = false;
-          updatePending();
+          updatePendingRecord(pendingState, pending, pendingPromise);
           if (valueChanged) notify(source);
         })),
         reject: bindOwner(cause => batch(() => {
@@ -414,13 +453,13 @@ export function $computed<T>(
             pendingPromise = undefined;
           }
 
-          updatePending();
+          updatePendingRecord(pendingState, pending, pendingPromise);
           if (errorChanged) notify(source);
         })),
       });
 
       batch(() => {
-        updatePending();
+        updatePendingRecord(pendingState, pending, pendingPromise);
         if (changed) notify(source);
       });
       return;
@@ -428,17 +467,19 @@ export function $computed<T>(
 
     controllerSlot.finish(controller);
     batch(() => {
-      const changed = pending || hasError || !isEqual(result as T);
+      const changed = pending || hasError || !isComputedValueEqual(hasValue, value, result as T, options);
       value = result as T;
       hasValue = true;
       pendingPromise = undefined;
       error = undefined;
       hasError = false;
       pending = false;
-      updatePending();
+      updatePendingRecord(pendingState, pending, pendingPromise);
       if (changed) notify(source);
     });
-  }), 0);
+  }), 0, owner ?? undefined, true);
+
+  source = computation;
 
   computation.invalidate = () => {
     if (dirty || computation.disposed) return;
@@ -479,7 +520,7 @@ export function $computed<T>(
         const hydrated = readAsyncResourceValue<T>(readResourceID, readerOwner);
         if (hydrated.found) {
           const next = hydrated.value as T;
-          const changed = pending || hasError || !isEqual(next);
+          const changed = pending || hasError || !isComputedValueEqual(hasValue, value, next, options);
           version++;
           controllerSlot.abort();
           dirty = false;
@@ -489,7 +530,7 @@ export function $computed<T>(
           pendingPromise = undefined;
           error = undefined;
           hasError = false;
-          updatePending();
+          updatePendingRecord(pendingState, pending, pendingPromise);
           if (changed) notify(source);
         }
       }
@@ -519,33 +560,28 @@ export function $computed<T>(
     },
   }) as Computed<T>;
 
-  updatePending = registerPending(
+  pendingState = registerComputedPending(
     computed,
-    () => pending,
-    () => pendingPromise,
+    computation,
+    pending,
+    pendingPromise,
     !(lazyGetter && import.meta.env.SSR),
-    () => {
-      try {
-        void computed.value;
-      } catch {
-        // Pending and failed values remain observable through normal value reads.
-      }
-      updatePending();
-    },
+    owner === null
+      ? () => {
+          try {
+            void computed.value;
+          } catch {
+            // Pending and failed values remain observable through normal value reads.
+          }
+          updatePendingRecord(pendingState, pending, pendingPromise);
+        }
+      : undefined,
   );
 
-  if (owner) getOwnerCleanups(owner).push(() => {
-    version++;
-    controllerSlot.abort();
-    generatorController?.abort();
-    generatorController = undefined;
-    cancelGenerator?.();
-    cancelGenerator = undefined;
-    pending = false;
-    pendingPromise = undefined;
-    computation.dispose();
-    updatePending(false);
-  });
+  // The computation is already the lifecycle handle. Sync computed values
+  // need no per-instance cleanup closure; async values install their
+  // cancellation hook only after the getter actually becomes asynchronous.
+  if (owner) getOwnerCleanups(owner).push(computation);
 
   runComputation(computation);
 

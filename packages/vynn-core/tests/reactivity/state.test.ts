@@ -72,6 +72,8 @@ describe("reactivity/state.ts", () => {
     const state = createStateValue(callback);
 
     expect(state.value).toBe(callback);
+    expect(Object.hasOwn(state, "value")).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(state, "value")?.enumerable).toBe(true);
 
     state.value = callback;
     expect(state.value).toBe(callback);

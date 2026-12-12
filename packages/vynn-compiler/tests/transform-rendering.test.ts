@@ -91,7 +91,8 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$for");
-    expect(code).toContain("item.name");
+    expect(code).toContain("item.value.name");
+    expect(code).toContain("item.value.visible");
     expect(code).toContain("Hidden");
   });
 
@@ -136,7 +137,22 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code).toContain("_$for");
     expect(code).toContain(".bind(context)");
-    expect(code).toContain("item.name");
+    expect(code).toContain("item.value.name");
+  });
+
+  it("uses positional item accessors by default and keeps indexes numeric", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item, index) => <li>{item.name}:{index}</li>)}</>;
+      }`,
+      "positional-list.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain("item.value.name");
+    expect(code).toContain("index");
+    expect(code).not.toContain("index.value");
+    expect(code).toMatch(/true,\s+false,\s+true,\s+true/);
   });
 
   it("supports string literal keys on directly returned list rows", () => {
@@ -187,6 +203,22 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code).toContain("_$for");
     expect(code).toContain("return index");
+    // The index is used only by the key selector, so retained rows do not
+    // need a separate reactive index cell.
+    expect(code).toMatch(/true,\s+false,\s+true,\s+true/);
+  });
+
+  it("tracks a keyed row index when the rendered callback reads it", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item, index) => (
+          <li key={item.id}>{item.name}:{index}</li>
+        ))}</>;
+      }`,
+      "keyed-render-index.tsx",
+    );
+
+    expect(code).toMatch(/true,\s+true,\s+true,\s+true/);
   });
 
   it("transforms keyed item references inside call callees", () => {
@@ -224,6 +256,49 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$for");
     expect(code).toContain("_$on");
     expect(code).toContain("select(item.value)");
+  });
+
+  it("uses a stable row owner for simple keyed component roots", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => <Row key={item.id} item={item} />)}</>;
+      }`,
+      "keyed-component-root.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain("return item.id");
+    expect(code).toMatch(/true,\s+false,\s+true,\s+true/);
+  });
+
+  it("keeps keyed component roots with refs and event props on the reactive row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => (
+          <Row key={item.id} item={item} ref={rowRef} onClick={handleClick} />
+        ))}</>;
+      }`,
+      "keyed-component-root-lifecycle.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/false,\s+false,\s+true,\s+true/);
+  });
+
+  it("wraps direct component map callbacks in a live positional props accessor", () => {
+    const code = transformVynnOxc(
+      `function Row(props: { name: string }) {
+        return <li>{props.name}</li>;
+      }
+      function Page() {
+        return <ul>{items.map(Row)}</ul>;
+      }`,
+      "direct-component-map.tsx",
+    );
+
+    expect(code).toContain("_$forItemProps");
+    expect(code).toContain("Row(_$forItemProps(_item))");
+    expect(code).toMatch(/false,\s+false,\s+true,\s+true/);
   });
 
   it("keeps keyed rows containing nested components on the reactive row path", () => {

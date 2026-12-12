@@ -25,7 +25,7 @@ import {
   registerOwnerNode,
   unregisterNodeCleanup,
 } from "./$cmpnt.util";
-import { removeRenderedNode, replaceRenderedNode } from "./$nodes";
+import { removeRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";
 import { getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import {
@@ -354,37 +354,47 @@ export function $insert<E extends Element>(
               }
             }
           } else {
-            const length = Math.min(previousNodes.length, newNodes.length);
-
-            // Replace existing nodes. Reused nodes are moved without disposing
-            // their Owners; removed ranges are disposed as complete units.
-            const nextSet = new Set(newNodes);
-
-            for (let i = 0; i < length; i++) {
-              const previousNode = previousNodes[i]!;
-              const nextNode = newNodes[i]!;
-
-              if (previousNode === nextNode) continue;
-
-              if (nextSet.has(previousNode)) {
-                element.replaceChild(nextNode, previousNode);
-              } else {
-                replaceRenderedNode(element, previousNode, nextNode, scopeOwner);
+            // Preserve the slot's original right boundary. For an unanchored
+            // slot this is the sibling immediately after its previous output,
+            // which keeps adjacent dynamic slots in their original order.
+            let lastPreviousNode: Node | undefined;
+            for (let i = previousNodes.length - 1; i >= 0; i--) {
+              const candidate = previousNodes[i]!;
+              if (candidate.parentNode === element) {
+                lastPreviousNode = candidate;
+                break;
               }
             }
+            let reference = slotAnchor?.parentNode === element
+              ? slotAnchor
+              : lastPreviousNode?.nextSibling ?? null;
 
-            const reference = slotAnchor?.parentNode === element ? slotAnchor : null;
+            // Reconcile from right to left. insertBefore moves an existing node
+            // without replacing or destroying it, so permutations keep every
+            // reused node and its lifecycle scope intact.
+            for (let i = newNodes.length - 1; i >= 0; i--) {
+              const nextNode = newNodes[i]!;
 
-            // Add new nodes immediately before the caller's anchor, when provided.
-            for (let i = length; i < newNodes.length; i++) {
-              element.insertBefore(newNodes[i], reference);
+              if (
+                nextNode.parentNode === element &&
+                nextNode.nextSibling === reference
+              ) {
+                reference = nextNode;
+                continue;
+              }
+
+              element.insertBefore(nextNode, reference);
+              reference = nextNode;
             }
 
-            // Remove nodes and complete nested ranges that no longer exist.
-            for (let i = newNodes.length; i < previousNodes.length; i++) {
-              const previousNode = previousNodes[i]!;
+            const nextSet = new Set(newNodes);
 
-              if (previousNode.parentNode === element) {
+            // Remove nodes and complete nested ranges that no longer exist.
+            for (const previousNode of previousNodes) {
+              if (
+                !nextSet.has(previousNode) &&
+                previousNode.parentNode === element
+              ) {
                 removeRenderedNode(element, previousNode, scopeOwner);
               }
             }

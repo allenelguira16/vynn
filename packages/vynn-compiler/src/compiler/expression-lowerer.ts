@@ -328,8 +328,7 @@ export class ExpressionLowerer {
     }
     if (isArrowFunctionExpression(expression)) {
       const transformBody = () => {
-        const body = this.options.specializedForCallbacks.has(expression) &&
-          this.options.keyedForCallbacks.has(expression)
+        const body = this.options.specializedForCallbacks.has(expression)
           ? this.options.transformForCallbackItemParameter(expression.params, expression.body)
           : expression.body;
         if (isBlockStatement(body)) {
@@ -350,8 +349,7 @@ export class ExpressionLowerer {
     }
     if (isFunctionExpression(expression)) {
       const transformBody = () => {
-        const body = this.options.specializedForCallbacks.has(expression) &&
-          this.options.keyedForCallbacks.has(expression)
+        const body = this.options.specializedForCallbacks.has(expression)
           ? this.options.transformForCallbackItemParameter(expression.params, expression.body)
           : expression.body;
         if (!isBlockStatement(body)) {

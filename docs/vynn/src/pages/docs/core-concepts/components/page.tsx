@@ -67,19 +67,20 @@ const ComponentsPage = () => (
 
     <h2>Render a list</h2>
     <p>
-      Use <code>.map()</code> to describe repeated content. The compiler handles the JSX list
-      expression so Vynn can preserve matching item subtrees as the list changes.
+      Use <code>.map()</code> to describe repeated content. By default, Vynn keeps each row
+      associated with its array position and updates that row when the value at the position changes.
     </p>
     <CodeBlock
       lang="ts"
       code={
-        "type Todo = { id: number; title: string };\n\nfunction TodoList(props: { todos: Todo[] }) {\n  return (\n    <ul>\n      {props.todos.map((todo) => (\n        <li>{todo.title}</li>\n      ))}\n    </ul>\n  );\n}"
+        "type Todo = { id: number; title: string };\n\nfunction TodoList(props: { todos: Todo[] }) {\n  return (\n    <ul>\n      {props.todos.map((todo) => (\n        <li key={todo.id}>{todo.title}</li>\n      ))}\n    </ul>\n  );\n}"
       }
     />
     <p>
-      Use stable item identity in the data itself when the list can be reordered or contain repeated
-      values. Vynn matches list entries by item identity; it does not require a React-style
-      <code>key</code> prop.
+      Use an explicit <code>key</code> on the root JSX element when rows should follow their
+      items across reorders. The key selects the row identity; without one, the array index is the
+      identity. Keys are optional, and positional identity is useful when row state should stay
+      attached to a slot rather than follow a particular item.
     </p>
 
     <h2>Use typed HTML and SVG elements</h2>

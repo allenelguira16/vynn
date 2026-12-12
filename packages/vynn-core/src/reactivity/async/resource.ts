@@ -5,8 +5,26 @@ export type AsyncSettlement<T> = {
   reject: (cause: unknown) => void;
 };
 
+export type AbortControllerSlot = {
+  start(enabled: boolean): AbortController | undefined;
+  abort(): void;
+  abortRun(controller: AbortController | undefined): void;
+  finish(controller: AbortController | undefined): void;
+};
+
+/**
+ * Synchronous computations that do not accept an AbortSignal share this
+ * no-op slot instead of allocating four closures per reactive primitive.
+ */
+export const NO_ABORT_CONTROLLER_SLOT: AbortControllerSlot = {
+  start: () => undefined,
+  abort: () => {},
+  abortRun: () => {},
+  finish: () => {},
+};
+
 /** Share controller ownership between one-shot state and derived computations. */
-export function createAbortControllerSlot() {
+export function createAbortControllerSlot(): AbortControllerSlot {
   let active: AbortController | undefined;
 
   return {

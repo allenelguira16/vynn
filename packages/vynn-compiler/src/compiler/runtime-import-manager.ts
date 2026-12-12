@@ -27,6 +27,7 @@ export type RuntimeHelperName =
   | "$on"
   | "$spread"
   | "$for"
+  | "$forItemProps"
   | "$if"
   | "$cache";
 

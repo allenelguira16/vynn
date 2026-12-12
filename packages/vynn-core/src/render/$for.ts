@@ -1,35 +1,127 @@
 import type { JSX } from "../types/jsx";
 
-
 import {
   createOwner,
   disposeOwner,
+  disposeOwners,
   getOwner,
   runWithOwner,
   setOwnerDisposeCallback,
   type Owner,
 } from "../life-cycle/owner";
 import { $computed } from "../reactivity/computed";
+import { notify, track, type Source } from "../reactivity/graph";
 import { untrack } from "../reactivity/effect";
 import { createStateValue, type State } from "../reactivity/state";
+import { markRef } from "../reactivity/ref";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
 import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
 const FOR_ITEM_STATE = Symbol("vynn.for.item-state");
+const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
+
+/**
+ * Adapts a reactive list item to the plain props-object contract expected by
+ * a component passed directly to Array#map, e.g. items.map(Row).
+ *
+ * The proxy is created once per row. Property reads always resolve against the
+ * current item value, so replacing an item at the same position does not
+ * require recreating the component Owner.
+ */
+export function $forItemProps<T>(item: State<T>): T {
+  const target = Object.create(null) as object;
+
+  return new Proxy(target, {
+    get(_target, property) {
+      const current = item.value;
+      return current == null
+        ? undefined
+        : Reflect.get(Object(current), property, current);
+    },
+    has(_target, property) {
+      const current = item.value;
+      return current != null && Reflect.has(Object(current), property);
+    },
+    ownKeys() {
+      const current = item.value;
+      return current == null ? [] : Reflect.ownKeys(Object(current));
+    },
+    getOwnPropertyDescriptor(_target, property) {
+      const current = item.value;
+      if (current == null) return undefined;
+
+      const descriptor = Reflect.getOwnPropertyDescriptor(Object(current), property);
+      return descriptor ? { ...descriptor, configurable: true } : undefined;
+    },
+    set(_target, property, value) {
+      const current = item.value;
+      return current != null && Reflect.set(Object(current), property, value, current);
+    },
+    deleteProperty(_target, property) {
+      const current = item.value;
+      return current != null && Reflect.deleteProperty(Object(current), property);
+    },
+    defineProperty(_target, property, descriptor) {
+      const current = item.value;
+      return current != null && Reflect.defineProperty(Object(current), property, descriptor);
+    },
+  }) as T;
+}
 
 type ForRow<T> = Owner & {
   [FOR_IDENTITY]?: unknown;
   [FOR_ITEM_STATE]?: State<T>;
+  [FOR_ITEM_VALUE]?: T;
   [FOR_INDEX_STATE]?: State<number>;
 };
+
+type ForItemOwner<T> = ForRow<T> & Source & {
+  value: T;
+  [FOR_ITEM_VALUE]: T;
+};
+
+function getForRowValue<T>(this: ForItemOwner<T>): T {
+  track(this);
+  return this[FOR_ITEM_VALUE];
+}
+
+function setForRowValue<T>(this: ForItemOwner<T>, next: T): void {
+  if (Object.is(this[FOR_ITEM_VALUE], next)) return;
+  this[FOR_ITEM_VALUE] = next;
+  notify(this);
+}
+
+/**
+ * Reuse the row Owner as its reactive item source. Keyed and positional rows
+ * already need a stable Owner; giving that same object the State source fields
+ * avoids allocating a second object for every row.
+ */
+function createForItemState<T>(owner: ForRow<T>, value: T): State<T> {
+  const source = owner as ForItemOwner<T>;
+
+  source.firstObserver = null;
+  source.secondObserver = null;
+  source[FOR_ITEM_VALUE] = value;
+
+  Object.defineProperty(source, "value", {
+    configurable: true,
+    enumerable: true,
+    get: getForRowValue,
+    set: setForRowValue,
+  });
+
+  return markRef<ForItemOwner<T>, T>(source, true) as State<T>;
+}
 
 type ForBucket = {
   entries: number[];
   nextIndex: number;
 };
+
+type ForIdentityEntry = number | ForBucket;
 
 function registerRenderedNodes(value: JSX.Element, owner: Owner): void {
   if (Array.isArray(value)) {
@@ -46,14 +138,18 @@ function registerRenderedNodes(value: JSX.Element, owner: Owner): void {
 
 function releaseForRow(owner: Owner): void {
   const entry = owner as ForRow<unknown>;
+  const itemState = entry[FOR_ITEM_STATE];
   delete entry[FOR_IDENTITY];
   delete entry[FOR_ITEM_STATE];
+  // When the Owner is also the item State, keep its current value readable
+  // for any stale accessor retained by user code, matching createStateValue.
+  if (itemState !== (owner as unknown as State<unknown>)) delete entry[FOR_ITEM_VALUE];
   delete entry[FOR_INDEX_STATE];
 }
 
-// Map uses SameValueZero, while the existing identity behavior uses Object.is.
-// Keep -0 and +0 distinct without penalizing the common object/string/number path.
-const negativeZeroIdentity = Symbol("vynn.negative-zero");
+// Map uses SameValueZero, while explicit list keys use Object.is semantics.
+// Keep -0 and +0 distinct without penalizing the common identity path.
+const negativeZeroIdentity = Symbol("vynn.for.negative-zero");
 
 function normalizeIdentity(identity: unknown): unknown {
   return typeof identity === "number" && Object.is(identity, -0)
@@ -63,90 +159,55 @@ function normalizeIdentity(identity: unknown): unknown {
 
 export function $for<T>(
   items: () => T[],
-  each: (item: T, index: State<number>) => JSX.Element,
-  getKey: undefined,
-  warnMissingKey: true,
-): JSX.Element;
-
-export function $for<T>(
-  items: () => T[],
-  each: (item: T, index: State<number>) => JSX.Element,
+  each: (item: State<T>, index: number) => JSX.Element,
+  getKey?: undefined,
+  stableRow?: boolean,
+  trackIndex?: boolean,
+  trackItem?: boolean,
+  trackRawItem?: boolean,
 ): JSX.Element;
 
 export function $for<T, K>(
   items: () => T[],
   each: (item: State<T>, index: State<number>) => JSX.Element,
   getKey: (item: T, index: number) => K,
-): JSX.Element;
-
-export function $for<T, K>(
-  items: () => T[],
-  each:
-    | ((item: T, index: State<number>) => JSX.Element)
-    | ((item: State<T>, index: State<number>) => JSX.Element),
-  getKey: ((item: T, index: number) => K) | undefined,
-  warnMissingKey: true,
-): JSX.Element;
-
-export function $for<T, K>(
-  items: () => T[],
-  each:
-    | ((item: T, index: State<number>) => JSX.Element)
-    | ((item: State<T>, index: State<number>) => JSX.Element),
-  getKey: ((item: T, index: number) => K) | undefined,
-  warnMissingKey: boolean,
   stableRow?: boolean,
   trackIndex?: boolean,
+  trackItem?: boolean,
+  trackRawItem?: boolean,
 ): JSX.Element;
 
 export function $for<T>(
   items: () => T[],
-  each:
-    | ((item: T, index: State<number>) => JSX.Element)
-    | ((item: State<T>, index: State<number>) => JSX.Element),
+  each: unknown,
   getKey?: (item: T, index: number) => unknown,
-  warnMissingKey = false,
   stableRow = false,
   trackIndex = true,
+  trackItem = true,
+  trackRawItem = true,
 ): JSX.Element {
   const namespace = getCurrentDOMNamespace();
   const keyed = getKey !== undefined;
   let parentOwner = getOwner();
-  let warnedAboutMissingKey = false;
-
-  const warnAboutMissingKey = (length: number): void => {
-    if (!warnMissingKey || keyed || warnedAboutMissingKey || length === 0 || !import.meta.env.DEV) {
-      return;
-    }
-
-    warnedAboutMissingKey = true;
-    console.warn(
-      "[vynn] Each child in a list should have a unique `key` prop. " +
-        "Add `key` to the root JSX element returned by `.map()` to preserve row identity " +
-        "when items are reordered or replaced.",
-    );
-  };
 
   const invokeEach = each as (
     item: T | State<T>,
-    index: State<number>,
+    index: number | State<number>,
   ) => JSX.Element;
-  const renderEach = (item: T | State<T>, index?: State<number>): JSX.Element =>
-    withDOMNamespace(namespace, () => invokeEach(item, index as State<number>));
+  const renderEach = (
+    item: T | State<T>,
+    index: number | State<number>,
+  ): JSX.Element =>
+    withDOMNamespace(namespace, () => invokeEach(item, index));
 
   const createRowNode = (
     item: T | State<T>,
-    index: State<number> | undefined,
+    index: number | State<number>,
     owner: Owner,
   ): JSX.Element =>
     $nodes(() => {
-      // Keep each row associated with its matched item, not its current array
-      // position. Reordering then moves the existing row without invoking its
-      // component callback again or recreating component-local state.
-      //
-      // Keyed callbacks receive a reactive item cell. Replacing an object with
-      // another object having the same key updates this cell while preserving
-      // the matched row scope and local state.
+      // A positional row keeps its slot and updates the item's accessor.
+      // Explicitly keyed rows keep their owner when they move to another slot.
       return renderEach(item, index);
     }, undefined, owner);
 
@@ -155,36 +216,34 @@ export function $for<T>(
     identity: unknown,
     index: number,
     outputNodes: JSX.Element[],
+    outputIndex?: number,
   ): ForRow<T> => {
-    // A row is a lifecycle boundary. Its renderer effects, nested components,
-    // and user-created effects must not outlive the entry when it is removed.
-    // Transparent owners do not consume an additional hydration identity slot.
-    //
-    // Keep row state on the Owner and the rendered node in the list's existing
-    // output array. This avoids both a separate ForRow object and a duplicate
-    // per-row node reference.
+    // Each row is a lifecycle boundary. Effects and nested components must be
+    // disposed when the row leaves the collection.
     const owner = createOwner(parentOwner, { identity: false });
     const entry = owner as ForRow<T>;
     setOwnerDisposeCallback(owner, releaseForRow);
 
     try {
       return runWithOwner(owner, () => {
-        const indexState = trackIndex ? createStateValue(index) : undefined;
-        const itemState = keyed ? createStateValue(item) : undefined;
+        const itemState = trackItem ? createForItemState(entry, item) : undefined;
+        const indexState = keyed && trackIndex ? createStateValue(index) : undefined;
         const renderedItem = itemState ?? item;
+        const renderedIndex = indexState ?? index;
 
         entry[FOR_IDENTITY] = identity;
         entry[FOR_ITEM_STATE] = itemState;
+        if (!itemState && trackRawItem) entry[FOR_ITEM_VALUE] = item;
         entry[FOR_INDEX_STATE] = indexState;
+
         const rendered = stableRow
-          ? renderEach(renderedItem, indexState)
-          : createRowNode(renderedItem, indexState, owner);
+          ? renderEach(renderedItem, renderedIndex)
+          : createRowNode(renderedItem, renderedIndex, owner);
 
-        if (stableRow) {
-          registerRenderedNodes(rendered, owner);
-        }
+        if (stableRow) registerRenderedNodes(rendered, owner);
 
-        outputNodes.push(rendered);
+        if (outputIndex === undefined) outputNodes.push(rendered);
+        else outputNodes[outputIndex] = rendered;
 
         return entry;
       });
@@ -201,18 +260,33 @@ export function $for<T>(
     }
   };
 
+  const updateRow = (
+    entry: ForRow<T>,
+    item: T,
+    identity: unknown,
+    index: number,
+  ): void => {
+    entry[FOR_IDENTITY] = identity;
+
+    const itemState = entry[FOR_ITEM_STATE];
+    if (itemState) {
+      if (!Object.is(itemState.value, item)) itemState.value = item;
+    } else if (trackRawItem) {
+      entry[FOR_ITEM_VALUE] = item;
+    }
+
+    const indexState = entry[FOR_INDEX_STATE];
+    if (indexState && indexState.value !== index) indexState.value = index;
+  };
+
   if (import.meta.env.SSR) {
     return $nodes(() => {
       const values = items();
-      warnAboutMissingKey(values.length);
 
-      return values.map((item, i) => {
-        // List indexes are synchronous cells, not async resources. Avoid
-        // allocating resource slots/controllers for every rendered item.
-        const indexState = trackIndex ? createStateValue(i) : undefined;
-        return keyed
-          ? renderEach(createStateValue(item), indexState)
-          : renderEach(item, indexState);
+      return values.map((item, index) => {
+        const itemValue = trackItem ? createStateValue(item) : item;
+        const indexValue = keyed && trackIndex ? createStateValue(index) : index;
+        return renderEach(itemValue, indexValue);
       });
     });
   }
@@ -221,32 +295,41 @@ export function $for<T>(
   parentOwner = listOwner;
 
   let result: JSX.Element[] = [];
-  // These arrays stay aligned: row Owners retain lifecycle/key state, while
-  // the output array retains their DOM/JSX nodes without duplicating references.
   let oldEntries: ForRow<T>[] = [];
+  let itemBuffer: T[] = [];
+  let identityBuffer: unknown[] = [];
+  let duplicateIdentities: Set<unknown> | undefined;
   let initialized = false;
 
   const getListValue = () => {
     const newItems = items();
-    warnAboutMissingKey(newItems.length);
+    const newLength = newItems.length;
 
-    // Subscribe to the array structure and slots so in-place store
-    // reconciliation can invalidate the list when items are inserted/removed.
-    const newItemsLength = newItems.length;
-    for (let i = 0; i < newItemsLength; i++) {
-      void newItems[i];
+    // Snapshot each reactive slot exactly once. All subsequent key selection
+    // and reconciliation reads use this reusable plain array.
+    itemBuffer.length = newLength;
+    for (let index = 0; index < newLength; index++) {
+      itemBuffer[index] = newItems[index]!;
     }
 
-    // Evaluate selectors while tracking. A reactive key change must trigger a
-    // new reconciliation pass. The actual diff remains untracked.
-    const newIdentities = keyed
-      ? newItems.map((item, index) => getKey!(item, index))
-      : newItems;
+    // Read custom keys while tracking so changes to reactive key properties
+    // invalidate reconciliation. The diff itself runs untracked.
+    const newIdentities = keyed ? identityBuffer : undefined;
+
+    if (newIdentities) {
+      // Keep one reusable key buffer per list instead of allocating a fresh
+      // identity array on every reactive update.
+      newIdentities.length = newLength;
+      for (let index = 0; index < newLength; index++) {
+        newIdentities[index] = getKey!(itemBuffer[index]!, index);
+      }
+    }
 
     if (keyed && import.meta.env.DEV) {
-      const seen = new Set<unknown>();
+      const seen = (duplicateIdentities ??= new Set<unknown>());
+      seen.clear();
 
-      for (const identity of newIdentities) {
+      for (const identity of newIdentities!) {
         const normalized = normalizeIdentity(identity);
         if (seen.has(normalized)) {
           console.warn(
@@ -259,22 +342,26 @@ export function $for<T>(
     }
 
     untrack(() => {
-      /*
-       * First render.
-       */
+      // Initial render.
       if (!initialized) {
         const entries: ForRow<T>[] = [];
         const nodes: JSX.Element[] = [];
 
         try {
-          for (let index = 0; index < newItems.length; index++) {
-            entries.push(createRow(newItems[index], newIdentities[index], index, nodes));
+          for (let index = 0; index < newLength; index++) {
+            const entry = createRow(
+              itemBuffer[index]!,
+              keyed ? newIdentities![index] : index,
+              index,
+              nodes,
+            );
+            entries.push(entry);
           }
         } catch (cause) {
           const cleanupErrors: unknown[] = [];
-          for (const entry of entries) {
+          for (let index = entries.length - 1; index >= 0; index--) {
             try {
-              disposeOwner(entry);
+              disposeOwner(entries[index]!);
             } catch (cleanupCause) {
               cleanupErrors.push(cleanupCause);
             }
@@ -292,67 +379,213 @@ export function $for<T>(
         oldEntries = entries;
         result = nodes;
         initialized = true;
-
         return;
       }
 
       /*
-       * Index old entries by identity. Buckets preserve deterministic FIFO
-       * matching for duplicate values while ensuring an entry is reused once.
+       * Default mode is positional, equivalent to index-keyed rows:
+       * existing slots retain their row Owners and receive the new item value.
+       * No identity Map or key buffer is needed.
        */
-      const oldByIdentity = new Map<unknown, ForBucket>();
+      if (!keyed) {
+        const oldLength = oldEntries.length;
+        const sharedLength = Math.min(oldLength, newLength);
+        let needsStructureUpdate = oldLength !== newLength;
 
-      for (let index = 0; index < oldEntries.length; index++) {
-        const entry = oldEntries[index];
-        const identity = normalizeIdentity(entry[FOR_IDENTITY]);
-        let bucket = oldByIdentity.get(identity);
-
-        if (!bucket) {
-          bucket = { entries: [], nextIndex: 0 };
-          oldByIdentity.set(identity, bucket);
+        // When the compiler cannot expose an item accessor (for example, an
+        // unsupported destructuring pattern or direct component callback),
+        // replace only the affected row if its positional value changes.
+        if (!trackItem && trackRawItem && !needsStructureUpdate) {
+          for (let index = 0; index < sharedLength; index++) {
+            if (!Object.is(oldEntries[index]![FOR_ITEM_VALUE], itemBuffer[index])) {
+              needsStructureUpdate = true;
+              break;
+            }
+          }
         }
 
-        bucket.entries.push(index);
+        if (!needsStructureUpdate) {
+          if (trackItem) {
+            for (let index = 0; index < sharedLength; index++) {
+              updateRow(oldEntries[index]!, itemBuffer[index]!, index, index);
+            }
+          }
+          return;
+        }
+
+        const entries: ForRow<T>[] = [];
+        const nodes: JSX.Element[] = [];
+        const createdEntries: ForRow<T>[] = [];
+        const removedEntries: ForRow<T>[] = [];
+
+        try {
+          for (let index = 0; index < sharedLength; index++) {
+            const previous = oldEntries[index]!;
+            const item = itemBuffer[index]!;
+
+            if (!trackItem && trackRawItem && !Object.is(previous[FOR_ITEM_VALUE], item)) {
+              const entry = createRow(item, index, index, nodes);
+              createdEntries.push(entry);
+              removedEntries.push(previous);
+              entries.push(entry);
+            } else {
+              updateRow(previous, item, index, index);
+              entries.push(previous);
+              nodes.push(result[index]!);
+            }
+          }
+
+          for (let index = sharedLength; index < newLength; index++) {
+            const entry = createRow(itemBuffer[index]!, index, index, nodes);
+            createdEntries.push(entry);
+            entries.push(entry);
+          }
+
+          for (let index = newLength; index < oldLength; index++) {
+            removedEntries.push(oldEntries[index]!);
+          }
+        } catch (cause) {
+          const cleanupErrors: unknown[] = [];
+          for (let index = createdEntries.length - 1; index >= 0; index--) {
+            try {
+              disposeOwner(createdEntries[index]!);
+            } catch (cleanupCause) {
+              cleanupErrors.push(cleanupCause);
+            }
+          }
+
+          if (cleanupErrors.length > 0) {
+            throw new AggregateError(
+              [cause, ...cleanupErrors],
+              "[Vynn] A positional list update failed and cleanup of new rows also failed.",
+            );
+          }
+          throw cause;
+        }
+
+        oldEntries = entries;
+        result = nodes;
+        disposeOwners(
+          removedEntries,
+          "[Vynn] Multiple positional list entry cleanups failed.",
+        );
+        return;
       }
 
-      const newEntries: ForRow<T>[] = [];
+      /*
+       * Explicit-key mode follows custom identity. First retain the longest
+       * common prefix and suffix, then diff only the changed middle window.
+       */
+      const oldLength = oldEntries.length;
+      let prefix = 0;
+      const sharedLength = Math.min(oldLength, newLength);
+
+      while (
+        prefix < sharedLength &&
+        Object.is(
+          normalizeIdentity(oldEntries[prefix]![FOR_IDENTITY]),
+          normalizeIdentity(newIdentities![prefix]),
+        )
+      ) {
+        prefix++;
+      }
+
+      let suffix = 0;
+      while (
+        suffix < oldLength - prefix &&
+        suffix < newLength - prefix &&
+        Object.is(
+          normalizeIdentity(oldEntries[oldLength - suffix - 1]![FOR_IDENTITY]),
+          normalizeIdentity(newIdentities![newLength - suffix - 1]),
+        )
+      ) {
+        suffix++;
+      }
+
+      // No structural change: update same-key item accessors without building
+      // new arrays, a Map, or temporary row buckets.
+      if (prefix === oldLength && prefix === newLength) {
+        for (let index = 0; index < newLength; index++) {
+          updateRow(oldEntries[index]!, itemBuffer[index]!, newIdentities![index], index);
+        }
+        return;
+      }
+
+      const nextEntries = new Array<ForRow<T>>(newLength);
+      const nextNodes = new Array<JSX.Element>(newLength);
+
+      for (let index = 0; index < prefix; index++) {
+        const entry = oldEntries[index]!;
+        updateRow(entry, itemBuffer[index]!, newIdentities![index], index);
+        nextEntries[index] = entry;
+        nextNodes[index] = result[index]!;
+      }
+
+      for (let offset = 0; offset < suffix; offset++) {
+        const oldIndex = oldLength - suffix + offset;
+        const newIndex = newLength - suffix + offset;
+        const entry = oldEntries[oldIndex]!;
+        updateRow(entry, itemBuffer[newIndex]!, newIdentities![newIndex], newIndex);
+        nextEntries[newIndex] = entry;
+        nextNodes[newIndex] = result[oldIndex]!;
+      }
+
+      // Index the old changed window only. Unique identities store a single
+      // old index; duplicate identities promote to a FIFO bucket.
+      const oldByIdentity = new Map<unknown, ForIdentityEntry>();
+
+      for (let index = prefix; index < oldLength - suffix; index++) {
+        const identity = normalizeIdentity(oldEntries[index]![FOR_IDENTITY]);
+        const previous = oldByIdentity.get(identity);
+
+        if (previous === undefined) {
+          oldByIdentity.set(identity, index);
+        } else if (typeof previous === "number") {
+          oldByIdentity.set(identity, {
+            entries: [previous, index],
+            nextIndex: 0,
+          });
+        } else {
+          previous.entries.push(index);
+        }
+      }
+
       const createdEntries: ForRow<T>[] = [];
-      const nodes: JSX.Element[] = [];
 
       try {
-        for (let i = 0; i < newItems.length; i++) {
-          const newItem = newItems[i];
-          const identity = newIdentities[i];
-          const bucket = oldByIdentity.get(normalizeIdentity(identity));
-          const oldIndex =
-            bucket && bucket.nextIndex < bucket.entries.length
-              ? bucket.entries[bucket.nextIndex++]
-              : undefined;
+        for (let index = prefix; index < newLength - suffix; index++) {
+          const item = itemBuffer[index]!;
+          const identity = newIdentities![index];
+          const normalizedIdentity = normalizeIdentity(identity);
+          const bucket = oldByIdentity.get(normalizedIdentity);
+          let oldIndex: number | undefined;
+
+          if (typeof bucket === "number") {
+            oldIndex = bucket;
+            oldByIdentity.delete(normalizedIdentity);
+          } else if (bucket && bucket.nextIndex < bucket.entries.length) {
+            oldIndex = bucket.entries[bucket.nextIndex++];
+            if (bucket.nextIndex === bucket.entries.length) {
+              oldByIdentity.delete(normalizedIdentity);
+            }
+          }
+
           if (oldIndex !== undefined) {
             const entry = oldEntries[oldIndex]!;
-
-            // Preserve the existing DOM and reactive subtree.
-            entry[FOR_IDENTITY] = identity;
-
-            // Keyed rows read the current item through this stable reactive cell.
-            if (entry[FOR_ITEM_STATE]) {
-              entry[FOR_ITEM_STATE].value = newItem;
-            }
-
-            if (entry[FOR_INDEX_STATE]) entry[FOR_INDEX_STATE].value = i;
-            newEntries.push(entry);
-            nodes.push(result[oldIndex]!);
+            updateRow(entry, item, identity, index);
+            nextEntries[index] = entry;
+            nextNodes[index] = result[oldIndex]!;
           } else {
-            const created = createRow(newItem, identity, i, nodes);
-            createdEntries.push(created);
-            newEntries.push(created);
+            const entry = createRow(item, identity, index, nextNodes, index);
+            createdEntries.push(entry);
+            nextEntries[index] = entry;
           }
         }
       } catch (cause) {
         const cleanupErrors: unknown[] = [];
-        for (const entry of createdEntries) {
+        for (let index = createdEntries.length - 1; index >= 0; index--) {
           try {
-            disposeOwner(entry);
+            disposeOwner(createdEntries[index]!);
           } catch (cleanupCause) {
             cleanupErrors.push(cleanupCause);
           }
@@ -361,51 +594,35 @@ export function $for<T>(
         if (cleanupErrors.length > 0) {
           throw new AggregateError(
             [cause, ...cleanupErrors],
-            "[Vynn] A list update failed and cleanup of newly created entries also failed.",
+            "[Vynn] A keyed list update failed and cleanup of new rows also failed.",
           );
         }
         throw cause;
       }
 
-      // Entries not consumed from the identity buckets no longer belong to
-      // the rendered list. Dispose their complete reactive subtree now rather
-      // than leaving its effects attached to the parent render scope.
       const removedEntries: ForRow<T>[] = [];
-      for (const bucket of oldByIdentity.values()) {
-        for (let index = bucket.nextIndex; index < bucket.entries.length; index++) {
-          const oldIndex = bucket.entries[index]!;
-          const entry = oldEntries[oldIndex]!;
-
-          removedEntries.push(entry);
+      for (const entry of oldByIdentity.values()) {
+        if (typeof entry === "number") {
+          removedEntries.push(oldEntries[entry]!);
+        } else {
+          for (let index = entry.nextIndex; index < entry.entries.length; index++) {
+            removedEntries.push(oldEntries[entry.entries[index]!]!);
+          }
         }
       }
 
-      oldEntries = newEntries;
-      result = nodes;
-
-      const cleanupErrors: unknown[] = [];
-      for (const entry of removedEntries) {
-        try {
-          disposeOwner(entry);
-        } catch (cause) {
-          cleanupErrors.push(cause);
-        }
-      }
-
-      if (cleanupErrors.length === 1) throw cleanupErrors[0];
-      if (cleanupErrors.length > 1) {
-        throw new AggregateError(
-          cleanupErrors,
-          "[Vynn] Multiple removed list entry cleanups failed.",
-        );
-      }
+      oldEntries = nextEntries;
+      result = nextNodes;
+      disposeOwners(
+        removedEntries,
+        "[Vynn] Multiple removed list entry cleanups failed.",
+      );
     });
 
     return result;
   };
 
   const value = runWithOwner(listOwner, () => $computed(getListValue));
-
   return $nodes(() => value.value, undefined, listOwner);
 }
 

@@ -18,10 +18,15 @@ import {
   notify,
   runComputation,
   track,
+  type Computation,
   type Source,
   assertNotInComputedGetter,
 } from "./graph";
-import { createAbortControllerSlot, settleAsync } from "./async/resource";
+import {
+  createAbortControllerSlot,
+  NO_ABORT_CONTROLLER_SLOT,
+  settleAsync,
+} from "./async/resource";
 import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 import { PendingReadError } from "./async/pending-error";
 import { registerPending } from "./async/pending";
@@ -108,30 +113,57 @@ function cell<T>(
 }
 
 /**
- * Creates a plain state cell for an already-evaluated value.
+ * Synchronous state cells share accessor implementations through a prototype.
+ * Keeping the current value on the Source avoids allocating getter/setter
+ * closures for every state instance.
+ */
+class StateValueSource<T> implements Source {
+  firstObserver: Computation | null = null;
+  secondObserver: Computation | null = null;
+  #current: T;
+
+  constructor(value: T) {
+    this.#current = value;
+
+    // Keep the ref's original own, enumerable .value accessor while reusing
+    // the shared class accessors instead of allocating per-instance closures.
+    Object.defineProperty(this, "value", {
+      configurable: true,
+      enumerable: true,
+      get: stateValueAccessors.get,
+      set: stateValueAccessors.set,
+    });
+  }
+
+  get value(): T {
+    track(this);
+    return this.#current;
+  }
+
+  set value(next: T) {
+    if (Object.is(this.#current, next)) return;
+    this.#current = next;
+    notify(this);
+  }
+}
+
+const stateValueAccessors = Object.getOwnPropertyDescriptor(
+  StateValueSource.prototype,
+  "value",
+)!;
+
+/**
+ * Creates a plain synchronous state cell for an already-evaluated value.
  *
- * Unlike $state(value), this does not interpret function values as
- * initializers or promise values as asynchronous resources. It is intended
- * for runtime internals that need to store arbitrary user values.
+ * Function values are stored as-is. This is the fast path for $state() when
+ * its argument is already a value rather than an initializer.
  */
 export function createStateValue<T>(value: T): State<T> {
   // List item/index cells are always synchronous values. Avoid constructing
   // the async-capable cell state machine and its pending/error closures.
-  const source = node();
-  let current = value;
-
-  return markRef<{ value: T }, T>(
-    {
-      get value() {
-        track(source);
-        return current;
-      },
-      set value(next: T) {
-        if (Object.is(current, next)) return;
-        current = next;
-        notify(source);
-      },
-    },
+  // The state object is also its graph Source, avoiding a second allocation.
+  return markRef<StateValueSource<T>, T>(
+    new StateValueSource(value),
     true,
   ) as State<T>;
 }
@@ -146,7 +178,7 @@ export function $state<T>(
 ): State<T> {
   assertNotInComputedGetter("$state");
 
-  if (typeof input !== "function") return cell(input as T).state;
+  if (typeof input !== "function") return createStateValue(input as T);
 
   const owner = getOwner();
   if (owner?.disposed) {
@@ -154,7 +186,9 @@ export function $state<T>(
   }
 
   const resourceID = allocateAsyncResourceID();
-  const controllerSlot = createAbortControllerSlot();
+  const controllerSlot = input.length > 0
+    ? createAbortControllerSlot()
+    : NO_ABORT_CONTROLLER_SLOT;
   let pending = false;
   let asyncResource = false;
   let hydrationRead = false;

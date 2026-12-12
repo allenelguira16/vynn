@@ -1,5 +1,6 @@
 import { JSDOM } from "jsdom";
 import { memoryUsage } from "node:process";
+import inspector from "node:inspector";
 
 const DEFAULT_ROW_COUNTS = [100, 500, 1_000, 2_000, 5_000];
 const DEFAULT_SAMPLE_COUNT = 5;
@@ -110,8 +111,9 @@ function createDOMOnlyRowsView(rowCount) {
   return main;
 }
 
-function createVynnRowsView(runtime, rowCount) {
-  return runtime.RowsPage({ rowCount });
+function createVynnRowsView(runtime, rowCount, mode = "keyed") {
+  const Page = mode === "positional" ? runtime.PositionalRowsPage : runtime.RowsPage;
+  return Page({ rowCount });
 }
 
 function mountDOMOnly(createView, mountPoint) {
@@ -182,7 +184,7 @@ function getMedianDelta(samples, phase, metric) {
   return median(samples.map((sample) => sample[phase][metric] - sample.before[metric]));
 }
 
-async function profileRowCount(runtime, rowCount, sampleCount) {
+async function profileRowCount(runtime, rowCount, sampleCount, mode) {
   const domSamples = [];
   const vynnSamples = [];
 
@@ -195,7 +197,7 @@ async function profileRowCount(runtime, rowCount, sampleCount) {
       );
     const measureVynn = () =>
       profileSample(
-        (count) => createVynnRowsView(runtime, count),
+        (count) => createVynnRowsView(runtime, count, mode),
         (createView, mountPoint) => mountVynn(runtime, createView, mountPoint),
         rowCount,
       );
@@ -230,7 +232,117 @@ async function profileRowCount(runtime, rowCount, sampleCount) {
   };
 }
 
-async function profileRepeatedCycles(runtime, rowCount, cycleCount) {
+async function profileVynnAllocations(runtime, rowCount, mode) {
+  await collectGarbage();
+
+  const session = new inspector.Session();
+  session.connect();
+
+  const post = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      session.post(method, params, (error, result) => {
+        if (error) reject(error);
+        else resolve(result);
+      });
+    });
+
+  let samplingStarted = false;
+  let samplingStopped = false;
+  let unmount;
+  let profile;
+
+  try {
+    await post("HeapProfiler.enable");
+    await post("HeapProfiler.startSampling", { samplingInterval: 1024 });
+    samplingStarted = true;
+
+    const mountPoint = document.createElement("div");
+    mountPoint.dataset.allocationProfileMount = "";
+    document.body.append(mountPoint);
+
+    unmount = mountVynn(
+      runtime,
+      () => createVynnRowsView(runtime, rowCount, mode),
+      mountPoint,
+    );
+    await nextTurn();
+    assertRenderedRows(mountPoint, rowCount, "Allocation profile");
+
+    const result = await post("HeapProfiler.stopSampling");
+    samplingStopped = true;
+    profile = result.profile;
+
+    unmount();
+    unmount = undefined;
+
+    if (mountPoint.childNodes.length !== 0) {
+      throw new Error("Allocation profiling left DOM nodes attached after unmount.");
+    }
+    mountPoint.remove();
+  } finally {
+    if (unmount) unmount();
+    if (samplingStarted && !samplingStopped) {
+      try {
+        await post("HeapProfiler.stopSampling");
+      } catch {
+        // Preserve the original profiling or rendering failure.
+      }
+    }
+    session.disconnect();
+  }
+
+  const totals = new Map();
+
+  const visit = (node, parents = []) => {
+    const frame = node.callFrame;
+    const stack = frame
+      ? [
+          ...parents,
+          (frame.functionName || "(anonymous)") + "@" +
+            (frame.url || "(runtime)") + ":" +
+            (frame.lineNumber + 1) + ":" + (frame.columnNumber + 1),
+        ]
+      : parents;
+
+    if (node.selfSize > 0 && frame) {
+      // Keep the caller chain so generic constructors such as Set and Map can
+      // be attributed to the Vynn operation that caused their allocation.
+      const stackKey = stack.slice(-8).reverse().join("\\n  <- ");
+      const current = totals.get(stackKey) ?? {
+        allocationSite: stack[0],
+        stack: stackKey,
+        allocatedBytes: 0,
+      };
+      current.allocatedBytes += node.selfSize;
+      totals.set(stackKey, current);
+    }
+
+    for (const child of node.children ?? []) visit(child, stack);
+  };
+
+  visit(profile.head);
+
+  const top = [...totals.values()]
+    .sort((left, right) => right.allocatedBytes - left.allocatedBytes)
+    .slice(0, 35)
+    .map((entry) => ({
+      allocationSite: entry.allocationSite,
+      stack: entry.stack,
+      "sampled allocated MiB": roundMiB(entry.allocatedBytes),
+    }));
+
+  console.log(
+    "\\nVynn allocation profile: " + rowCount.toLocaleString() +
+      " component rows, 1 KiB sampling interval",
+  );
+  console.log(
+    "Sampled allocations are grouped by allocation stack leaf. The values are statistical estimates, " +
+      "not exact retained-heap sizes; use them to identify hot allocation sites.",
+  );
+  console.table(top);
+}
+
+async function profileRepeatedCycles(runtime, rowCount, cycleCount, mode) {
   await collectGarbage();
   const baseline = snapshotMemory();
   const cycles = [];
@@ -242,7 +354,7 @@ async function profileRepeatedCycles(runtime, rowCount, cycleCount) {
 
     let unmount = mountVynn(
       runtime,
-      () => createVynnRowsView(runtime, rowCount),
+      () => createVynnRowsView(runtime, rowCount, mode),
       mountPoint,
     );
     await nextTurn();
@@ -341,8 +453,11 @@ async function main() {
     rss: afterRuntimeImport.rss - beforeRuntimeImport.rss,
   };
 
-  if (typeof runtime.RowsPage !== "function") {
-    throw new Error("The runtime build did not export the compiled RowsPage component.");
+  if (
+    typeof runtime.RowsPage !== "function" ||
+    typeof runtime.PositionalRowsPage !== "function"
+  ) {
+    throw new Error("The runtime build did not export both keyed and positional row components.");
   }
 
   try {
@@ -391,29 +506,32 @@ async function main() {
       },
     ]);
 
-    const results = [];
-    for (const rowCount of rowCounts) {
-      results.push(await profileRowCount(runtime, rowCount, sampleCount));
+    for (const mode of ["keyed", "positional"]) {
+      const results = [];
+      for (const rowCount of rowCounts) {
+        results.push(await profileRowCount(runtime, rowCount, sampleCount, mode));
+      }
+
+      console.log(
+        "\\nVynn " + mode + " component memory profile: " +
+          rowCounts.map((count) => count.toLocaleString()).join(", ") +
+          " rows, " + sampleCount + " samples per workload",
+      );
+      console.log(
+        "Both modes use the same $store data shape, compiled RowItem component, templates, and table DOM. " +
+          (mode === "keyed"
+            ? "The keyed workload supplies key={row.id}."
+            : "The positional workload omits the JSX key and uses array indexes as row identity."),
+      );
+      console.log(
+        "The DOM-only control creates the matching table structure and row text without Vynn runtime paths.",
+      );
+      console.log("\\nMedian heap and RSS deltas (MiB unless noted)");
+      console.table(results);
+
+      await profileVynnAllocations(runtime, cycleRowCount, mode);
+      await profileRepeatedCycles(runtime, cycleRowCount, cycleCount, mode);
     }
-
-    console.log(
-      "Vynn component memory profile: " +
-        rowCounts.map((count) => count.toLocaleString()).join(", ") +
-        " rows, " + sampleCount + " samples per workload",
-    );
-    console.log(
-      "RowsPage uses $store(createRows(...)) and a keyed rows.map() list of RowItem components. " +
-        "Each RowItem owns a compiled $template factory that is hoisted once and invoked for every row.",
-    );
-    console.log(
-      "The row component path exercises template cloning, $child/$sibling lookup, dynamic $insert bindings, " +
-        "component owners, and keyed-list reconciliation. The DOM-only control creates the matching table " +
-        "structure and row text without those Vynn runtime paths.",
-    );
-    console.log("\nMedian heap and RSS deltas (MiB unless noted)");
-    console.table(results);
-
-    await profileRepeatedCycles(runtime, cycleRowCount, cycleCount);
 
     console.log(
       "\nHeap values are V8 process measurements after forced GC. The module-import delta includes " +
