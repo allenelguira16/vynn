@@ -16,6 +16,7 @@ export type Source = {
 
 export type Computation = {
   dependencies: Source | Set<Source> | undefined;
+  secondDependency: Source | undefined;
   callback: () => void;
   owner: Owner;
   ownsOwner: boolean;
@@ -138,19 +139,28 @@ export function track(source: Source): void {
 
   if (
     dependencies === source ||
+    computation.secondDependency === source ||
     (dependencies instanceof Set && dependencies.has(source))
   ) {
     return;
   }
 
-  // Most render computations read one source. Keep that edge inline and
-  // allocate a Set only when a computation actually depends on multiple sources.
+  // Most renderer computations read one or two sources. Keep both edges
+  // inline and allocate a Set only for computations with three or more
+  // dependencies.
   if (dependencies === undefined) {
     computation.dependencies = source;
   } else if (dependencies instanceof Set) {
     dependencies.add(source);
+  } else if (computation.secondDependency === undefined) {
+    computation.secondDependency = source;
   } else {
-    computation.dependencies = new Set([dependencies, source]);
+    computation.dependencies = new Set([
+      dependencies,
+      computation.secondDependency,
+      source,
+    ]);
+    computation.secondDependency = undefined;
   }
 
   addObserver(source, computation);
@@ -368,6 +378,7 @@ export function untrack<T>(callback: () => T): T {
 
 export function cleanup(computation: Computation, deferStoreSources = false): void {
   const dependencies = computation.dependencies;
+  const secondDependency = computation.secondDependency;
   if (!dependencies) return;
 
   const releaseIfUnobserved = (source: Source): void => {
@@ -393,9 +404,15 @@ export function cleanup(computation: Computation, deferStoreSources = false): vo
   } else {
     removeObserver(dependencies, computation);
     releaseIfUnobserved(dependencies);
+
+    if (secondDependency) {
+      removeObserver(secondDependency, computation);
+      releaseIfUnobserved(secondDependency);
+    }
   }
 
   computation.dependencies = undefined;
+  computation.secondDependency = undefined;
 }
 
 function runInExecutionContext<T>(
@@ -503,6 +520,7 @@ export function createComputation(
 
   return {
     dependencies: undefined,
+    secondDependency: undefined,
     callback,
     owner: activeOwner,
     ownsOwner,
@@ -527,5 +545,6 @@ export function isPromiseLike<T>(value: unknown): value is PromiseLike<T> {
 export function hasDependency(computation: Computation, source: Source): boolean {
   const dependencies = computation.dependencies;
   return dependencies === source ||
+    computation.secondDependency === source ||
     (dependencies instanceof Set && dependencies.has(source));
 }
