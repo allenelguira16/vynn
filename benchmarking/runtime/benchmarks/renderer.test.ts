@@ -68,15 +68,23 @@ const solidRow = template("<tr><td></td><td></td></tr>");
 
 function createSolidHarness(rowCount: number): Harness {
   let rows: Row[] = [];
-  let getRowOrder: () => Row[] = () => [];
-  let setRowOrder: (next: Row[]) => void = () => {};
+  let getRowOrder: () => number[] = () => [];
+  let setRowOrder: (next: number[]) => void = () => {};
   let mutateRows: (recipe: (draft: Row[]) => void) => void;
   let getMappedFirstId: () => string = () => "not-mounted";
   let nextId = rowCount + 1;
 
+  const getRow = (id: number): Row => {
+    const row = rows[id - 1];
+    if (!row) throw new Error("Solid benchmark row " + id + " was not found.");
+    return row;
+  };
+
   const App = (): Element => {
     const [store, setStore] = createStore(createRows(rowCount));
-    const [order, setOrder] = createSignal<Row[]>(store.slice());
+    const [order, setOrder] = createSignal<number[]>(
+      Array.from({ length: rowCount }, (_, index) => index + 1),
+    );
     rows = store;
     getRowOrder = order;
     setRowOrder = setOrder;
@@ -93,7 +101,8 @@ function createSolidHarness(rowCount: number): Harness {
       get each() {
         return getRowOrder();
       },
-      children: (row) => {
+      children: (id) => {
+        const row = getRow(id);
         const element = solidRow();
         const idCell = element.children.item(0);
         const valueCell = element.children.item(1);
@@ -117,6 +126,7 @@ function createSolidHarness(rowCount: number): Harness {
         return element;
       },
     }) as () => Node[];
+
     getMappedFirstId = () => {
       const first = list()[0];
       return first instanceof Element
@@ -157,13 +167,14 @@ function createSolidHarness(rowCount: number): Harness {
         previousNodes = nextNodes;
       },
     );
+
     return table;
   };
 
   return {
     App,
     updateOne(): void {
-      const targetId = getRowOrder()[Math.floor(getRowOrder().length / 2)]!.id;
+      const targetId = getRowOrder()[Math.floor(getRowOrder().length / 2)]!;
       mutateRows((draft) => {
         draft[targetId - 1]!.value++;
       });
@@ -184,48 +195,49 @@ function createSolidHarness(rowCount: number): Harness {
           nextId++;
         }
       });
-      const additions = Array.from(
-        { length: count },
-        (_, index) => rows[firstId + index - 1]!,
-      );
+      const additions = Array.from({ length: count }, (_, index) => firstId + index);
       setRowOrder([...getRowOrder(), ...additions]);
     },
     removeFirst(count: number): Row[] {
       const current = getRowOrder();
-      const removed = current.slice(0, count);
+      const removedIds = current.slice(0, count);
       setRowOrder(current.slice(count));
-      return removed;
+      return removedIds.map(getRow);
     },
     removeLast(count: number): Row[] {
       const current = getRowOrder();
-      const removed = current.slice(-count);
+      const removedIds = current.slice(-count);
       setRowOrder(current.slice(0, -count));
-      return removed;
+      return removedIds.map(getRow);
     },
     prepend(items: Row[]): void {
-      setRowOrder([...items, ...getRowOrder()]);
+      setRowOrder([...items.map((row) => row.id), ...getRowOrder()]);
     },
     get length(): number {
       return getRowOrder().length;
     },
     get firstRow(): Row | undefined {
-      return getRowOrder()[0];
+      const id = getRowOrder()[0];
+      return id === undefined ? undefined : getRow(id);
     },
     get middleRow(): Row | undefined {
-      return getRowOrder()[Math.floor(getRowOrder().length / 2)];
+      const order = getRowOrder();
+      const id = order[Math.floor(order.length / 2)];
+      return id === undefined ? undefined : getRow(id);
     },
     get lastRow(): Row | undefined {
-      return getRowOrder()[getRowOrder().length - 1];
+      const order = getRowOrder();
+      const id = order[order.length - 1];
+      return id === undefined ? undefined : getRow(id);
     },
     get debugOrderFirstId(): number | undefined {
-      return getRowOrder()[0]?.id;
+      return getRowOrder()[0];
     },
     get debugMappedFirstId(): string {
       return getMappedFirstId();
     },
   };
 }
-
 function createRows(rowCount: number): Row[] {
   return Array.from({ length: rowCount }, (_, index) => ({
     id: index + 1,
