@@ -208,11 +208,11 @@ describe("render conditionals and keyed list reconciliation", () => {
     ]);
     const rows = new Map<string, HTMLLIElement>();
     const destroyed: string[] = [];
-    const Row = $cmpnt(({ item }: { item: Item }) => {
+    const Row = $cmpnt((props: { item: Item }) => {
       const row = document.createElement("li");
-      rows.set(item.id, row);
-      $insert(row, () => item.label);
-      onDestroy(() => destroyed.push(item.id));
+      rows.set(props.item.id, row);
+      $insert(row, () => props.item.label);
+      onDestroy(() => destroyed.push(props.item.id));
       return row;
     });
     let list!: HTMLUListElement;
@@ -223,7 +223,11 @@ describe("render conditionals and keyed list reconciliation", () => {
         list,
         () => $for(
           () => items.value,
-          (item) => Row({ item: item.value }),
+          (item) => Row({
+            get item() {
+              return item.value;
+            },
+          }),
           (item) => item.id,
         ),
       );
