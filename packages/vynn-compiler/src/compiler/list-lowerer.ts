@@ -23,6 +23,7 @@ import {
   isJSXElement,
   isJSXEmptyExpression,
   isJSXExpressionContainer,
+  isJSXSpreadAttribute,
   isLiteralString,
   isMemberExpression,
   isObjectPattern,
@@ -138,9 +139,34 @@ export class ListLowerer {
   }
 
   /**
-   * Event handlers and refs are attached during callback evaluation rather
-   * than through a reactive attribute effect. Keep the normal row range for
-   * callbacks that declare either so item replacement can reevaluate them.
+   * A simple component root can own its row directly. Component props are
+   * emitted as lazy getters, so the component's own render bindings subscribe
+   * to the keyed item cell without a second row-level $nodes computation.
+   *
+   * Keep the conservative range path when the invocation has callback-time
+   * behavior that cannot be refreshed through those getters.
+   */
+  canUseStableComponentRow(node: Node): boolean {
+    if (!isJSXElement(node) || !isComponentElement(node) || node.children.length > 0) {
+      return false;
+    }
+
+    for (const attribute of node.openingElement.attributes) {
+      if (isJSXSpreadAttribute(attribute)) return false;
+      if (!isJSXAttribute(attribute)) continue;
+
+      const name = getJSXAttributeName(attribute.name);
+      if (name === "ref" || this.options.getEventAttribute(name)) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Event handlers, refs, and nested component invocations remain on the
+   * ordinary row-range path. Their callback-time work needs a separate scope.
    */
   hasRowLifecycleBindings(node: Node): boolean {
     let found = false;
@@ -149,8 +175,6 @@ export class ListLowerer {
       if (found) return;
 
       if (isJSXElement(current)) {
-        // Nested components must be reevaluated when a keyed row's item cell
-        // changes. Keep those callbacks on the ordinary reactive row range.
         if (isComponentElement(current)) {
           found = true;
           return;
@@ -358,12 +382,14 @@ export class ListLowerer {
     const callbackSource = this.options.namedMapCallbackSources.get(expression) ?? callback;
     const listKey = this.getMapCallbackKey(callbackSource);
     // Determine this before transforming the callback body into runtime calls.
-    const stableIntrinsicRow =
+    const rowRoot = isJSXElement(callbackSource.body) ? callbackSource.body : null;
+    const stableRow =
       !!listKey &&
       isArrowFunctionExpression(callbackSource) &&
-      isJSXElement(callbackSource.body) &&
-      !isComponentElement(callbackSource.body) &&
-      !this.hasRowLifecycleBindings(callbackSource.body);
+      rowRoot !== null &&
+      (isComponentElement(rowRoot)
+        ? this.canUseStableComponentRow(rowRoot)
+        : !this.hasRowLifecycleBindings(rowRoot));
     // An omitted map index cannot be observed by the callback. Avoid creating
     // one reactive state cell per row when the callback has only an item arg.
     const trackIndex = !(
@@ -488,11 +514,10 @@ export class ListLowerer {
     // participate in the same development-only missing-key warning.
     args.push(booleanLiteral(true));
 
-    // A direct intrinsic JSX root has no callback-level reactive work outside
-    // its own compiled bindings. Those bindings already subscribe to keyed
-    // item state, so the runtime can render the row directly without allocating
-    // a second $nodes range, two marker nodes, and an extra render computation.
-    args.push(booleanLiteral(stableIntrinsicRow));
+    // A direct intrinsic root or a simple component root can be owned directly.
+    // Its compiled bindings read keyed item state themselves, avoiding a second
+    // $nodes range, marker nodes, and a row-level render computation.
+    args.push(booleanLiteral(stableRow));
     args.push(booleanLiteral(trackIndex));
 
     const result = callExpression(this.options.getRuntimeHelper("$for"), args);
