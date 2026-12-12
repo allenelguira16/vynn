@@ -369,25 +369,31 @@ export function bindOwner<TArgs extends unknown[], TResult>(
  *
  * @param owner The owner to dispose.
  */
-export function disposeOwner(owner: Owner): void {
+function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
   if (owner.disposed) {
     return;
   }
 
   owner.disposed = true;
   owner.disposing = true;
-  const errors: unknown[] = [];
+  let errors: unknown[] | undefined;
 
-  // Child disposal unlinks each child from this array. Walking from the end
-  // avoids allocating a copy of the whole child list.
+  // Dispose children in reverse creation order. A child being disposed by a
+  // surrounding batch can still be present in this array; remove that stale
+  // reference so re-entrant parent disposal cannot get stuck on it.
   const children = owner.children;
   if (children) {
     while (children.length > 0) {
-      const child = children[children.length - 1];
+      const child = children[children.length - 1]!;
+      if (child.disposed) {
+        children.pop();
+        continue;
+      }
+
       try {
-        disposeOwner(child);
+        disposeOwnerInternal(child, true);
       } catch (error) {
-        errors.push(error);
+        (errors ??= []).push(error);
       }
     }
   }
@@ -401,7 +407,7 @@ export function disposeOwner(owner: Owner): void {
       try {
         runWithOwner(owner, cleanup);
       } catch (error) {
-        errors.push(error);
+        (errors ??= []).push(error);
       }
     }
   }
@@ -412,14 +418,24 @@ export function disposeOwner(owner: Owner): void {
     try {
       runWithOwner(owner, () => disposeCallback(owner));
     } catch (error) {
-      errors.push(error);
+      (errors ??= []).push(error);
     }
   }
 
-  const parent = owner.parent;
-  if (parent?.children) {
-    const index = parent.children.indexOf(owner);
-    if (index !== -1) parent.children.splice(index, 1);
+  if (detachParent) {
+    const siblings = owner.parent?.children;
+    if (siblings) {
+      const lastIndex = siblings.length - 1;
+
+      // Parent disposal already visits the last child first. Pop it directly
+      // instead of scanning the array with indexOf for every descendant.
+      if (siblings[lastIndex] === owner) {
+        siblings.pop();
+      } else {
+        const index = siblings.indexOf(owner);
+        if (index !== -1) siblings.splice(index, 1);
+      }
+    }
   }
 
   owner.parent = null;
@@ -427,11 +443,92 @@ export function disposeOwner(owner: Owner): void {
   owner.context = undefined;
   owner.disposing = false;
 
-  if (errors.length === 1) {
+  if (errors?.length === 1) {
     throw errors[0];
   }
 
-  if (errors.length > 1) {
+  if (errors && errors.length > 1) {
     throw new AggregateError(errors, "[Vynn] Multiple owner cleanups failed.");
+  }
+}
+
+/**
+ * Disposes an owner and all of its descendants.
+ *
+ * Children are disposed before the current owner's cleanups run.
+ *
+ * @param owner The owner to dispose.
+ */
+export function disposeOwner(owner: Owner): void {
+  disposeOwnerInternal(owner, true);
+}
+
+/**
+ * Disposes a group of Owners with one parent-list compaction.
+ *
+ * Keyed list reconciliation commonly removes many sibling row Owners at once.
+ * Removing each one with Array#splice shifts the remaining siblings repeatedly,
+ * turning a batch removal into quadratic work. Keep the parent list stable
+ * during cleanup, then remove all disposed siblings in one linear pass.
+ *
+ * Cleanup callbacks still run in the supplied owner order. The surviving
+ * siblings retain their original order.
+ */
+export function disposeOwners(
+  owners: readonly Owner[],
+  aggregateMessage = "[Vynn] Multiple owner cleanups failed.",
+): void {
+  if (owners.length === 0) return;
+
+  let commonParent: Owner | null | undefined;
+  let multipleParents: Set<Owner> | undefined;
+  let errors: unknown[] | undefined;
+
+  for (const owner of owners) {
+    const parent = owner.parent;
+
+    if (commonParent === undefined) {
+      commonParent = parent;
+    } else if (parent !== commonParent) {
+      if (!multipleParents) {
+        multipleParents = new Set<Owner>();
+        if (commonParent) multipleParents.add(commonParent);
+      }
+      if (parent) multipleParents.add(parent);
+    }
+
+    try {
+      disposeOwnerInternal(owner, false);
+    } catch (error) {
+      (errors ??= []).push(error);
+    }
+  }
+
+  const compactChildren = (parent: Owner): void => {
+    const children = parent.children;
+    if (!children) return;
+
+    let writeIndex = 0;
+    for (let readIndex = 0; readIndex < children.length; readIndex++) {
+      const child = children[readIndex]!;
+      if (child.disposed) continue;
+
+      children[writeIndex++] = child;
+    }
+    children.length = writeIndex;
+  };
+
+  if (multipleParents) {
+    for (const parent of multipleParents) compactChildren(parent);
+  } else if (commonParent) {
+    compactChildren(commonParent);
+  }
+
+  if (errors?.length === 1) {
+    throw errors[0];
+  }
+
+  if (errors && errors.length > 1) {
+    throw new AggregateError(errors, aggregateMessage);
   }
 }

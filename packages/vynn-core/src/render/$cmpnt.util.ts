@@ -7,8 +7,11 @@ import { disposeOwner, getOwnerCleanups, type Owner } from "../life-cycle/owner"
  * synchronously. External DOM removal does not implicitly unmount an app.
  */
 export const rootNodes = new WeakMap<Node, Owner>();
-const nodeOwners = new WeakMap<Node, Set<Owner>>();
-const ownerNodes = new WeakMap<Owner, Set<Node>>();
+type OwnerAssociation = Owner | Set<Owner>;
+type NodeAssociation = Node | Set<Node>;
+
+const nodeOwners = new WeakMap<Node, OwnerAssociation>();
+const ownerNodes = new WeakMap<Owner, NodeAssociation>();
 type NodeCleanupEntry = (() => void) | Set<() => void>;
 
 const nodeCleanups = new WeakMap<Node, NodeCleanupEntry>();
@@ -23,35 +26,47 @@ const childOwnerScopes = new WeakMap<Element, Set<Owner>>();
 export function registerOwnerNode(node: Node, owner: Owner): void {
   if (owner.disposed) return;
 
-  let nodes = ownerNodes.get(owner);
+  const registeredNodes = ownerNodes.get(owner);
 
-  if (!nodes) {
-    nodes = new Set<Node>();
-    ownerNodes.set(owner, nodes);
+  if (!registeredNodes) {
+    // The common case is one root node per component Owner. Store that
+    // association directly and promote to a Set only when a second node
+    // is registered.
+    ownerNodes.set(owner, node);
 
     // Release reverse references when this Owner is disposed. This matters
     // when a renderer reuses a DOM node for a later list row or branch.
     getOwnerCleanups(owner).push(() => {
-      for (const registeredNode of nodes!) {
-        unregisterOwnerNode(registeredNode, owner);
+      const currentNodes = ownerNodes.get(owner);
+
+      if (currentNodes instanceof Set) {
+        for (const registeredNode of currentNodes) {
+          unregisterOwnerNode(registeredNode, owner);
+        }
+      } else if (currentNodes) {
+        unregisterOwnerNode(currentNodes, owner);
       }
 
-      nodes!.clear();
       ownerNodes.delete(owner);
     });
+  } else if (registeredNodes instanceof Set) {
+    if (registeredNodes.has(node)) return;
+    registeredNodes.add(node);
+  } else {
+    if (registeredNodes === node) return;
+    ownerNodes.set(owner, new Set([registeredNodes, node]));
   }
 
-  if (nodes.has(node)) return;
-  nodes.add(node);
+  const registeredOwners = nodeOwners.get(node);
 
-  let owners = nodeOwners.get(node);
-
-  if (!owners) {
-    owners = new Set<Owner>();
-    nodeOwners.set(node, owners);
+  if (!registeredOwners) {
+    nodeOwners.set(node, owner);
+  } else if (registeredOwners instanceof Set) {
+    registeredOwners.add(owner);
+  } else if (registeredOwners !== owner) {
+    nodeOwners.set(node, new Set([registeredOwners, owner]));
   }
 
-  owners.add(owner);
   if (!rootNodes.has(node)) rootNodes.set(node, owner);
 }
 
@@ -120,16 +135,25 @@ export function hasRegisteredOwnerNodeInScope(node: Node, scopeOwner: Owner): bo
   const owners = nodeOwners.get(node);
   if (!owners) return false;
 
-  for (const owner of owners) {
+  const isInScope = (owner: Owner): boolean => {
     let current: Owner | null = owner;
 
     while (current) {
       if (current === scopeOwner) return true;
       current = current.parent;
     }
+
+    return false;
+  };
+
+  if (owners instanceof Set) {
+    for (const owner of owners) {
+      if (isInScope(owner)) return true;
+    }
+    return false;
   }
 
-  return false;
+  return isInScope(owners);
 }
 
 /**
@@ -142,25 +166,28 @@ export function hasRegisteredOwnerNodeOutsideScope(
   scopeOwner: Owner | undefined,
 ): boolean {
   const owners = nodeOwners.get(node);
-  if (!owners || owners.size === 0) return false;
+  if (!owners || (owners instanceof Set && owners.size === 0)) return false;
   if (!scopeOwner) return true;
 
-  for (const owner of owners) {
+  const isOutsideScope = (owner: Owner): boolean => {
     let current: Owner | null = owner;
-    let insideScope = false;
 
     while (current) {
-      if (current === scopeOwner) {
-        insideScope = true;
-        break;
-      }
+      if (current === scopeOwner) return false;
       current = current.parent;
     }
 
-    if (!insideScope) return true;
+    return true;
+  };
+
+  if (owners instanceof Set) {
+    for (const owner of owners) {
+      if (isOutsideScope(owner)) return true;
+    }
+    return false;
   }
 
-  return false;
+  return isOutsideScope(owners);
 }
 
 /**
@@ -212,18 +239,40 @@ export function hasRegisteredOwnerNode(node: Node): boolean {
 /** Removes one Owner association without affecting other Owners on the node. */
 export function unregisterOwnerNode(node: Node, owner: Owner): void {
   const nodes = ownerNodes.get(owner);
-  if (!nodes?.delete(node)) return;
+  if (!nodes) return;
+
+  if (nodes instanceof Set) {
+    if (!nodes.delete(node)) return;
+
+    if (nodes.size === 0) {
+      ownerNodes.delete(owner);
+    } else if (nodes.size === 1) {
+      ownerNodes.set(owner, nodes.values().next().value!);
+    }
+  } else {
+    if (nodes !== node) return;
+    ownerNodes.delete(owner);
+  }
 
   const owners = nodeOwners.get(node);
   if (!owners) return;
 
-  owners.delete(owner);
+  if (owners instanceof Set) {
+    if (!owners.delete(owner)) return;
 
-  if (owners.size === 0) {
+    if (owners.size === 0) {
+      nodeOwners.delete(node);
+      rootNodes.delete(node);
+    } else if (owners.size === 1) {
+      const remainingOwner = owners.values().next().value!;
+      nodeOwners.set(node, remainingOwner);
+      if (rootNodes.get(node) === owner) rootNodes.set(node, remainingOwner);
+    } else if (rootNodes.get(node) === owner) {
+      rootNodes.set(node, owners.values().next().value!);
+    }
+  } else if (owners === owner) {
     nodeOwners.delete(node);
     rootNodes.delete(node);
-  } else if (rootNodes.get(node) === owner) {
-    rootNodes.set(node, owners.values().next().value!);
   }
 }
 
@@ -252,8 +301,10 @@ function collectNodeOwners(node: Node, owners: Set<Owner>): void {
   visitNodeTree(node, (current) => {
     const associatedOwners = nodeOwners.get(current);
 
-    if (associatedOwners) {
+    if (associatedOwners instanceof Set) {
       for (const owner of associatedOwners) owners.add(owner);
+    } else if (associatedOwners) {
+      owners.add(associatedOwners);
     }
   });
 }

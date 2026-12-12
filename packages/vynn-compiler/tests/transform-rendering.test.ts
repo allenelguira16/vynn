@@ -226,6 +226,33 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("select(item.value)");
   });
 
+  it("uses a stable row owner for simple keyed component roots", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => <Row key={item.id} item={item} />)}</>;
+      }`,
+      "keyed-component-root.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain("return item.id");
+    expect(code).toMatch(/true,\s+true,\s+false/);
+  });
+
+  it("keeps keyed component roots with refs and event props on the reactive row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => (
+          <Row key={item.id} item={item} ref={rowRef} onClick={handleClick} />
+        ))}</>;
+      }`,
+      "keyed-component-root-lifecycle.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/true,\s+false,\s+false/);
+  });
+
   it("keeps keyed rows containing nested components on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {

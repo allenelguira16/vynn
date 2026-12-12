@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
+import { isHydrating } from "../../src/client/hydration";
 import { Await } from "../../src/components/await";
 import { lazy } from "../../src/components/lazy";
 import type { JSX } from "../../src/types/jsx";
@@ -70,6 +71,21 @@ describe("client/hydration.ts", () => {
     } finally {
       unmount();
     }
+  });
+
+  it("clears hydration queues when the initial pass throws", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<span>Server-rendered content</span>";
+    const failure = new Error("component initialization failed");
+
+    expect(() =>
+      hydrateToDOM(() => {
+        expect(isHydrating()).toBe(true);
+        throw failure;
+      }, root),
+    ).toThrow(failure);
+
+    expect(isHydrating()).toBe(false);
   });
 
   it("disposes the partial owner when initial hydration throws", () => {

@@ -420,7 +420,7 @@ describe("Vynn app virtual entries", () => {
 
     expect(client).toContain('from "vynn/client"');
     expect(client).toContain("hydrateToDOM");
-    expect(server).toContain('renderToServer(() => Document({ children: App({ url }) }), "string", request)');
+    expect(server).toContain('renderToServer(() => Document({ children: () => App({ url }) }), "string", request)');
     await expect(load.call({}, "unrelated")).resolves.toBeNull();
   });
 

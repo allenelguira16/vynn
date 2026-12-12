@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
+import { onDestroy } from "../../src/life-cycle/on-destroy";
 import { $staticTemplate } from "../../src/render/$template";
 
 afterEach(() => {
@@ -29,7 +30,7 @@ describe("client document rendering", () => {
     shellStylesheet.rel = "stylesheet";
     shellStylesheet.href = "/shell.css";
     const shellPreload = document.createElement("link");
-    shellPreload.rel = "modulepreload";
+    shellPreload.rel = "modulepreload preload";
     shellPreload.href = "/client.js";
     const viteClient = document.createElement("script");
     viteClient.type = "module";
@@ -61,7 +62,7 @@ describe("client document rendering", () => {
     expect(document.head.querySelector('link[rel="icon"]')?.getAttribute("href"))
       .toBe("/app-icon.svg");
     expect(document.head.querySelector('link[rel="stylesheet"]')).toBe(shellStylesheet);
-    expect(document.head.querySelector('link[rel="modulepreload"]')).toBe(shellPreload);
+    expect(document.head.querySelector('link[rel~="modulepreload"]')).toBe(shellPreload);
     expect(document.head.querySelector('script[src="/@vite/client"]')).toBe(viteClient);
     expect(document.head.contains(shellTitle)).toBe(false);
     expect(document.head.contains(shellDescription)).toBe(false);
@@ -78,7 +79,7 @@ describe("client document rendering", () => {
     expect(previousHead.querySelector('meta[name="description"]')).toBe(shellDescription);
     expect(previousHead.querySelector('link[rel="icon"]')).toBe(shellIcon);
     expect(previousHead.querySelector('link[rel="stylesheet"]')).toBe(shellStylesheet);
-    expect(previousHead.querySelector('link[rel="modulepreload"]')).toBe(shellPreload);
+    expect(previousHead.querySelector('link[rel~="modulepreload"]')).toBe(shellPreload);
     expect(previousHead.querySelector('script[src="/@vite/client"]')).toBe(viteClient);
     expect(previousBody.firstChild).toBe(shellBodyNode);
   });
@@ -99,6 +100,21 @@ describe("client document rendering", () => {
       ],
       document,
     )).toThrow("Rendering into a Document requires a single <html> root element.");
+  });
+
+  it("disposes the partial owner when a document root is rejected", () => {
+    const previousRoot = document.documentElement;
+    let cleanupCount = 0;
+
+    expect(() => renderToDOM(() => {
+      onDestroy(() => cleanupCount++);
+      return document.createElement("main");
+    }, document)).toThrow(
+      "Rendering into a Document requires a single <html> root element.",
+    );
+
+    expect(cleanupCount).toBe(1);
+    expect(document.documentElement).toBe(previousRoot);
   });
 
   it("requires both head and body in a document template", () => {

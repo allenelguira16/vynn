@@ -6,7 +6,8 @@
     "build": "vite build",
     "check": "tsc --noEmit",
     "bench": "pnpm build && vitest bench --run",
-    "profile:memory": "pnpm build && node --expose-gc profiles/memory.profile.mjs"
+    "profile:memory": "pnpm build && node --expose-gc profiles/memory.profile.mjs",
+    "bench:renderer": "pnpm build && npm install --prefix .cache/solid --no-save --no-package-lock --ignore-scripts --no-audit --no-fund solid-js@2.0.5 @solidjs/web@2.0.5 && vitest run benchmarks/renderer.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

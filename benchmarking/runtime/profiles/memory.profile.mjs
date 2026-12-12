@@ -1,5 +1,6 @@
 import { JSDOM } from "jsdom";
 import { memoryUsage } from "node:process";
+import inspector from "node:inspector";
 
 const DEFAULT_ROW_COUNTS = [100, 500, 1_000, 2_000, 5_000];
 const DEFAULT_SAMPLE_COUNT = 5;
@@ -230,6 +231,116 @@ async function profileRowCount(runtime, rowCount, sampleCount) {
   };
 }
 
+async function profileVynnAllocations(runtime, rowCount) {
+  await collectGarbage();
+
+  const session = new inspector.Session();
+  session.connect();
+
+  const post = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      session.post(method, params, (error, result) => {
+        if (error) reject(error);
+        else resolve(result);
+      });
+    });
+
+  let samplingStarted = false;
+  let samplingStopped = false;
+  let unmount;
+  let profile;
+
+  try {
+    await post("HeapProfiler.enable");
+    await post("HeapProfiler.startSampling", { samplingInterval: 1024 });
+    samplingStarted = true;
+
+    const mountPoint = document.createElement("div");
+    mountPoint.dataset.allocationProfileMount = "";
+    document.body.append(mountPoint);
+
+    unmount = mountVynn(
+      runtime,
+      () => createVynnRowsView(runtime, rowCount),
+      mountPoint,
+    );
+    await nextTurn();
+    assertRenderedRows(mountPoint, rowCount, "Allocation profile");
+
+    const result = await post("HeapProfiler.stopSampling");
+    samplingStopped = true;
+    profile = result.profile;
+
+    unmount();
+    unmount = undefined;
+
+    if (mountPoint.childNodes.length !== 0) {
+      throw new Error("Allocation profiling left DOM nodes attached after unmount.");
+    }
+    mountPoint.remove();
+  } finally {
+    if (unmount) unmount();
+    if (samplingStarted && !samplingStopped) {
+      try {
+        await post("HeapProfiler.stopSampling");
+      } catch {
+        // Preserve the original profiling or rendering failure.
+      }
+    }
+    session.disconnect();
+  }
+
+  const totals = new Map();
+
+  const visit = (node, parents = []) => {
+    const frame = node.callFrame;
+    const stack = frame
+      ? [
+          ...parents,
+          (frame.functionName || "(anonymous)") + "@" +
+            (frame.url || "(runtime)") + ":" +
+            (frame.lineNumber + 1) + ":" + (frame.columnNumber + 1),
+        ]
+      : parents;
+
+    if (node.selfSize > 0 && frame) {
+      // Keep the caller chain so generic constructors such as Set and Map can
+      // be attributed to the Vynn operation that caused their allocation.
+      const stackKey = stack.slice(-8).reverse().join("\\n  <- ");
+      const current = totals.get(stackKey) ?? {
+        allocationSite: stack[0],
+        stack: stackKey,
+        allocatedBytes: 0,
+      };
+      current.allocatedBytes += node.selfSize;
+      totals.set(stackKey, current);
+    }
+
+    for (const child of node.children ?? []) visit(child, stack);
+  };
+
+  visit(profile.head);
+
+  const top = [...totals.values()]
+    .sort((left, right) => right.allocatedBytes - left.allocatedBytes)
+    .slice(0, 35)
+    .map((entry) => ({
+      allocationSite: entry.allocationSite,
+      stack: entry.stack,
+      "sampled allocated MiB": roundMiB(entry.allocatedBytes),
+    }));
+
+  console.log(
+    "\\nVynn allocation profile: " + rowCount.toLocaleString() +
+      " component rows, 1 KiB sampling interval",
+  );
+  console.log(
+    "Sampled allocations are grouped by allocation stack leaf. The values are statistical estimates, " +
+      "not exact retained-heap sizes; use them to identify hot allocation sites.",
+  );
+  console.table(top);
+}
+
 async function profileRepeatedCycles(runtime, rowCount, cycleCount) {
   await collectGarbage();
   const baseline = snapshotMemory();
@@ -413,6 +524,7 @@ async function main() {
     console.log("\nMedian heap and RSS deltas (MiB unless noted)");
     console.table(results);
 
+    await profileVynnAllocations(runtime, cycleRowCount);
     await profileRepeatedCycles(runtime, cycleRowCount, cycleCount);
 
     console.log(

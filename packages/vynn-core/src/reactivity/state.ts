@@ -117,23 +117,23 @@ function cell<T>(
 export function createStateValue<T>(value: T): State<T> {
   // List item/index cells are always synchronous values. Avoid constructing
   // the async-capable cell state machine and its pending/error closures.
-  const source = node();
+  // The state object is also its graph Source, avoiding a second allocation.
   let current = value;
-
-  return markRef<{ value: T }, T>(
-    {
-      get value() {
-        track(source);
-        return current;
-      },
-      set value(next: T) {
-        if (Object.is(current, next)) return;
-        current = next;
-        notify(source);
-      },
+  const source: Source & { value: T } = {
+    firstObserver: null,
+    secondObserver: null,
+    get value() {
+      track(source);
+      return current;
     },
-    true,
-  ) as State<T>;
+    set value(next: T) {
+      if (Object.is(current, next)) return;
+      current = next;
+      notify(source);
+    },
+  };
+
+  return markRef<Source & { value: T }, T>(source, true) as State<T>;
 }
 
 export function $state<T>(initializer: StateInitializer<T>): State<T>;

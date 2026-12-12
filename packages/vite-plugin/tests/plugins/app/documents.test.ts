@@ -41,7 +41,7 @@ describe("generated Vynn entries", () => {
     expect(code).toContain('import * as documentModule from "/project/src/_document.tsx"');
     expect(code).toContain('Reflect.get(appModule, "default") ?? Reflect.get(appModule, "App")');
     expect(code).toContain('Reflect.get(documentModule, "default") ?? Reflect.get(documentModule, "Document")');
-    expect(code).toContain("Document({ children: App(");
+    expect(code).toContain("Document({ children: () => App(");
     expect(code).toContain("window.location.pathname + window.location.search + window.location.hash");
   });
 
@@ -56,7 +56,7 @@ describe("generated Vynn entries", () => {
     const generated = createServerEntry("/project/src/App.tsx", "/project/src/_document.tsx", "string");
     const authored = createAuthoredServerEntry("/project/src/entry-server.ts", "stream");
 
-    expect(generated).toContain('renderToServer(() => Document({ children: App({ url }) }), "string", request)');
+    expect(generated).toContain('renderToServer(() => Document({ children: () => App({ url }) }), "string", request)');
     expect(authored).toContain('serverModule.render(url, "stream", request)');
   });
 
