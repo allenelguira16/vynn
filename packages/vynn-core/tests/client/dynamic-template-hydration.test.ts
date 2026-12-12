@@ -3,8 +3,10 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
+import type { JSX } from "../../src/jsx-runtime";
 import { $state } from "../../src/reactivity/state";
 import { $finishTemplate, $template } from "../../src/render/$template";
+import { $cmpnt } from "../../src/render/$cmpnt";
 import { $insert } from "../../src/render/$insert";
 
 describe("client dynamic template hydration", () => {
@@ -199,6 +201,50 @@ describe("client dynamic template hydration", () => {
     expect([...document.head.children]).toEqual(existing);
 
     unmount();
+    document.head.replaceChildren();
+    document.body.replaceChildren();
+  });
+
+
+  it("hydrates the root document before rendering the app child", () => {
+    document.head.replaceChildren();
+    document.head.innerHTML = "<title>SSR</title>";
+    document.body.innerHTML = "<div>Hi</div><!--$vchildren-->";
+
+    const serverAppRoot = document.body.querySelector("div")!;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const createDocument = $template<HTMLHtmlElement>(
+      "<html><head><title>SSR</title></head><body><!--$vchildren--></body></html>",
+    );
+    const createApp = $template<HTMLDivElement>("<div>Hi</div>");
+    let appCalls = 0;
+
+    const App = $cmpnt(() => {
+      appCalls++;
+      return createApp();
+    });
+    const Document = $cmpnt((props: { children: () => JSX.Element }) => {
+      const layout = createDocument();
+      const body = layout.querySelector("body")!;
+      $insert(body, props.children, "children");
+      $finishTemplate(layout);
+      return layout;
+    });
+
+    let layout!: JSX.Element;
+    const unmount = hydrateToDOM(() => {
+      layout = Document({ children: () => App() });
+      return layout;
+    }, document);
+
+    expect(layout).toBe(document.documentElement);
+    expect(document.body.firstElementChild).toBe(serverAppRoot);
+    expect(serverAppRoot.textContent).toBe("Hi");
+    expect(appCalls).toBe(1);
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+    warn.mockRestore();
     document.head.replaceChildren();
     document.body.replaceChildren();
   });

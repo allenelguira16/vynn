@@ -92,11 +92,28 @@ export function withHydration(callback: () => void, root: Node) {
   pendingHydrationScopes = new Set(serverRenderedScopes.keys());
 
   rootHydrationDepth++;
+  let completed = false;
 
   try {
     callback();
+    completed = true;
   } finally {
     rootHydrationDepth = Math.max(0, rootHydrationDepth - 1);
+
+    // A failed root pass cannot resume safely: its partial claims belong to
+    // an Owner that hydrateToDOM will dispose. Release every queue so a later
+    // client-only render does not inherit stale hydration state.
+    if (!completed && rootHydrationDepth === 0) {
+      serverRenderedElements = [];
+      serverRenderedTexts = [];
+      serverRenderedLazy.clear();
+      serverRenderedScopes.clear();
+      pendingLazyHydration.clear();
+      pendingHydrationScopes.clear();
+      hydrationElementIndex = 0;
+      hydrationTextIndex = 0;
+    }
+
     releaseRootHydrationNodes();
     scheduleAfterHydrationCheck();
   }

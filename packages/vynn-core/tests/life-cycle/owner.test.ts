@@ -5,6 +5,7 @@ import {
   appendOwnerIdentityID,
   createOwner,
   disposeOwner,
+  disposeOwners,
   enterOwnerIDTracker,
   getOwner,
   getOwnerChildren,
@@ -223,6 +224,87 @@ describe("life-cycle/owner.ts", () => {
     expect(parent.disposed).toBe(true);
     expect(child.disposed).toBe(true);
     expect(parent.children).toHaveLength(0);
+  });
+
+  it("disposes sibling owners in one batch and preserves survivor order", () => {
+    const parent = createOwner(null);
+    const children = Array.from({ length: 5 }, () =>
+      runWithOwner(parent, () => createOwner()),
+    );
+    const calls: number[] = [];
+
+    children.forEach((child, index) => {
+      child.cleanups = [() => calls.push(index)];
+    });
+
+    disposeOwners([children[1]!, children[3]!]);
+
+    expect(calls).toEqual([1, 3]);
+    expect(parent.children).toEqual([children[0], children[2], children[4]]);
+    expect(children[1]!.parent).toBeNull();
+    expect(children[3]!.parent).toBeNull();
+
+    disposeOwner(parent);
+
+    expect(calls).toEqual([1, 3, 4, 2, 0]);
+    expect(parent.children).toHaveLength(0);
+  });
+
+  it("handles parent disposal re-entered from a batched child cleanup", () => {
+    const parent = createOwner(null);
+    const children = Array.from({ length: 3 }, () =>
+      runWithOwner(parent, () => createOwner()),
+    );
+    const calls: number[] = [];
+
+    children[1]!.cleanups = [() => {
+      calls.push(1);
+      disposeOwner(parent);
+    }];
+    children[0]!.cleanups = [() => calls.push(0)];
+    children[2]!.cleanups = [() => calls.push(2)];
+
+    disposeOwners([children[1]!, children[2]!]);
+
+    expect(calls).toEqual([1, 2, 0]);
+    expect(parent.disposed).toBe(true);
+    expect(parent.children).toHaveLength(0);
+    expect(children.every((child) => child.disposed)).toBe(true);
+  });
+
+  it("continues batch disposal after cleanup errors and compacts siblings", () => {
+    const parent = createOwner(null);
+    const children = Array.from({ length: 3 }, () =>
+      runWithOwner(parent, () => createOwner()),
+    );
+    const firstError = new Error("first batch cleanup failed");
+    const lastError = new Error("last batch cleanup failed");
+    const calls: string[] = [];
+
+    children[0]!.cleanups = [() => {
+      calls.push("first");
+      throw firstError;
+    }];
+    children[1]!.cleanups = [() => calls.push("middle")];
+    children[2]!.cleanups = [() => {
+      calls.push("last");
+      throw lastError;
+    }];
+
+    let thrown: unknown;
+    try {
+      disposeOwners(children);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(AggregateError);
+    expect((thrown as AggregateError).errors).toEqual([firstError, lastError]);
+    expect(calls).toEqual(["first", "middle", "last"]);
+    expect(parent.children).toHaveLength(0);
+    expect(children.every((child) => child.disposed && child.parent === null)).toBe(true);
+
+    disposeOwner(parent);
   });
 
   it("runs cleanup callbacks only from the list captured at disposal start", () => {

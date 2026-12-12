@@ -11,7 +11,7 @@ function preserveDocumentResources(
   if (!previousHead) return;
 
   for (const child of Array.from(previousHead.children)) {
-    const rel = (child.getAttribute("rel") ?? "").toLowerCase().split(/\\s+/);
+    const rel = (child.getAttribute("rel") ?? "").toLowerCase().split(/\s+/);
     const isLinkResource = child.localName === "link" && rel.some((value) =>
       ["stylesheet", "modulepreload", "preload", "preconnect", "dns-prefetch"].includes(value),
     );
@@ -58,71 +58,108 @@ export function renderToDOM(
   if (node instanceof Document || node instanceof Element || node instanceof DocumentFragment) {
     const owner = createOwner();
 
-    runWithOwner(owner, () => {
-      // Capture the original document head so it can be restored on unmount.
-      const initialDocumentHeadNodes =
-        node instanceof Document ? Array.from(node.head?.childNodes ?? []) : undefined;
+    try {
+      runWithOwner(owner, () => {
+        // Capture the original document head so it can be restored on unmount.
+        const initialDocumentHeadNodes =
+          node instanceof Document ? Array.from(node.head?.childNodes ?? []) : undefined;
 
-      const app = withDOMNamespace(
-        node instanceof Element
-          ? getChildDOMNamespace(node.namespaceURI, node.localName)
-          : HTML_NAMESPACE,
-        () => resolveNode($cmpnt(App)),
-      );
-      const nodes = app;
-      mountedNodes = nodes;
+        const app = withDOMNamespace(
+          node instanceof Element
+            ? getChildDOMNamespace(node.namespaceURI, node.localName)
+            : HTML_NAMESPACE,
+          () => resolveNode($cmpnt(App)),
+        );
+        const nodes = app;
+        mountedNodes = nodes;
 
-      if (node instanceof Document) {
-        const documentNode = node;
-        const root = nodes[0];
+        if (node instanceof Document) {
+          const documentNode = node;
+          const root = nodes[0];
 
-        if (
-          nodes.length !== 1 ||
-          !(root instanceof Element) ||
-          root.localName !== "html"
-        ) {
-          throw new Error(
-            "[Vynn App] Rendering into a Document requires a single <html> root element.",
-          );
-        }
+          if (
+            nodes.length !== 1 ||
+            !(root instanceof Element) ||
+            root.localName !== "html"
+          ) {
+            throw new Error(
+              "[Vynn App] Rendering into a Document requires a single <html> root element.",
+            );
+          }
 
-        const previousRoot = documentNode.documentElement;
-        const previousHead = previousRoot?.querySelector("head");
-        const previousBody = previousRoot?.querySelector("body");
-        const initialHeadNodes = previousHead ? (initialDocumentHeadNodes ?? []) : [];
-        const preservedBodyNodes = previousBody ? Array.from(previousBody.childNodes) : [];
-        const nextHead = root.querySelector("head");
-        const nextBody = root.querySelector("body");
+          const previousRoot = documentNode.documentElement;
+          const previousHead = previousRoot?.querySelector("head");
+          const previousBody = previousRoot?.querySelector("body");
+          const initialHeadNodes = previousHead ? (initialDocumentHeadNodes ?? []) : [];
+          const preservedBodyNodes = previousBody ? Array.from(previousBody.childNodes) : [];
+          const nextHead = root.querySelector("head");
+          const nextBody = root.querySelector("body");
 
-        if (!nextHead || !nextBody) {
-          throw new Error(
-            "[Vynn App] Rendering into a Document requires both <head> and <body> elements.",
-          );
-        }
+          if (!nextHead || !nextBody) {
+            throw new Error(
+              "[Vynn App] Rendering into a Document requires both <head> and <body> elements.",
+            );
+          }
 
-        // The authored document owns metadata. Preserve only resources Vite needs.
-        preserveDocumentResources(previousHead, nextHead);
-
-        if (previousRoot) documentNode.replaceChild(root, previousRoot);
-        else node.append(root);
-
-        // Keep pre-existing shell nodes before authored app content.
-        nextBody.prepend(...preservedBodyNodes);
-
-        restoreDocument = () => {
-          if (previousRoot && documentNode.documentElement === root) {
+          // Prepare rollback before moving any shell resources or replacing the document.
+          restoreDocument = () => {
             if (previousHead) previousHead.replaceChildren(...initialHeadNodes);
             if (previousBody) previousBody.append(...preservedBodyNodes);
-            documentNode.replaceChild(previousRoot, root);
-          } else if (!previousRoot && documentNode.documentElement === root) {
-            documentNode.removeChild(root);
-          }
-        };
-      } else {
-        node.append(...nodes);
+
+            if (previousRoot && documentNode.documentElement === root) {
+              documentNode.replaceChild(previousRoot, root);
+            } else if (!previousRoot && documentNode.documentElement === root) {
+              documentNode.removeChild(root);
+            }
+          };
+
+          // The authored document owns metadata. Preserve only resources Vite needs.
+          preserveDocumentResources(previousHead, nextHead);
+
+          if (previousRoot) documentNode.replaceChild(root, previousRoot);
+          else documentNode.append(root);
+
+          // Keep pre-existing shell nodes before authored app content.
+          nextBody.prepend(...preservedBodyNodes);
+        } else {
+          node.append(...nodes);
+        }
+      });
+    } catch (error) {
+      const cleanupErrors: unknown[] = [];
+
+      try {
+        disposeOwner(owner);
+      } catch (cleanupError) {
+        cleanupErrors.push(cleanupError);
       }
 
-    });
+      // Initial rendering can fail after DOM nodes or document resources have moved.
+      // Roll back those mutations before rethrowing the original failure.
+      try {
+        if (restoreDocument) {
+          restoreDocument();
+        } else if (node instanceof Document) {
+          const root = mountedNodes[0];
+          if (root && node.documentElement === root) node.removeChild(root);
+        } else {
+          for (const mountedNode of mountedNodes) {
+            if (mountedNode.parentNode === node) node.removeChild(mountedNode);
+          }
+        }
+      } catch (restoreError) {
+        cleanupErrors.push(restoreError);
+      }
+
+      if (cleanupErrors.length > 0) {
+        throw new AggregateError(
+          [error, ...cleanupErrors],
+          "[Vynn] Initial DOM rendering failed and cleanup of the partial tree also failed.",
+        );
+      }
+
+      throw error;
+    }
 
     cleanup = () => {
       try {

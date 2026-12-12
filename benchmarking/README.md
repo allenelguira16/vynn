@@ -113,3 +113,31 @@ implementations and a controlled browser environment. The
 [JS Framework Benchmark](https://krausest.github.io/js-framework-benchmark/)
 is a separate reference for that work; this repository does not currently
 contain a Vynn implementation of that suite.
+
+
+## Cross-framework renderer comparison
+
+Run `pnpm bench:renderer` from the workspace root to compare Vynn's compiled
+keyed component rows with Solid 2.0.5. The command builds the Vynn workload,
+installs Solid into the ignored `.cache/solid/` directory, and runs the
+comparison under Vitest + jsdom. Solid is not added as a production or
+workspace dependency.
+
+Both workloads render a table with two dynamic cells per keyed row. Vynn uses
+its compiled `rows.map()` component path. Solid uses keyed `For`, a matching
+`SolidRowItem` component created through `createComponent`, fine-grained
+render effects for the cells, and a range-commit effect for DOM placement.
+The suite validates rendered row count, order, and values after each operation.
+
+The suite measures initial mount at 100, 1,000, and 5,000 rows; single-row and
+all-row updates; keyed reverse; append and removal of 100 rows; and unmount.
+Each measurement uses three warm-up samples and nine measured samples, and
+reports median, p95, and minimum times in milliseconds. CI uploads the JSON
+report as the `renderer-comparison` artifact.
+
+This is a Node-side renderer microbenchmark, not a real-browser benchmark.
+jsdom does not model browser layout, paint, native DOM memory, or event dispatch.
+The Solid fixture uses the same component row abstraction and keyed reuse, but
+its range commit is a small hand-authored DOM operation rather than compiler
+output. Use the results to locate runtime costs, not as a universal framework
+speed ranking.

@@ -199,6 +199,62 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("moves keyed component rows without disposing their row owners", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" },
+      { id: "c", label: "Gamma" },
+    ]);
+    const rows = new Map<string, HTMLLIElement>();
+    const destroyed: string[] = [];
+    const Row = $cmpnt((props: { item: Item }) => {
+      const row = document.createElement("li");
+      rows.set(props.item.id, row);
+      $insert(row, () => props.item.label);
+      onDestroy(() => destroyed.push(props.item.id));
+      return row;
+    });
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => Row({
+            get item() {
+              return item.value;
+            },
+          }),
+          (item) => item.id,
+        ),
+      );
+      return list;
+    }, container);
+
+    const alpha = rows.get("a")!;
+    const beta = rows.get("b")!;
+    const gamma = rows.get("c")!;
+    const initialItems = items.value;
+
+    items.value = [initialItems[2]!, initialItems[0]!, initialItems[1]!];
+
+    const renderedRows = [...list.querySelectorAll("li")];
+    expect(renderedRows).toHaveLength(3);
+    expect(renderedRows[0]).toBe(gamma);
+    expect(renderedRows[1]).toBe(alpha);
+    expect(renderedRows[2]).toBe(beta);
+    expect(list.textContent).toBe("GammaAlphaBeta");
+    expect(destroyed).toEqual([]);
+
+    unmount();
+
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["c", "b", "a"]);
+  });
+
   it("reuses keyed rows when items move and when an item object is replaced", () => {
     const container = document.createElement("div");
     const items = $state<Item[]>([

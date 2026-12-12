@@ -67,6 +67,58 @@ describe("render/$insert.ts", () => {
     unmount();
   });
 
+  it("reorders reused node arrays without dropping nodes or crossing slot boundaries", () => {
+    const container = document.createElement("div");
+    const first = document.createElement("span");
+    const second = document.createElement("span");
+    const third = document.createElement("span");
+    const adjacentFirst = document.createElement("i");
+    const adjacentSecond = document.createElement("i");
+    first.textContent = "first";
+    second.textContent = "second";
+    third.textContent = "third";
+
+    const firstChildren = $state<Node[]>([first, second, third]);
+    const adjacentChildren = $state<Node[]>([adjacentFirst, adjacentSecond]);
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => firstChildren.value);
+      $insert(element, () => adjacentChildren.value);
+      return element;
+    }, container);
+
+    firstChildren.value = [third, first, second];
+    expect([...element.childNodes]).toEqual([
+      third,
+      first,
+      second,
+      adjacentFirst,
+      adjacentSecond,
+    ]);
+
+    firstChildren.value = [third, second];
+    expect([...element.childNodes]).toEqual([
+      third,
+      second,
+      adjacentFirst,
+      adjacentSecond,
+    ]);
+
+    adjacentChildren.value = [adjacentSecond, adjacentFirst];
+    expect([...element.childNodes]).toEqual([
+      third,
+      second,
+      adjacentSecond,
+      adjacentFirst,
+    ]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(element.childNodes).toHaveLength(0);
+  });
+
   it("switches between text and node content without leaving stale nodes", () => {
     const container = document.createElement("div");
     const value = $state<JSX.Element>("before");
