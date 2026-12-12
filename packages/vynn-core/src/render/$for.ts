@@ -4,6 +4,7 @@ import type { JSX } from "../types/jsx";
 import {
   createOwner,
   disposeOwner,
+  disposeOwners,
   getOwner,
   runWithOwner,
   setOwnerDisposeCallback,
@@ -30,6 +31,8 @@ type ForBucket = {
   entries: number[];
   nextIndex: number;
 };
+
+type ForIdentityEntry = number | ForBucket;
 
 function registerRenderedNodes(value: JSX.Element, owner: Owner): void {
   if (Array.isArray(value)) {
@@ -272,7 +275,8 @@ export function $for<T>(
           }
         } catch (cause) {
           const cleanupErrors: unknown[] = [];
-          for (const entry of entries) {
+          for (let index = entries.length - 1; index >= 0; index--) {
+            const entry = entries[index]!;
             try {
               disposeOwner(entry);
             } catch (cleanupCause) {
@@ -300,19 +304,25 @@ export function $for<T>(
        * Index old entries by identity. Buckets preserve deterministic FIFO
        * matching for duplicate values while ensuring an entry is reused once.
        */
-      const oldByIdentity = new Map<unknown, ForBucket>();
+      // The common case is one row per key. Store its old index directly and
+      // allocate a bucket only when duplicate identities actually occur.
+      const oldByIdentity = new Map<unknown, ForIdentityEntry>();
 
       for (let index = 0; index < oldEntries.length; index++) {
-        const entry = oldEntries[index];
+        const entry = oldEntries[index]!;
         const identity = normalizeIdentity(entry[FOR_IDENTITY]);
-        let bucket = oldByIdentity.get(identity);
+        const previous = oldByIdentity.get(identity);
 
-        if (!bucket) {
-          bucket = { entries: [], nextIndex: 0 };
-          oldByIdentity.set(identity, bucket);
+        if (previous === undefined) {
+          oldByIdentity.set(identity, index);
+        } else if (typeof previous === "number") {
+          oldByIdentity.set(identity, {
+            entries: [previous, index],
+            nextIndex: 0,
+          });
+        } else {
+          previous.entries.push(index);
         }
-
-        bucket.entries.push(index);
       }
 
       const newEntries: ForRow<T>[] = [];
@@ -323,11 +333,19 @@ export function $for<T>(
         for (let i = 0; i < newItems.length; i++) {
           const newItem = newItems[i];
           const identity = newIdentities[i];
-          const bucket = oldByIdentity.get(normalizeIdentity(identity));
-          const oldIndex =
-            bucket && bucket.nextIndex < bucket.entries.length
-              ? bucket.entries[bucket.nextIndex++]
-              : undefined;
+          const normalizedIdentity = normalizeIdentity(identity);
+          const bucket = oldByIdentity.get(normalizedIdentity);
+          let oldIndex: number | undefined;
+
+          if (typeof bucket === "number") {
+            oldIndex = bucket;
+            oldByIdentity.delete(normalizedIdentity);
+          } else if (bucket && bucket.nextIndex < bucket.entries.length) {
+            oldIndex = bucket.entries[bucket.nextIndex++];
+            if (bucket.nextIndex === bucket.entries.length) {
+              oldByIdentity.delete(normalizedIdentity);
+            }
+          }
           if (oldIndex !== undefined) {
             const entry = oldEntries[oldIndex]!;
 
@@ -350,7 +368,8 @@ export function $for<T>(
         }
       } catch (cause) {
         const cleanupErrors: unknown[] = [];
-        for (const entry of createdEntries) {
+        for (let index = createdEntries.length - 1; index >= 0; index--) {
+          const entry = createdEntries[index]!;
           try {
             disposeOwner(entry);
           } catch (cleanupCause) {
@@ -371,34 +390,24 @@ export function $for<T>(
       // the rendered list. Dispose their complete reactive subtree now rather
       // than leaving its effects attached to the parent render scope.
       const removedEntries: ForRow<T>[] = [];
-      for (const bucket of oldByIdentity.values()) {
-        for (let index = bucket.nextIndex; index < bucket.entries.length; index++) {
-          const oldIndex = bucket.entries[index]!;
-          const entry = oldEntries[oldIndex]!;
+      for (const entry of oldByIdentity.values()) {
+        if (typeof entry === "number") {
+          removedEntries.push(oldEntries[entry]!);
+          continue;
+        }
 
-          removedEntries.push(entry);
+        for (let index = entry.nextIndex; index < entry.entries.length; index++) {
+          removedEntries.push(oldEntries[entry.entries[index]!]!);
         }
       }
 
       oldEntries = newEntries;
       result = nodes;
 
-      const cleanupErrors: unknown[] = [];
-      for (const entry of removedEntries) {
-        try {
-          disposeOwner(entry);
-        } catch (cause) {
-          cleanupErrors.push(cause);
-        }
-      }
-
-      if (cleanupErrors.length === 1) throw cleanupErrors[0];
-      if (cleanupErrors.length > 1) {
-        throw new AggregateError(
-          cleanupErrors,
-          "[Vynn] Multiple removed list entry cleanups failed.",
-        );
-      }
+      disposeOwners(
+        removedEntries,
+        "[Vynn] Multiple removed list entry cleanups failed.",
+      );
     });
 
     return result;
