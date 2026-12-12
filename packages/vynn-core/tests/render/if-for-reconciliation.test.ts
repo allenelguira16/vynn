@@ -199,6 +199,64 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("moves keyed component row ranges without disposing their row owners", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" },
+      { id: "c", label: "Gamma" },
+    ]);
+    const rows = new Map<string, HTMLLIElement>();
+    const destroyed: string[] = [];
+    const Row = $cmpnt(({ item }: { item: Item }) => {
+      const row = document.createElement("li");
+      rows.set(item.id, row);
+      $insert(row, () => item.label);
+      onDestroy(() => destroyed.push(item.id));
+      return row;
+    });
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => Row({ item: item.value }),
+          (item) => item.id,
+        ),
+      );
+      return list;
+    }, container);
+
+    const originalRows = new Map(rows);
+
+    items.value = [
+      { id: "c", label: "Gamma updated" },
+      { id: "a", label: "Alpha updated" },
+      { id: "b", label: "Beta updated" },
+    ];
+
+    const gamma = rows.get("c")!;
+    const alpha = rows.get("a")!;
+    const beta = rows.get("b")!;
+
+    expect([...list.querySelectorAll("li")]).toEqual([gamma, alpha, beta]);
+    expect([...list.querySelectorAll("li")]).not.toEqual([
+      originalRows.get("c"),
+      originalRows.get("a"),
+      originalRows.get("b"),
+    ]);
+    expect(list.textContent).toBe("Gamma updatedAlpha updatedBeta updated");
+    expect(destroyed).toEqual([]);
+
+    unmount();
+
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["c", "b", "a"]);
+  });
+
   it("reuses keyed rows when items move and when an item object is replaced", () => {
     const container = document.createElement("div");
     const items = $state<Item[]>([
