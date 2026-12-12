@@ -146,7 +146,7 @@ export function $for<T>(
       //
       // Keyed callbacks receive a reactive item cell. Replacing an object with
       // another object having the same key updates this cell while preserving
-      // the row's component owner and local state.
+      // the matched row scope and local state.
       return renderEach(item, index);
     }, undefined, owner);
 
@@ -369,7 +369,7 @@ export function $for<T>(
 
       // Entries not consumed from the identity buckets no longer belong to
       // the rendered list. Dispose their complete reactive subtree now rather
-      // than leaving its effects attached to the parent component owner.
+      // than leaving its effects attached to the parent render scope.
       const removedEntries: ForRow<T>[] = [];
       for (const bucket of oldByIdentity.values()) {
         for (let index = bucket.nextIndex; index < bucket.entries.length; index++) {

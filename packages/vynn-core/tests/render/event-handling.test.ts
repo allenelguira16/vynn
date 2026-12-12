@@ -69,7 +69,7 @@ describe("render/$on.ts event handling", () => {
     const button = document.createElement("button");
 
     expect(() => $on(button, "click", () => undefined)).toThrow(
-      "[vynn]: $on must be used inside component",
+      "[vynn]: $on must be used inside an active owner scope",
     );
   });
 

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
 import { $cmpnt } from "../../src/render/$cmpnt";
+import { $insert } from "../../src/render/$insert";
 import { $state } from "../../src/reactivity/state";
 import { $attr, hasRawHTMLContent, serializeStyleValue, setDOMAttributeValue } from "../../src/render/$attr";
 
@@ -180,24 +181,83 @@ describe("render/$attr.ts form controls and raw HTML", () => {
     expect(hasRawHTMLContent(element)).toBe(false);
   });
 
-  it("disposes nested Owners synchronously when raw HTML replaces their output", () => {
+  it("disposes the dynamic insertion scope when raw HTML replaces its output", () => {
     const host = document.createElement("div");
     let cleanupCount = 0;
 
     setDOMAttributeValue(host, "html", "<p>initial raw content</p>");
+    setDOMAttributeValue(host, "html", null);
 
     const Child = $cmpnt(() => {
       onDestroy(() => cleanupCount++);
       return document.createElement("span");
     });
 
-    host.append(...(Child() as Node[]));
+    $insert(host, () => Child());
     expect(host.querySelector("span")).not.toBeNull();
 
     setDOMAttributeValue(host, "html", "<strong>replacement</strong>");
 
     expect(cleanupCount).toBe(1);
     expect(host.innerHTML).toBe("<strong>replacement</strong>");
+  });
+
+  it("preserves a DOM node reused by the next render generation", () => {
+    const host = document.createElement("div");
+    const revision = $state(0);
+    const node = document.createElement("span");
+    let cleanupCount = 0;
+
+    const Child = $cmpnt(() => {
+      onDestroy(() => cleanupCount++);
+      return node;
+    });
+
+    const unmount = renderToDOM(() => {
+      const root = document.createElement("main");
+      $insert(root, () => {
+        revision.value;
+        return Child();
+      });
+      return root;
+    }, host);
+
+    expect(host.querySelector("span")).toBe(node);
+    revision.value++;
+
+    expect(host.querySelector("span")).toBe(node);
+    expect(cleanupCount).toBe(1);
+
+    unmount();
+    expect(cleanupCount).toBe(2);
+  });
+
+  it("disposes the previous component scope when a dynamic slot is replaced", () => {
+    const host = document.createElement("div");
+    const value = $state(true);
+    let cleanupCount = 0;
+
+    const Child = $cmpnt(() => {
+      onDestroy(() => cleanupCount++);
+      return document.createElement("span");
+    });
+
+    const unmount = renderToDOM(() => {
+      const root = document.createElement("main");
+      $insert(root, () =>
+        value.value ? Child() : document.createTextNode("replacement"),
+      );
+      return root;
+    }, host);
+
+    expect(host.querySelector("span")).not.toBeNull();
+    value.value = false;
+
+    expect(cleanupCount).toBe(1);
+    expect(host.textContent).toBe("replacement");
+
+    unmount();
+    expect(cleanupCount).toBe(1);
   });
 
   it("rejects raw HTML when ordinary children are already present", () => {

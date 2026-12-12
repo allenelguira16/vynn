@@ -2,6 +2,7 @@ import { EMPTY_TEXT_SSR_MARKER } from "../const";
 import { initializeAsyncHydrationRuntime } from "../resource/hydration";
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
+import { $cmpnt } from "../render/$cmpnt";
 import { setStaticTemplateHydrator } from "../render/$template";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
@@ -126,7 +127,7 @@ export function hydrateToDOM(
             node instanceof Element
               ? getChildDOMNamespace(node.namespaceURI, node.localName)
               : HTML_NAMESPACE,
-            () => resolveNode(App),
+            () => resolveNode($cmpnt(App)),
           );
         }, node);
 

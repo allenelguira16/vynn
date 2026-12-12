@@ -8,29 +8,79 @@ import {
 } from "../../src/life-cycle/owner";
 
 describe("components/provider-context.ts", () => {
-  it("provides a value to the current owner", () => {
+  it("provides values only inside each provider scope", () => {
     const [Provider, useContext] = createContext<string>();
     const owner = createOwner(null);
+    const values: string[] = [];
 
     runWithOwner(owner, () => {
-      Provider({ value: "vynn", children: null });
-      expect(useContext()).toBe("vynn");
+      Provider({
+        value: "first",
+        get children() {
+          values.push(useContext());
+          return null;
+        },
+      });
+      Provider({
+        value: "second",
+        get children() {
+          values.push(useContext());
+          return null;
+        },
+      });
+
+      expect(() => useContext()).toThrow(
+        "Context used without wrapping it in its Provider",
+      );
     });
 
+    expect(values).toEqual(["first", "second"]);
     disposeOwner(owner);
   });
 
-  it("reads a provider value from an ancestor owner", () => {
+  it("restores the outer provider after a nested provider returns", () => {
     const [Provider, useContext] = createContext<string>();
-    const parent = createOwner(null);
-    const child = runWithOwner(parent, () => createOwner());
+    const owner = createOwner(null);
+    const values: string[] = [];
 
-    runWithOwner(parent, () => {
-      Provider({ value: "shared", children: null });
+    runWithOwner(owner, () => {
+      Provider({
+        value: "outer",
+        get children() {
+          values.push(useContext());
+          Provider({
+            value: "inner",
+            get children() {
+              values.push(useContext());
+              return null;
+            },
+          });
+          values.push(useContext());
+          return null;
+        },
+      });
     });
 
-    expect(runWithOwner(child, useContext)).toBe("shared");
+    expect(values).toEqual(["outer", "inner", "outer"]);
+    disposeOwner(owner);
+  });
 
+  it("makes provider values available to descendant owners", () => {
+    const [Provider, useContext] = createContext<string>();
+    const parent = createOwner(null);
+    let descendant = parent;
+
+    runWithOwner(parent, () => {
+      Provider({
+        value: "shared",
+        get children() {
+          descendant = createOwner();
+          return null;
+        },
+      });
+    });
+
+    expect(runWithOwner(descendant, useContext)).toBe("shared");
     disposeOwner(parent);
   });
 

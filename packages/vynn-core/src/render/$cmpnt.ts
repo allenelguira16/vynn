@@ -1,24 +1,14 @@
 import type { JSX } from "../jsx-runtime";
 
 import { runAfterHydration } from "../client/hydration-runtime";
-
-import { bindOwner, createOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import { bindOwner, getOwner, getOwnerCleanups } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
-import { isRootNode, registerOwnerNode, rootNodes } from "./$cmpnt.util";
+import { isRootNode, rootNodes } from "./$cmpnt.util";
 
 /**
- * Creates a component function with its own reactive owner and lifecycle.
- *
- * Each component invocation creates a new owner and a DOM marker used to
- * track the component's lifetime. The component is evaluated within that
- * owner, and registered mount callbacks run after evaluation.
- *
- * The component's owner is disposed with its parent Owner or by explicitly
- * unmounting the root rendered tree. Removing DOM nodes externally does not
- * implicitly dispose their component Owners.
- *
- * @param Component The component function to wrap.
- * @returns A component function that creates and manages an owner for each invocation.
+ * Wraps a component so each invocation runs without tracking reads made by
+ * the component body. Components remain transparent to the owner tree; any
+ * lifecycle work belongs to the active structural or root scope.
  */
 export function $cmpnt(Component: () => JSX.Element): () => JSX.Element;
 
@@ -26,43 +16,37 @@ export function $cmpnt<P>(Component: (props: P) => JSX.Element): (props?: P) => 
 
 export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.Element)) {
   return (props?: P): JSX.Element => {
-    const owner = createOwner();
-    // owner.Component = Component;
-    let marker: Node | undefined;
+    const owner = getOwner();
+    const mountStart = owner?.mount?.length ?? 0;
+    let completed = false;
 
-    if (!import.meta.env.SSR) {
-      marker = document.createTextNode("");
-      registerOwnerNode(marker, owner);
-    }
+    try {
+      const result = untrack(() => Component(props));
+      completed = true;
+      return result;
+    } finally {
+      const mounts = owner?.mount;
 
-    // const result =
-    return runWithOwner(owner, () => {
-      try {
-        const resolved = untrack(() => Component(props));
-        const nodes = Array.isArray(resolved) ? resolved.flat() : [resolved];
+      // Drain only registrations created by this invocation. A failed
+      // component must not leave callbacks for an enclosing wrapper to run.
+      if (owner && mounts && mounts.length > mountStart) {
+        const callbacks = mounts.splice(mountStart);
 
-        if (!import.meta.env.SSR) nodes.push(marker!);
-
-        return nodes;
-      } finally {
-        const mounts = owner.mount;
-        if (!import.meta.env.SSR && mounts?.length) {
+        if (completed && !import.meta.env.SSR) {
           runAfterHydration(() => {
-            for (const mount of mounts) {
+            if (owner.disposed) return;
+
+            for (const mount of callbacks) {
               const cleanup = mount();
 
               if (typeof cleanup === "function") {
                 getOwnerCleanups(owner).push(bindOwner(cleanup));
               }
             }
-          });
+          }, "current");
         }
       }
-    });
-
-    // return function read() {
-    // return runWithOwner(owner, () => result);
-    // } as unknown as JSX.Element;
+    }
   };
 }
 

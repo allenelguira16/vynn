@@ -1,14 +1,14 @@
 import { bindOwner, getOwner, getOwnerMounts } from "./owner";
 
 /**
- * Registers a callback to run when the current component is mounted.
+ * Registers a callback to run when the current owner scope is mounted.
  *
- * The callback may return a cleanup function that will be run when the
- * component is destroyed.
+ * The callback may return a cleanup function that runs when the
+ * active owner scope is destroyed.
  *
- * Must be called while a component owner is active.
+ * Must be called while an owner scope is active.
  *
- * @param callback The function to run after the component is mounted.
+ * @param callback The function to run after the owner scope is mounted.
  */
 export function onMount(callback: () => void): void;
 
@@ -22,7 +22,7 @@ export function onMount(callback: () => void | (() => void)): void {
   const owner = getOwner();
 
   if (!owner) {
-    throw new Error("onMount must be called within a component");
+    throw new Error("onMount must be called within an active owner");
   }
 
   getOwnerMounts(owner).push(bindOwner(callback));

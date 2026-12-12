@@ -3,7 +3,7 @@ import type { JSX } from "../types/jsx";
 import { isHydrationClaimActive } from "../client/hydration-runtime";
 import { enterAsyncBoundary } from "../context/async-boundary";
 import { isPromiseFromLazy } from "./lazy-metadata";
-import { bindOwner, createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
+import { createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { $state } from "../reactivity/state";
 import { $cmpnt } from "../render/$cmpnt";
@@ -81,10 +81,17 @@ export const Await = $cmpnt(function Await(props: {
       pendingPromises.add(promise);
       isPending.value = true;
 
-      const clearPending = bindOwner(() => {
-        pendingPromises.delete(promise);
-        isPending.value = pendingPromises.size > 0;
-      });
+      // The async boundary callback may run while a short-lived render
+      // generation is active. Promise settlement belongs to the Await scope,
+      // not whichever renderer happened to discover the pending read.
+      const clearPending = () => {
+        if (runtimeOwner.disposed) return;
+
+        runWithOwner(runtimeOwner, () => {
+          pendingPromises.delete(promise);
+          isPending.value = pendingPromises.size > 0;
+        });
+      };
 
       void promise.then(clearPending, clearPending);
     });

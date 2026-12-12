@@ -6,7 +6,8 @@ const ContextLifecyclePage = () => (
     <h1>Context and lifecycle</h1>
     <p class="lead">
       Context lets a component provide a value to its descendants without threading a prop through
-      every layer. Lifecycle callbacks let components manage work that belongs to their lifetime.
+      every layer. Lifecycle callbacks let rendered scopes manage work created while components
+      execute.
     </p>
 
     <h2>Create a context</h2>
@@ -39,9 +40,11 @@ const ContextLifecyclePage = () => (
       }
     />
     <p>
-      Context lookup walks from the current component owner toward its parents. If providers for the
-      same context are nested, the closest provider wins. Calling the consumer without a matching
-      provider throws an error, which makes a missing provider easier to find during development.
+      Context lookup walks from the current owner scope toward its parents. Each provider
+      establishes a scope, so nested providers shadow their parents and sibling providers stay
+      isolated.
+      Calling the consumer without a matching provider throws an error, which makes a missing
+      provider easier to find during development.
     </p>
 
     <h2>Context does not make a plain object reactive</h2>
@@ -56,22 +59,23 @@ const ContextLifecyclePage = () => (
       }
     />
 
-    <h2>Understand component ownership</h2>
+    <h2>Understand owner scopes</h2>
     <p>
-      Vynn associates components and their reactive work with an owner. The owner tree gives
-      effects, nested components, context, and cleanup callbacks a lifetime. When a component
-      subtree is removed, Vynn can dispose the work created for that subtree instead of leaving
-      subscriptions and timers running.
+      Components execute transparently inside the active owner scope; invoking a component does not
+      create a separate owner. Rendered ranges, conditional branches, keyed rows, providers, and
+      explicit scopes establish the lifetime boundaries that own effects and cleanup callbacks.
+      When one of those scopes is removed, Vynn disposes the work created inside it instead of
+      leaving subscriptions and timers running.
     </p>
     <p>
-      This is why lifecycle and context APIs belong inside component creation. Calling
-      <code>onMount()</code>, <code>onDestroy()</code>, or a context consumer from unrelated
-      module-level code does not have the component owner those APIs need.
+      Call lifecycle APIs while component code is executing so they can register with the active
+      owner scope. Calling <code>onMount()</code> or <code>onDestroy()</code> from unrelated
+      module-level code has no active scope to own that work.
     </p>
 
     <h2>Run browser-only setup with onMount</h2>
     <p>
-      <code>onMount()</code> registers a callback to run after the component is mounted in the
+      <code>onMount()</code> registers a callback to run after the rendered scope is mounted in the
       browser. It is a good place to attach DOM listeners, start timers, or connect to browser APIs.
       The callback can return a cleanup function.
     </p>
@@ -88,7 +92,7 @@ const ContextLifecyclePage = () => (
 
     <h2>Dispose resources with onDestroy</h2>
     <p>
-      Use <code>onDestroy()</code> when cleanup should happen as the component owner is disposed.
+      Use <code>onDestroy()</code> when cleanup should happen as the active owner scope is disposed.
       This is useful for non-DOM resources and for cleanup that should also happen when server
       rendering finishes.
     </p>

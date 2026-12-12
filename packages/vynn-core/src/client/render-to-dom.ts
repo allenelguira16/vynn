@@ -1,6 +1,6 @@
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
-import { isRootNode } from "../render/$cmpnt";
+import { $cmpnt } from "../render/$cmpnt";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
 
@@ -67,7 +67,7 @@ export function renderToDOM(
         node instanceof Element
           ? getChildDOMNamespace(node.namespaceURI, node.localName)
           : HTML_NAMESPACE,
-        () => resolveNode(App),
+        () => resolveNode($cmpnt(App)),
       );
       const nodes = app;
       mountedNodes = nodes;
@@ -75,12 +75,11 @@ export function renderToDOM(
       if (node instanceof Document) {
         const documentNode = node;
         const root = nodes[0];
-        const markers = nodes.slice(1);
 
         if (
+          nodes.length !== 1 ||
           !(root instanceof Element) ||
-          root.localName !== "html" ||
-          markers.some((marker) => !isRootNode(marker))
+          root.localName !== "html"
         ) {
           throw new Error(
             "[Vynn App] Rendering into a Document requires a single <html> root element.",
@@ -107,18 +106,10 @@ export function renderToDOM(
         if (previousRoot) documentNode.replaceChild(root, previousRoot);
         else node.append(root);
 
-        // Keep pre-existing shell nodes before authored app content. Compiled
-        // root lifecycle markers remain at the end of the document body.
+        // Keep pre-existing shell nodes before authored app content.
         nextBody.prepend(...preservedBodyNodes);
-        nextBody.append(...markers);
-
 
         restoreDocument = () => {
-          for (const marker of markers) {
-            if (marker.parentNode) {
-              marker.parentNode.removeChild(marker);
-            }
-          }
           if (previousRoot && documentNode.documentElement === root) {
             if (previousHead) previousHead.replaceChildren(...initialHeadNodes);
             if (previousBody) previousBody.append(...preservedBodyNodes);

@@ -14,7 +14,7 @@ function componentWithCleanup(cleanup: () => void) {
 }
 
 describe("owner-driven component disposal", () => {
-  it("disposes nested component Owners synchronously when the root is unmounted", () => {
+  it("disposes nested component cleanup callbacks with the root scope", () => {
     const host = document.createElement("div");
     let parentCleanupCount = 0;
     let childCleanupCount = 0;
@@ -27,7 +27,7 @@ describe("owner-driven component disposal", () => {
     const Parent = $cmpnt(() => {
       onDestroy(() => parentCleanupCount++);
       const section = document.createElement("section");
-      section.append(...(Child() as Node[]));
+      section.append(Child() as Node);
       return section;
     });
 
