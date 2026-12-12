@@ -13,11 +13,11 @@ export default defineConfig({
     alias: [
       {
         find: /^solid-js$/,
-        replacement: solidModules + "solid-js",
+        replacement: solidModules + "solid-js/dist/solid.js",
       },
       {
-        find: /^@solidjs\/web$/,
-        replacement: solidModules + "@solidjs/web",
+        find: /^@solidjs\\/web$/,
+        replacement: solidModules + "@solidjs/web/dist/web.js",
       },
     ],
   },

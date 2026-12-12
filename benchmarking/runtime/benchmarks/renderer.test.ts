@@ -251,7 +251,6 @@ function measureMount(framework: Framework, rowCount: number): Measurement {
 
 function measureOperation(
   framework: Framework,
-  harness: Harness,
   host: HTMLDivElement,
   scenario: string,
   action: () => void,
@@ -323,7 +322,6 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         measurements.push(
           measureOperation(
             framework,
-            harness,
             host,
             "single row update",
             () => harness.updateOne(),
@@ -332,7 +330,6 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         measurements.push(
           measureOperation(
             framework,
-            harness,
             host,
             "all rows update",
             () => harness.updateAll(),
@@ -341,7 +338,6 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         measurements.push(
           measureOperation(
             framework,
-            harness,
             host,
             "keyed reverse",
             () => harness.reverse(),
@@ -350,7 +346,6 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         measurements.push(
           measureOperation(
             framework,
-            harness,
             host,
             "append 100 rows",
             () => harness.append(LIST_DELTA),
@@ -362,12 +357,10 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         measurements.push(
           measureOperation(
             framework,
-            harness,
             host,
             "remove first 100 rows",
             () => {
-              const removed = harness.removeFirst(LIST_DELTA);
-              pendingRemovedRows = removed;
+              pendingRemovedRows = harness.removeFirst(LIST_DELTA);
             },
             () => {
               harness.prepend(pendingRemovedRows);
