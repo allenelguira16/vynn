@@ -3,6 +3,7 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
 import { createStore, For, flush } from "solid-js";
+import { produce } from "solid-js/store";
 import { insert, render, template } from "@solidjs/web";
 import { describe, it } from "vitest";
 
@@ -72,7 +73,7 @@ function createSolidHarness(rowCount: number): Harness {
   const App = (): Element => {
     const [store, setStore] = createStore(createRows(rowCount));
     rows = store;
-    mutateRows = (recipe) => setStore(recipe);
+    mutateRows = (recipe) => setStore(produce(recipe));
 
     const table = solidTable();
     const body = table.querySelector("tbody");

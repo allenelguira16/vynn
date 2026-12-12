@@ -16,3 +16,10 @@ declare module "@solidjs/web" {
   export function insert(parent: Node, value: unknown): void;
   export function render(code: () => Node, host: Element): () => void;
 }
+
+
+declare module "solid-js/store" {
+  export function produce<T extends object>(
+    recipe: (draft: T) => void,
+  ): (state: T) => T;
+}
