@@ -329,6 +329,18 @@ export function $insert<E extends Element>(
             }
             text.data = resolved.textValue;
             if (
+              element.localName === "td" &&
+              element.parentElement?.firstElementChild?.textContent === "501" &&
+              resolved.textValue === "502"
+            ) {
+              console.log("[insert-debug:row-501-after-write]", {
+                elementHTML: element.outerHTML,
+                rowHTML: element.parentElement?.outerHTML,
+                tableContainsCell: !!element.closest("table")?.contains(element),
+                rootNodeName: element.getRootNode().nodeName,
+              });
+            }
+            if (
               currentRenderOwner &&
               !slotAnchor &&
               !hasRegisteredOwnerNodeInScope(text, currentRenderOwner) &&
