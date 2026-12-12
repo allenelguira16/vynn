@@ -80,5 +80,14 @@ export function createRendererHarness(rowCount: number) {
     get length(): number {
       return rows.length;
     },
+    get firstRow(): Row | undefined {
+      return rows[0];
+    },
+    get middleRow(): Row | undefined {
+      return rows[Math.floor(rows.length / 2)];
+    },
+    get lastRow(): Row | undefined {
+      return rows[rows.length - 1];
+    },
   };
 }

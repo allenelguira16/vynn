@@ -23,6 +23,9 @@ type Harness = {
   removeLast(count: number): Row[];
   prepend(items: Row[]): void;
   readonly length: number;
+  readonly firstRow: Row | undefined;
+  readonly middleRow: Row | undefined;
+  readonly lastRow: Row | undefined;
 };
 
 type Framework = {
@@ -144,6 +147,15 @@ function createSolidHarness(rowCount: number): Harness {
     get length(): number {
       return rows.length;
     },
+    get firstRow(): Row | undefined {
+      return rows[0];
+    },
+    get middleRow(): Row | undefined {
+      return rows[Math.floor(rows.length / 2)];
+    },
+    get lastRow(): Row | undefined {
+      return rows[rows.length - 1];
+    },
   };
 }
 
@@ -169,25 +181,45 @@ const frameworks: Framework[] = [
   },
 ];
 
-function assertRows(host: Element, expectedCount: number): void {
-  const rendered = host.querySelectorAll("tbody > tr");
-
-  if (rendered.length !== expectedCount) {
+function assertRows(host: Element, expectedCount: number, harness: Harness): void {
+  if (harness.length !== expectedCount) {
     throw new Error(
-      "Expected " + expectedCount + " rows, received " + rendered.length + ".",
+      harness.length + " rows exist in " + "the " + harness.length + "-row " +
+        "store, expected " + expectedCount + ".",
     );
   }
 
-  const firstCells = rendered[0]?.querySelectorAll("td");
-  const lastCells = rendered[rendered.length - 1]?.querySelectorAll("td");
+  const rendered = host.querySelectorAll("tbody > tr");
+  if (rendered.length !== expectedCount) {
+    throw new Error(
+      "Expected " + expectedCount + " rendered rows, received " + rendered.length + ".",
+    );
+  }
 
-  if (
-    firstCells?.length !== 2 ||
-    lastCells?.length !== 2 ||
-    !firstCells[0]?.textContent ||
-    !lastCells[0]?.textContent
-  ) {
-    throw new Error("Renderer produced an invalid first or last row.");
+  const sampleIndexes = [
+    ["first", 0, harness.firstRow],
+    ["middle", Math.floor(expectedCount / 2), harness.middleRow],
+    ["last", expectedCount - 1, harness.lastRow],
+  ] as const;
+
+  for (const [label, index, expected] of sampleIndexes) {
+    const cells = rendered[index]?.querySelectorAll("td");
+    if (!expected || cells?.length !== 2) {
+      throw new Error("Renderer produced an invalid " + label + " row.");
+    }
+
+    const expectedId = String(expected.id);
+    const expectedValue = "Hi key-" + expected.value;
+    if (
+      cells[0]?.textContent !== expectedId ||
+      cells[1]?.textContent !== expectedValue
+    ) {
+      throw new Error(
+        "Renderer's " + label + " row is stale or out of order: expected " +
+          expectedId + " / " + expectedValue + ", received " +
+          cells[0]?.textContent + " / " + cells[1]?.textContent + ".",
+      );
+    }
   }
 }
 
@@ -234,7 +266,7 @@ function measureMount(framework: Framework, rowCount: number): Measurement {
     framework.flush();
     const elapsed = performance.now() - start;
 
-    assertRows(host, rowCount);
+    assertRows(host, rowCount, harness);
     dispose();
 
     if (host.childNodes.length !== 0) {
@@ -251,6 +283,7 @@ function measureMount(framework: Framework, rowCount: number): Measurement {
 
 function measureOperation(
   framework: Framework,
+  harness: Harness,
   host: HTMLDivElement,
   scenario: string,
   action: () => void,
@@ -265,10 +298,10 @@ function measureOperation(
     framework.flush();
     const elapsed = performance.now() - start;
 
-    assertRows(host, expectedRows);
+    assertRows(host, expectedRows, harness);
     restore?.();
     framework.flush();
-    assertRows(host, UPDATE_ROW_COUNT);
+    assertRows(host, UPDATE_ROW_COUNT, harness);
 
     if (iteration >= WARMUP_SAMPLES) samples.push(elapsed);
   }
@@ -319,11 +352,12 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         const harness = framework.create(UPDATE_ROW_COUNT);
         const dispose = framework.mount(harness, host);
         framework.flush();
-        assertRows(host, UPDATE_ROW_COUNT);
+        assertRows(host, UPDATE_ROW_COUNT, harness);
 
         measurements.push(
           measureOperation(
             framework,
+            harness,
             host,
             "single row update",
             () => harness.updateOne(),
@@ -332,6 +366,7 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         measurements.push(
           measureOperation(
             framework,
+            harness,
             host,
             "all rows update",
             () => harness.updateAll(),
@@ -340,6 +375,7 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         measurements.push(
           measureOperation(
             framework,
+            harness,
             host,
             "keyed reverse",
             () => harness.reverse(),
@@ -348,6 +384,7 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         measurements.push(
           measureOperation(
             framework,
+            harness,
             host,
             "append 100 rows",
             () => harness.append(LIST_DELTA),
@@ -360,6 +397,7 @@ describe("Vynn renderer compared with Solid 2.0", () => {
         measurements.push(
           measureOperation(
             framework,
+            harness,
             host,
             "remove first 100 rows",
             () => {
