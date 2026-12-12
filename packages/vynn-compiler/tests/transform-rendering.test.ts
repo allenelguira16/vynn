@@ -236,7 +236,7 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code).toContain("_$for");
     expect(code).toContain("return item.id");
-    expect(code).toContain("true, true, false");
+    expect(code).toMatch(/true,\s+true,\s+false/);
   });
 
   it("keeps keyed component roots with refs and event props on the reactive row path", () => {
@@ -250,7 +250,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$for");
-    expect(code).toContain("true, false, false");
+    expect(code).toMatch(/true,\s+false,\s+false/);
   });
 
   it("keeps keyed rows containing nested components on the reactive row path", () => {
