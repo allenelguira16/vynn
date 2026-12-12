@@ -9,6 +9,7 @@
     "format": "oxfmt",
     "test": "pnpm -r --if-present test",
     "bench": "pnpm --filter=\"./benchmarking\" bench",
+    "bench:renderer": "pnpm --filter=\"./benchmarking\" bench:renderer",
     "profile:memory": "pnpm --filter=./benchmarking/runtime profile:memory"
   },
   "devDependencies": {

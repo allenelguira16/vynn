@@ -6,6 +6,7 @@ export { $store } from "../../../packages/vynn-core/src/reactivity/store";
 
 export { renderToDOM } from "../../../packages/vynn-core/src/client/render-to-dom";
 export { default as RowsPage } from "./RowsPage";
+export { createRendererHarness } from "./RendererPage";
 
 export {
   createOwner,

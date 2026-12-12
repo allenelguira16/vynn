@@ -5,6 +5,7 @@
   "scripts": {
     "bench": "pnpm bench:runtime && pnpm bench:ssr && pnpm bench:compiler",
     "bench:runtime": "pnpm --filter benchmark-runtime bench",
+    "bench:renderer": "pnpm --filter benchmark-runtime bench:renderer",
     "bench:ssr": "pnpm --filter benchmark-ssr bench",
     "bench:compiler": "pnpm --filter benchmark-compiler bench"
   },

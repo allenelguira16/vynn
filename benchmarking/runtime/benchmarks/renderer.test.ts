@@ -1,0 +1,426 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
+
+import { createStore, For, flush } from "solid-js";
+import { insert, render, template } from "@solidjs/web";
+import { describe, it } from "vitest";
+
+import * as vynnRuntime from "../.cache/vynn-runtime-bench/runtime.js";
+
+type Row = {
+  id: number;
+  value: number;
+};
+
+type Harness = {
+  App: () => Node;
+  updateOne(): void;
+  updateAll(): void;
+  reverse(): void;
+  append(count: number): void;
+  removeFirst(count: number): Row[];
+  removeLast(count: number): Row[];
+  prepend(items: Row[]): void;
+  readonly length: number;
+};
+
+type Framework = {
+  name: "Vynn" | "Solid 2.0";
+  create(rowCount: number): Harness;
+  mount(harness: Harness, host: HTMLDivElement): () => void;
+  flush(): void;
+};
+
+type Measurement = {
+  framework: Framework["name"];
+  scenario: string;
+  rows: number;
+  medianMs: number;
+  p95Ms: number;
+  minMs: number;
+  samples: number;
+};
+
+const WARMUP_SAMPLES = 3;
+const MEASURED_SAMPLES = 9;
+const MOUNT_ROW_COUNTS = [100, 1_000, 5_000] as const;
+const UPDATE_ROW_COUNT = 1_000;
+const LIST_DELTA = 100;
+
+const vynn = vynnRuntime as typeof vynnRuntime & {
+  createRendererHarness(rowCount: number): Harness;
+  renderToDOM(App: () => Node, host: Element): () => void;
+};
+
+const solidTable = template("<table><tbody></tbody></table>");
+const solidRow = template("<tr><td></td><td></td></tr>");
+
+function createSolidHarness(rowCount: number): Harness {
+  let rows: Row[] = [];
+  let mutateRows: (recipe: (draft: Row[]) => void) => void;
+  let nextId = rowCount + 1;
+
+  const App = (): Element => {
+    const [store, setStore] = createStore(createRows(rowCount));
+    rows = store;
+    mutateRows = (recipe) => setStore(recipe);
+
+    const table = solidTable();
+    const body = table.querySelector("tbody");
+
+    if (!body) {
+      throw new Error("Solid benchmark template is missing its tbody.");
+    }
+
+    const list = For({
+      get each() {
+        return rows;
+      },
+      children: (row) => {
+        const element = solidRow();
+        const idCell = element.children.item(0);
+        const valueCell = element.children.item(1);
+
+        if (!idCell || !valueCell) {
+          throw new Error("Solid benchmark row template is missing a cell.");
+        }
+
+        insert(idCell, () => String(row.id));
+        insert(valueCell, () => "Hi key-" + row.value);
+        return element;
+      },
+    });
+
+    insert(body, list);
+    return table;
+  };
+
+  return {
+    App,
+    updateOne(): void {
+      mutateRows((draft) => {
+        const index = Math.floor(draft.length / 2);
+        draft[index]!.value++;
+      });
+    },
+    updateAll(): void {
+      mutateRows((draft) => {
+        for (const row of draft) row.value++;
+      });
+    },
+    reverse(): void {
+      mutateRows((draft) => {
+        draft.reverse();
+      });
+    },
+    append(count: number): void {
+      mutateRows((draft) => {
+        for (let index = 0; index < count; index++) {
+          draft.push({ id: nextId, value: nextId });
+          nextId++;
+        }
+      });
+    },
+    removeFirst(count: number): Row[] {
+      let removed: Row[] = [];
+      mutateRows((draft) => {
+        removed = draft.splice(0, count);
+      });
+      return removed;
+    },
+    removeLast(count: number): Row[] {
+      let removed: Row[] = [];
+      mutateRows((draft) => {
+        removed = draft.splice(-count, count);
+      });
+      return removed;
+    },
+    prepend(items: Row[]): void {
+      mutateRows((draft) => {
+        draft.unshift(...items);
+      });
+    },
+    get length(): number {
+      return rows.length;
+    },
+  };
+}
+
+function createRows(rowCount: number): Row[] {
+  return Array.from({ length: rowCount }, (_, index) => ({
+    id: index + 1,
+    value: index + 1,
+  }));
+}
+
+const frameworks: Framework[] = [
+  {
+    name: "Vynn",
+    create: (rowCount) => vynn.createRendererHarness(rowCount),
+    mount: (harness, host) => vynn.renderToDOM(harness.App, host),
+    flush: () => {},
+  },
+  {
+    name: "Solid 2.0",
+    create: (rowCount) => createSolidHarness(rowCount),
+    mount: (harness, host) => render(() => harness.App() as Element, host),
+    flush,
+  },
+];
+
+function assertRows(host: Element, expectedCount: number): void {
+  const rendered = host.querySelectorAll("tbody > tr");
+
+  if (rendered.length !== expectedCount) {
+    throw new Error(
+      "Expected " + expectedCount + " rows, received " + rendered.length + ".",
+    );
+  }
+
+  const firstCells = rendered[0]?.querySelectorAll("td");
+  const lastCells = rendered[rendered.length - 1]?.querySelectorAll("td");
+
+  if (
+    firstCells?.length !== 2 ||
+    lastCells?.length !== 2 ||
+    !firstCells[0]?.textContent ||
+    !lastCells[0]?.textContent
+  ) {
+    throw new Error("Renderer produced an invalid first or last row.");
+  }
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1]! + sorted[middle]!) / 2
+    : sorted[middle]!;
+}
+
+function percentile95(values: number[]): number {
+  const sorted = [...values].sort((left, right) => left - right);
+  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)]!;
+}
+
+function summarize(
+  framework: Framework["name"],
+  scenario: string,
+  rows: number,
+  samples: number[],
+): Measurement {
+  return {
+    framework,
+    scenario,
+    rows,
+    medianMs: Number(median(samples).toFixed(3)),
+    p95Ms: Number(percentile95(samples).toFixed(3)),
+    minMs: Number(Math.min(...samples).toFixed(3)),
+    samples: samples.length,
+  };
+}
+
+function measureMount(framework: Framework, rowCount: number): Measurement {
+  const samples: number[] = [];
+
+  for (let iteration = 0; iteration < WARMUP_SAMPLES + MEASURED_SAMPLES; iteration++) {
+    const host = document.createElement("div");
+    const harness = framework.create(rowCount);
+
+    const start = performance.now();
+    const dispose = framework.mount(harness, host);
+    framework.flush();
+    const elapsed = performance.now() - start;
+
+    assertRows(host, rowCount);
+    dispose();
+
+    if (host.childNodes.length !== 0) {
+      throw new Error(framework.name + " left DOM nodes behind after unmount.");
+    }
+
+    host.remove();
+
+    if (iteration >= WARMUP_SAMPLES) samples.push(elapsed);
+  }
+
+  return summarize(framework.name, "initial mount", rowCount, samples);
+}
+
+function measureOperation(
+  framework: Framework,
+  harness: Harness,
+  host: HTMLDivElement,
+  scenario: string,
+  action: () => void,
+  restore?: () => void,
+): Measurement {
+  const samples: number[] = [];
+
+  for (let iteration = 0; iteration < WARMUP_SAMPLES + MEASURED_SAMPLES; iteration++) {
+    const start = performance.now();
+    action();
+    framework.flush();
+    const elapsed = performance.now() - start;
+
+    assertRows(host, UPDATE_ROW_COUNT);
+    restore?.();
+    framework.flush();
+
+    if (iteration >= WARMUP_SAMPLES) samples.push(elapsed);
+  }
+
+  return summarize(framework.name, scenario, UPDATE_ROW_COUNT, samples);
+}
+
+function measureUnmount(framework: Framework, rowCount: number): Measurement {
+  const samples: number[] = [];
+
+  for (let iteration = 0; iteration < WARMUP_SAMPLES + MEASURED_SAMPLES; iteration++) {
+    const host = document.createElement("div");
+    const harness = framework.create(rowCount);
+    const dispose = framework.mount(harness, host);
+    framework.flush();
+    assertRows(host, rowCount);
+
+    const start = performance.now();
+    dispose();
+    const elapsed = performance.now() - start;
+
+    if (host.childNodes.length !== 0) {
+      throw new Error(framework.name + " left DOM nodes behind after unmount.");
+    }
+
+    host.remove();
+
+    if (iteration >= WARMUP_SAMPLES) samples.push(elapsed);
+  }
+
+  return summarize(framework.name, "unmount", rowCount, samples);
+}
+
+describe("Vynn renderer compared with Solid 2.0", () => {
+  it(
+    "measures mount, keyed list operations, reactive updates, and disposal",
+    () => {
+      const measurements: Measurement[] = [];
+
+      for (const rowCount of MOUNT_ROW_COUNTS) {
+        for (const framework of frameworks) {
+          measurements.push(measureMount(framework, rowCount));
+        }
+      }
+
+      for (const framework of frameworks) {
+        const host = document.createElement("div");
+        const harness = framework.create(UPDATE_ROW_COUNT);
+        const dispose = framework.mount(harness, host);
+        framework.flush();
+        assertRows(host, UPDATE_ROW_COUNT);
+
+        measurements.push(
+          measureOperation(
+            framework,
+            harness,
+            host,
+            "single row update",
+            () => harness.updateOne(),
+          ),
+        );
+        measurements.push(
+          measureOperation(
+            framework,
+            harness,
+            host,
+            "all rows update",
+            () => harness.updateAll(),
+          ),
+        );
+        measurements.push(
+          measureOperation(
+            framework,
+            harness,
+            host,
+            "keyed reverse",
+            () => harness.reverse(),
+          ),
+        );
+        measurements.push(
+          measureOperation(
+            framework,
+            harness,
+            host,
+            "append 100 rows",
+            () => harness.append(LIST_DELTA),
+            () => {
+              harness.removeLast(LIST_DELTA);
+            },
+          ),
+        );
+        measurements.push(
+          measureOperation(
+            framework,
+            harness,
+            host,
+            "remove first 100 rows",
+            () => {
+              const removed = harness.removeFirst(LIST_DELTA);
+              pendingRemovedRows = removed;
+            },
+            () => {
+              harness.prepend(pendingRemovedRows);
+              pendingRemovedRows = [];
+            },
+          ),
+        );
+
+        dispose();
+        host.remove();
+        measurements.push(measureUnmount(framework, UPDATE_ROW_COUNT));
+      }
+
+      const outputPath = fileURLToPath(
+        new URL("../.cache/renderer-results.json", import.meta.url),
+      );
+      mkdirSync(fileURLToPath(new URL("../.cache/", import.meta.url)), {
+        recursive: true,
+      });
+      writeFileSync(
+        outputPath,
+        JSON.stringify(
+          {
+            node: process.version,
+            solid: {
+              solidJs: "2.0.5",
+              solidWeb: "2.0.5",
+            },
+            environment: "Vitest + jsdom",
+            warmupSamples: WARMUP_SAMPLES,
+            measuredSamples: MEASURED_SAMPLES,
+            measurements,
+          },
+          null,
+          2,
+        ),
+      );
+
+      console.log("\nRenderer comparison (median milliseconds; lower is better)");
+      console.table(
+        measurements.map(({ framework, scenario, rows, medianMs, p95Ms }) => ({
+          framework,
+          scenario,
+          rows,
+          medianMs,
+          p95Ms,
+        })),
+      );
+
+      console.log("\nResults written to " + outputPath);
+    },
+    180_000,
+  );
+});
+
+let pendingRemovedRows: Row[] = [];

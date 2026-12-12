@@ -35,6 +35,45 @@ The compiler suite lives in `benchmarking/compiler/` and measures large JSX
 module transformation and source-map generation with the module runner disabled.
 This avoids counting Vitest's export-getter wrappers as compiler work.
 
+## Cross-framework renderer comparison
+
+Run the renderer comparison from the workspace root:
+
+```sh
+pnpm bench:renderer
+```
+
+The command builds Vynn's JSX workload, installs the pinned Solid 2.0.5 runtime
+into the ignored `.cache/solid/` directory, and then runs the comparison under
+Vitest + jsdom. It does not add Solid as a production or workspace dependency.
+
+The two workloads render the same table and two dynamic text cells per row.
+Both use reactive object stores and identity-stable keyed list operations. The
+suite measures:
+
+| Scenario | Rows | What is timed |
+| --- | ---: | --- |
+| Initial mount | 100, 1,000, 5,000 | Component execution, template creation/cloning, reactive setup, and DOM insertion |
+| Single-row update | 1,000 | One row's dynamic text dependency update |
+| All-row update | 1,000 | Mutating every row's value and flushing its dependent text bindings |
+| Keyed reverse | 1,000 | Reordering the existing rows while preserving their identities |
+| Append | 1,000 + 100 | Inserting 100 new keyed rows |
+| Remove | 1,000 - 100 | Removing the first 100 keyed rows |
+| Unmount | 1,000 | Disposing the renderer and removing the rendered subtree |
+
+Each operation is warmed up and sampled repeatedly. The report records medians,
+p95, and minimum times in milliseconds, and writes the machine-readable output to
+`benchmarking/runtime/.cache/renderer-results.json`.
+
+This is a renderer microbenchmark, not an end-to-end browser benchmark. jsdom
+does not model browser layout, paint, native DOM memory, or event dispatch.
+Solid's `For` reconciles stable object identities; Vynn's compiler-generated
+keyed list reconciles the same stable records by their `id`. The benchmark does
+not replace a browser-based JS Framework Benchmark run.
+
+To run it in CI, push to the isolated `perf/renderer-vs-solid` branch. The
+workflow uploads the JSON results as a build artifact.
+
 ## Memory profiling
 
 Run `pnpm profile:memory` to profile the compiled, keyed 1,000-row component workload. The script compares it with matching DOM-only rows, forces V8 garbage collection before each sample, and reports mounted heap usage separately from post-unmount residual heap. It also repeats mount/unmount cycles to reveal retained-heap trends.
