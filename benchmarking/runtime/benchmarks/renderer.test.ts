@@ -254,6 +254,7 @@ function measureOperation(
   host: HTMLDivElement,
   scenario: string,
   action: () => void,
+  expectedRows = UPDATE_ROW_COUNT,
   restore?: () => void,
 ): Measurement {
   const samples: number[] = [];
@@ -264,9 +265,10 @@ function measureOperation(
     framework.flush();
     const elapsed = performance.now() - start;
 
-    assertRows(host, UPDATE_ROW_COUNT);
+    assertRows(host, expectedRows);
     restore?.();
     framework.flush();
+    assertRows(host, UPDATE_ROW_COUNT);
 
     if (iteration >= WARMUP_SAMPLES) samples.push(elapsed);
   }
@@ -349,6 +351,7 @@ describe("Vynn renderer compared with Solid 2.0", () => {
             host,
             "append 100 rows",
             () => harness.append(LIST_DELTA),
+            UPDATE_ROW_COUNT + LIST_DELTA,
             () => {
               harness.removeLast(LIST_DELTA);
             },
@@ -362,6 +365,7 @@ describe("Vynn renderer compared with Solid 2.0", () => {
             () => {
               pendingRemovedRows = harness.removeFirst(LIST_DELTA);
             },
+            UPDATE_ROW_COUNT - LIST_DELTA,
             () => {
               harness.prepend(pendingRemovedRows);
               pendingRemovedRows = [];
