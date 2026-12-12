@@ -91,50 +91,9 @@ export function $nodes(
         // This is important during hydration: moving claimed SSR nodes can cause visible jitter.
         let cursor: Node | null = start.nextSibling;
 
-        for (let index = 0; index < nextNodes.length; index++) {
-          const node = nextNodes[index]!;
-          const rangeEnd = rangeEndByStart.get(node);
-          let mountedRangeEnd: Node | undefined;
-
-          if (rangeEnd?.parentNode === parent) {
-            let current: Node | null = node;
-            while (current && current !== rangeEnd) current = current.nextSibling;
-            if (current === rangeEnd) mountedRangeEnd = rangeEnd;
-          }
-
+        for (const node of nextNodes) {
           if (node === cursor) {
-            if (mountedRangeEnd) {
-              cursor = mountedRangeEnd.nextSibling;
-              while (index < nextNodes.length && nextNodes[index] !== mountedRangeEnd) {
-                index++;
-              }
-            } else {
-              cursor = cursor.nextSibling;
-            }
-            continue;
-          }
-
-          if (mountedRangeEnd) {
-            // A keyed component row is represented by a contiguous $nodes range.
-            // Move the range as a single fragment insertion instead of issuing
-            // one parent.insertBefore() for every marker and rendered child.
-            const fragment =
-              parent.ownerDocument?.createDocumentFragment() ??
-              document.createDocumentFragment();
-            let current: Node | null = node;
-
-            while (current) {
-              const next: Node | null = current.nextSibling;
-              fragment.appendChild(current);
-              if (current === mountedRangeEnd) break;
-              current = next;
-            }
-
-            parent.insertBefore(fragment, cursor && cursor !== end ? cursor : end);
-
-            while (index < nextNodes.length && nextNodes[index] !== mountedRangeEnd) {
-              index++;
-            }
+            cursor = cursor.nextSibling;
             continue;
           }
 
