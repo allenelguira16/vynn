@@ -56,6 +56,7 @@ const vynn = vynnRuntime as typeof vynnRuntime & {
   createInlineRendererHarness(rowCount: number): Harness;
   createDirectComponentHarness(): Harness;
   createNodesComponentHarness(): Harness;
+  createOwnedNodesComponentHarness(): Harness;
   renderToDOM(App: () => Node, host: Element): () => void;
 };
 
@@ -339,6 +340,18 @@ function measureUnmount(framework: Framework, rowCount: number): Measurement {
 }
 
 describe("Vynn renderer compared with Solid 2.0", () => {
+  it("updates a component rendered inside a caller-owned $nodes range", () => {
+    const host = document.createElement("div");
+    const harness = vynn.createOwnedNodesComponentHarness();
+    const dispose = vynn.renderToDOM(harness.App, host);
+
+    harness.updateOne();
+    assertRows(host, 1, harness);
+
+    dispose();
+    host.remove();
+  });
+
   it("updates a component rendered inside a standalone $nodes range", () => {
     const host = document.createElement("div");
     const harness = vynn.createNodesComponentHarness();
