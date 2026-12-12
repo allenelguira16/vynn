@@ -7,7 +7,7 @@ import {
 } from "../client/hydration-runtime";
 import { LAZY_END_SSR_MARKER, LAZY_START_SSR_MARKER } from "../const";
 
-import { createOwner, getOwner, getOwnerIdentityID, runWithOwner } from "../life-cycle/owner";
+import { createOwner, disposeOwner, getOwner, runWithOwner } from "../life-cycle/owner";
 import { regsterAsyncGetterFromLazy } from "./lazy-metadata";
 import { registerSsrModule } from "../context/ssr-modules";
 import { $computed } from "../reactivity/computed";
@@ -75,13 +75,22 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
   const LazyComponent = $cmpnt(function LazyComponent(
     props: Parameters<Component>[0],
   ): JSX.Element {
-    const lazyID = getOwnerIdentityID(getOwner());
+    const parentOwner = getOwner();
 
-    if (lazyID === undefined) {
-      throw new Error("[vynn]: lazy() requires an active component owner.");
+    if (!parentOwner) {
+      throw new Error("[vynn]: lazy() requires an active render scope.");
     }
 
-    const runtimeOwner = createOwner(undefined, { identity: false });
+    // A lazy range is a structural identity boundary. Giving it an Owner keeps
+    // nested lazy IDs under this range instead of allocating them as siblings
+    // whose IDs depend on async module resolution order.
+    const runtimeOwner = createOwner(parentOwner);
+    const lazyID = runtimeOwner.id;
+
+    if (lazyID === undefined) {
+      disposeOwner(runtimeOwner);
+      throw new Error("[vynn]: lazy() requires an active render scope.");
+    }
 
     return runWithOwner(runtimeOwner, () => {
       if (import.meta.env.SSR) {

@@ -142,7 +142,7 @@ export const Catch = $cmpnt(function Catch(props: {
 
   return $nodes(() => {
     // $nodes owns the render effect with a separate range Owner. Error
-    // reporting happens from that Owner, not from this component's Owner.
+    // reporting happens from that Owner, not from its parent render scope.
     const renderOwner = getOwner();
 
     if (viewOwner) {

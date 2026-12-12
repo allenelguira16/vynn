@@ -12,8 +12,9 @@ const ComponentsPage = () => (
     <h2>Write a component</h2>
     <p>
       Components use ordinary TypeScript functions. Define the props your component needs and return
-      the markup for its UI. A component can own local reactive state and effects without needing a
-      separate class or a special component base type.
+      the markup for its UI. Components execute inside the active owner scope. Reactive state,
+      effects, and cleanup created during that execution belong to the scope that renders the
+      component, without requiring a separate class or a special component base type.
     </p>
     <CodeBlock
       lang="ts"
@@ -145,8 +146,8 @@ const ComponentsPage = () => (
     <h2>Register lifecycle work</h2>
     <p>
       A component can register work for the moment it appears in the browser and for the moment its
-      owner is disposed. These callbacks belong to the current component, so call them while the
-      component is being created.
+      owner is disposed. These callbacks belong to the active render scope, so register them while
+      the component is being rendered.
     </p>
     <CodeBlock
       lang="ts"
@@ -157,8 +158,8 @@ const ComponentsPage = () => (
     <p>
       <code>onMount()</code> does not run during server rendering. It may return a cleanup function,
       which is useful for browser listeners and subscriptions. Use
-      <code>onDestroy()</code> for cleanup that should run when the component is disposed, including
-      resources that are not specific to the browser.
+      <code>onDestroy()</code> for cleanup that should run when the active render scope is disposed,
+      including resources that are not specific to the browser.
     </p>
 
     <h2>Handle rendering errors</h2>

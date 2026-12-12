@@ -1,21 +1,26 @@
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
+import { createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
 import { JSX } from "../types/jsx";
 
 /**
  * Creates a context provider and its corresponding consumer hook.
  *
- * The returned provider makes a value available to descendants, while the
- * consumer hook retrieves the nearest value associated with this context.
+ * Each provider establishes an isolated context scope. Its children execute
+ * under that scope, while the provider itself remains a transparent component.
  *
  * @template T The type of the context value.
- * @returns A readonly tuple containing the `Provider` component and `useContext` hook.
+ * @returns A readonly tuple containing the Provider component and useContext hook.
  */
 export function createContext<T>() {
   const id = Symbol();
 
   function Provider(props: { value: T; children: JSX.Element }) {
-    setOwnerContext(id, { value: props.value });
-    return props.children;
+    const owner = createOwner(getOwner(), { identity: false });
+
+    return runWithOwner(owner, () => {
+      setOwnerContext(id, { value: props.value });
+      return props.children;
+    });
   }
 
   function useContext() {

@@ -6,6 +6,7 @@ import {
   disposeOwner,
   runWithOwner,
 } from "../../src/life-cycle/owner";
+import { $cmpnt } from "../../src/render/$cmpnt";
 
 describe("life-cycle/on-destroy.ts", () => {
   it("runs the callback when its owner is disposed", () => {
@@ -13,17 +14,30 @@ describe("life-cycle/on-destroy.ts", () => {
     const callback = vi.fn();
 
     runWithOwner(owner, () => onDestroy(callback));
-
     expect(callback).not.toHaveBeenCalled();
 
     disposeOwner(owner);
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
 
+  it("registers component cleanup on the active scope without creating a component owner", () => {
+    const owner = createOwner(null);
+    const callback = vi.fn();
+    const component = $cmpnt(() => {
+      onDestroy(callback);
+      return null;
+    });
+
+    runWithOwner(owner, component);
+    expect(callback).not.toHaveBeenCalled();
+
+    disposeOwner(owner);
     expect(callback).toHaveBeenCalledTimes(1);
   });
 
   it("throws when called without an active owner", () => {
     expect(() => onDestroy(() => {})).toThrow(
-      "onDestroy must be called within a component",
+      "onDestroy must be called within an active owner",
     );
   });
 
@@ -33,7 +47,6 @@ describe("life-cycle/on-destroy.ts", () => {
     const callback = vi.fn();
 
     runWithOwner(child, () => onDestroy(callback));
-
     disposeOwner(parent);
 
     expect(callback).toHaveBeenCalledTimes(1);

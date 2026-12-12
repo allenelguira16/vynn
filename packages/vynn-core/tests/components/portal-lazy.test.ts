@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { lazy } from "../../src/components/lazy";
 import { Portal } from "../../src/components/portal";
+import { getOwner } from "../../src/life-cycle/owner";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
 import { $cmpnt } from "../../src/render/$cmpnt";
 import { renderToDOM } from "../../src/client/render-to-dom";
@@ -79,6 +80,62 @@ describe("components/portal and lazy", () => {
     expect(cleanupCount).toBe(1);
     expect(mount.childNodes).toHaveLength(0);
     appRoot.remove();
+  });
+
+  it("keeps nested lazy identity inside its parent range", async () => {
+    const container = document.createElement("div");
+    let outerOwnerID: string | undefined;
+    let nestedOwnerID: string | undefined;
+    let siblingOwnerID: string | undefined;
+
+    const Nested = lazy<LazyModule>(() => Promise.resolve({
+      default: () => {
+        nestedOwnerID = getOwner()?.id;
+        return document.createTextNode("Nested");
+      },
+    }));
+
+    const Outer = lazy<LazyModule>(() => Promise.resolve({
+      default: () => {
+        outerOwnerID = getOwner()?.id;
+        return Nested({ label: "Nested" });
+      },
+    }));
+
+    const Sibling = lazy<LazyModule>(() => Promise.resolve({
+      default: () => {
+        siblingOwnerID = getOwner()?.id;
+        return document.createTextNode("Sibling");
+      },
+    }));
+
+    const preload = (component: typeof Outer) =>
+      (component as typeof component & {
+        preload: () => Promise<unknown> | undefined;
+      }).preload;
+
+    await Promise.all([
+      preload(Outer)(),
+      preload(Nested)(),
+      preload(Sibling)(),
+    ]);
+
+    const unmount = renderToDOM(
+      () => [
+        Outer({ label: "Outer" }),
+        Sibling({ label: "Sibling" }),
+      ] as JSX.Element,
+      container,
+    );
+
+    expect(container.textContent).toBe("NestedSibling");
+    expect(outerOwnerID).toBeDefined();
+    expect(nestedOwnerID).toBeDefined();
+    expect(siblingOwnerID).toBeDefined();
+    expect(nestedOwnerID!.startsWith(outerOwnerID!)).toBe(true);
+    expect(siblingOwnerID!.startsWith(outerOwnerID!)).toBe(false);
+
+    unmount();
   });
 
   it("shares one module load across lazy component instances", async () => {

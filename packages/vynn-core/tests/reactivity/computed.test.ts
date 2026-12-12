@@ -35,17 +35,21 @@ describe("reactivity/computed.ts", () => {
     const [CountProvider, useCount] = createContext<typeof count>();
     const owner = createOwner(null);
 
-    runWithOwner(owner, () => {
-      CountProvider({ value: count, children: null });
-    });
-
     let getterOwner: ReturnType<typeof getOwner> = owner;
-    const doubled = runWithOwner(owner, () =>
-      $computed(() => {
-        getterOwner = getOwner();
-        return useCount().value * 2;
-      }),
-    );
+    let doubled!: ReturnType<typeof $computed<number>>;
+
+    runWithOwner(owner, () => {
+      CountProvider({
+        value: count,
+        get children() {
+          doubled = $computed(() => {
+            getterOwner = getOwner();
+            return useCount().value * 2;
+          });
+          return null;
+        },
+      });
+    });
 
     expect(getterOwner).toBeNull();
     expect(doubled.value).toBe(4);

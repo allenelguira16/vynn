@@ -24,7 +24,7 @@ import {
 import { installDynamicTemplateHydration } from "../render/$template";
 
 import { removeInternalRangeMarkers } from "../dom/internal-range";
-import { getOwnerContext, setOwnerContext } from "../context/owner-context";
+import { getNearestOwnerContext, setOwnerContext } from "../context/owner-context";
 import {
   type Owner,
   createOwner,
@@ -44,6 +44,22 @@ let rootHydrationDepth = 0;
 
 const LAZY_HYDRATION = Symbol("vynn.lazy-hydration");
 const HYDRATION_SCOPE = Symbol("vynn.hydration-scope");
+const HYDRATION_CONTEXT_KEYS = [HYDRATION_SCOPE, LAZY_HYDRATION] as const;
+
+type ActiveHydrationBoundary = {
+  key: typeof HYDRATION_SCOPE | typeof LAZY_HYDRATION;
+  scope: LazyHydrationNodes;
+};
+
+function getActiveHydrationBoundary(): ActiveHydrationBoundary | undefined {
+  const context = getNearestOwnerContext<LazyHydrationNodes>(HYDRATION_CONTEXT_KEYS);
+  if (!context) return undefined;
+
+  return {
+    key: context.key as ActiveHydrationBoundary["key"],
+    scope: context.value,
+  };
+}
 
 // Lazy boundaries discovered in the server-rendered HTML.
 let pendingLazyHydration = new Set<string>();
@@ -51,7 +67,8 @@ let pendingLazyHydration = new Set<string>();
 type AfterHydrationTask = {
   callback: () => unknown;
   owner: Owner | null;
-  waitForLazy: boolean;
+  waitForLazy: boolean | "current";
+  hydrationScope?: LazyHydrationNodes;
 };
 
 export type HydrationClaimSnapshot = {
@@ -114,11 +131,8 @@ function releaseRootHydrationNodes(): void {
 export function isHydrationClaimActive(): boolean {
   if (areHydrationClaimsDisabled()) return false;
 
-  const identityScope = getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE);
-  if (identityScope) return identityScope.hydrating;
-
-  const lazyScope = getOwnerContext<LazyHydrationNodes>(LAZY_HYDRATION);
-  return lazyScope ? lazyScope.hydrating : rootHydrationDepth > 0;
+  const boundary = getActiveHydrationBoundary();
+  return boundary ? boundary.scope.hydrating : rootHydrationDepth > 0;
 }
 
 /**
@@ -140,24 +154,46 @@ export function isHydrating(waitForLazy = true): boolean {
   );
 }
 
-export function runAfterHydration<T>(callback: () => T, waitForLazy = true): void {
+function isAfterHydrationTaskPending(task: AfterHydrationTask): boolean {
+  // All tasks wait until the synchronous root hydration pass has exited.
+  if (rootHydrationDepth > 0) return true;
+
+  if (task.waitForLazy === "current") {
+    // Component mounts are local to the nearest hydration boundary. A nested
+    // lazy range overrides its ancestor compiler/lazy scope.
+    return task.hydrationScope?.hydrating ?? false;
+  }
+
+  // Explicit global barriers retain their root/scope and lazy readiness rules.
+  return isHydrating(task.waitForLazy);
+}
+
+export function runAfterHydration<T>(
+  callback: () => T,
+  waitForLazy: boolean | "current" = true,
+): void {
   if (import.meta.env.SSR) return;
 
   const owner = getOwner();
+  const hydrationScope =
+    waitForLazy === "current"
+      ? getActiveHydrationBoundary()?.scope
+      : undefined;
+  const task: AfterHydrationTask = {
+    callback,
+    owner,
+    waitForLazy,
+    hydrationScope,
+  };
 
   // The root pass can still be active after its final SSR node was claimed.
   // Client-only mounts must wait until withHydration() has fully exited.
-  if (rootHydrationDepth === 0 && !isHydrating(waitForLazy)) {
+  if (rootHydrationDepth === 0 && !isAfterHydrationTaskPending(task)) {
     runWithOwner(owner, callback);
     return;
   }
 
-  afterHydrationTasks.add({
-    callback,
-    owner,
-    waitForLazy,
-  });
-
+  afterHydrationTasks.add(task);
   scheduleAfterHydrationCheck();
 }
 
@@ -177,7 +213,7 @@ function scheduleAfterHydrationCheck(): void {
         continue;
       }
 
-      if (isHydrating(task.waitForLazy)) {
+      if (isAfterHydrationTaskPending(task)) {
         continue;
       }
 
@@ -283,9 +319,8 @@ export function getServerRenderedHydrationScopeRange(
 export function claimHydrationElement<T extends Element>() {
   if (areHydrationClaimsDisabled()) return undefined;
 
-  const identityScope = getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE);
-  const lazyScope = getOwnerContext<LazyHydrationNodes>(LAZY_HYDRATION);
-  const scope = identityScope ?? lazyScope;
+  const boundary = getActiveHydrationBoundary();
+  const scope = boundary?.scope;
 
   if (scope && !scope.hydrating) return undefined;
 
@@ -298,7 +333,7 @@ export function claimHydrationElement<T extends Element>() {
   } finally {
     if (scope) {
       scope.elementIndex++;
-      if (identityScope) finishHydrationScopeIfClaimed(scope);
+      if (boundary?.key === HYDRATION_SCOPE) finishHydrationScopeIfClaimed(scope);
       else finishIfClaimed(scope);
     } else {
       hydrationElementIndex++;
@@ -311,9 +346,8 @@ export function claimHydrationElement<T extends Element>() {
 export function claimHydrationText() {
   if (areHydrationClaimsDisabled()) return undefined;
 
-  const identityScope = getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE);
-  const lazyScope = getOwnerContext<LazyHydrationNodes>(LAZY_HYDRATION);
-  const scope = identityScope ?? lazyScope;
+  const boundary = getActiveHydrationBoundary();
+  const scope = boundary?.scope;
 
   if (scope && !scope.hydrating) return undefined;
 
@@ -326,7 +360,7 @@ export function claimHydrationText() {
   } finally {
     if (scope) {
       scope.textIndex++;
-      if (identityScope) finishHydrationScopeIfClaimed(scope);
+      if (boundary?.key === HYDRATION_SCOPE) finishHydrationScopeIfClaimed(scope);
       else finishIfClaimed(scope);
     } else {
       hydrationTextIndex++;
@@ -372,9 +406,7 @@ export function withServerRenderedLazy<T>(lazyID: string, callback: () => T): T 
 
 /** Capture the current cursor before a render-effect attempt. */
 export function beginHydrationClaim(): HydrationClaimSnapshot {
-  const scope =
-    getOwnerContext<LazyHydrationNodes>(HYDRATION_SCOPE) ??
-    getOwnerContext<LazyHydrationNodes>(LAZY_HYDRATION);
+  const scope = getActiveHydrationBoundary()?.scope;
 
   return {
     scope,

@@ -13,7 +13,7 @@ const scheduledLocations = new WeakSet<object>();
 /**
  * Queues synchronous property writes and commits them as one URL navigation.
  * The captured location keeps multi-router updates scoped to its owner even
- * though the microtask itself runs outside the component owner.
+ * though the microtask itself runs outside the active owner scope.
  */
 function queueSearchUpdate(
   location: ReturnType<typeof currentLocation>,

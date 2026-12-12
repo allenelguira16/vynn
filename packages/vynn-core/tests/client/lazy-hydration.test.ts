@@ -15,7 +15,9 @@ import {
   withServerRenderedHydrationScope,
   withServerRenderedLazy,
 } from "../../src/client/hydration";
-import { createOwner, disposeOwner } from "../../src/life-cycle/owner";
+import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
+import { onMount } from "../../src/life-cycle/on-mount";
+import { $cmpnt } from "../../src/render/$cmpnt";
 
 describe("client lazy and scoped hydration", () => {
   it("hydrates sibling lazy boundaries independently and in either order", () => {
@@ -94,6 +96,78 @@ describe("client lazy and scoped hydration", () => {
     expect(isHydrating()).toBe(false);
   });
 
+  it("prefers a nested lazy boundary over its ancestor compiler hydration scope", () => {
+    const root = document.createElement("main");
+    root.innerHTML =
+      "<!--vynn:scope:start:parent-->" +
+      "<!--l:child--><button>Nested lazy</button><!--/l:child-->" +
+      "<!--vynn:scope:end:parent-->";
+    const nestedElement = root.querySelector("button")!;
+    const nestedText = nestedElement.firstChild;
+    const owner = createOwner(null, { identity: false });
+
+    try {
+      withHydration(() => {
+        withServerRenderedHydrationScope("parent", owner, () => {
+          withServerRenderedLazy("child", () => {
+            expect(isHydrationClaimActive()).toBe(true);
+            expect(claimHydrationElement()).toBe(nestedElement);
+            expect(claimHydrationText()).toBe(nestedText);
+            finishServerRenderedLazy("child");
+          });
+        });
+      }, root);
+
+      expect(isHydrating()).toBe(false);
+    } finally {
+      disposeOwner(owner);
+    }
+  });
+
+  it("keeps nested lazy claims isolated from the enclosing lazy range", () => {
+    const root = document.createElement("main");
+    root.innerHTML =
+      "<!--l:outer--><p>Outer before</p>" +
+      "<!--l:inner--><button>Inner</button><!--/l:inner-->" +
+      "<footer>Outer after</footer><!--/l:outer-->";
+    const outerBefore = root.querySelector("p")!;
+    const inner = root.querySelector("button")!;
+    const outerAfter = root.querySelector("footer")!;
+    const owner = createOwner(null);
+    const frames: FrameRequestCallback[] = [];
+
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+
+    try {
+      withHydration(() => {
+        runWithOwner(owner, () => {
+          withServerRenderedLazy("outer", () => {
+            expect(claimHydrationElement()).toBe(outerBefore);
+            expect(claimHydrationText()?.data).toBe("Outer before");
+
+            withServerRenderedLazy("inner", () => {
+              expect(claimHydrationElement()).toBe(inner);
+              expect(claimHydrationText()?.data).toBe("Inner");
+              finishServerRenderedLazy("inner");
+            });
+
+            expect(claimHydrationElement()).toBe(outerAfter);
+            expect(claimHydrationText()?.data).toBe("Outer after");
+            finishServerRenderedLazy("outer");
+          });
+        });
+      }, root);
+
+      expect(isHydrating()).toBe(false);
+    } finally {
+      disposeOwner(owner);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("does not let a client-only scope consume root hydration nodes", () => {
     const root = document.createElement("main");
     root.innerHTML = "<button>Server button</button>";
@@ -115,6 +189,166 @@ describe("client lazy and scoped hydration", () => {
     }
 
     expect(isHydrating()).toBe(false);
+  });
+
+  it("runs root component mounts without waiting for unrelated hydration scopes", () => {
+    const root = document.createElement("main");
+    root.innerHTML =
+      "<!--vynn:scope:start:unrelated--><i>Scoped</i><!--vynn:scope:end:unrelated-->" +
+      "<span>Unclaimed root node</span>";
+    const frames: FrameRequestCallback[] = [];
+    const ready = vi.fn();
+    const owner = createOwner(null);
+    const Root = $cmpnt(() => {
+      onMount(ready);
+      return null;
+    });
+
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+
+    try {
+      withHydration(() => {
+        runWithOwner(owner, Root);
+      }, root);
+
+      // The root still has unclaimed nodes and an unrelated compiler scope.
+      expect(isHydrating(false)).toBe(true);
+      expect(frames).toHaveLength(1);
+
+      frames.shift()!(0);
+      expect(ready).toHaveBeenCalledOnce();
+    } finally {
+      disposeOwner(owner);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("waits for the component's own compiler hydration scope before mounting", () => {
+    const root = document.createElement("main");
+    root.innerHTML =
+      "<!--vynn:scope:start:component--><i>Scoped component</i>" +
+      "<!--vynn:scope:end:component-->";
+    const scopedElement = root.querySelector("i")!;
+    const scopedText = scopedElement.firstChild;
+    const frames: FrameRequestCallback[] = [];
+    const ready = vi.fn();
+    const owner = createOwner(null, { identity: false });
+    const Component = $cmpnt(() => {
+      onMount(ready);
+      return null;
+    });
+
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+
+    try {
+      withHydration(() => {
+        withServerRenderedHydrationScope("component", owner, Component);
+      }, root);
+
+      expect(frames).toHaveLength(1);
+      frames.shift()!(0);
+      expect(ready).not.toHaveBeenCalled();
+
+      withServerRenderedHydrationScope("component", owner, () => {
+        expect(claimHydrationElement()).toBe(scopedElement);
+        expect(claimHydrationText()).toBe(scopedText);
+      });
+
+      expect(frames).toHaveLength(1);
+      frames.shift()!(0);
+      expect(ready).toHaveBeenCalledOnce();
+    } finally {
+      disposeOwner(owner);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("runs callbacks after their own lazy boundary without waiting for unrelated boundaries", () => {
+    const root = document.createElement("main");
+    root.innerHTML =
+      "<!--l:first--><p>First</p><!--/l:first-->" +
+      "<!--l:second--><p>Second</p><!--/l:second-->" +
+      "<span>Root</span>";
+
+    const [firstNode, secondNode] = Array.from(root.querySelectorAll("p"));
+    const rootNode = root.querySelector("span")!;
+    const frames: FrameRequestCallback[] = [];
+    const rootReady = vi.fn();
+    const firstReady = vi.fn();
+    const allReady = vi.fn();
+    const owner = createOwner(null);
+    const Root = $cmpnt(() => {
+      onMount(rootReady);
+      return null;
+    });
+    const First = $cmpnt(() => {
+      onMount(firstReady);
+      return null;
+    });
+
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+
+    try {
+      withHydration(() => {
+        runWithOwner(owner, Root);
+
+        // The first component captures its own active lazy hydration scope.
+        runWithOwner(owner, () => withServerRenderedLazy("first", First));
+
+        // This explicit global barrier still waits for every lazy boundary.
+        runAfterHydration(allReady);
+
+        expect(claimHydrationElement()).toBe(rootNode);
+        expect(claimHydrationText()).toBe(rootNode.firstChild);
+      }, root);
+
+      expect(frames).toHaveLength(1);
+      frames.shift()!(0);
+
+      expect(rootReady).toHaveBeenCalledOnce();
+      expect(firstReady).not.toHaveBeenCalled();
+      expect(allReady).not.toHaveBeenCalled();
+
+      runWithOwner(owner, () =>
+        withServerRenderedLazy("first", () => {
+          expect(claimHydrationElement()).toBe(firstNode);
+          expect(claimHydrationText()).toBe(firstNode.firstChild);
+          finishServerRenderedLazy("first");
+        }),
+      );
+
+      expect(frames).toHaveLength(1);
+      frames.shift()!(0);
+
+      expect(firstReady).toHaveBeenCalledOnce();
+      expect(allReady).not.toHaveBeenCalled();
+
+      runWithOwner(owner, () =>
+        withServerRenderedLazy("second", () => {
+          expect(claimHydrationElement()).toBe(secondNode);
+          expect(claimHydrationText()).toBe(secondNode.firstChild);
+          finishServerRenderedLazy("second");
+        }),
+      );
+
+      expect(frames).toHaveLength(1);
+      frames.shift()!(0);
+
+      expect(allReady).toHaveBeenCalledOnce();
+      expect(isHydrating()).toBe(false);
+    } finally {
+      disposeOwner(owner);
+      vi.unstubAllGlobals();
+    }
   });
 
   it("can run root-only callbacks before pending lazy boundaries finish", () => {

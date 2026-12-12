@@ -175,8 +175,8 @@ const RenderingPage = () => (
       you.
     </p>
     <p>
-      If component initialization throws during hydration, Vynn disposes the partially created
-      owner and rethrows the original error. The failed attempt is not treated as a mounted tree,
+      If initialization throws during hydration, Vynn disposes the partially created
+      owner scope and rethrows the original error. The failed attempt is not treated as a mounted tree,
       so no unmount function is returned.
     </p>
 

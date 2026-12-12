@@ -9,7 +9,11 @@ import { $renderEffect } from "../reactivity/effect";
 import { assertSafeAttributeName } from "./attribute-name";
 import { assertSafeURLAttribute } from "./safe-url";
 import { HTML_NAMESPACE, SVG_NAMESPACE } from "./namespace";
-import { disposeDescendantNodeOwners } from "./$cmpnt.util";
+import {
+  disposeChildOwnerScopes,
+  disposeDescendantNodeOwners,
+  hasChildOwnerScopes,
+} from "./$cmpnt.util";
 
 export type AttributeValue =
   | string
@@ -287,6 +291,7 @@ export function setDOMAttributeValue<E extends Element>(
       next != null &&
       !rawHTMLContentElements.has(element) &&
       !isHydrationClaimActive() &&
+      !hasChildOwnerScopes(element) &&
       element.firstChild !== null
     ) {
       throw new Error("[vynn]: An element cannot have both the html prop and children.");
@@ -296,6 +301,7 @@ export function setDOMAttributeValue<E extends Element>(
 
     if (element.innerHTML !== html) {
       try {
+        disposeChildOwnerScopes(element);
         disposeDescendantNodeOwners(element);
       } finally {
         element.innerHTML = html;

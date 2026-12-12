@@ -20,10 +20,10 @@ type VynnEvent<E extends Element, K extends keyof VynnHTMLElementEventMap> =
 /**
  * Registers an event listener on a DOM node.
  *
- * The listener is automatically removed when the current component owner
+ * The listener is automatically removed when the current owner scope
  * is disposed.
  *
- * Must be called while a component owner is active.
+ * Must be called while an owner scope is active.
  *
  * @template E The element type.
  * @template K The event name.
@@ -42,7 +42,7 @@ export function $on<E extends Element, K extends keyof VynnHTMLElementEventMap>(
   const owner = getOwner();
 
   if (!owner) {
-    throw new Error(`[vynn]: $on must be used inside component`);
+    throw new Error(`[vynn]: $on must be used inside an active owner scope`);
   }
 
   const invoke = bindOwner((event: Event) => {

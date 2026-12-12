@@ -1,5 +1,5 @@
 import { onMount } from "../life-cycle/on-mount";
-import { getOwner, getOwnerIdentityID, runWithOwner, type Owner } from "../life-cycle/owner";
+import { allocateOwnerIdentityID, getOwner, runWithOwner, type Owner } from "../life-cycle/owner";
 import { removeManagedNode } from "../render/$cmpnt.util";
 import { removeRenderedNode } from "../render/$nodes";
 import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "../const";
@@ -9,10 +9,10 @@ import { JSX } from "../types/jsx";
 import { PropsWithChildren } from "../types/props";
 
 function getPortalID(): string {
-  const id = getOwnerIdentityID(getOwner());
+  const id = allocateOwnerIdentityID(getOwner());
 
   if (id === undefined) {
-    throw new Error("[vynn]: Portal must be rendered inside an active component owner.");
+    throw new Error("[vynn]: Portal must be rendered inside an active render scope.");
   }
 
   return id;
@@ -82,7 +82,7 @@ export const Portal = $cmpnt(function Portal<E extends Element>(
 
   const owner = getOwner();
   if (!owner) {
-    throw new Error("[vynn]: Portal must be rendered inside an active component owner.");
+    throw new Error("[vynn]: Portal must be rendered inside an active render scope.");
   }
 
   const id = getPortalID();
@@ -117,7 +117,7 @@ export const Portal = $cmpnt(function Portal<E extends Element>(
       const end = existingRange?.[1] ?? document.createComment(getPortalMarkerValues(id)[1]);
 
       // Portal content lives outside the component's normal output. Its
-      // mount cleanup is registered with this component Owner.
+      // mount cleanup is registered with this render scope.
 
       if (existingRange) {
         // Portal nodes are rendered on the server, but remounted on the client

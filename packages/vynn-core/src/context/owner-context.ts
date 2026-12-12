@@ -46,6 +46,27 @@ export function runWithOwnerContext<T>(owner: Owner | null, callback: () => T): 
   }
 }
 
+/** Finds the closest owner that defines either context key. */
+export function getNearestOwnerContext<T>(
+  keys: readonly [string | symbol, string | symbol],
+): { key: string | symbol; value: T } | undefined {
+  let owner = getOwner() ?? getActiveOwnerContext();
+
+  while (owner) {
+    const context = owner.context;
+
+    for (const key of keys) {
+      if (context?.has(key)) {
+        return { key, value: context.get(key) as T };
+      }
+    }
+
+    owner = owner.parent;
+  }
+
+  return undefined;
+}
+
 /** Reads a value from the nearest Owner that defines the key. */
 export function getOwnerContext<T>(key: string | symbol): T | undefined {
   let owner = getOwner() ?? getActiveOwnerContext();

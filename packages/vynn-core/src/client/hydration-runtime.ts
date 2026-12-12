@@ -35,7 +35,7 @@ type HydrationRuntime = {
   finishServerRenderedLazy: (lazyID: string) => void;
   withServerRenderedHydrationScope: <T>(id: string, owner: Owner, callback: () => T) => T;
   getServerRenderedHydrationScopeRange: (id: string) => ServerRenderedHydrationScopeRange | undefined;
-  runAfterHydration: (callback: () => unknown, waitForLazy?: boolean) => void;
+  runAfterHydration: (callback: () => unknown, waitForLazy?: boolean | "current") => void;
 };
 
 let hydrationRuntime: HydrationRuntime | undefined;
@@ -130,7 +130,7 @@ export function finishServerRenderedLazy(lazyID: string): void {
 
 export function runAfterHydration(
   callback: () => unknown,
-  waitForLazy = true,
+  waitForLazy: boolean | "current" = true,
 ): void {
   if (hydrationRuntime) {
     hydrationRuntime.runAfterHydration(callback, waitForLazy);

@@ -45,18 +45,19 @@ const CoreRuntimePage = () => (
       required.
     </p>
 
-    <h2>Work with component owners</h2>
+    <h2>Work with owner scopes</h2>
     <p>
-      An owner is the lifetime scope Vynn associates with a component and its reactive work. Owners
-      form a tree: child components and effects created under an owner belong to that scope.
-      Disposing an owner disposes its descendants and runs its registered cleanups.
+      An owner is a lifecycle scope in Vynn's runtime. Component invocations are transparent and
+      do not allocate owners; they execute inside the active scope. Dynamic render slots, conditional
+      branches, keyed rows, providers, and explicit scopes create the boundaries that own reactive
+      work. Disposing a scope disposes its descendants and runs its registered cleanups.
     </p>
     <p>
-      Identity-bearing owners also receive hierarchical runtime IDs. Vynn uses these IDs to
-      associate owner-scoped async resource values across server rendering and browser hydration.
-      They are allocated from the owner tree, so treat them as hydration bookkeeping rather than
-      persistent application identifiers. A transparent owner created with
-      <code>{"{ identity: false }"}</code> does not consume an identity slot.
+      Identity-bearing owners receive hierarchical runtime IDs. Vynn also reserves IDs directly for
+      hydration boundaries such as portals and lazy ranges. These IDs associate async resource
+      values and rendered ranges across server rendering and browser hydration; treat them as
+      hydration bookkeeping rather than persistent application identifiers. A transparent owner
+      created with <code>{"{ identity: false }"}</code> does not consume an identity slot.
     </p>
     <div class="not-prose my-5 overflow-x-auto">
       <table class="table table-zebra">

@@ -1,7 +1,7 @@
 import { disposeOwner, getOwnerCleanups, type Owner } from "../life-cycle/owner";
 
 /**
- * Associates lifecycle markers and renderer anchors with their owning scopes.
+ * Associates renderer anchors and managed slot ranges with their owning scopes.
  *
  * Renderer operations use these associations to dispose nested Owners
  * synchronously. External DOM removal does not implicitly unmount an app.
@@ -9,11 +9,12 @@ import { disposeOwner, getOwnerCleanups, type Owner } from "../life-cycle/owner"
 export const rootNodes = new WeakMap<Node, Owner>();
 const nodeOwners = new WeakMap<Node, Set<Owner>>();
 const ownerNodes = new WeakMap<Owner, Set<Node>>();
+const childOwnerScopes = new WeakMap<Element, Set<Owner>>();
 
 /**
  * Registers an Owner for a DOM anchor or host node.
  *
- * rootNodes retains the first Owner for component marker lookups. nodeOwners
+ * rootNodes retains the first Owner for managed scope lookups. nodeOwners
  * tracks every scope associated with the same Node.
  */
 export function registerOwnerNode(node: Node, owner: Owner): void {
@@ -51,6 +52,91 @@ export function registerOwnerNode(node: Node, owner: Owner): void {
   if (!rootNodes.has(node)) rootNodes.set(node, owner);
 }
 
+/**
+ * Registers a renderer child scope against its host element without adding a
+ * synthetic DOM marker. Raw-HTML replacement can then dispose the slot even
+ * when the slot currently renders no nodes.
+ */
+export function registerChildOwnerScope(element: Element, owner: Owner): void {
+  if (owner.disposed) return;
+
+  let scopes = childOwnerScopes.get(element);
+  if (!scopes) {
+    scopes = new Set<Owner>();
+    childOwnerScopes.set(element, scopes);
+  }
+
+  scopes.add(owner);
+  getOwnerCleanups(owner).push(() => {
+    scopes!.delete(owner);
+    if (scopes!.size === 0) childOwnerScopes.delete(element);
+  });
+}
+
+/** Returns whether the element currently has a live renderer child scope. */
+export function hasChildOwnerScopes(element: Element): boolean {
+  return (childOwnerScopes.get(element)?.size ?? 0) > 0;
+}
+
+/** Disposes the renderer child scopes registered against an element. */
+export function disposeChildOwnerScopes(element: Element): void {
+  const scopes = childOwnerScopes.get(element);
+  if (!scopes || scopes.size === 0) return;
+
+  disposeOwners(new Set(scopes));
+}
+
+/**
+ * Returns whether a node is registered to the supplied owner or one of its
+ * descendants.
+ */
+export function hasRegisteredOwnerNodeInScope(node: Node, scopeOwner: Owner): boolean {
+  const owners = nodeOwners.get(node);
+  if (!owners) return false;
+
+  for (const owner of owners) {
+    let current: Owner | null = owner;
+
+    while (current) {
+      if (current === scopeOwner) return true;
+      current = current.parent;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Returns whether a node has an owner association outside a previous render
+ * generation. Stable structural scopes, such as keyed rows, retain ownership
+ * when a parent render generation is replaced.
+ */
+export function hasRegisteredOwnerNodeOutsideScope(
+  node: Node,
+  scopeOwner: Owner | undefined,
+): boolean {
+  const owners = nodeOwners.get(node);
+  if (!owners || owners.size === 0) return false;
+  if (!scopeOwner) return true;
+
+  for (const owner of owners) {
+    let current: Owner | null = owner;
+    let insideScope = false;
+
+    while (current) {
+      if (current === scopeOwner) {
+        insideScope = true;
+        break;
+      }
+      current = current.parent;
+    }
+
+    if (!insideScope) return true;
+  }
+
+  return false;
+}
+
 /** Returns whether a DOM node already belongs to a more specific lifecycle scope. */
 export function hasRegisteredOwnerNode(node: Node): boolean {
   return nodeOwners.has(node);
@@ -74,7 +160,7 @@ export function unregisterOwnerNode(node: Node, owner: Owner): void {
   }
 }
 
-/** Returns whether a node is a registered component or range marker. */
+/** Returns whether a node is a registered managed scope or range marker. */
 export function isRootNode(node: Node): boolean {
   return rootNodes.has(node);
 }
