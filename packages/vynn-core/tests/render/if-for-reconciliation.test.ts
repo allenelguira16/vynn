@@ -9,7 +9,7 @@ import { $for } from "../../src/render/$for";
 import { $if } from "../../src/render/$if";
 import { $insert } from "../../src/render/$insert";
 import { $nodes } from "../../src/render/$nodes";
-import { $state } from "../../src/reactivity/state";
+import { $state, type State } from "../../src/reactivity/state";
 
 type Item = { id: string; label: string };
 
@@ -223,7 +223,7 @@ describe("render conditionals and keyed list reconciliation", () => {
         list,
         () => $for(
           () => items.value,
-          (item) => Row({
+          (item: State<Item>) => Row({
             get item() {
               return item.value;
             },
