@@ -126,7 +126,37 @@ function createSolidHarness(rowCount: number): Harness {
 
     const marker = document.createTextNode("");
     body.appendChild(marker);
-    insert(body, list, marker);
+
+    let previousNodes: Node[] = [];
+    createRenderEffect(
+      () => list(),
+      (nextNodes) => {
+        const nextSet = new Set(nextNodes);
+
+        for (const previous of previousNodes) {
+          if (!nextSet.has(previous) && previous.parentNode === body) {
+            body.removeChild(previous);
+          }
+        }
+
+        let cursor: Node | null = body.firstChild;
+        for (const node of nextNodes) {
+          if (node === cursor) {
+            cursor = cursor?.nextSibling ?? null;
+          } else {
+            body.insertBefore(node, cursor && cursor !== marker ? cursor : marker);
+          }
+        }
+
+        while (cursor && cursor !== marker) {
+          const next = cursor.nextSibling;
+          body.removeChild(cursor);
+          cursor = next;
+        }
+
+        previousNodes = nextNodes;
+      },
+    );
     return table;
   };
 
