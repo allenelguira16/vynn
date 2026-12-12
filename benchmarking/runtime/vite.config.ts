@@ -18,6 +18,10 @@ function vynnMemoryProfilerJsxPlugin(): Plugin {
       if (!/\.(?:[cm]?[jt]sx?)$/i.test(cleanId) || !source.includes("<")) return null;
 
       const result = transformVynnOxcWithMap(source, cleanId);
+      if (cleanId.endsWith("/RendererPage.tsx")) {
+        console.log("[renderer-bench:compiled RendererPage.tsx]");
+        console.log(result.code);
+      }
       return {
         code: result.code,
         map: result.map as Rolldown.SourceMapInput | null,
