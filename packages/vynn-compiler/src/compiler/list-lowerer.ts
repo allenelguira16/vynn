@@ -382,10 +382,12 @@ export class ListLowerer {
     const callbackSource = this.options.namedMapCallbackSources.get(expression) ?? callback;
     const listKey = this.getMapCallbackKey(callbackSource);
     // Determine this before transforming the callback body into runtime calls.
-    const rowRoot = isJSXElement(callbackSource.body) ? callbackSource.body : null;
+    const rowRoot =
+      isArrowFunctionExpression(callbackSource) && isJSXElement(callbackSource.body)
+        ? callbackSource.body
+        : null;
     const stableRow =
       !!listKey &&
-      isArrowFunctionExpression(callbackSource) &&
       rowRoot !== null &&
       (isComponentElement(rowRoot)
         ? this.canUseStableComponentRow(rowRoot)
