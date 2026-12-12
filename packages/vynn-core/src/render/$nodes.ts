@@ -124,7 +124,7 @@ export function $nodes(
             let current: Node | null = node;
 
             while (current) {
-              const next = current.nextSibling;
+              const next: Node | null = current.nextSibling;
               fragment.appendChild(current);
               if (current === mountedRangeEnd) break;
               current = next;
