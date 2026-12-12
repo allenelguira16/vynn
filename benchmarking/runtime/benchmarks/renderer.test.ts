@@ -187,6 +187,21 @@ const frameworks: Framework[] = [
 ];
 
 function assertRows(host: Element, expectedCount: number, harness: Harness): void {
+  if (expectedCount === UPDATE_ROW_COUNT) {
+    const target = host.querySelectorAll("tbody > tr").item(
+      Math.floor(expectedCount / 2),
+    );
+    console.log("[renderer-debug:assert-host]", {
+      hostAttribute: host.getAttribute("data-renderer-bench-host"),
+      targetRow: target?.outerHTML,
+      bindingMarkedInTarget: !!target?.querySelector(
+        '[data-debug-row-501-binding="true"]',
+      ),
+      bindingMarkedInHost: !!host.querySelector(
+        '[data-debug-row-501-binding="true"]',
+      ),
+    });
+  }
   if (harness.length !== expectedCount) {
     throw new Error(
       harness.length + " rows exist in " + "the " + harness.length + "-row " +
@@ -414,6 +429,7 @@ describe("Vynn renderer compared with Solid 2.0", () => {
 
       for (const framework of frameworks) {
         const host = document.createElement("div");
+        host.setAttribute("data-renderer-bench-host", framework.name);
         const harness = framework.create(UPDATE_ROW_COUNT);
         const dispose = framework.mount(harness, host);
         framework.flush();

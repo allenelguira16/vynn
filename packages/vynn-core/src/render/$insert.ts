@@ -327,6 +327,12 @@ export function $insert<E extends Element>(
                 textConnected: text.isConnected,
               });
             }
+            if (
+              element.localName === "td" &&
+              element.parentElement?.firstElementChild?.textContent === "501"
+            ) {
+              element.setAttribute("data-debug-row-501-binding", "true");
+            }
             text.data = resolved.textValue;
             if (
               element.localName === "td" &&
