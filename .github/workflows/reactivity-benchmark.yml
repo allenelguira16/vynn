@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - perf/reactivity-optimizations-master
+      - perf/unified-reactive-owner-graph-baseline
   workflow_dispatch:
 
 permissions:
