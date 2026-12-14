@@ -213,6 +213,17 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("return item.id");
   });
 
+  it("keeps keyed component roots with event props on the reactive row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => <Row key={item.id} row={item} onClick={() => select(item)} />)}</>;
+      }`,
+      "keyed-component-event-root.tsx",
+    );
+
+    expect(code).toMatch(/return item\\.id;\\s*},\\s*true,\\s*false,\\s*false/);
+  });
+
   it("keeps keyed rows with event handlers on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {
@@ -235,7 +246,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$for");
-    expect(code).toContain("true, true, false");
+    expect(code).toMatch(/return item\\.id;\\s*},\\s*true,\\s*true,\\s*false/);
   });
 
   it("keeps keyed rows containing nested components on the reactive row path", () => {
