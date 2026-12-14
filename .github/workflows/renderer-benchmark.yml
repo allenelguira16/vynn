@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - perf/renderer-optimizations-master
+      - refactor/replace-nodes-reactivity-base
   workflow_dispatch:
 
 permissions:
