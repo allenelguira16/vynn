@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - perf/renderer-optimizations-master
+      - bench/renderer-reactivity-base-20261215
   workflow_dispatch:
 
 permissions:
