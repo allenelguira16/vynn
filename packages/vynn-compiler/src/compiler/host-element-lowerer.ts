@@ -360,7 +360,7 @@ export class HostElementLowerer {
     }
 
     const args = [elementId, child];
-    if (slotId !== undefined) args.push(stringLiteral(slotId));
+    args.push(slotId !== undefined ? stringLiteral(slotId) : voidZero());
     args.push(booleanLiteral(this.requiresRenderOwner(expression)));
     return callExpression(this.options.getRuntimeHelper("$insert"), args);
   }
