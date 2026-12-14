@@ -8,7 +8,6 @@ import {
   cloneNode,
   conditionalExpression,
   expressionStatement,
-  forEachChild,
   getJSXAttributeName,
   isArrowFunctionExpression,
   isCallExpression,
@@ -304,33 +303,7 @@ export class HostElementLowerer {
     return callExpression(this.options.getRuntimeHelper("$on"), args);
   }
 
-  /**
-   * A child expression needs an isolated render Owner only when evaluating it
-   * can create lifecycle work. Plain property reads, arithmetic, and literals
-   * can run in the parent Owner; their reactive render effect already provides
-   * the necessary subscription and cleanup boundary.
-   */
-  private requiresRenderOwner(expression: Node): boolean {
-    let requiresOwner = false;
 
-    const visit = (node: Node): void => {
-      if (
-        isCallExpression(node) ||
-        isArrowFunctionExpression(node) ||
-        isFunctionExpression(node) ||
-        node.type === "NewExpression" ||
-        (isJSXElement(node) && isComponentElement(node))
-      ) {
-        requiresOwner = true;
-        return;
-      }
-
-      forEachChild(node, visit);
-    };
-
-    visit(expression);
-    return requiresOwner;
-  }
 
   createInsert(elementId: Node, expression: Node, slotId?: string): Node {
     let child: Node;
@@ -360,8 +333,7 @@ export class HostElementLowerer {
     }
 
     const args = [elementId, child];
-    args.push(slotId !== undefined ? stringLiteral(slotId) : voidZero());
-    args.push(booleanLiteral(this.requiresRenderOwner(expression)));
+    if (slotId !== undefined) args.push(stringLiteral(slotId));
     return callExpression(this.options.getRuntimeHelper("$insert"), args);
   }
 
