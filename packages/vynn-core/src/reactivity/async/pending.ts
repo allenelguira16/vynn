@@ -33,6 +33,18 @@ type PendingAccessor = PendingRecord | ComputedPendingState;
 
 const accessors = new WeakMap<object, PendingAccessor>();
 
+function getPendingAccessor(value: object): PendingAccessor | undefined {
+  const computation = value as Computation & { computedValue?: unknown };
+  if (
+    typeof computation.callback === "function" &&
+    "computedValue" in computation
+  ) {
+    return value as ComputedPendingState;
+  }
+
+  return accessors.get(value);
+}
+
 function isComputedPendingState(
   accessor: PendingAccessor,
 ): accessor is ComputedPendingState {
@@ -48,8 +60,6 @@ function createPendingRecord(
   getPromise?: () => Promise<unknown> | undefined,
 ): PendingRecord {
   const record: PendingRecord = {
-    firstObserver: null,
-    secondObserver: null,
     value: initialValue,
     promise,
     getPromise,
@@ -111,7 +121,12 @@ export function registerComputedPending(
   if (!registerBoundary) state.registerBoundary = false;
   if (refresh) state.refresh = refresh;
 
-  accessors.set(value, state);
+  // Production computed refs are their computation object, so their shape
+  // identifies the pending state without a self-reference property. Retain a
+  // WeakMap fallback for callers that expose a separate value object.
+  if (value !== computation || !("computedValue" in computation)) {
+    accessors.set(value, state);
+  }
   return state;
 }
 
@@ -150,7 +165,7 @@ export function updatePendingRecord(
 }
 
 export function getPendingPromise(value: object): Promise<unknown> | undefined {
-  const record = accessors.get(value);
+  const record = getPendingAccessor(value);
   if (!record) return undefined;
 
   if (isComputedPendingState(record)) return record.pendingPromise;
@@ -160,7 +175,7 @@ export function getPendingPromise(value: object): Promise<unknown> | undefined {
 }
 
 export function isPendingInternal(value: object): boolean {
-  const record = accessors.get(value);
+  const record = getPendingAccessor(value);
   if (!record) return false;
 
   if (isComputedPendingState(record)) {
@@ -173,7 +188,7 @@ export function isPendingInternal(value: object): boolean {
 }
 
 export function isPending(value: object): boolean {
-  const record = accessors.get(value);
+  const record = getPendingAccessor(value);
   if (!record) return false;
 
   if (isComputedPendingState(record)) {

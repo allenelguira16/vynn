@@ -102,8 +102,7 @@ function setForRowValue<T>(this: ForItemOwner<T>, next: T): void {
 function createForItemState<T>(owner: ForRow<T>, value: T): State<T> {
   const source = owner as ForItemOwner<T>;
 
-  source.firstObserver = null;
-  source.secondObserver = null;
+  // Observer slots are installed lazily by the graph when this row is read.
   source[FOR_ITEM_VALUE] = value;
 
   Object.defineProperty(source, "value", {
@@ -222,7 +221,7 @@ export function $for<T>(
     // disposed when the row leaves the collection.
     const owner = createOwner(parentOwner, { identity: false });
     const entry = owner as ForRow<T>;
-    setOwnerDisposeCallback(owner, releaseForRow);
+    setOwnerDisposeCallback(owner, releaseForRow, false);
 
     try {
       return runWithOwner(owner, () => {

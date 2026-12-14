@@ -2,7 +2,7 @@ import type { ServerRenderedLazyRange } from "../client/hydration-runtime";
 import type { JSX } from "../jsx-runtime";
 
 
-import { $renderEffect } from "../reactivity/effect";
+import { $renderEffectInternal } from "../reactivity/effect";
 import {
   createOwner,
   getOwner,
@@ -53,7 +53,7 @@ export function $nodes(
   let revision = 0;
 
   runWithOwner(owner, () =>
-    $renderEffect(() => {
+    $renderEffectInternal(() => {
       // Resolve first. If NotReadyError occurs, preserve the current DOM.
       const nextNodes = resolveNode(renderChild);
       const previousNodes = nodes;

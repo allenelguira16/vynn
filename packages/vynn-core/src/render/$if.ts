@@ -2,7 +2,7 @@ import type { JSX } from "../jsx-runtime";
 
 import { isHydrating } from "../client/hydration-runtime";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
-import { $renderEffect } from "../reactivity/effect";
+import { $renderEffectInternal } from "../reactivity/effect";
 import { untrack } from "../reactivity/effect";
 import {
   createOwner,
@@ -296,7 +296,7 @@ export function $if(
       // Don't detach claimed SSR nodes, but keep the original fragment behavior in CSR.
       let activeBranch = createBranch(initialKey, initialValue, true, !isHydrating());
 
-      $renderEffect(() => {
+      $renderEffectInternal(() => {
         const nextValue = condition();
         const nextKey = !!nextValue;
 

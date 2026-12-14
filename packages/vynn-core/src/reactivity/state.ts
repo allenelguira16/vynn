@@ -1,4 +1,4 @@
-import { bindOwner, getOwner, getOwnerCleanups, runWithOwner } from "../life-cycle/owner";
+import { bindOwner, getOwner, getOwnerChildren, runWithOwner } from "../life-cycle/owner";
 import {
   allocateAsyncResourceID,
   allocateAsyncResourceIDFor,
@@ -18,7 +18,6 @@ import {
   notify,
   runComputation,
   track,
-  type Computation,
   type Source,
   assertNotInComputedGetter,
 } from "./graph";
@@ -30,7 +29,7 @@ import {
 import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
 import { PendingReadError } from "./async/pending-error";
 import { registerPending } from "./async/pending";
-import { markRef, type WritableReactiveRef } from "./ref";
+import { REF, WRITABLE_REF, markRef, type WritableReactiveRef } from "./ref";
 
 export type State<T> = WritableReactiveRef<T>;
 type StateInitializer<T> = (
@@ -117,40 +116,53 @@ function cell<T>(
  * Keeping the current value on the Source avoids allocating getter/setter
  * closures for every state instance.
  */
-class StateValueSource<T> implements Source {
-  firstObserver: Computation | null = null;
-  secondObserver: Computation | null = null;
+class StateValueSource<T> {
+  declare readonly [REF]: T;
+  declare readonly [WRITABLE_REF]: true;
+
   #current: T;
 
   constructor(value: T) {
     this.#current = value;
 
-    // Keep the ref's original own, enumerable .value accessor while reusing
-    // the shared class accessors instead of allocating per-instance closures.
-    Object.defineProperty(this, "value", {
-      configurable: true,
-      enumerable: true,
-      get: stateValueAccessors.get,
-      set: stateValueAccessors.set,
-    });
+    // Keep the public accessor own/enumerable and the ref brands
+    // non-enumerable, while reusing the shared class accessors. Installing the
+    // descriptors directly avoids allocating a temporary descriptor map for
+    // every synchronous state cell.
+    Object.defineProperty(this, "value", STATE_VALUE_PROPERTY_DESCRIPTOR);
   }
 
   get value(): T {
-    track(this);
+    track(this as unknown as Source);
     return this.#current;
   }
 
   set value(next: T) {
     if (Object.is(this.#current, next)) return;
     this.#current = next;
-    notify(this);
+    notify(this as unknown as Source);
   }
 }
+
+// Ref brands are immutable and checked with the `in` operator. Keep them
+// on the shared prototype instead of allocating two symbol properties on
+// every synchronous state cell.
+Object.defineProperties(StateValueSource.prototype, {
+  [REF]: { value: true },
+  [WRITABLE_REF]: { value: true },
+});
 
 const stateValueAccessors = Object.getOwnPropertyDescriptor(
   StateValueSource.prototype,
   "value",
 )!;
+
+const STATE_VALUE_PROPERTY_DESCRIPTOR: PropertyDescriptor = {
+  configurable: true,
+  enumerable: true,
+  get: stateValueAccessors.get,
+  set: stateValueAccessors.set,
+};
 
 /**
  * Creates a plain synchronous state cell for an already-evaluated value.
@@ -162,10 +174,7 @@ export function createStateValue<T>(value: T): State<T> {
   // List item/index cells are always synchronous values. Avoid constructing
   // the async-capable cell state machine and its pending/error closures.
   // The state object is also its graph Source, avoiding a second allocation.
-  return markRef<StateValueSource<T>, T>(
-    new StateValueSource(value),
-    true,
-  ) as State<T>;
+  return new StateValueSource(value) as unknown as State<T>;
 }
 
 export function $state<T>(initializer: StateInitializer<T>): State<T>;
@@ -180,6 +189,10 @@ export function $state<T>(
 
   if (typeof input !== "function") return createStateValue(input as T);
 
+  return createAsyncState(input as StateInitializer<T>);
+}
+
+function createAsyncState<T>(input: StateInitializer<T>): State<T> {
   const owner = getOwner();
   if (owner?.disposed) {
     throw new Error("[vynn]: Cannot create state inside a disposed owner.");
@@ -209,22 +222,17 @@ export function $state<T>(
     cancelGenerator?.();
     cancelGenerator = undefined;
     if (!computation) return;
+    computation.onDispose = undefined;
     computation.dispose();
     computation = undefined;
   };
 
   const releaseOwnerCleanup = () => {
-    if (!owner || !ownerCleanup) return;
-    const cleanups = owner.cleanups;
-    if (cleanups) {
-      const index = cleanups.indexOf(ownerCleanup);
-      if (index !== -1) cleanups.splice(index, 1);
-    }
     ownerCleanup = undefined;
   };
 
   const registerOwnerCleanup = () => {
-    if (!owner || ownerCleanup) return;
+    if (!owner || ownerCleanup || !computation) return;
 
     ownerCleanup = () => {
       version++;
@@ -235,10 +243,11 @@ export function $state<T>(
       cancelGenerator = undefined;
       pending = false;
       updatePending(false);
-      disposeComputation();
+      computation = undefined;
       ownerCleanup = undefined;
     };
-    getOwnerCleanups(owner).push(ownerCleanup);
+    computation.onDispose = ownerCleanup;
+    getOwnerChildren(owner).push(computation);
   };
 
   const cellValue = cell<T>(
@@ -534,7 +543,7 @@ export function $state<T>(
     });
   };
 
-  const initialComputation = createComputation(start, 0);
+  const initialComputation = createComputation(start, 0, owner ?? undefined, false, false);
   computation = initialComputation;
 
   // Recreate nested resource slots without repeating async side effects,

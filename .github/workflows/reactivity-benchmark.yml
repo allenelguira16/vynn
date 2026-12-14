@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - perf/reactivity-optimizations-master
+      - perf/unified-reactive-owner-graph
   workflow_dispatch:
 
 permissions:
@@ -57,5 +58,7 @@ jobs:
             benchmarking/runtime/.cache/reactivity-solid-results.json
             benchmarking/runtime/.cache/computed-allocation-profile.json
             benchmarking/runtime/.cache/computed-cpu-profile.json
+            benchmarking/runtime/.cache/state-creation-cpu-profile.json
+            benchmarking/runtime/.cache/computed-disposal-profile.json
           if-no-files-found: error
           retention-days: 14

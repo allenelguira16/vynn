@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { $computed } from "../../src/reactivity/computed";
-import { $effect, $renderEffect, batch } from "../../src/reactivity/effect";
+import { $effect, $renderEffect, $renderEffectInternal, batch } from "../../src/reactivity/effect";
+import { createOwner, disposeOwner, getOwner, runWithOwner } from "../../src/life-cycle/owner";
 import { $state } from "../../src/reactivity/state";
 
 async function flushEffects(): Promise<void> {
@@ -10,6 +11,100 @@ async function flushEffects(): Promise<void> {
 }
 
 describe("reactivity/effect.ts", () => {
+  it("does not attach a disposal finalizer to effects without cleanup", () => {
+    const owner = createOwner(null);
+
+    runWithOwner(owner, () => {
+      $renderEffect(() => {});
+    });
+
+    const computation = owner.children?.[0];
+    expect(computation).toBeDefined();
+    expect(
+      Object.getOwnPropertySymbols(computation!).some(
+        (symbol) => symbol.description === "vynn.owner-dispose-callback",
+      ),
+    ).toBe(false);
+
+    disposeOwner(owner);
+  });
+
+  it("lets the Owner tree dispose internal effects without a stop handle", () => {
+    const owner = createOwner(null);
+    const value = $state(0);
+    const observed: number[] = [];
+
+    const result = runWithOwner(owner, () =>
+      $renderEffectInternal(() => {
+        observed.push(value.value);
+      }),
+    );
+
+    expect(result).toBeUndefined();
+    expect(observed).toEqual([0]);
+
+    value.value = 1;
+    expect(observed).toEqual([0, 1]);
+
+    disposeOwner(owner);
+    value.value = 2;
+    expect(observed).toEqual([0, 1]);
+  });
+
+  it("releases the disposal finalizer when an effect stops returning cleanup", () => {
+    const owner = createOwner(null);
+    const enabled = $state(true);
+    const calls: string[] = [];
+
+    runWithOwner(owner, () => {
+      $renderEffect(() => {
+        if (enabled.value) return () => calls.push("cleanup");
+      });
+    });
+
+    const computation = owner.children?.[0];
+    expect(computation).toBeDefined();
+    expect(
+      Object.getOwnPropertySymbols(computation!).some(
+        (symbol) => symbol.description === "vynn.owner-dispose-callback",
+      ),
+    ).toBe(true);
+
+    enabled.value = false;
+    expect(calls).toEqual(["cleanup"]);
+    expect(
+      Object.getOwnPropertySymbols(computation!).some(
+        (symbol) => symbol.description === "vynn.owner-dispose-callback",
+      ),
+    ).toBe(false);
+
+    disposeOwner(owner);
+    expect(calls).toEqual(["cleanup"]);
+  });
+
+  it("executes effects in their captured parent Owner context", () => {
+    const owner = createOwner(null);
+    const count = $state(0);
+    const observedOwners: unknown[] = [];
+    let stop!: () => void;
+
+    runWithOwner(owner, () => {
+      stop = $renderEffect(() => {
+        observedOwners.push(getOwner());
+        void count.value;
+      });
+    });
+
+    const computation = owner.children?.[0] as { executionOwner?: unknown } | undefined;
+    count.value = 1;
+
+    expect(observedOwners).toEqual([owner, owner]);
+
+    stop();
+    expect(computation && "executionOwner" in computation).toBe(false);
+    disposeOwner(owner);
+  });
+
   it("runs an effect and tracks state changes", async () => {
     const count = $state(0);
     const values: number[] = [];
@@ -142,6 +237,47 @@ describe("reactivity/effect.ts", () => {
     await flushEffects();
 
     expect(effect).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves later queued effects when an earlier effect is disposed", async () => {
+    const count = $state(0);
+    const calls: string[] = [];
+    const stopFirst = $effect(() => {
+      calls.push(`first:${count.value}`);
+    });
+    const stopSecond = $effect(() => {
+      calls.push(`second:${count.value}`);
+    });
+
+    await flushEffects();
+
+    batch(() => {
+      count.value = 1;
+      stopFirst();
+    });
+    await flushEffects();
+
+    expect(calls).toEqual(["first:0", "second:0", "second:1"]);
+    stopSecond();
+  });
+
+  it("preserves render queue order when an earlier render effect is disposed", () => {
+    const count = $state(0);
+    const calls: string[] = [];
+    const stopFirst = $renderEffect(() => {
+      calls.push(`first:${count.value}`);
+    });
+    const stopSecond = $renderEffect(() => {
+      calls.push(`second:${count.value}`);
+    });
+
+    batch(() => {
+      count.value = 1;
+      stopFirst();
+    });
+
+    expect(calls).toEqual(["first:0", "second:0", "second:1"]);
+    stopSecond();
   });
 
   it("runs derived and render work before queued normal effects", async () => {

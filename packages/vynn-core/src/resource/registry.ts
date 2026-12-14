@@ -1,9 +1,14 @@
 import { ASYNC_DATA_SSR_KEY } from "../const";
 import {
+  getResourceReadOwnerScope,
+  runWithResourceReadOwnerScope,
+} from "../life-cycle/owner-context-scope";
+import {
   allocateOwnerIdentityID,
   appendOwnerIdentityID,
   getOwner,
   getOwnerIdentityID,
+  getOwnerIdentityOwner,
   type Owner,
 } from "../life-cycle/owner";
 
@@ -37,34 +42,13 @@ function hasHydrationValues(values: Record<string, unknown>): boolean {
 let deserialize: ((value: unknown) => unknown) | undefined;
 let hydrationProbe: (<T>(callback: () => T) => T) | undefined;
 
-type AsyncContextVariable<T> = {
-  get(): T | undefined;
-  run<R>(value: T | undefined, callback: () => R): R;
-};
-
-type AsyncContextRuntime = {
-  Variable: new <T>() => AsyncContextVariable<T>;
-};
-
-const AsyncContextAPI = (globalThis as typeof globalThis & {
-  AsyncContext?: AsyncContextRuntime;
-}).AsyncContext;
-
-const asyncResourceReadOwner = AsyncContextAPI
-  ? new AsyncContextAPI.Variable<Owner | null>()
-  : undefined;
-
-let activeResourceReadOwner: Owner | null | undefined;
-
 /**
  * Resolve the Owner used only to associate nested async resource reads with
  * the active render root. Computation execution may still run with no
  * lifecycle Owner.
  */
 function getScopedAsyncResourceReadOwner(): Owner | null | undefined {
-  return asyncResourceReadOwner
-    ? asyncResourceReadOwner.get()
-    : activeResourceReadOwner;
+  return getResourceReadOwnerScope();
 }
 
 export function getAsyncResourceReadOwner(): Owner | null {
@@ -73,11 +57,12 @@ export function getAsyncResourceReadOwner(): Owner | null {
 }
 
 /**
- * Preserve the render root during nested async resource reads without adding a
+ * Preserve the render root during nested resource reads without adding a
  * lifecycle Owner to the reactive graph. This scope is separate from Owner
  * context because computed getters may intentionally execute without an active
- * lifecycle Owner. AsyncContext keeps concurrent async renders isolated where
- * the runtime supports it; the local stack covers synchronous runtimes.
+ * lifecycle Owner. It is synchronous: generator-based async resource execution
+ * re-enters the captured scope at each resumed step; reads first performed
+ * after an ordinary await do not inherit this ambient scope.
  */
 export function withAsyncResourceReadOwner<T>(
   owner: Owner | null,
@@ -87,21 +72,13 @@ export function withAsyncResourceReadOwner<T>(
   const readOwner = owner ?? (inherited === undefined ? getOwner() : inherited);
 
   // Computed execution already establishes this scope before invoking user
-  // getters. Avoid re-entering AsyncContext for nested reads with the same Owner.
-  if (inherited === readOwner) return callback();
-
-  if (asyncResourceReadOwner) {
-    return asyncResourceReadOwner.run(readOwner, callback);
-  }
-
-  const previous = activeResourceReadOwner;
-  activeResourceReadOwner = readOwner;
-
-  try {
+  // getters. Avoid re-entering the scope for nested reads with the same Owner.
+  // An unbound null Owner also already resolves to the active null Owner.
+  if (inherited === readOwner || (inherited === undefined && readOwner === null)) {
     return callback();
-  } finally {
-    activeResourceReadOwner = previous;
   }
+
+  return runWithResourceReadOwnerScope(readOwner, callback);
 }
 
 function getRootOwner(owner: Owner | null): Owner | undefined {
@@ -210,11 +187,11 @@ export function peekAsyncHydrationResourceID(owner = getOwner()): string | undef
     return undefined;
   }
 
-  const identityOwner = owner.identityOwner ?? owner;
+  const identityOwner = getOwnerIdentityOwner(owner) ?? owner;
   const identityID = getOwnerIdentityID(identityOwner);
   return identityID === undefined
     ? undefined
-    : appendOwnerIdentityID(identityID, identityOwner.nodeCount);
+    : appendOwnerIdentityID(identityID, identityOwner.nodeCount ?? 0);
 }
 
 /** Peek at the next resource identity without reserving its slot. */
@@ -226,11 +203,11 @@ export function peekAsyncResourceID(owner = getOwner()): string | undefined {
     return appendOwnerIdentityID(activeScope.id, activeScope.next);
   }
 
-  const identityOwner = owner.identityOwner ?? owner;
+  const identityOwner = getOwnerIdentityOwner(owner) ?? owner;
   const identityID = getOwnerIdentityID(identityOwner);
   return identityID === undefined
     ? undefined
-    : appendOwnerIdentityID(identityID, identityOwner.nodeCount);
+    : appendOwnerIdentityID(identityID, identityOwner.nodeCount ?? 0);
 }
 
 /**
