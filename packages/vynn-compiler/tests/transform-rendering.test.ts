@@ -213,6 +213,18 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("return item.id");
   });
 
+  it("marks scalar child expressions as not requiring a branch Owner", () => {
+    const code = transformVynnOxc(
+      `function Page({ value }) {
+        return <p>{value}</p>;
+      }`,
+      "scalar-child-owner.tsx",
+    );
+
+    expect(code).toContain("_$insert");
+    expect(code).toContain("() => props.value, \"0\", false");
+  });
+
   it("keeps keyed component roots with event props on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {

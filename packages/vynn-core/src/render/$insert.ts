@@ -145,16 +145,19 @@ export function $insert<E extends Element>(
   element: E,
   child: (() => JSX.Element) | JSX.Element,
   slotId: string,
+  requiresRenderOwner?: boolean,
 ): Node;
 export function $insert<E extends Element>(
   element: E,
   child: (() => JSX.Element) | JSX.Element,
   before?: Node | null,
+  requiresRenderOwner?: boolean,
 ): void | (() => void);
 export function $insert<E extends Element>(
   element: E,
   child: (() => JSX.Element) | JSX.Element,
   before: Node | string | null = null,
+  requiresRenderOwner = true,
 ): void | (() => void) | Node {
 
   if (import.meta.env.SSR) {
@@ -399,17 +402,31 @@ export function $insert<E extends Element>(
     // Primitive-to-primitive updates reuse their existing slot Owner. This
     // avoids allocating and unlinking an Owner for every signal-driven text
     // change, while structural branch changes still get an isolated Owner.
-    const reusePrimitiveOwner =
+    const reuseBranchOwner =
       hasPreviousSource &&
-      isPrimitiveChild(previousSource) &&
       branchOwner &&
-      !branchOwner.disposed;
+      !branchOwner.disposed &&
+      (isPrimitiveChild(previousSource) || !requiresRenderOwner);
 
-    const nextOwner = pendingOwner && !pendingOwner.disposed
-      ? pendingOwner
-      : reusePrimitiveOwner
-        ? branchOwner!
-        : createDetachedRenderOwner(getOwner());
+    let nextOwner: Owner;
+    let ownsNextOwner: boolean;
+
+    if (pendingOwner && !pendingOwner.disposed) {
+      nextOwner = pendingOwner;
+      ownsNextOwner = true;
+    } else if (reuseBranchOwner) {
+      nextOwner = branchOwner!;
+      ownsNextOwner = true;
+    } else if (requiresRenderOwner || !owner) {
+      nextOwner = createDetachedRenderOwner(owner ?? null);
+      ownsNextOwner = true;
+    } else {
+      // Scalar bindings need a render effect, but not another lifecycle
+      // Owner for every text slot. The parent already owns this computation.
+      nextOwner = owner;
+      ownsNextOwner = false;
+    }
+
     let source: JSX.Element;
 
     try {
@@ -418,22 +435,32 @@ export function $insert<E extends Element>(
         : runWithOwner(nextOwner, renderChild);
     } catch (error) {
       if (error instanceof NotReadyError) {
-        // Pending async reads may have registered promise callbacks against
-        // this Owner. Keep it alive and reuse it when the computation retries.
-        pendingOwner = nextOwner;
+        // Pending async reads may have registered callbacks against this
+        // Owner. Retain it only when this slot created an isolated Owner.
+        if (ownsNextOwner) pendingOwner = nextOwner;
       } else {
         if (pendingOwner === nextOwner) pendingOwner = undefined;
-        disposeOwner(nextOwner);
+        if (ownsNextOwner) disposeOwner(nextOwner);
       }
       throw error;
     }
 
     if (hasPreviousSource && Object.is(previousSource, source)) {
-      if (nextOwner !== branchOwner && nextOwner !== pendingOwner) {
+      if (ownsNextOwner && nextOwner !== branchOwner && nextOwner !== pendingOwner) {
         disposeOwner(nextOwner);
       }
       if (pendingOwner === nextOwner) pendingOwner = undefined;
       return;
+    }
+
+    // Accessor-valued props can hide deferred JSX from the static heuristic.
+    // Allocate a branch Owner only when the returned value actually needs one.
+    if (
+      !ownsNextOwner &&
+      (typeof source === "function" || (Array.isArray(source) && hasDeferredChildren(source)))
+    ) {
+      nextOwner = createDetachedRenderOwner(owner ?? null);
+      ownsNextOwner = true;
     }
 
     const sourceOwner = slotMetadata?.owner ?? nextOwner;
@@ -467,21 +494,21 @@ export function $insert<E extends Element>(
       }
     } catch (error) {
       if (error instanceof NotReadyError) {
-        pendingOwner = nextOwner;
+        if (ownsNextOwner) pendingOwner = nextOwner;
       } else {
         if (pendingOwner === nextOwner) pendingOwner = undefined;
-        disposeOwner(nextOwner);
+        if (ownsNextOwner) disposeOwner(nextOwner);
       }
       throw error;
     }
 
     const previousOwner = branchOwner;
-    branchOwner = nextOwner;
+    branchOwner = ownsNextOwner ? nextOwner : undefined;
     if (pendingOwner === nextOwner) pendingOwner = undefined;
     previousSource = source;
     hasPreviousSource = true;
 
-    if (previousOwner && previousOwner !== nextOwner) disposeOwner(previousOwner);
+    if (previousOwner && previousOwner !== branchOwner) disposeOwner(previousOwner);
   };
 
   const dispose = owner

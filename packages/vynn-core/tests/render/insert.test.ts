@@ -70,6 +70,38 @@ describe("render/$insert.ts", () => {
     unmount();
   });
 
+  it("runs compiler-marked scalar slots in the parent Owner without a detached branch", () => {
+    const container = document.createElement("div");
+    const value = $state("first");
+    let element!: HTMLDivElement;
+    let parentOwner!: NonNullable<ReturnType<typeof getOwner>>;
+    let childOwner!: NonNullable<ReturnType<typeof getOwner>>;
+
+    const unmount = renderToDOM(() => {
+      parentOwner = getOwner()!;
+      element = document.createElement("div");
+      $insert(
+        element,
+        () => {
+          childOwner = getOwner()!;
+          return value.value;
+        },
+        undefined,
+        false,
+      );
+      return element;
+    }, container);
+
+    expect(childOwner).toBe(parentOwner);
+    expect(element.textContent).toBe("first");
+
+    value.value = "second";
+    expect(element.textContent).toBe("second");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("reorders reused node arrays without dropping nodes or crossing slot boundaries", () => {
     const container = document.createElement("div");
     const first = document.createElement("span");
