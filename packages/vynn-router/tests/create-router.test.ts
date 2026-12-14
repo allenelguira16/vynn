@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Route } from "../src/types";
+import type { Route, RouterInstance, RouterOptions } from "../src/types";
 
 import { createMemoryHistory } from "../src/history";
 import { createRouter } from "../src/create-router";
@@ -11,15 +11,32 @@ const route = (path: string, component: Route["component"] = (() => null) as Rou
   component,
 });
 
+const activeRouters = new Set<{ dispose(): void }>();
+
+function createTestRouter<TContext = undefined>(
+  options: RouterOptions<TContext>,
+): RouterInstance<TContext> {
+  const router = createRouter(options);
+  activeRouters.add(router);
+  return router;
+}
+
 afterEach(() => {
-  window.history.replaceState(null, "", "/");
+  try {
+    for (const router of activeRouters) {
+      router.dispose();
+    }
+  } finally {
+    activeRouters.clear();
+    window.history.replaceState(null, "", "/");
+  }
 });
 
 describe("createRouter", () => {
   it("creates an independent router with reactive location and navigation methods", () => {
     const history = createMemoryHistory({ initialEntries: ["/users/1?tab=profile#profile"] });
     const routes = [route("/users/:id")];
-    const router = createRouter({ routes, history, context: { tenant: "north" } });
+    const router = createTestRouter({ routes, history, context: { tenant: "north" } });
 
     expect(router.routes).toBe(routes);
     expect(router.context).toEqual({ tenant: "north" });
@@ -52,7 +69,7 @@ describe("createRouter", () => {
 
   it("uses browser history and enables scroll restoration by default in the browser", () => {
     const previousRestoration = window.history.scrollRestoration ?? "auto";
-    const router = createRouter({ routes: [route("/")], url: "/starting-point" });
+    const router = createTestRouter({ routes: [route("/")], url: "/starting-point" });
 
     expect(router.history.location).toBe("/starting-point");
     expect(window.location.pathname).toBe("/starting-point");
@@ -64,7 +81,7 @@ describe("createRouter", () => {
 
   it("disables built-in browser scroll restoration when configured", () => {
     const previousRestoration = window.history.scrollRestoration;
-    const router = createRouter({
+    const router = createTestRouter({
       routes: [route("/")],
       scrollRestoration: false,
     });
@@ -87,7 +104,7 @@ describe("createRouter", () => {
       listen: vi.fn(() => unsubscribe),
       dispose: vi.fn(),
     };
-    const router = createRouter({ routes: [], history });
+    const router = createTestRouter({ routes: [], history });
 
     router.dispose();
     router.dispose();
@@ -112,7 +129,7 @@ describe("createRouter", () => {
     const home = route("/", (() => null) as Route["component"]);
     const destination = route("/lazy", lazyComponent);
     const history = createMemoryHistory();
-    const router = createRouter({ routes: [home, destination], history });
+    const router = createTestRouter({ routes: [home, destination], history });
 
     router.navigate("/lazy");
 
@@ -142,7 +159,7 @@ describe("createRouter", () => {
     lazyComponent.preload = preload;
 
     const destination = route("/lazy", lazyComponent);
-    const router = createRouter({
+    const router = createTestRouter({
       routes: [route("/"), destination],
       history: createMemoryHistory(),
     });
@@ -159,7 +176,7 @@ describe("createRouter", () => {
     const component = (() => null) as Route["component"] & { preload?: () => void };
     component.preload = preload;
     const dynamicRoute = route("/users/:id", component);
-    const router = createRouter({
+    const router = createTestRouter({
       routes: [dynamicRoute],
       history: createMemoryHistory({ initialEntries: ["/users/1"] }),
     });
@@ -199,7 +216,7 @@ describe("createRouter", () => {
     const first = route("/first", firstComponent);
     const second = route("/second", secondComponent);
     const history = createMemoryHistory();
-    const router = createRouter({ routes: [home, first, second], history });
+    const router = createTestRouter({ routes: [home, first, second], history });
 
     router.navigate("/first");
     router.navigate("/second");
@@ -235,7 +252,7 @@ describe("createRouter", () => {
 
     const home = route("/");
     const destination = route("/lazy", lazyComponent);
-    const router = createRouter({
+    const router = createTestRouter({
       routes: [home, destination],
       history: createMemoryHistory(),
     });

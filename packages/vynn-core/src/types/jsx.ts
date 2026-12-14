@@ -2,7 +2,15 @@ import { JSXIntrinsicElements } from "./intrinsic-elements";
 import { NullableProps } from "./common-attributes";
 
 export namespace JSX {
-  export type Element = false | undefined | null | string | number | Node | Element[];
+  export type Element =
+    | false
+    | undefined
+    | null
+    | string
+    | number
+    | Node
+    | (() => Element)
+    | Element[];
 
   // IntrinsicAttributes augments component props, but native JSX tags are checked
   // against IntrinsicElements directly. Add the common JSX-only attributes here

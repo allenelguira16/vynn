@@ -12,11 +12,13 @@ import {
 import { $computed } from "../reactivity/computed";
 import { notify, track, type Source } from "../reactivity/graph";
 import { untrack } from "../reactivity/effect";
+import { $renderEffectInternal } from "../reactivity/effect";
 import { createStateValue, type State } from "../reactivity/state";
 import { markRef } from "../reactivity/ref";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
-import { $nodes } from "./$nodes";
+import { createRenderSlotAccessor } from "./render-slot";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
+import { resolveSSRChild } from "./resolve-node";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
 const FOR_ITEM_STATE = Symbol("vynn.for.item-state");
@@ -71,7 +73,7 @@ export function $forItemProps<T>(item: State<T>): T {
   }) as T;
 }
 
-type ForRow<T> = Owner & {
+type ForRow<T> = Owner & Source & {
   [FOR_IDENTITY]?: unknown;
   [FOR_ITEM_STATE]?: State<T>;
   [FOR_ITEM_VALUE]?: T;
@@ -160,6 +162,7 @@ export function $for<T>(
   items: () => T[],
   each: (item: State<T>, index: number) => JSX.Element,
   getKey?: undefined,
+  warnMissingKey?: boolean,
   stableRow?: boolean,
   trackIndex?: boolean,
   trackItem?: boolean,
@@ -170,6 +173,7 @@ export function $for<T, K>(
   items: () => T[],
   each: (item: State<T>, index: State<number>) => JSX.Element,
   getKey: (item: T, index: number) => K,
+  warnMissingKey?: boolean,
   stableRow?: boolean,
   trackIndex?: boolean,
   trackItem?: boolean,
@@ -180,6 +184,7 @@ export function $for<T>(
   items: () => T[],
   each: unknown,
   getKey?: (item: T, index: number) => unknown,
+  warnMissingKey = false,
   stableRow = false,
   trackIndex = true,
   trackItem = true,
@@ -188,6 +193,20 @@ export function $for<T>(
   const namespace = getCurrentDOMNamespace();
   const keyed = getKey !== undefined;
   let parentOwner = getOwner();
+  let warnedAboutMissingKey = false;
+
+  const warnAboutMissingKey = (length: number): void => {
+    if (!warnMissingKey || keyed || warnedAboutMissingKey || length === 0 || !import.meta.env.DEV) {
+      return;
+    }
+
+    warnedAboutMissingKey = true;
+    console.warn(
+      "[vynn] Each child in a list should have a unique `key` prop. " +
+        "Add `key` to the root JSX element returned by `.map()` to preserve row identity " +
+        "when items are reordered or replaced.",
+    );
+  };
 
   const invokeEach = each as (
     item: T | State<T>,
@@ -203,12 +222,29 @@ export function $for<T>(
     item: T | State<T>,
     index: number | State<number>,
     owner: Owner,
-  ): JSX.Element =>
-    $nodes(() => {
-      // A positional row keeps its slot and updates the item's accessor.
-      // Explicitly keyed rows keep their owner when they move to another slot.
-      return renderEach(item, index);
-    }, undefined, owner);
+  ): JSX.Element => {
+    // Keep the row factory in its own render computation. It tracks only
+    // synchronous reads made by the callback: direct item/index reads rebuild
+    // the row, while nested $insert bindings update in place without
+    // re-running the component factory when the list shape changes.
+    // The row Owner already has exactly the lifetime required by this
+    // invalidation source. Reuse it instead of allocating a second graph node.
+    const renderSource = owner as ForRow<T>;
+    let rendered: JSX.Element;
+
+    $renderEffectInternal(() => {
+      rendered = renderEach(item, index);
+      notify(renderSource);
+    });
+
+    return createRenderSlotAccessor(
+      () => {
+        track(renderSource);
+        return rendered;
+      },
+      () => ({ owner }),
+    ) as unknown as JSX.Element;
+  };
 
   const createRow = (
     item: T,
@@ -279,15 +315,16 @@ export function $for<T>(
   };
 
   if (import.meta.env.SSR) {
-    return $nodes(() => {
+    return resolveSSRChild(() => {
       const values = items();
+      warnAboutMissingKey(values.length);
 
       return values.map((item, index) => {
         const itemValue = trackItem ? createStateValue(item) : item;
         const indexValue = keyed && trackIndex ? createStateValue(index) : index;
         return renderEach(itemValue, indexValue);
       });
-    });
+    }) as unknown as JSX.Element;
   }
 
   const listOwner = createOwner(parentOwner, { identity: false });
@@ -303,6 +340,7 @@ export function $for<T>(
   const getListValue = () => {
     const newItems = items();
     const newLength = newItems.length;
+    warnAboutMissingKey(newLength);
 
     // Snapshot each reactive slot exactly once. All subsequent key selection
     // and reconciliation reads use this reusable plain array.
@@ -622,7 +660,7 @@ export function $for<T>(
   };
 
   const value = runWithOwner(listOwner, () => $computed(getListValue));
-  return $nodes(() => value.value, undefined, listOwner);
+  return createRenderSlotAccessor(() => value.value, () => ({ owner: listOwner })) as unknown as JSX.Element;
 }
 
 export function isEqual(a: unknown, b: unknown): boolean {

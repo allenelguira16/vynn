@@ -15,7 +15,6 @@ import {
   isAssignmentPattern,
   isBlockStatement,
   isComponentElement,
-  isComponentName,
   isExpression,
   isFunctionExpression,
   isFunctionLike,
@@ -24,7 +23,6 @@ import {
   isJSXElement,
   isJSXEmptyExpression,
   isJSXExpressionContainer,
-  isJSXSpreadAttribute,
   isLiteralString,
   isMemberExpression,
   isObjectPattern,
@@ -53,7 +51,7 @@ export type ListLowererOptions = {
   namedMapCallbacks: WeakMap<object, Node>;
   namedMapCallbackKeys: WeakMap<object, Node>;
   namedMapCallbackSources: WeakMap<object, Node>;
-  getRuntimeHelper(name: "$for" | "$forItemProps"): NodeOfType<"Identifier">;
+  getRuntimeHelper(name: "$for"): NodeOfType<"Identifier">;
   generateUidIdentifier(hint: string): NodeOfType<"Identifier">;
   collectBindingNames(node: Node | null | undefined, names?: Set<string>): Set<string>;
   transformExpression(expression: ExpressionNode, allocator: ListLowererAllocator): ExpressionNode;
@@ -66,7 +64,7 @@ export type ListLowererOptions = {
 };
 
 /**
- * Lowers JSX-producing map callbacks into positional or explicitly keyed reactive lists. This pass also
+ * Lowers JSX-producing map callbacks into keyed reactive lists. This pass also
  * tracks item/index bindings while nested expressions are transformed.
  */
 export class ListLowerer {
@@ -129,7 +127,7 @@ export class ListLowerer {
     if (!this.options.componentPropsLowerer.isSupportedComponentPropPattern(pattern)) {
       this.options.throwLocatedError(
         pattern,
-        "List callbacks support identifier and object-pattern item parameters.",
+        "Keyed list callbacks support identifier and object-pattern item parameters.",
       );
     }
 
@@ -140,34 +138,9 @@ export class ListLowerer {
   }
 
   /**
-   * A simple component root can own its row directly. Component props are
-   * emitted as lazy getters, so the component's own render bindings subscribe
-   * to the keyed item cell without a second row-level $nodes computation.
-   *
-   * Keep the conservative range path when the invocation has callback-time
-   * behavior that cannot be refreshed through those getters.
-   */
-  canUseStableComponentRow(node: Node): boolean {
-    if (!isJSXElement(node) || !isComponentElement(node) || node.children.length > 0) {
-      return false;
-    }
-
-    for (const attribute of node.openingElement.attributes) {
-      if (isJSXSpreadAttribute(attribute)) return false;
-      if (!isJSXAttribute(attribute)) continue;
-
-      const name = getJSXAttributeName(attribute.name);
-      if (name === "ref" || this.options.getEventAttribute(name)) {
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  /**
-   * Event handlers, refs, and nested component invocations remain on the
-   * ordinary row-range path. Their callback-time work needs a separate scope.
+   * Event handlers and refs are attached during callback evaluation rather
+   * than through a reactive attribute effect. Keep the normal row range for
+   * callbacks that declare either so item replacement can reevaluate them.
    */
   hasRowLifecycleBindings(node: Node): boolean {
     let found = false;
@@ -176,6 +149,8 @@ export class ListLowerer {
       if (found) return;
 
       if (isJSXElement(current)) {
+        // Nested components must be reevaluated when a keyed row's item cell
+        // changes. Keep those callbacks on the ordinary reactive row range.
         if (isComponentElement(current)) {
           found = true;
           return;
@@ -267,23 +242,6 @@ export class ListLowerer {
     return found;
   }
 
-  referencesIdentifierOutsideKeyAttribute(
-    node: Node,
-    name: string,
-    keyAttribute: Node,
-  ): boolean {
-    if (node === keyAttribute) return false;
-    if (isIdentifier(node) && node.name === name) return true;
-
-    let found = false;
-    forEachChild(node, (child) => {
-      if (!found && this.referencesIdentifierOutsideKeyAttribute(child, name, keyAttribute)) {
-        found = true;
-      }
-    });
-    return found;
-  }
-
   containsJSXKey(node: Node): boolean {
     let found = false;
 
@@ -309,7 +267,7 @@ export class ListLowerer {
   withForCallback<T>(
     parameters: Node[],
     callback: () => T,
-    keyed = false,
+    _keyed = false,
   ): T {
     const previousIndices = this.activeForIndexNames;
     const previousItems = this.activeForItemNames;
@@ -318,10 +276,8 @@ export class ListLowerer {
 
     const nextIndices = previousIndices.filter((name) => !shadowed.has(name));
     const nextItems = previousItems.filter((name) => !shadowed.has(name));
-    const indexName = keyed ? this.getForIndexName(parameters[1]) : null;
-    const itemName = this.isSupportedForItemParameter(parameters[0])
-      ? this.getForItemName(parameters[0])
-      : null;
+    const indexName = this.getForIndexName(parameters[1]);
+    const itemName = this.getForItemName(parameters[0]);
 
     this.activeForIndexNames = indexName ? [...nextIndices, indexName] : nextIndices;
     this.activeForItemNames = itemName ? [...nextItems, itemName] : nextItems;
@@ -372,7 +328,7 @@ export class ListLowerer {
     const item = this.options.generateUidIdentifier("item");
     const result = callExpression(this.options.getRuntimeHelper("$for"), [
       arrowFunctionExpression([], array),
-      arrowFunctionExpression([item], memberExpression(cloneNode(item), identifier("value"))),
+      arrowFunctionExpression([item], cloneNode(item)),
     ]);
     this.options.generatedForExpressions.add(result);
     return result;
@@ -402,52 +358,19 @@ export class ListLowerer {
     const callbackSource = this.options.namedMapCallbackSources.get(expression) ?? callback;
     const listKey = this.getMapCallbackKey(callbackSource);
     // Determine this before transforming the callback body into runtime calls.
-    const rowRoot =
-      isArrowFunctionExpression(callbackSource) && isJSXElement(callbackSource.body)
-        ? callbackSource.body
-        : null;
-    const stableRow =
-      rowRoot !== null &&
-      (isComponentElement(rowRoot)
-        ? this.canUseStableComponentRow(rowRoot)
-        : !this.hasRowLifecycleBindings(rowRoot));
-    const hasCustomKey = listKey !== null || this.options.namedMapCallbackKeys.has(expression);
-    // Only explicitly keyed rows can move between positions, so only those
-    // callbacks need a reactive index accessor. Imported callback companions
-    // carry their key selector in the calling module, so their index usage is
-    // not visible here and must conservatively receive a reactive index.
-    const trackIndex = hasCustomKey && (
-      !isFunctionLike(callbackSource) ||
-      (() => {
-        const indexName = this.getForIndexName(callbackSource.params[1]);
-        return indexName !== null && (
-          listKey
-            ? this.referencesIdentifierOutsideKeyAttribute(
-                callbackSource.body,
-                indexName,
-                listKey.attribute,
-              )
-            : this.referencesIdentifier(callbackSource.body, indexName)
-        );
-      })()
+    const stableIntrinsicRow =
+      !!listKey &&
+      isArrowFunctionExpression(callbackSource) &&
+      isJSXElement(callbackSource.body) &&
+      !isComponentElement(callbackSource.body) &&
+      !this.hasRowLifecycleBindings(callbackSource.body);
+    // An omitted map index cannot be observed by the callback. Avoid creating
+    // one reactive state cell per row when the callback has only an item arg.
+    const trackIndex = !(
+      isArrowFunctionExpression(callbackSource) &&
+      callbackSource.params.length === 1 &&
+      isIdentifier(callbackSource.params[0])
     );
-    // Ordinary callbacks receive a reactive item accessor. A direct component
-    // callback such as items.map(Row) receives the original props object and
-    // is recreated at its position when that object is replaced.
-    const directComponentPropertyName = isMemberExpression(callbackSource)
-      ? isIdentifier(callbackSource.property)
-        ? callbackSource.property.name
-        : isLiteralString(callbackSource.property)
-          ? callbackSource.property.value
-          : null
-      : null;
-    const isDirectComponentCallback =
-      (isIdentifier(callbackSource) && isComponentName(callbackSource.name)) ||
-      (directComponentPropertyName !== null && isComponentName(directComponentPropertyName));
-    const trackItem = isDirectComponentCallback ||
-      (!isFunctionLike(callbackSource) ||
-        this.isSupportedForItemParameter(callbackSource.params[0]));
-    const trackRawItem = !isFunctionLike(callbackSource) || !!callbackSource.params[0];
     if (!listKey && isFunctionLike(callbackSource) && this.containsJSXKey(callbackSource)) {
       this.options.throwLocatedError(
         callbackSource,
@@ -509,30 +432,17 @@ export class ListLowerer {
 
     if (namedCallback) {
       transformedCallback = cloneNode(namedCallback);
-
-      if (isDirectComponentCallback) {
-        const item = this.options.generateUidIdentifier("item");
-        const props = callExpression(this.options.getRuntimeHelper("$forItemProps"), [
-          cloneNode(item),
-        ]);
-        transformedCallback = arrowFunctionExpression(
-          [item],
-          callExpression(transformedCallback, [props]),
-        );
-      }
     } else {
       if (!isArrowFunctionExpression(callback) && !isFunctionExpression(callback)) {
         this.options.throwLocatedError(callback, "Vynn `$for` requires a function callback.");
       }
 
       transformedCallback = this.withForCallback(callback.params, () => {
-        if (trackItem) {
-          setNodeProperty(
-            callback,
-            "body",
-            this.transformForCallbackItemParameter(callback.params, callback.body),
-          );
-        }
+        setNodeProperty(
+          callback,
+          "body",
+          this.transformForCallbackItemParameter(callback.params, callback.body),
+        );
 
         if (isArrowFunctionExpression(callback)) {
           const callbackBody = callback.body;
@@ -571,14 +481,17 @@ export class ListLowerer {
       transformedCallback,
     ];
     args.push(keySelector ?? voidZero());
+    // The runtime decides whether the imported selector is defined. Keeping
+    // this enabled for every compiler-generated map makes imported callbacks
+    // participate in the same development-only missing-key warning.
+    args.push(booleanLiteral(true));
 
-    // A direct intrinsic root or a simple component root can be owned directly.
-    // Its compiled bindings read the row item accessor without a second $nodes
-    // range, marker nodes, or a row-level render computation.
-    args.push(booleanLiteral(stableRow));
+    // A direct intrinsic JSX root has no callback-level reactive work outside
+    // its own compiled bindings. Those bindings already subscribe to keyed
+    // item state, so the runtime can render the row directly without a separate
+    // row-level render memo computation.
+    args.push(booleanLiteral(stableIntrinsicRow));
     args.push(booleanLiteral(trackIndex));
-    args.push(booleanLiteral(trackItem));
-    args.push(booleanLiteral(trackRawItem));
 
     const result = callExpression(this.options.getRuntimeHelper("$for"), args);
     this.options.generatedForExpressions.add(result);

@@ -382,6 +382,9 @@ export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
 export function disposeDescendantNodeOwners(node: Node, scopeOwner?: Owner): void {
   const owners = new Set<Owner>();
   const cleanups = new Set<() => void>();
+  // Slot cleanups may be registered directly on the host element. Raw HTML
+  // replacement must stop those effects as well as descendant-owned work.
+  collectNodeCleanups(node, cleanups);
   let child = node.firstChild;
 
   while (child) {

@@ -1,87 +1,113 @@
+// @vitest-environment jsdom
+
 import { describe, expect, it } from "vitest";
 
 import { createContext } from "../../src/components/provider-context";
 import {
+  getRenderSlotMetadata,
+  readRenderSlotAccessor,
+} from "../../src/render/render-slot";
+import {
   createOwner,
   disposeOwner,
+  getOwner,
   runWithOwner,
 } from "../../src/life-cycle/owner";
+import type { JSX } from "../../src/types/jsx";
+
+function getProviderSlot(rendered: JSX.Element): () => JSX.Element {
+  if (!Array.isArray(rendered)) {
+    throw new Error("Expected the Provider component to return its render slot.");
+  }
+
+  const slot = rendered.find((child) => typeof child === "function");
+  if (typeof slot !== "function") {
+    throw new Error("Expected the Provider render slot to be present.");
+  }
+
+  return slot as () => JSX.Element;
+}
+function getProviderOwner(slot: () => JSX.Element) {
+  const owner = getRenderSlotMetadata(slot)?.owner;
+  if (!owner) throw new Error("Expected the Provider render slot to capture its Owner.");
+  return owner;
+}
 
 describe("components/provider-context.ts", () => {
-  it("provides values only inside each provider scope", () => {
-    const [Provider, useContext] = createContext<string>();
-    const owner = createOwner(null);
-    const values: string[] = [];
-
-    runWithOwner(owner, () => {
-      Provider({
-        value: "first",
-        get children() {
-          values.push(useContext());
-          return null;
-        },
-      });
-      Provider({
-        value: "second",
-        get children() {
-          values.push(useContext());
-          return null;
-        },
-      });
-
-      expect(() => useContext()).toThrow(
-        "Context used without wrapping it in its Provider",
-      );
-    });
-
-    expect(values).toEqual(["first", "second"]);
-    disposeOwner(owner);
-  });
-
-  it("restores the outer provider after a nested provider returns", () => {
-    const [Provider, useContext] = createContext<string>();
-    const owner = createOwner(null);
-    const values: string[] = [];
-
-    runWithOwner(owner, () => {
-      Provider({
-        value: "outer",
-        get children() {
-          values.push(useContext());
-          Provider({
-            value: "inner",
-            get children() {
-              values.push(useContext());
-              return null;
-            },
-          });
-          values.push(useContext());
-          return null;
-        },
-      });
-    });
-
-    expect(values).toEqual(["outer", "inner", "outer"]);
-    disposeOwner(owner);
-  });
-
-  it("makes provider values available to descendant owners", () => {
+  it("provides a value inside its own component Owner, not the caller Owner", () => {
     const [Provider, useContext] = createContext<string>();
     const parent = createOwner(null);
-    let descendant = parent;
+    let rendered!: JSX.Element;
 
     runWithOwner(parent, () => {
-      Provider({
-        value: "shared",
-        get children() {
-          descendant = createOwner();
-          return null;
-        },
-      });
+      rendered = Provider({ value: "vynn", children: null });
     });
 
-    expect(runWithOwner(descendant, useContext)).toBe("shared");
+    const slot = getProviderSlot(rendered);
+    const providerOwner = getRenderSlotMetadata(slot)?.owner;
+
+    expect(providerOwner).toBeDefined();
+    expect(providerOwner).not.toBe(parent);
+    expect(providerOwner?.parent).toBe(parent);
+    expect(runWithOwner(providerOwner!, useContext)).toBe("vynn");
+    expect(() => runWithOwner(parent, useContext)).toThrow(
+      "Context used without wrapping it in its Provider",
+    );
+
     disposeOwner(parent);
+  });
+
+  it("makes context available to descendants without leaking to siblings", () => {
+    const [Provider, useContext] = createContext<string>();
+    const parent = createOwner(null);
+    let rendered!: JSX.Element;
+
+    runWithOwner(parent, () => {
+      rendered = Provider({ value: "shared", children: null });
+    });
+
+    const slot = getProviderSlot(rendered);
+    const providerOwner = getProviderOwner(slot);
+    const child = runWithOwner(providerOwner, () => createOwner());
+    const sibling = runWithOwner(parent, () => createOwner());
+
+    expect(runWithOwner(child, useContext)).toBe("shared");
+    expect(() => runWithOwner(sibling, useContext)).toThrow(
+      "Context used without wrapping it in its Provider",
+    );
+
+    disposeOwner(parent);
+  });
+
+  it("evaluates lazy child getters within the Provider's captured Owner", () => {
+    const [Provider, useContext] = createContext<string>();
+    const parent = createOwner(null);
+    const unrelated = createOwner(null);
+    let getterUsedProviderOwner = false;
+    let getterRuns = 0;
+
+    const rendered = runWithOwner(parent, () => Provider({
+      value: "shared",
+      get children() {
+        getterRuns++;
+        getterUsedProviderOwner = getOwner()?.parent === parent;
+        return () => useContext();
+      },
+    }));
+
+    const slot = getProviderSlot(rendered);
+    const providerOwner = getProviderOwner(slot);
+    const readChildren = () => readRenderSlotAccessor(slot);
+    const child = runWithOwner(unrelated, readChildren);
+    const retriedChild = runWithOwner(unrelated, readChildren);
+
+    expect(retriedChild).toBe(child);
+    expect(runWithOwner(providerOwner, child as () => string)).toBe("shared");
+    expect(getterRuns).toBe(1);
+    expect(getterUsedProviderOwner).toBe(true);
+
+    disposeOwner(parent);
+    disposeOwner(unrelated);
   });
 
   it("throws when there is no matching provider", () => {

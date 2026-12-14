@@ -211,7 +211,7 @@ class TransformState {
         this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions),
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
-      isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
+      isDynamicExpression: (expression) => this.runtimeImportManager.isDynamicExpression(expression),
     });
     this.templateSerializer = new TemplateSerializer({
       jsxKeyAttributes: this.jsxAnalyzer.jsxKeyAttributes,
@@ -249,7 +249,7 @@ class TransformState {
         this.expressionLowerer.transform(expression, allocator),
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
-      isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
+      isDynamicExpression: (expression) => this.runtimeImportManager.isDynamicExpression(expression),
       createDynamicExpression: (expression) => this.expressionLowerer.createDynamicExpression(expression),
     });
     this.statementLowerer = new StatementLowerer({
@@ -289,7 +289,7 @@ class TransformState {
         this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions),
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
-      isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
+      isDynamicExpression: (expression) => this.runtimeImportManager.isDynamicExpression(expression),
       transformForCallbackItemParameter: (parameters, body) =>
         this.listLowerer.transformForCallbackItemParameter(parameters, body),
       transformBlockStatement: (block, allocator) => this.statementLowerer.transformBlockStatement(block, allocator),
@@ -372,7 +372,7 @@ class TransformState {
         this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions),
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
-      isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
+      isDynamicExpression: (expression) => this.runtimeImportManager.isDynamicExpression(expression),
       createDynamicExpression: (expression) => this.expressionLowerer.createDynamicExpression(expression),
       throwLocatedError: (node, message) => this.throwLocatedError(node, message),
     });

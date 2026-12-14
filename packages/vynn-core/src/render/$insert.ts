@@ -7,9 +7,15 @@ import {
   synchronizeHydrationText,
 } from "../client/hydration-runtime";
 import { $claimTemplateAnchor } from "./$template";
+import {
+  getRenderSlotMetadata,
+  readRenderSlotAccessor,
+  resolveRenderSlotValue,
+} from "./render-slot";
 import { withTitleText } from "./title-text-context";
 
 import { $renderEffect } from "../reactivity/effect";
+import { NotReadyError } from "../reactivity/async/not-ready-error";
 import {
   createOwner,
   disposeOwner,
@@ -18,15 +24,9 @@ import {
   runWithOwner,
   type Owner,
 } from "../life-cycle/owner";
-import {
-  hasRegisteredOwnerNodeInScope,
-  hasRegisteredOwnerNodeOutsideScope,
-  registerNodeCleanup,
-  registerOwnerNode,
-  unregisterNodeCleanup,
-} from "./$cmpnt.util";
-import { removeRenderedNode } from "./$nodes";
+import { reconcileRenderedNodes, removeRenderedNode } from "./node-range";
 import { hasRawHTMLContent } from "./$attr";
+import { registerNodeCleanup, unregisterNodeCleanup } from "./$cmpnt.util";
 import { getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import {
   createSSRText,
@@ -43,6 +43,45 @@ function getSSRTextContent(node: SSR_NODE): string {
     return node.children.map(getSSRTextContent).join("");
   }
   return "";
+}
+
+/** Static arrays can be resolved directly without a nested render computation. */
+function hasDeferredChildren(value: unknown): boolean {
+  if (typeof value === "function") return true;
+  if (!Array.isArray(value)) return false;
+
+  for (const child of value) {
+    if (hasDeferredChildren(child)) return true;
+  }
+
+  return false;
+}
+
+function isPrimitiveChild(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    value === false ||
+    typeof value === "string" ||
+    typeof value === "number"
+  );
+}
+
+/**
+ * A render generation is disposed by its slot cleanup, not by the parent's
+ * child traversal. Keep its parent pointer for context inheritance while
+ * removing it from the parent's structural child list.
+ */
+function createDetachedRenderOwner(parent: Owner | null): Owner {
+  const owner = createOwner(parent, { identity: false });
+  const children = parent?.children;
+
+  if (children) {
+    const index = children.lastIndexOf(owner);
+    if (index !== -1) children.splice(index, 1);
+  }
+
+  return owner;
 }
 
 /**
@@ -98,19 +137,16 @@ export function $insert<E extends Element>(
   element: E,
   child: (() => JSX.Element) | JSX.Element,
   slotId: string,
-  requiresRenderOwner?: boolean,
 ): Node;
 export function $insert<E extends Element>(
   element: E,
   child: (() => JSX.Element) | JSX.Element,
   before?: Node | null,
-  requiresRenderOwner?: boolean,
 ): void | (() => void);
 export function $insert<E extends Element>(
   element: E,
   child: (() => JSX.Element) | JSX.Element,
   before: Node | string | null = null,
-  requiresRenderOwner = true,
 ): void | (() => void) | Node {
 
   if (import.meta.env.SSR) {
@@ -123,7 +159,9 @@ export function $insert<E extends Element>(
     const renderChild = typeof child === "function" ? child : () => child;
 
     const childNamespace = getChildDOMNamespace(parent.namespaceURI, parent.type);
-    const nodes = resolveSSRChild(() => withDOMNamespace(childNamespace, renderChild));
+    const nodes = resolveSSRChild(() =>
+      withDOMNamespace(childNamespace, () => readRenderSlotAccessor(renderChild)),
+    );
 
     // A title is RCDATA: comment anchors are serialized as visible text there.
     // Dynamic title content is therefore compiled as one complete text value.
@@ -153,13 +191,14 @@ export function $insert<E extends Element>(
     typeof before === "string" && element.localName === "title"
       ? ($claimTemplateAnchor(element, "start-" + before) as Node)
       : null;
-  const providedSlotAnchor =
+  const slotAnchor =
     typeof before === "string"
       ? ($claimTemplateAnchor(element, before) as Node)
       : before;
-  // Give unanchored dynamic slots a concrete DOM association. The title
-  // element is special: text/comment markers would alter its RCDATA contents.
-  const slotAnchor = providedSlotAnchor;
+  const childNamespace = getChildDOMNamespace(element.namespaceURI, element.localName);
+  const renderChild = typeof child === "function" ? child : () => child;
+  const slotMetadata = typeof child === "function" ? getRenderSlotMetadata(child) : undefined;
+
   // Primitive text bindings use a single retained Text reference. The
   // generic Node[] path is created only when a child actually renders a
   // fragment, element, or component.
@@ -167,259 +206,279 @@ export function $insert<E extends Element>(
   let oldText: Text | undefined;
   let rendered = false;
 
-  const parentOwner = getOwner();
-  const ownsScopeOwner = !parentOwner;
-  const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
+  const owner = slotMetadata?.owner ?? getOwner();
 
-  let renderOwner: Owner | undefined;
+  const updateValue = (value: JSX.Element, renderOwner: Owner) => {    const initialHydration = !rendered && isHydrating();
+    if (element.localName === "title") {
+      const newNodes = withDOMNamespace(childNamespace, () =>
+        withTitleText(() =>
+          resolveNode(() => resolveRenderSlotValue(value) as JSX.Element, false),
+        ),
+      );
 
-  const stopRenderEffect = runWithOwner(scopeOwner, () =>
-    $renderEffect(() => {
-      const previousRenderOwner = renderOwner;
-      const currentRenderOwner = requiresRenderOwner
-        ? createOwner(scopeOwner, { identity: false })
-        : undefined;
+      // Keep the complete title as one text node. HTML parses <title> as
+      // RCDATA, so compiler comment markers would become visible characters.
+      const initialTitleNodes: Node[] = [];
 
-      const render = () => {
-          const initialHydration = !rendered && isHydrating();
-
-          const childNamespace = getChildDOMNamespace(element.namespaceURI, element.localName);
-          const renderChild = typeof child === "function" ? child : () => child;
-
-          if (element.localName === "title") {
-            const newNodes = withDOMNamespace(childNamespace, () =>
-              withTitleText(() => resolveNode(renderChild, false)),
-            );
-            if (currentRenderOwner && !slotAnchor) {
-              for (const node of newNodes) {
-                if (
-                  !hasRegisteredOwnerNodeInScope(node, currentRenderOwner) &&
-                  !hasRegisteredOwnerNodeOutsideScope(node, previousRenderOwner)
-                ) {
-                  registerOwnerNode(node, currentRenderOwner);
-                }
-              }
-            }
-
-            // Keep the complete title as one text node. HTML parses <title> as
-            // RCDATA, so compiler comment markers would become visible characters.
-            const initialTitleNodes: Node[] = [];
-
-            if (initialHydration) {
-              if (
-                slotStartAnchor?.parentNode === element &&
-                slotAnchor?.parentNode === element
-              ) {
-                let current = slotStartAnchor.nextSibling;
-                while (current && current !== slotAnchor) {
-                  initialTitleNodes.push(current);
-                  current = current.nextSibling;
-                }
-              } else {
-                let current = element.firstChild;
-
-                while (current) {
-                  initialTitleNodes.push(current);
-                  current = current.nextSibling;
-                }
-              }
-            }
-
-            const textValue = newNodes.map((node) => node.textContent ?? "").join("");
-            const existingText =
-              oldText ??
-              oldNodes?.find((node): node is Text => node.nodeType === Node.TEXT_NODE) ??
-              initialTitleNodes.find((node): node is Text => node.nodeType === Node.TEXT_NODE);
-            const retained: Node[] = [];
-
-            if (textValue.length > 0) {
-              const text = existingText ?? document.createTextNode(textValue);
-              text.data = textValue;
-
-              if (text.parentNode !== element) {
-                element.insertBefore(
-                  text,
-                  slotAnchor?.parentNode === element ? slotAnchor : null,
-                );
-              }
-
-              retained.push(text);
-            }
-
-            const retainedSet = new Set(retained);
-            for (const node of [...(oldNodes ?? []), ...initialTitleNodes]) {
-              if (!retainedSet.has(node) && node.parentNode === element) {
-                removeRenderedNode(element, node, scopeOwner);
-              }
-            }
-
-            oldText = retained[0] instanceof Text ? retained[0] : undefined;
-            oldNodes = retained;
-            rendered = true;
-            return;
+      if (initialHydration) {
+        if (
+          slotStartAnchor?.parentNode === element &&
+          slotAnchor?.parentNode === element
+        ) {
+          let current = slotStartAnchor.nextSibling;
+          while (current && current !== slotAnchor) {
+            initialTitleNodes.push(current);
+            current = current.nextSibling;
           }
-
-          const resolved = withDOMNamespace(childNamespace, () => {
-            const value = renderChild();
-
-            // Match resolveElement's primitive semantics, but avoid creating a
-            // temporary Text node and singleton Node[] for the common text case.
-            if (
-              value === null ||
-              value === undefined ||
-              value === false ||
-              typeof value === "string" ||
-              typeof value === "number"
-            ) {
-              return {
-                kind: "text" as const,
-                textValue:
-                  typeof value === "string" || typeof value === "number"
-                    ? String(value)
-                    : "",
-                claimText: typeof value === "string" || typeof value === "number",
-              };
-            }
-
-            return { kind: "nodes" as const, nodes: resolveNode(() => value) };
-          });
-
-          if (resolved.kind === "nodes" && currentRenderOwner && !slotAnchor) {
-            for (const node of resolved.nodes) {
-              if (
-                !hasRegisteredOwnerNodeInScope(node, currentRenderOwner) &&
-                !hasRegisteredOwnerNodeOutsideScope(node, previousRenderOwner)
-              ) {
-                registerOwnerNode(node, currentRenderOwner);
-              }
-            }
-          }
-
-          if (resolved.kind === "text") {
-            let text = oldText;
-
-            if (!text) {
-              if (resolved.claimText) {
-                const hydrating = isHydrationClaimActive();
-                const claimed = claimHydrationText();
-
-                if (claimed && (!hydrating || synchronizeHydrationText(claimed, resolved.textValue))) {
-                  text = claimed;
-                }
-              }
-
-              text ??= document.createTextNode(resolved.textValue);
-            }
-
-            text.data = resolved.textValue;
-            if (
-              currentRenderOwner &&
-              !slotAnchor &&
-              !hasRegisteredOwnerNodeInScope(text, currentRenderOwner) &&
-              !hasRegisteredOwnerNodeOutsideScope(text, previousRenderOwner)
-            ) {
-              registerOwnerNode(text, currentRenderOwner);
-            }
-
-            // Retire a previous non-scalar child before switching to this Text node.
-            for (const node of oldNodes ?? []) {
-              if (node !== text && node.parentNode === element) {
-                removeRenderedNode(element, node, scopeOwner);
-              }
-            }
-            oldNodes = undefined;
-
-            if (text.parentNode !== element) {
-              const reference = slotAnchor?.parentNode === element ? slotAnchor : null;
-              element.insertBefore(text, reference);
-            }
-
-            oldText = text;
-            rendered = true;
-            return;
-          }
-
-          const newNodes = resolved.nodes;
-          const previousNodes = oldNodes ?? (oldText ? [oldText] : []);
-
-          if (previousNodes.length === 0) {
-            if (initialHydration) {
-              insertInitialNodes(element, newNodes, slotAnchor);
-            } else {
-              // Preserve the original CSR insertion behavior. In CSR, nested
-              // render effects may already have inserted nodes that need positioning.
-              const reference = slotAnchor?.parentNode === element ? slotAnchor : null;
-              for (const node of newNodes) {
-                element.insertBefore(node, reference);
-              }
-            }
-          } else {
-            // Preserve the slot's original right boundary. For an unanchored
-            // slot this is the sibling immediately after its previous output,
-            // which keeps adjacent dynamic slots in their original order.
-            let lastPreviousNode: Node | undefined;
-            for (let i = previousNodes.length - 1; i >= 0; i--) {
-              const candidate = previousNodes[i]!;
-              if (candidate.parentNode === element) {
-                lastPreviousNode = candidate;
-                break;
-              }
-            }
-            let reference = slotAnchor?.parentNode === element
-              ? slotAnchor
-              : lastPreviousNode?.nextSibling ?? null;
-
-            // Reconcile from right to left. insertBefore moves an existing node
-            // without replacing or destroying it, so permutations keep every
-            // reused node and its lifecycle scope intact.
-            for (let i = newNodes.length - 1; i >= 0; i--) {
-              const nextNode = newNodes[i]!;
-
-              if (
-                nextNode.parentNode === element &&
-                nextNode.nextSibling === reference
-              ) {
-                reference = nextNode;
-                continue;
-              }
-
-              element.insertBefore(nextNode, reference);
-              reference = nextNode;
-            }
-
-            const nextSet = new Set(newNodes);
-
-            // Remove nodes and complete nested ranges that no longer exist.
-            for (const previousNode of previousNodes) {
-              if (
-                !nextSet.has(previousNode) &&
-                previousNode.parentNode === element
-              ) {
-                removeRenderedNode(element, previousNode, scopeOwner);
-              }
-            }
-          }
-
-          oldNodes = newNodes;
-          oldText = undefined;
-          rendered = true;
-      };
-
-      try {
-        if (currentRenderOwner) {
-          runWithOwner(currentRenderOwner, render);
         } else {
-          render();
+          let current = element.firstChild;
+
+          while (current) {
+            initialTitleNodes.push(current);
+            current = current.nextSibling;
+          }
         }
-      } catch (error) {
-        if (currentRenderOwner) disposeOwner(currentRenderOwner);
-        throw error;
       }
 
-      renderOwner = currentRenderOwner;
-      if (previousRenderOwner) disposeOwner(previousRenderOwner);
-    }),
-  );
+      const textValue = newNodes.map((node) => node.textContent ?? "").join("");
+      const existingText =
+        oldText ??
+        oldNodes?.find((node): node is Text => node.nodeType === Node.TEXT_NODE) ??
+        initialTitleNodes.find((node): node is Text => node.nodeType === Node.TEXT_NODE);
+      const retained: Node[] = [];
+
+      if (textValue.length > 0) {
+        const text = existingText ?? document.createTextNode(textValue);
+        text.data = textValue;
+
+        if (text.parentNode !== element) {
+          element.insertBefore(
+            text,
+            slotAnchor?.parentNode === element ? slotAnchor : null,
+          );
+        }
+
+        retained.push(text);
+      }
+
+      const retainedSet = new Set(retained);
+      for (const node of [...(oldNodes ?? []), ...initialTitleNodes]) {
+        if (!retainedSet.has(node) && node.parentNode === element) {
+          removeRenderedNode(element, node, renderOwner);
+        }
+      }
+
+      oldText = retained[0] instanceof Text ? retained[0] : undefined;
+      oldNodes = retained;
+      rendered = true;
+      return;
+    }
+
+    const resolved = withDOMNamespace(childNamespace, () => {
+      const normalizedValue = resolveRenderSlotValue(value);
+
+      // Match resolveElement's primitive semantics, but avoid creating a
+      // temporary Text node and singleton Node[] for the common text case.
+      if (
+        normalizedValue === null ||
+        normalizedValue === undefined ||
+        normalizedValue === false ||
+        typeof normalizedValue === "string" ||
+        typeof normalizedValue === "number"
+      ) {
+        return {
+          kind: "text" as const,
+          textValue:
+            typeof normalizedValue === "string" || typeof normalizedValue === "number"
+              ? String(normalizedValue)
+              : "",
+          claimText:
+            typeof normalizedValue === "string" || typeof normalizedValue === "number",
+        };
+      }
+
+      return {
+        kind: "nodes" as const,
+        nodes: resolveNode(() => normalizedValue as JSX.Element),
+      };
+    });
+
+    if (resolved.kind === "text") {
+      const previousLast = oldNodes?.[oldNodes.length - 1];
+      const inferredReference =
+        previousLast?.parentNode === element ? previousLast.nextSibling : null;
+      let text =
+        oldText ??
+        oldNodes?.find((node): node is Text => node.nodeType === Node.TEXT_NODE);
+
+      if (!text) {
+        if (resolved.claimText) {
+          const hydrating = isHydrationClaimActive();
+          const claimed = claimHydrationText();
+
+          if (claimed && (!hydrating || synchronizeHydrationText(claimed, resolved.textValue))) {
+            text = claimed;
+          }
+        }
+
+        text ??= document.createTextNode(resolved.textValue);
+      }
+
+      text.data = resolved.textValue;
+
+      // Retire a previous non-scalar child before switching to this Text node.
+      for (const node of oldNodes ?? []) {
+        if (node !== text && node.parentNode === element) {
+          removeRenderedNode(element, node, renderOwner);
+        }
+      }
+      oldNodes = undefined;
+
+      if (text.parentNode !== element) {
+        const reference =
+          slotAnchor?.parentNode === element
+            ? slotAnchor
+            : inferredReference?.parentNode === element
+              ? inferredReference
+              : null;
+        element.insertBefore(text, reference);
+      }
+
+      oldText = text;
+      rendered = true;
+      return;
+    }
+
+    const newNodes = resolved.nodes;
+    const previousNodes = oldNodes ?? (oldText ? [oldText] : []);
+    const previousLast = previousNodes[previousNodes.length - 1];
+    const inferredReference =
+      previousLast?.parentNode === element ? previousLast.nextSibling : null;
+    const reference =
+      slotAnchor?.parentNode === element
+        ? slotAnchor
+        : inferredReference?.parentNode === element
+          ? inferredReference
+          : null;
+
+    if (previousNodes.length === 0 && initialHydration) {
+      insertInitialNodes(element, newNodes, reference);
+    } else {
+      reconcileRenderedNodes(
+        element,
+        previousNodes,
+        newNodes,
+        reference,
+        renderOwner,
+      );
+    }
+
+    oldNodes = newNodes;
+    oldText = undefined;
+    rendered = true;
+ 
+  };
+
+  let branchOwner: Owner | undefined;
+  let pendingOwner: Owner | undefined;
+  let previousSource: JSX.Element;
+  let hasPreviousSource = false;
+
+  const render = (): void => {
+    // The outer computation tracks the authored child expression. If that
+    // expression returns another accessor, a nested computation consumes it
+    // without rerunning the child factory when the nested value changes.
+    // Primitive-to-primitive updates reuse their existing slot Owner. This
+    // avoids allocating and unlinking an Owner for every signal-driven text
+    // change, while structural branch changes still get an isolated Owner.
+    const reusePrimitiveOwner =
+      hasPreviousSource &&
+      isPrimitiveChild(previousSource) &&
+      branchOwner &&
+      !branchOwner.disposed;
+
+    const nextOwner = pendingOwner && !pendingOwner.disposed
+      ? pendingOwner
+      : reusePrimitiveOwner
+        ? branchOwner!
+        : createDetachedRenderOwner(getOwner());
+    let source: JSX.Element;
+
+    try {
+      source = slotMetadata?.owner
+        ? runWithOwner(slotMetadata.owner, renderChild)
+        : runWithOwner(nextOwner, renderChild);
+    } catch (error) {
+      if (error instanceof NotReadyError) {
+        // Pending async reads may have registered promise callbacks against
+        // this Owner. Keep it alive and reuse it when the computation retries.
+        pendingOwner = nextOwner;
+      } else {
+        if (pendingOwner === nextOwner) pendingOwner = undefined;
+        disposeOwner(nextOwner);
+      }
+      throw error;
+    }
+
+    if (hasPreviousSource && Object.is(previousSource, source)) {
+      if (nextOwner !== branchOwner && nextOwner !== pendingOwner) {
+        disposeOwner(nextOwner);
+      }
+      if (pendingOwner === nextOwner) pendingOwner = undefined;
+      return;
+    }
+
+    const sourceOwner = slotMetadata?.owner ?? nextOwner;
+
+    try {
+      if (
+        typeof source === "function" ||
+        (Array.isArray(source) && hasDeferredChildren(source))
+      ) {
+        // Keep the authored child factory separate from resolving its output.
+        // A component commonly returns an array containing deferred children.
+        // If one of those children suspends, retry only this nested effect;
+        // rerunning the factory would recreate the component tree and all of
+        // its descendant Owners on every pending read.
+        const nestedOwner = typeof source === "function"
+          ? getRenderSlotMetadata(source)?.owner ?? sourceOwner
+          : sourceOwner;
+
+        runWithOwner(nextOwner, () =>
+          $renderEffect(() => {
+            runWithOwner(nestedOwner, () => {
+              const nestedValue = typeof source === "function"
+                ? readRenderSlotAccessor(source as () => JSX.Element)
+                : source;
+              updateValue(resolveRenderSlotValue(nestedValue) as JSX.Element, nextOwner);
+            });
+          }),
+        );
+      } else {
+        runWithOwner(sourceOwner, () => updateValue(source, nextOwner));
+      }
+    } catch (error) {
+      if (error instanceof NotReadyError) {
+        pendingOwner = nextOwner;
+      } else {
+        if (pendingOwner === nextOwner) pendingOwner = undefined;
+        disposeOwner(nextOwner);
+      }
+      throw error;
+    }
+
+    const previousOwner = branchOwner;
+    branchOwner = nextOwner;
+    if (pendingOwner === nextOwner) pendingOwner = undefined;
+    previousSource = source;
+    hasPreviousSource = true;
+
+    if (previousOwner && previousOwner !== nextOwner) disposeOwner(previousOwner);
+  };
+
+  const dispose = owner
+    ? runWithOwner(owner, () => $renderEffect(render))
+    : $renderEffect(render);
 
   let disposed = false;
   const cleanupTarget = slotAnchor ?? element;
@@ -429,60 +488,39 @@ export function $insert<E extends Element>(
     disposed = true;
     unregisterNodeCleanup(cleanupTarget, cleanup);
 
-    const cleanups = scopeOwner.cleanups;
-    if (cleanups) {
-      const index = cleanups.indexOf(cleanup);
-      if (index !== -1) cleanups.splice(index, 1);
+    if (owner?.cleanups) {
+      const index = owner.cleanups.indexOf(cleanup);
+      if (index !== -1) owner.cleanups.splice(index, 1);
     }
 
-    const currentRenderOwner = renderOwner;
-    renderOwner = undefined;
-
-    const errors: unknown[] = [];
     try {
-      stopRenderEffect();
-    } catch (error) {
-      errors.push(error);
-    }
-
-    if (currentRenderOwner) {
-      try {
-        disposeOwner(currentRenderOwner);
-      } catch (error) {
-        errors.push(error);
+      dispose();
+    } finally {
+      if (branchOwner && !branchOwner.disposed) {
+        disposeOwner(branchOwner);
+        branchOwner = undefined;
       }
-    }
+      if (pendingOwner && !pendingOwner.disposed) {
+        disposeOwner(pendingOwner);
+        pendingOwner = undefined;
+      }
 
-    try {
       for (const node of oldNodes ?? []) {
-        removeRenderedNode(element, node, scopeOwner);
+        removeRenderedNode(element, node, owner ?? undefined);
       }
 
       if (oldText) {
-        removeRenderedNode(element, oldText, scopeOwner);
+        removeRenderedNode(element, oldText, owner ?? undefined);
       }
 
       oldNodes = undefined;
       oldText = undefined;
-    } catch (error) {
-      errors.push(error);
-    }
-
-    if (ownsScopeOwner && !scopeOwner.disposed) {
-      try {
-        disposeOwner(scopeOwner);
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-
-    if (errors.length === 1) throw errors[0];
-    if (errors.length > 1) {
-      throw new AggregateError(errors, "[Vynn] Multiple dynamic slot cleanups failed.");
     }
   };
 
-  getOwnerCleanups(scopeOwner).push(cleanup);
+  if (owner) {
+    getOwnerCleanups(owner).push(cleanup);
+  }
   registerNodeCleanup(cleanupTarget, cleanup);
 
   return typeof before === "string" ? slotAnchor! : cleanup;
