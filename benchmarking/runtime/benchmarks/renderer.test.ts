@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import inspector from "node:inspector";
 
 import {
   createComponent,
@@ -565,6 +566,83 @@ function summarize(
   };
 }
 
+async function profileUnmountCPU(
+  framework: Framework,
+  rowCount: number,
+  cycles = 5,
+): Promise<{ framework: Framework["name"]; medianUnmountMs: number; topFunctions: Array<{ function: string; sampledMs: number }> }> {
+  const session = new inspector.Session();
+  const post = (method: string, params: Record<string, unknown> = {}) =>
+    new Promise<any>((resolve, reject) => {
+      session.post(method, params, (error, result) => {
+        if (error) reject(error);
+        else resolve(result);
+      });
+    });
+  const totals = new Map<string, number>();
+  const elapsed: number[] = [];
+
+  session.connect();
+
+  try {
+    await post("Profiler.enable");
+    await post("Profiler.setSamplingInterval", { interval: 100 });
+
+    for (let cycle = 0; cycle < cycles; cycle++) {
+      const host = document.createElement("div");
+      const harness = framework.create(rowCount);
+      const dispose = framework.mount(harness, host);
+      framework.flush();
+      assertRows(host, rowCount, harness);
+
+      await post("Profiler.start");
+      const start = performance.now();
+      dispose();
+      elapsed.push(performance.now() - start);
+      const result = await post("Profiler.stop");
+      const profile = result.profile as {
+        nodes: Array<{ id: number; callFrame: { functionName: string; url: string; lineNumber: number } }>;
+        samples: number[];
+        timeDeltas: number[];
+      };
+      const nodes = new Map(profile.nodes.map((node) => [node.id, node]));
+
+      for (let index = 0; index < profile.samples.length; index++) {
+        const node = nodes.get(profile.samples[index]!);
+        if (!node) continue;
+        const frame = node.callFrame;
+        const label =
+          (frame.functionName || "(anonymous)") +
+          "@" +
+          (frame.url ? frame.url.split("/").pop() : "(runtime)") +
+          ":" +
+          (frame.lineNumber + 1);
+        totals.set(label, (totals.get(label) ?? 0) + (profile.timeDeltas[index] ?? 100));
+      }
+
+      if (host.childNodes.length !== 0) {
+        throw new Error(framework.name + " left nodes during CPU profiling.");
+      }
+      host.remove();
+    }
+
+    await post("Profiler.disable");
+  } finally {
+    session.disconnect();
+  }
+
+  const sorted = [...totals]
+    .map(([fn, microseconds]) => ({ function: fn, sampledMs: Number((microseconds / 1000).toFixed(2)) }))
+    .sort((left, right) => right.sampledMs - left.sampledMs)
+    .slice(0, 16);
+
+  return {
+    framework: framework.name,
+    medianUnmountMs: Number(median(elapsed).toFixed(3)),
+    topFunctions: sorted,
+  };
+}
+
 function measureMount(
   framework: Framework,
   rowCount: number,
@@ -604,6 +682,7 @@ function measureOperation(
   action: () => void,
   expectedRows = UPDATE_ROW_COUNT,
   restore?: () => void,
+  restoreExpectedRows = UPDATE_ROW_COUNT,
 ): Measurement {
   const samples: number[] = [];
 
@@ -616,7 +695,7 @@ function measureOperation(
     assertRows(host, expectedRows, harness);
     restore?.();
     framework.flush();
-    assertRows(host, UPDATE_ROW_COUNT, harness);
+    assertRows(host, restoreExpectedRows, harness);
 
     if (iteration >= WARMUP_SAMPLES) samples.push(elapsed);
   }
@@ -725,7 +804,7 @@ function assertSolidUnkeyedOwnershipLifecycle(): void {
 describe("Vynn renderer compared with Solid 2.0", () => {
   it(
     "measures keyed and positional list operations, reactive updates, and disposal",
-    () => {
+    async () => {
       assertSolidOwnershipLifecycle();
 
       assertSolidUnkeyedOwnershipLifecycle();
@@ -825,6 +904,28 @@ describe("Vynn renderer compared with Solid 2.0", () => {
             ),
           );
 
+          // Measure the prefix-insertion path independently. Begin each sample
+          // with 900 rows, prepend the same 100 detached rows, then restore the
+          // 900-row state outside the timed section.
+          let prependRows = harness.removeLast(LIST_DELTA);
+          framework.flush();
+          assertRows(host, UPDATE_ROW_COUNT - LIST_DELTA, harness);
+          measurements.push(
+            measureOperation(
+              framework,
+              harness,
+              host,
+              suite.identity + " prepend 100 rows",
+              () => harness.prepend(prependRows),
+              UPDATE_ROW_COUNT,
+              () => {
+                prependRows = harness.removeFirst(LIST_DELTA);
+              },
+              UPDATE_ROW_COUNT - LIST_DELTA,
+            ),
+          );
+
+
           dispose();
           host.remove();
           measurements.push(
@@ -832,6 +933,15 @@ describe("Vynn renderer compared with Solid 2.0", () => {
           );
         }
       }
+
+      const cpuProfiles = [];
+      for (const suite of suites) {
+        for (const framework of suite.frameworks) {
+          cpuProfiles.push(await profileUnmountCPU(framework, UPDATE_ROW_COUNT));
+        }
+      }
+      console.log("\nUnmount CPU profiles (5 isolated 1k-row cycles)");
+      console.log(JSON.stringify(cpuProfiles, null, 2));
 
       const outputDirectory = resolve(process.cwd(), ".cache");
       const outputPath = resolve(outputDirectory, "renderer-results.json");
