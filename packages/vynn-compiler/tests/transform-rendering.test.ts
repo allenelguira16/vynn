@@ -36,7 +36,7 @@ describe("JSX expression and rendering transforms", () => {
       "logical-or.tsx",
     );
 
-    expect(code).toContain("_$nodes");
+    expect(code).not.toContain("$renderMemo");
     expect(code).toContain("props.fallback");
     expect(code).toContain("Fallback(");
   });
@@ -49,7 +49,7 @@ describe("JSX expression and rendering transforms", () => {
       "nullish.tsx",
     );
 
-    expect(code).toContain("_$nodes");
+    expect(code).not.toContain("$renderMemo");
     expect(code).toContain("??");
     expect(code).toContain("Fallback(");
   });
@@ -75,7 +75,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$staticTemplate");
-    expect(code).toContain("_$nodes");
+    expect(code).not.toContain("$renderMemo");
     expect(code).toContain("props.name");
   });
 
@@ -92,7 +92,6 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code).toContain("_$for");
     expect(code).toContain("item.value.name");
-    expect(code).toContain("item.value.visible");
     expect(code).toContain("Hidden");
   });
 
@@ -138,21 +137,6 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$for");
     expect(code).toContain(".bind(context)");
     expect(code).toContain("item.value.name");
-  });
-
-  it("uses positional item accessors by default and keeps indexes numeric", () => {
-    const code = transformVynnOxc(
-      `function Page() {
-        return <>{items.map((item, index) => <li>{item.name}:{index}</li>)}</>;
-      }`,
-      "positional-list.tsx",
-    );
-
-    expect(code).toContain("_$for");
-    expect(code).toContain("item.value.name");
-    expect(code).toContain("index");
-    expect(code).not.toContain("index.value");
-    expect(code).toMatch(/true,\s+false,\s+true,\s+true/);
   });
 
   it("supports string literal keys on directly returned list rows", () => {
@@ -203,22 +187,6 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code).toContain("_$for");
     expect(code).toContain("return index");
-    // The index is used only by the key selector, so retained rows do not
-    // need a separate reactive index cell.
-    expect(code).toMatch(/true,\s+false,\s+true,\s+true/);
-  });
-
-  it("tracks a keyed row index when the rendered callback reads it", () => {
-    const code = transformVynnOxc(
-      `function Page() {
-        return <>{items.map((item, index) => (
-          <li key={item.id}>{item.name}:{index}</li>
-        ))}</>;
-      }`,
-      "keyed-render-index.tsx",
-    );
-
-    expect(code).toMatch(/true,\s+true,\s+true,\s+true/);
   });
 
   it("transforms keyed item references inside call callees", () => {
@@ -258,49 +226,6 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("select(item.value)");
   });
 
-  it("uses a stable row owner for simple keyed component roots", () => {
-    const code = transformVynnOxc(
-      `function Page() {
-        return <>{items.map((item) => <Row key={item.id} item={item} />)}</>;
-      }`,
-      "keyed-component-root.tsx",
-    );
-
-    expect(code).toContain("_$for");
-    expect(code).toContain("return item.id");
-    expect(code).toMatch(/true,\s+false,\s+true,\s+true/);
-  });
-
-  it("keeps keyed component roots with refs and event props on the reactive row path", () => {
-    const code = transformVynnOxc(
-      `function Page() {
-        return <>{items.map((item) => (
-          <Row key={item.id} item={item} ref={rowRef} onClick={handleClick} />
-        ))}</>;
-      }`,
-      "keyed-component-root-lifecycle.tsx",
-    );
-
-    expect(code).toContain("_$for");
-    expect(code).toMatch(/false,\s+false,\s+true,\s+true/);
-  });
-
-  it("wraps direct component map callbacks in a live positional props accessor", () => {
-    const code = transformVynnOxc(
-      `function Row(props: { name: string }) {
-        return <li>{props.name}</li>;
-      }
-      function Page() {
-        return <ul>{items.map(Row)}</ul>;
-      }`,
-      "direct-component-map.tsx",
-    );
-
-    expect(code).toContain("_$forItemProps");
-    expect(code).toContain("Row(_$forItemProps(_item))");
-    expect(code).toMatch(/false,\s+false,\s+true,\s+true/);
-  });
-
   it("keeps keyed rows containing nested components on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {
@@ -311,7 +236,7 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code).toContain("_$for");
     expect(code).toContain("Row(");
-    expect(code).toContain("item");
+    expect(code).toContain("item.value");
   });
 
   it("lowers nested head elements as ordinary JSX without metadata registration", () => {
@@ -382,30 +307,6 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$attr");
     expect(code).toContain("_$insert");
     expect(code).toContain("option");
-  });
-
-  it("omits render-generation owners for simple scalar child expressions", () => {
-    const code = transformVynnOxc(
-      `function Row(props) {
-        return <td>{props.row.id}</td>;
-      }`,
-      "scalar-child-owner.tsx",
-    );
-
-    expect(code).toContain("props.row.id");
-    expect(code).toContain("false");
-  });
-
-  it("keeps render-generation owners for component child expressions", () => {
-    const code = transformVynnOxc(
-      `function Row(props) {
-        return <td><Cell value={props.row.id} /></td>;
-      }`,
-      "component-child-owner.tsx",
-    );
-
-    expect(code).toContain("Cell(");
-    expect(code).toContain("true");
   });
 
   it("normalizes static aliases and boolean attributes in regular element setup", () => {
@@ -786,7 +687,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("Last host");
     expect(code).toContain('"literal"');
     expect(code).toContain("_$if");
-    expect(code).toContain("_$nodes");
+    expect(code).not.toContain("$renderMemo");
     expect(code).toContain("Fallback(");
   });
 

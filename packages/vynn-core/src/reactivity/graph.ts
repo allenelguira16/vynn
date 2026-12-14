@@ -969,10 +969,14 @@ function disposeComputationGraph(owner: Owner): void {
   if (
     !onDispose &&
     secondDependency === undefined &&
-    !(dependencies instanceof Set) &&
-    dependencies?.storeTarget === undefined
+    !(dependencies instanceof Set)
   ) {
-    if (dependencies) removeObserver(dependencies, computation);
+    if (dependencies) {
+      removeObserver(dependencies, computation);
+      if (dependencies.storeTarget !== undefined) {
+        releaseIfUnobservedStoreSource(dependencies, false);
+      }
+    }
     computation.dependencies = undefined;
     computation.dependencySet = undefined;
     computation.callback = DISPOSED_COMPUTATION_CALLBACK;
@@ -1242,17 +1246,33 @@ export function disposeComputedComputationChildren(
   if (parent.disposing !== true) return false;
 
   let detachedObserverSources: Source[] | undefined;
+  let detachedStoreSources: Set<Source> | undefined;
+
+  const finish = (): void => {
+    clearDisposedObserverParentMarkers(detachedObserverSources);
+
+    if (detachedStoreSources) {
+      for (const source of detachedStoreSources) {
+        releaseIfUnobservedStoreSource(source, false);
+      }
+    }
+  };
 
   for (let index = 0; index < children.length; index++) {
     const child = children[index]!;
     if (child.disposed) continue;
 
+    // Rows commonly contain lightweight parent-owned render effects rather
+    // than computed values. They share the same graph teardown shape and can
+    // use this batch path when they have no cleanup, queue, or nested lifecycle
+    // work of their own.
     if (
-      !(child instanceof ComputedComputationNode) ||
+      (!(child instanceof ComputedComputationNode) &&
+        !(child instanceof ParentOwnedComputationNode)) ||
       child.parent !== parent ||
       (child as Owner).hasLifecycleWork === true
     ) {
-      clearDisposedObserverParentMarkers(detachedObserverSources);
+      finish();
       return false;
     }
 
@@ -1262,20 +1282,23 @@ export function disposeComputedComputationChildren(
       computation.onDispose !== undefined ||
       computation.queued !== undefined ||
       computation.secondDependency !== undefined ||
-      dependencies instanceof Set ||
-      dependencies?.storeTarget !== undefined
+      dependencies instanceof Set
     ) {
-      clearDisposedObserverParentMarkers(detachedObserverSources);
+      finish();
       return false;
     }
 
     (child as Owner).disposed = true;
     if (dependencies) {
       if (dependencies.observerParent === parent) {
-        // The whole observer array belongs to this Owner. Detach it once, but retain the
-        // marker until the sibling pass ends so later nodes skip removeObserver.
+        // Every observer in this source array belongs to the disposing Owner.
+        // Detach the entire group once, then release a store source only once
+        // after the sibling pass has detached all of its subscriptions.
         if (dependencies.observers !== undefined) {
           (detachedObserverSources ??= []).push(dependencies);
+          if (dependencies.storeTarget !== undefined) {
+            (detachedStoreSources ??= new Set()).add(dependencies);
+          }
           dependencies.observers = undefined;
           delete dependencies.firstObserver;
           delete dependencies.secondObserver;
@@ -1287,6 +1310,10 @@ export function disposeComputedComputationChildren(
           // Preserve Owner disposal's error aggregation for mixed-owner groups.
           onError(error);
         }
+
+        if (dependencies.storeTarget !== undefined) {
+          releaseIfUnobservedStoreSource(dependencies, false);
+        }
       }
     }
 
@@ -1296,7 +1323,7 @@ export function disposeComputedComputationChildren(
     child.parent = null;
   }
 
-  clearDisposedObserverParentMarkers(detachedObserverSources);
+  finish();
   return true;
 }
 

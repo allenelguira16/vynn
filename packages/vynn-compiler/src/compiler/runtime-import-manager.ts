@@ -5,6 +5,7 @@ import {
   importDeclaration,
   importSpecifier,
   isIdentifier,
+  isArrowFunctionExpression,
   isCallExpression,
   isImportDeclaration,
   isImportSpecifier,
@@ -13,7 +14,6 @@ import {
 } from "../ast.ts";
 
 export type RuntimeHelperName =
-  | "$nodes"
   | "$scope"
   | "$text"
   | "$template"
@@ -22,12 +22,12 @@ export type RuntimeHelperName =
   | "$sibling"
   | "$finishTemplate"
   | "$cmpnt"
+  | "$children"
   | "$insert"
   | "$attr"
   | "$on"
   | "$spread"
   | "$for"
-  | "$forItemProps"
   | "$if"
   | "$cache";
 
@@ -94,8 +94,8 @@ export class RuntimeImportManager {
     return this.isRuntimeHelperCall(expression, "$if");
   }
 
-  isNodesExpression(expression: Node): boolean {
-    return this.isRuntimeHelperCall(expression, "$nodes");
+  isDynamicExpression(expression: Node): boolean {
+    return isArrowFunctionExpression(expression);
   }
 
   injectRuntimeImports(): void {

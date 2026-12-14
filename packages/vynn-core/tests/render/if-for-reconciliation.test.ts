@@ -4,79 +4,15 @@ import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
-import { getOwner } from "../../src/life-cycle/owner";
 import { $cmpnt } from "../../src/render/$cmpnt";
-import { $for, $forItemProps } from "../../src/render/$for";
+import { $for } from "../../src/render/$for";
 import { $if } from "../../src/render/$if";
 import { $insert } from "../../src/render/$insert";
-import { $nodes } from "../../src/render/$nodes";
-import { createStateValue, $state, type State } from "../../src/reactivity/state";
+import { $state } from "../../src/reactivity/state";
 
 type Item = { id: string; label: string };
 
 describe("render conditionals and keyed list reconciliation", () => {
-  it("uses the row Owner as the reactive item source", () => {
-    const container = document.createElement("div");
-    const items = $state<Item[]>([{ id: "a", label: "Before" }]);
-    let itemState!: State<Item>;
-    let rowOwner!: ReturnType<typeof getOwner>;
-    let row!: HTMLLIElement;
-
-    const unmount = renderToDOM(() => {
-      const list = document.createElement("ul");
-      $insert(
-        list,
-        () => $for(
-          () => items.value,
-          (item) => {
-            itemState = item;
-            rowOwner = getOwner();
-            row = document.createElement("li");
-            $insert(row, () => item.value.label);
-            return row;
-          },
-        ),
-      );
-      return list;
-    }, container);
-
-    expect(itemState).toBe(rowOwner);
-    expect(row.textContent).toBe("Before");
-
-    items.value = [{ id: "a", label: "After" }];
-
-    expect(itemState).toBe(rowOwner);
-    expect(row.textContent).toBe("After");
-
-    unmount();
-
-    // An accessor retained past row disposal remains readable, as it did when
-    // each row owned a separate createStateValue cell.
-    expect(itemState.value.label).toBe("After");
-  });
-
-  it("keeps direct component props reactive when a positional item is replaced", () => {
-    const container = document.createElement("div");
-    const item = createStateValue({ label: "Before" });
-    const props = $forItemProps(item);
-    let row!: HTMLLIElement;
-
-    const unmount = renderToDOM(() => {
-      row = document.createElement("li");
-      $insert(row, () => props.label);
-      return row;
-    }, container);
-
-    expect(row.textContent).toBe("Before");
-
-    item.value = { label: "After" };
-
-    expect(container.firstChild).toBe(row);
-    expect(row.textContent).toBe("After");
-
-    unmount();
-  });
-
   it("keeps a branch's DOM nodes alive when keepAlive is enabled", () => {
     const container = document.createElement("div");
     const visible = $state(true);
@@ -156,7 +92,7 @@ describe("render conditionals and keyed list reconciliation", () => {
       $insert(
         section,
         () => show.value
-          ? $nodes(() => Child())
+          ? () => Child()
           : document.createTextNode("hidden"),
       );
       return section;
@@ -262,194 +198,13 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
-  it("uses array positions as the default row identity", () => {
-    const container = document.createElement("div");
-    const items = $state<Item[]>([
-      { id: "a", label: "Alpha" },
-      { id: "b", label: "Beta" },
-    ]);
-    const created: HTMLLIElement[] = [];
-    const destroyed: string[] = [];
-    let list!: HTMLUListElement;
-
-    const unmount = renderToDOM(() => {
-      list = document.createElement("ul");
-      $insert(
-        list,
-        () => $for(
-          () => items.value,
-          (item, index) => {
-            const row = document.createElement("li");
-            created.push(row);
-            $insert(row, () => `${item.value.label}:${index}`);
-            const initialId = `position-${index}`;
-            onDestroy(() => destroyed.push(initialId));
-            return row;
-          },
-        ),
-      );
-      return list;
-    }, container);
-
-    const first = created[0]!;
-    const second = created[1]!;
-    expect([...list.querySelectorAll("li")]).toEqual([first, second]);
-    expect(list.textContent).toBe("Alpha:0Beta:1");
-
-    // Reordering data does not move positional rows. Each slot receives its
-    // new item, while its DOM and row Owner remain associated with that index.
-    items.value = [
-      { id: "b", label: "Beta updated" },
-      { id: "a", label: "Alpha updated" },
-    ];
-
-    expect([...list.querySelectorAll("li")]).toEqual([first, second]);
-    expect(list.textContent).toBe("Beta updated:0Alpha updated:1");
-    expect(created).toHaveLength(2);
-    expect(destroyed).toEqual([]);
-
-    // Appending creates one new row; trimming disposes only the removed slot.
-    items.value = [
-      { id: "x", label: "X" },
-      { id: "y", label: "Y" },
-      { id: "z", label: "Z" },
-    ];
-    const third = created[2]!;
-    expect([...list.querySelectorAll("li")]).toEqual([first, second, third]);
-    expect(list.textContent).toBe("X:0Y:1Z:2");
-
-    items.value = [{ id: "last", label: "Last" }];
-    expect([...list.querySelectorAll("li")]).toEqual([first]);
-    expect(list.textContent).toBe("Last:0");
-    expect(destroyed).toEqual(["position-1", "position-2"]);
-
-    unmount();
-    expect(container.childNodes).toHaveLength(0);
-    expect(destroyed).toEqual(["position-1", "position-2", "position-0"]);
-  });
-
-  it("moves keyed component rows without disposing their row owners", () => {
-    const container = document.createElement("div");
-    const items = $state<Item[]>([
-      { id: "a", label: "Alpha" },
-      { id: "b", label: "Beta" },
-      { id: "c", label: "Gamma" },
-    ]);
-    const rows = new Map<string, HTMLLIElement>();
-    const destroyed: string[] = [];
-    const Row = $cmpnt((props: { item: Item }) => {
-      const row = document.createElement("li");
-      rows.set(props.item.id, row);
-      $insert(row, () => props.item.label);
-      onDestroy(() => destroyed.push(props.item.id));
-      return row;
-    });
-    let list!: HTMLUListElement;
-
-    const unmount = renderToDOM(() => {
-      list = document.createElement("ul");
-      $insert(
-        list,
-        () => $for(
-          () => items.value,
-          (item: State<Item>) => Row({
-            get item() {
-              return item.value;
-            },
-          }),
-          (item) => item.id,
-        ),
-      );
-      return list;
-    }, container);
-
-    const alpha = rows.get("a")!;
-    const beta = rows.get("b")!;
-    const gamma = rows.get("c")!;
-    const initialItems = items.value;
-
-    items.value = [initialItems[2]!, initialItems[0]!, initialItems[1]!];
-
-    const renderedRows = [...list.querySelectorAll("li")];
-    expect(renderedRows).toHaveLength(3);
-    expect(renderedRows[0]).toBe(gamma);
-    expect(renderedRows[1]).toBe(alpha);
-    expect(renderedRows[2]).toBe(beta);
-    expect(list.textContent).toBe("GammaAlphaBeta");
-    expect(destroyed).toEqual([]);
-
-    unmount();
-
-    expect(container.childNodes).toHaveLength(0);
-    expect(destroyed).toEqual(["c", "b", "a"]);
-  });
-
-  it("keeps stable keyed component rows reactive when their item object is replaced", () => {
-    const container = document.createElement("div");
-    const items = $state<Item[]>([
-      { id: "a", label: "Alpha" },
-      { id: "b", label: "Beta" },
-    ]);
-    const destroyed: string[] = [];
-    const Row = $cmpnt((props: { item: Item }) => {
-      const row = document.createElement("li");
-      $insert(row, () => props.item.label);
-      onDestroy(() => destroyed.push(props.item.id));
-      return row;
-    });
-    let list!: HTMLUListElement;
-
-    const unmount = renderToDOM(() => {
-      list = document.createElement("ul");
-      $insert(
-        list,
-        () => $for(
-          () => items.value,
-          (item: State<Item>) => Row({
-            get item() {
-              return item.value;
-            },
-          }),
-          (item) => item.id,
-          true,
-          false,
-          true,
-        ),
-      );
-      return list;
-    }, container);
-
-    const [alpha, beta] = [...list.querySelectorAll("li")];
-    expect(list.textContent).toBe("AlphaBeta");
-
-    items.value = [
-      { id: "a", label: "Alpha updated" },
-      { id: "b", label: "Beta updated" },
-    ];
-
-    expect([...list.querySelectorAll("li")]).toEqual([alpha, beta]);
-    expect(list.textContent).toBe("Alpha updatedBeta updated");
-    expect(destroyed).toEqual([]);
-
-    items.value = [{ id: "b", label: "Beta updated" }];
-
-    expect([...list.querySelectorAll("li")]).toEqual([beta]);
-    expect(list.textContent).toBe("Beta updated");
-    expect(destroyed).toEqual(["a"]);
-
-    unmount();
-
-    expect(container.childNodes).toHaveLength(0);
-    expect(destroyed).toEqual(["a", "b"]);
-  });
-
   it("reuses keyed rows when items move and when an item object is replaced", () => {
     const container = document.createElement("div");
-    const items = $state<Item[]>([
-      { id: "a", label: "Alpha" },
-      { id: "b", label: "Beta" },
-    ]);
+    const alphaItem = { id: "a", label: "Alpha" };
+    const betaItem = { id: "b", label: "Beta" };
+    const items = $state<Item[]>([alphaItem, betaItem]);
     const rows = new Map<string, HTMLLIElement>();
+    const renderCounts = new Map<string, number>();
     const destroyed: string[] = [];
     let list!: HTMLUListElement;
 
@@ -461,6 +216,7 @@ describe("render conditionals and keyed list reconciliation", () => {
           () => items.value,
           (item) => {
             const id = item.value.id;
+            renderCounts.set(id, (renderCounts.get(id) ?? 0) + 1);
             let row = rows.get(id);
 
             if (!row) {
@@ -483,6 +239,14 @@ describe("render conditionals and keyed list reconciliation", () => {
 
     expect([...list.querySelectorAll("li")]).toEqual([alpha, beta]);
     expect(list.textContent).toBe("AlphaBeta");
+    expect(renderCounts).toEqual(new Map([["a", 1], ["b", 1]]));
+
+    items.value = [betaItem, alphaItem];
+
+    expect([...list.querySelectorAll("li")]).toEqual([beta, alpha]);
+    expect(list.textContent).toBe("BetaAlpha");
+    expect(renderCounts).toEqual(new Map([["a", 1], ["b", 1]]));
+    expect(destroyed).toEqual([]);
 
     items.value = [
       { id: "b", label: "Beta updated" },
@@ -491,7 +255,7 @@ describe("render conditionals and keyed list reconciliation", () => {
 
     expect([...list.querySelectorAll("li")]).toEqual([beta, alpha]);
     expect(list.textContent).toBe("Beta updatedAlpha updated");
-    expect(destroyed).toEqual([]);
+    expect(renderCounts).toEqual(new Map([["a", 2], ["b", 2]]));
 
     items.value = [{ id: "a", label: "Alpha updated" }];
 

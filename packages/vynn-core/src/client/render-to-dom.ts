@@ -1,8 +1,26 @@
 import { JSX } from "../jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "../life-cycle/owner";
-import { $cmpnt } from "../render/$cmpnt";
+import { $renderEffect } from "../reactivity/effect";
+import { $cmpnt, isRootNode } from "../render/$cmpnt";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "../render/namespace";
 import { resolveNode } from "../render/resolve-node";
+import { reconcileRenderedNodes } from "../render/node-range";
+
+function removeMountedNode(node: Node): void {
+  // The root Owner has already disposed every descendant lifecycle scope.
+  // Clearing each mounted Element once avoids running per-slot DOM removal
+  // loops for descendants that are about to leave the host together.
+  if (
+    (node.nodeType === Node.ELEMENT_NODE ||
+      node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) &&
+    "replaceChildren" in node &&
+    node.hasChildNodes()
+  ) {
+    (node as Element | DocumentFragment).replaceChildren();
+  }
+
+  node.parentNode?.removeChild(node);
+}
 
 function preserveDocumentResources(
   previousHead: HTMLHeadElement | null,
@@ -60,70 +78,86 @@ export function renderToDOM(
 
     try {
       runWithOwner(owner, () => {
-        // Capture the original document head so it can be restored on unmount.
-        const initialDocumentHeadNodes =
-          node instanceof Document ? Array.from(node.head?.childNodes ?? []) : undefined;
+      // Capture the original document head so it can be restored on unmount.
+      const initialDocumentHeadNodes =
+        node instanceof Document ? Array.from(node.head?.childNodes ?? []) : undefined;
 
-        const app = withDOMNamespace(
-          node instanceof Element
-            ? getChildDOMNamespace(node.namespaceURI, node.localName)
-            : HTML_NAMESPACE,
-          () => resolveNode($cmpnt(App)),
-        );
-        const nodes = app;
+      const namespace =
+        node instanceof Element
+          ? getChildDOMNamespace(node.namespaceURI, node.localName)
+          : HTML_NAMESPACE;
+      // Execute the component exactly once. The root insertion computation
+      // consumes its dynamic accessors and owns their reactive updates.
+      const app = withDOMNamespace(namespace, () => $cmpnt(App)());
+
+      if (node instanceof Document) {
+        const nodes = withDOMNamespace(namespace, () => resolveNode(() => app));
         mountedNodes = nodes;
+        const documentNode = node;
+        const root = nodes[0];
+        const markers = nodes.slice(1);
 
-        if (node instanceof Document) {
-          const documentNode = node;
-          const root = nodes[0];
+        if (
+          !(root instanceof Element) ||
+          root.localName !== "html" ||
+          markers.some((marker) => !isRootNode(marker))
+        ) {
+          throw new Error(
+            "[Vynn App] Rendering into a Document requires a single <html> root element.",
+          );
+        }
 
-          if (
-            nodes.length !== 1 ||
-            !(root instanceof Element) ||
-            root.localName !== "html"
-          ) {
-            throw new Error(
-              "[Vynn App] Rendering into a Document requires a single <html> root element.",
-            );
+        const previousRoot = documentNode.documentElement;
+        const previousHead = previousRoot?.querySelector("head");
+        const previousBody = previousRoot?.querySelector("body");
+        const initialHeadNodes = previousHead ? (initialDocumentHeadNodes ?? []) : [];
+        const preservedBodyNodes = previousBody ? Array.from(previousBody.childNodes) : [];
+        const nextHead = root.querySelector("head");
+        const nextBody = root.querySelector("body");
+
+        if (!nextHead || !nextBody) {
+          throw new Error(
+            "[Vynn App] Rendering into a Document requires both <head> and <body> elements.",
+          );
+        }
+
+        // The authored document owns metadata. Preserve only resources Vite needs.
+        preserveDocumentResources(previousHead, nextHead);
+
+        if (previousRoot) documentNode.replaceChild(root, previousRoot);
+        else node.append(root);
+
+        // Keep pre-existing shell nodes before authored app content. Compiled
+        // root lifecycle markers remain at the end of the document body.
+        nextBody.prepend(...preservedBodyNodes);
+        nextBody.append(...markers);
+
+
+        restoreDocument = () => {
+          for (const marker of markers) {
+            if (marker.parentNode) {
+              marker.parentNode.removeChild(marker);
+            }
           }
-
-          const previousRoot = documentNode.documentElement;
-          const previousHead = previousRoot?.querySelector("head");
-          const previousBody = previousRoot?.querySelector("body");
-          const initialHeadNodes = previousHead ? (initialDocumentHeadNodes ?? []) : [];
-          const preservedBodyNodes = previousBody ? Array.from(previousBody.childNodes) : [];
-          const nextHead = root.querySelector("head");
-          const nextBody = root.querySelector("body");
-
-          if (!nextHead || !nextBody) {
-            throw new Error(
-              "[Vynn App] Rendering into a Document requires both <head> and <body> elements.",
-            );
-          }
-
-          // Prepare rollback before moving any shell resources or replacing the document.
-          restoreDocument = () => {
+          if (previousRoot && documentNode.documentElement === root) {
             if (previousHead) previousHead.replaceChildren(...initialHeadNodes);
             if (previousBody) previousBody.append(...preservedBodyNodes);
+            documentNode.replaceChild(previousRoot, root);
+          } else if (!previousRoot && documentNode.documentElement === root) {
+            documentNode.removeChild(root);
+          }
 
-            if (previousRoot && documentNode.documentElement === root) {
-              documentNode.replaceChild(previousRoot, root);
-            } else if (!previousRoot && documentNode.documentElement === root) {
-              documentNode.removeChild(root);
-            }
-          };
-
-          // The authored document owns metadata. Preserve only resources Vite needs.
-          preserveDocumentResources(previousHead, nextHead);
-
-          if (previousRoot) documentNode.replaceChild(root, previousRoot);
-          else documentNode.append(root);
-
-          // Keep pre-existing shell nodes before authored app content.
-          nextBody.prepend(...preservedBodyNodes);
-        } else {
-          node.append(...nodes);
-        }
+          // Keep the same detached-root cleanup contract as element mounts.
+          root.replaceChildren();
+        };
+      } else {
+        const parent = node;
+        $renderEffect(() => {
+          const nextNodes = withDOMNamespace(namespace, () => resolveNode(() => app));
+          reconcileRenderedNodes(parent, mountedNodes, nextNodes, null, owner);
+          mountedNodes = nextNodes;
+        });
+      }
       });
     } catch (error) {
       const cleanupErrors: unknown[] = [];
@@ -134,17 +168,12 @@ export function renderToDOM(
         cleanupErrors.push(cleanupError);
       }
 
-      // Initial rendering can fail after DOM nodes or document resources have moved.
-      // Roll back those mutations before rethrowing the original failure.
       try {
         if (restoreDocument) {
           restoreDocument();
-        } else if (node instanceof Document) {
-          const root = mountedNodes[0];
-          if (root && node.documentElement === root) node.removeChild(root);
         } else {
           for (const mountedNode of mountedNodes) {
-            if (mountedNode.parentNode === node) node.removeChild(mountedNode);
+            removeMountedNode(mountedNode);
           }
         }
       } catch (restoreError) {
@@ -169,7 +198,7 @@ export function renderToDOM(
           restoreDocument();
         } else {
           for (const mountedNode of mountedNodes) {
-            mountedNode.parentNode?.removeChild(mountedNode);
+            removeMountedNode(mountedNode);
           }
         }
       }
