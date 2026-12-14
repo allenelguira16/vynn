@@ -23,6 +23,15 @@ function roundMiB(bytes) {
   return Number((bytes / MIB).toFixed(3));
 }
 
+function median(values) {
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle];
+}
+
 async function nextTurn() {
   await new Promise((resolveTurn) => setImmediate(resolveTurn));
 }
@@ -237,6 +246,238 @@ async function profileComputedCreationCPU(runtime, count) {
   }
 }
 
+async function profileStateCreationCPU(runtime, count) {
+  const { $state, createOwner, disposeOwner, runWithOwner } = runtime;
+  const owner = createOwner(null);
+  const values = new Array(count);
+
+  const session = new inspector.Session();
+  session.connect();
+
+  const post = (method, params = {}) =>
+    new Promise((resolvePost, rejectPost) => {
+      session.post(method, params, (error, result) => {
+        if (error) rejectPost(error);
+        else resolvePost(result);
+      });
+    });
+
+  let profilerEnabled = false;
+  let profilerStarted = false;
+
+  try {
+    await post("Profiler.enable");
+    profilerEnabled = true;
+    await post("Profiler.setSamplingInterval", { interval: 100 });
+    await post("Profiler.start");
+    profilerStarted = true;
+
+    const start = performance.now();
+    runWithOwner(owner, () => {
+      for (let index = 0; index < count; index++) {
+        values[index] = $state(index);
+      }
+    });
+    const elapsedMs = performance.now() - start;
+
+    const stopped = await post("Profiler.stop");
+    profilerStarted = false;
+
+    let checksum = 0;
+    for (let index = 0; index < count; index++) checksum += values[index].value;
+
+    return {
+      count,
+      measuredElapsedMs: Number(elapsedMs.toFixed(3)),
+      nsPerState: Number((elapsedMs * 1_000_000 / count).toFixed(1)),
+      checksum,
+      ...aggregateCPUProfile(stopped.profile),
+    };
+  } finally {
+    if (profilerStarted) {
+      try {
+        await post("Profiler.stop");
+      } catch {
+        // Preserve the original profiling error.
+      }
+    }
+    if (profilerEnabled) {
+      try {
+        await post("Profiler.disable");
+      } catch {
+        // Preserve the original profiling error.
+      }
+    }
+    session.disconnect();
+    disposeOwner(owner);
+    values.length = 0;
+    await collectGarbage();
+  }
+}
+
+async function profileComputedDisposalCPU(runtime, count) {
+  const { $computed, $state, createOwner, disposeOwner, runWithOwner } = runtime;
+  const owner = createOwner(null);
+  const source = runWithOwner(owner, () => $state(1));
+  const getters = Array.from(
+    { length: count },
+    (_, index) => () => source.value + index,
+  );
+  const values = new Array(count);
+
+  // Build and initialize the graph before profiling. Only the teardown walk
+  // and observer unlinking should appear in this CPU sample.
+  runWithOwner(owner, () => {
+    for (let index = 0; index < count; index++) {
+      values[index] = $computed(getters[index]);
+    }
+  });
+
+  let checksum = 0;
+  for (let index = 0; index < count; index++) checksum += values[index].value;
+
+  await collectGarbage();
+
+  const session = new inspector.Session();
+  session.connect();
+  const post = (method, params = {}) =>
+    new Promise((resolvePost, rejectPost) => {
+      session.post(method, params, (error, result) => {
+        if (error) rejectPost(error);
+        else resolvePost(result);
+      });
+    });
+
+  let profilerEnabled = false;
+  let profilerStarted = false;
+
+  try {
+    await post("Profiler.enable");
+    profilerEnabled = true;
+    await post("Profiler.setSamplingInterval", { interval: 100 });
+    await post("Profiler.start");
+    profilerStarted = true;
+
+    const start = performance.now();
+    disposeOwner(owner);
+    const elapsedMs = performance.now() - start;
+
+    const stopped = await post("Profiler.stop");
+    profilerStarted = false;
+    const aggregated = aggregateCPUProfile(stopped.profile);
+
+    return {
+      count,
+      checksum,
+      measuredElapsedMs: Number(elapsedMs.toFixed(3)),
+      nsPerComputed: Number((elapsedMs * 1_000_000 / count).toFixed(1)),
+      ...aggregated,
+    };
+  } finally {
+    if (profilerStarted) {
+      try {
+        await post("Profiler.stop");
+      } catch {
+        // Preserve the original profiling error.
+      }
+    }
+    if (profilerEnabled) {
+      try {
+        await post("Profiler.disable");
+      } catch {
+        // Preserve the original profiling error.
+      }
+    }
+    session.disconnect();
+    if (!owner.disposed) disposeOwner(owner);
+    values.length = 0;
+    await collectGarbage();
+  }
+}
+
+async function sampleOwnerlessComputedHeap(runtime, count, attachRefresh) {
+  const { $computed, runWithOwner } = runtime;
+  const values = new Array(count);
+  const getter = () => 42;
+
+  await collectGarbage();
+  const beforeHeap = memoryUsage().heapUsed;
+
+  runWithOwner(null, () => {
+    for (let index = 0; index < count; index++) {
+      const value = $computed(getter);
+
+      if (attachRefresh) {
+        const target = value;
+        target.refresh = () => {
+          try {
+            void target.value;
+          } catch {
+            // Match the ownerless pending refresh closure's retained shape.
+          }
+        };
+      }
+
+      values[index] = value;
+    }
+  });
+
+  const afterHeap = memoryUsage().heapUsed;
+  let checksum = 0;
+  for (let index = 0; index < count; index++) checksum += values[index].value;
+
+  const liveHeapDeltaBytes = afterHeap - beforeHeap;
+  values.length = 0;
+  await collectGarbage();
+
+  return {
+    liveHeapDeltaBytes,
+    bytesPerComputed: liveHeapDeltaBytes / count,
+    checksum,
+  };
+}
+
+async function profileOwnerlessRefreshAllocation(runtime, count) {
+  const warmupSamples = 2;
+  const measuredSamples = 7;
+  const samples = {
+    withoutRefresh: [],
+    withRefresh: [],
+  };
+
+  for (let sample = 0; sample < warmupSamples + measuredSamples; sample++) {
+    const modes = sample % 2 === 0
+      ? ["withoutRefresh", "withRefresh"]
+      : ["withRefresh", "withoutRefresh"];
+
+    for (const mode of modes) {
+      const result = await sampleOwnerlessComputedHeap(
+        runtime,
+        count,
+        mode === "withRefresh",
+      );
+
+      if (sample >= warmupSamples) {
+        samples[mode].push(result.bytesPerComputed);
+      }
+    }
+  }
+
+  const withoutRefreshBytes = median(samples.withoutRefresh);
+  const withRefreshBytes = median(samples.withRefresh);
+
+  return {
+    count,
+    warmupSamples,
+    measuredSamples,
+    withoutRefreshBytesPerComputed: Number(withoutRefreshBytes.toFixed(1)),
+    withRefreshBytesPerComputed: Number(withRefreshBytes.toFixed(1)),
+    estimatedBytesSavedPerSynchronousComputed: Number(
+      (withRefreshBytes - withoutRefreshBytes).toFixed(1),
+    ),
+  };
+}
+
 async function main() {
   const count = readCount();
   const runtime = await import("../.cache/vynn-runtime-bench/runtime.js");
@@ -355,6 +596,19 @@ async function main() {
   values.length = 0;
   await collectGarbage();
 
+  // Ownerless synchronous computeds used to allocate a refresh closure even
+  // when their getter never produced an async resource. Measure the retained
+  // cost of that extra closure/field separately from Owner-backed graph nodes.
+  const ownerlessRefreshAllocation = await profileOwnerlessRefreshAllocation(
+    runtime,
+    count,
+  );
+  output.ownerlessRefreshAllocation = ownerlessRefreshAllocation;
+  writeFileSync(outputPath, JSON.stringify(output, null, 2));
+
+  console.log("Ownerless computed refresh allocation profile");
+  console.table([ownerlessRefreshAllocation]);
+
   // Profile a fresh batch separately from heap sampling so the CPU profile
   // represents ordinary construction rather than the sampling profiler's work.
   const cpuCount = Math.max(count, 10_000);
@@ -369,6 +623,35 @@ async function main() {
   );
   console.table(cpuProfile.topFunctions.slice(0, 20));
   console.log("Detailed CPU profile written to " + cpuOutputPath);
+
+  // Primitive state creation is profiled independently from computed setup.
+  const stateCount = Math.max(count, 10_000);
+  const stateProfile = await profileStateCreationCPU(runtime, stateCount);
+  const stateOutputPath = resolve(outputDirectory, "state-creation-cpu-profile.json");
+  writeFileSync(stateOutputPath, JSON.stringify(stateProfile, null, 2));
+
+  console.log(
+    "Primitive state creation CPU profile: " + stateCount.toLocaleString() +
+      " values in " + stateProfile.measuredElapsedMs + " ms (" +
+      stateProfile.nsPerState + " ns/state)",
+  );
+  console.table(stateProfile.topFunctions.slice(0, 20));
+  console.log("Detailed state profile written to " + stateOutputPath);
+
+  // Teardown is sampled separately so creation work does not distort the
+  // observer-unlink and Owner-disposal profile.
+  const disposalCount = Math.max(count, 10_000);
+  const disposalProfile = await profileComputedDisposalCPU(runtime, disposalCount);
+  const disposalOutputPath = resolve(outputDirectory, "computed-disposal-profile.json");
+  writeFileSync(disposalOutputPath, JSON.stringify(disposalProfile, null, 2));
+
+  console.log(
+    "Computed disposal CPU profile: " + disposalCount.toLocaleString() +
+      " values in " + disposalProfile.measuredElapsedMs + " ms (" +
+      disposalProfile.nsPerComputed + " ns/computed)",
+  );
+  console.table(disposalProfile.topFunctions.slice(0, 20));
+  console.log("Detailed disposal CPU profile written to " + disposalOutputPath);
 }
 
 await main();

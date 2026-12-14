@@ -5,7 +5,7 @@ import {
   diagnoseHydrationAttribute,
 } from "../client/hydration-runtime";
 
-import { $renderEffect } from "../reactivity/effect";
+import { $renderEffectInternal } from "../reactivity/effect";
 import { assertSafeAttributeName } from "./attribute-name";
 import { assertSafeURLAttribute } from "./safe-url";
 import { HTML_NAMESPACE, SVG_NAMESPACE } from "./namespace";
@@ -383,7 +383,7 @@ export function $attr<E extends Element>(
   const hydrating = isHydrationClaimActive();
   let initial = true;
 
-  $renderEffect(() => {
+  $renderEffectInternal(() => {
     const next = typeof value === "function" ? value() : value;
 
     if (initial) {

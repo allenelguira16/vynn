@@ -16,6 +16,9 @@ import {
   runWithOwner,
   setOwnerDisposeCallback,
 } from "../../src/life-cycle/owner";
+import { createComputation } from "../../src/reactivity/graph";
+import { $computed } from "../../src/reactivity/computed";
+import { $state } from "../../src/reactivity/state";
 
 describe("life-cycle/owner.ts", () => {
   it("creates a root owner", () => {
@@ -64,6 +67,74 @@ describe("life-cycle/owner.ts", () => {
     expect(calls).toEqual(["child", "parent"]);
     expect(owner.disposed).toBe(true);
     expect(child.disposed).toBe(true);
+  });
+
+  it("disposes lifecycle children nested beneath a graph computation", () => {
+    const root = createOwner(null);
+    const computation = runWithOwner(root, () => createComputation(() => {}));
+    const cleanup = vi.fn();
+    const nested = runWithOwner(computation, () => createOwner());
+    nested.cleanups = [cleanup];
+
+    // The root itself has only graph children. A computation can nevertheless
+    // own nested lifecycle work that must be traversed during root disposal.
+    disposeOwner(root);
+
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(computation.disposed).toBe(true);
+    expect(nested.disposed).toBe(true);
+    expect(nested.parent).toBeNull();
+    expect(root.children).toHaveLength(0);
+  });
+
+  it("bulk-disposes synchronous computed siblings and unlinks their shared source", () => {
+    const owner = createOwner(null);
+    const { source, values } = runWithOwner(owner, () => {
+      const source = $state(1);
+      const values = Array.from({ length: 3 }, (_, index) =>
+        $computed(() => source.value + index),
+      );
+
+      return { source, values };
+    });
+
+    const previousValues = values.map((value) => value.value);
+    const children = owner.children;
+    expect(children).toHaveLength(3);
+
+    disposeOwner(owner);
+
+    expect(owner.children).toBe(children);
+    expect(children).toHaveLength(0);
+    for (const value of values) {
+      expect((value as unknown as { disposed?: boolean }).disposed).toBe(true);
+    }
+    expect(values.map((value) => value.value)).toEqual(previousValues);
+
+    // Disposed computed nodes must no longer be retained as source observers.
+    source.value = 2;
+    expect(values.map((value) => value.value)).toEqual(previousValues);
+  });
+
+  it("preserves nested lifecycle cleanup beneath a computed child", () => {
+    const owner = createOwner(null);
+    const cleanup = vi.fn();
+    let nested!: ReturnType<typeof createOwner>;
+
+    runWithOwner(owner, () => {
+      const computed = $computed(() => 1);
+      nested = runWithOwner(
+        computed as unknown as ReturnType<typeof createOwner>,
+        () => createOwner(),
+      );
+      nested.cleanups = [cleanup];
+    });
+
+    disposeOwner(owner);
+
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(nested.disposed).toBe(true);
+    expect(nested.parent).toBeNull();
   });
 
   it("runs disposable cleanup entries in registration order", () => {
@@ -116,10 +187,12 @@ describe("life-cycle/owner.ts", () => {
   it("lazily creates and reuses owner metadata collections", () => {
     const owner = createOwner(null);
 
+    expect(owner.hasLifecycleWork).toBeUndefined();
     expect(getOwnerChildren(owner)).toBe(owner.children);
     expect(getOwnerCleanups(owner)).toBe(owner.cleanups);
     expect(getOwnerMounts(owner)).toBe(owner.mount);
     expect(getOwnerContextMap(owner)).toBe(owner.context);
+    expect(owner.hasLifecycleWork).toBe(true);
 
     disposeOwner(owner);
   });
@@ -225,6 +298,38 @@ describe("life-cycle/owner.ts", () => {
 
     expect(calls).toEqual(["first cleanup", "second cleanup", "finalizer"]);
     expect(getOwner()).toBeNull();
+  });
+
+  it("marks graph computations that register a lifecycle finalizer", () => {
+    const root = createOwner(null);
+    const computation = runWithOwner(root, () => createComputation(() => {}));
+    const finalize = vi.fn();
+
+    expect(computation.hasLifecycleWork).toBeUndefined();
+    setOwnerDisposeCallback(computation, finalize);
+    expect(computation.hasLifecycleWork).toBe(true);
+
+    disposeOwner(root);
+
+    expect(finalize).toHaveBeenCalledOnce();
+    expect(computation.disposed).toBe(true);
+  });
+
+  it("allows internal finalizers to skip the Owner execution context", () => {
+    const owner = createOwner(null);
+    let activeOwner: unknown = owner;
+
+    setOwnerDisposeCallback(
+      owner,
+      () => {
+        activeOwner = getOwner();
+      },
+      false,
+    );
+
+    disposeOwner(owner);
+
+    expect(activeOwner).toBeNull();
   });
 
   it("runs the owner finalizer only once", () => {

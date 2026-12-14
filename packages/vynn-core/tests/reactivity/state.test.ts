@@ -5,6 +5,7 @@ import { isPendingInternal } from "../../src/reactivity/async/pending";
 import { node } from "../../src/reactivity/graph";
 import { $effect } from "../../src/reactivity/effect";
 import { $state, createStateValue } from "../../src/reactivity/state";
+import { REF, WRITABLE_REF, isRef, isWritableRef } from "../../src/reactivity/ref";
 import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
 
 async function flushEffects(): Promise<void> {
@@ -73,7 +74,17 @@ describe("reactivity/state.ts", () => {
 
     expect(state.value).toBe(callback);
     expect(Object.hasOwn(state, "value")).toBe(true);
-    expect(Object.getOwnPropertyDescriptor(state, "value")?.enumerable).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(state, "value")).toEqual({
+      configurable: true,
+      enumerable: true,
+      get: expect.any(Function),
+      set: expect.any(Function),
+    });
+    expect(state[REF]).toBe(true);
+    expect(REF in state).toBe(true);
+    expect(WRITABLE_REF in state).toBe(true);
+    expect(isRef(state)).toBe(true);
+    expect(isWritableRef(state)).toBe(true);
 
     state.value = callback;
     expect(state.value).toBe(callback);

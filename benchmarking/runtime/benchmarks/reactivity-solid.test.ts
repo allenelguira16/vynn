@@ -12,9 +12,21 @@ import * as solidRuntime from "solid-js";
 import { describe, it } from "vitest";
 
 import * as vynnRuntime from "../.cache/vynn-runtime-bench/runtime.js";
+import {
+  getActiveOwner,
+  runWithComputedOwnerExecution,
+  runWithOwnerExecution,
+} from "../../../packages/vynn-core/src/life-cycle/owner-execution";
+import type { Owner } from "../../../packages/vynn-core/src/life-cycle/owner";
+import {
+  createComputedComputation,
+  executeInitialComputation,
+  getActiveComputedOwnerScope,
+} from "../../../packages/vynn-core/src/reactivity/graph";
 
 type Root<T> = {
   value: T;
+  run(callback: () => void): void;
   dispose(): void;
 };
 
@@ -26,7 +38,12 @@ type Cell<T> = {
 type ReactiveAdapter = {
   root<T>(factory: () => T): Root<T>;
   signal(initial: number): Cell<number>;
+  primitiveSignal(initial: number): unknown;
+  readPrimitiveSignal(signal: unknown): number;
   memo(getter: () => number): () => number;
+  createMemo(getter: () => number): unknown;
+  readMemo(memo: unknown): number;
+  withoutOwner<T>(callback: () => T): T;
   effect(callback: () => void): void;
   batch(callback: () => void): void;
   flush(): void;
@@ -61,9 +78,12 @@ const SAMPLE_COUNT = 15;
 const WARMUP_COUNT = 5;
 const OBSERVER_COUNT = 1_000;
 const SOURCE_COUNT = 1_000;
+const SHARED_OBSERVER_SOURCE_COUNT = 16;
 const CHAIN_DEPTH = 100;
 const TRACKED_READS = 512;
 const LIFECYCLE_NODE_COUNT = 1_000;
+const PRIMITIVE_SIGNAL_BATCH_SIZE = 10_000;
+const CONSTANT_COMPUTED_GETTER = () => 42;
 
 const vynn = vynnRuntime as typeof vynnRuntime & {
   $computed<T>(getter: () => T): { readonly value: T };
@@ -73,11 +93,26 @@ const vynn = vynnRuntime as typeof vynnRuntime & {
   createOwner(parent: null): unknown;
   disposeOwner(owner: unknown): void;
   runWithOwner<T>(owner: unknown, callback: () => T): T;
+  createComputedComputation(
+    callback: () => void,
+    owner: unknown | null,
+    ownerValidated?: boolean,
+  ): unknown;
+  createComputedComputationObjectLiteralForBenchmark(
+    callback: () => void,
+    owner: unknown | null,
+    ownerValidated?: boolean,
+  ): unknown;
 };
 
-const solidCreateRoot = (solidRuntime as unknown as {
+const solidRuntimeAPI = solidRuntime as unknown as {
   createRoot<T>(factory: (dispose: () => void) => T): T;
-}).createRoot;
+  getOwner(): unknown;
+  runWithOwner<T>(owner: unknown, callback: () => T): T;
+};
+const solidCreateRoot = solidRuntimeAPI.createRoot;
+const solidGetOwner = solidRuntimeAPI.getOwner;
+const solidRunWithOwner = solidRuntimeAPI.runWithOwner;
 
 const vynnAdapter: ReactiveAdapter = {
   root<T>(factory: () => T): Root<T> {
@@ -86,6 +121,7 @@ const vynnAdapter: ReactiveAdapter = {
       const value = vynn.runWithOwner(owner, factory);
       return {
         value,
+        run: callback => vynn.runWithOwner(owner, callback),
         dispose: () => vynn.disposeOwner(owner),
       };
     } catch (cause) {
@@ -102,10 +138,25 @@ const vynnAdapter: ReactiveAdapter = {
       },
     };
   },
+  primitiveSignal(initial) {
+    return vynn.$state(initial);
+  },
+  readPrimitiveSignal(signal) {
+    return (signal as { readonly value: number }).value;
+  },
   memo(getter) {
     const memo = vynn.$computed(getter);
     // Match the Solid adapter's one read wrapper so adapter overhead is equal.
     return () => memo.value;
+  },
+  createMemo(getter) {
+    return vynn.$computed(getter);
+  },
+  readMemo(memo) {
+    return (memo as { readonly value: number }).value;
+  },
+  withoutOwner(callback) {
+    return vynn.runWithOwner(null, callback);
   },
   effect(callback) {
     // Match Solid's callback wrapper rather than giving Vynn a cheaper adapter.
@@ -125,20 +176,41 @@ const solidAdapter: ReactiveAdapter = {
   root<T>(factory: () => T): Root<T> {
     let value!: T;
     let dispose!: () => void;
+    let owner: unknown;
     solidCreateRoot((disposeRoot) => {
       dispose = disposeRoot;
+      owner = solidGetOwner();
       value = factory();
     });
-    return { value, dispose };
+    return {
+      value,
+      run: callback => solidRunWithOwner(owner, callback),
+      dispose,
+    };
   },
   signal(initial) {
     const [get, set] = solidCreateSignal(initial);
-    return { get, set: (value) => set(value) };
+    return { get: () => get(), set: (value) => set(value) };
+  },
+  primitiveSignal(initial) {
+    return solidCreateSignal(initial);
+  },
+  readPrimitiveSignal(signal) {
+    return (signal as readonly [() => number, (value: number) => void])[0]();
   },
   memo(getter) {
     const memo = solidCreateMemo(getter);
     // Match the Vynn adapter's one read wrapper so adapter overhead is equal.
     return () => memo();
+  },
+  createMemo(getter) {
+    return solidCreateMemo(getter);
+  },
+  readMemo(memo) {
+    return (memo as () => number)();
+  },
+  withoutOwner(callback) {
+    return solidRunWithOwner(null, callback);
   },
   effect(callback) {
     solidCreateRenderEffect(() => {
@@ -275,6 +347,40 @@ function createScenarios(): Scenario[] {
             },
             read: () => observed,
             expected: OBSERVER_COUNT * iterations * (iterations + 1) / 2,
+          };
+        });
+      },
+    },
+    {
+      name: "16 shared sources → 1,000 render effects (batched)",
+      iterations: 20,
+      create(adapter, iterations) {
+        return createRootFixture(adapter, () => {
+          const sources = Array.from(
+            { length: SHARED_OBSERVER_SOURCE_COUNT },
+            () => adapter.signal(0),
+          );
+          let observed = 0;
+          let next = 0;
+
+          for (let index = 0; index < OBSERVER_COUNT; index++) {
+            adapter.effect(() => {
+              let total = 0;
+              for (const source of sources) total += source.get();
+              observed += total;
+            });
+          }
+
+          return {
+            run() {
+              const value = ++next;
+              adapter.batch(() => {
+                for (const source of sources) source.set(value);
+              });
+            },
+            read: () => observed,
+            expected: SHARED_OBSERVER_SOURCE_COUNT * OBSERVER_COUNT *
+              iterations * (iterations + 1) / 2,
           };
         });
       },
@@ -477,6 +583,220 @@ function createScenarios(): Scenario[] {
       },
     },
     {
+      name: "Create 1,000 adapter cells outside Owner/root (wrappers included)",
+      iterations: 20,
+      create(adapter, iterations) {
+        const groups: Cell<number>[][] = [];
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT *
+          (LIFECYCLE_NODE_COUNT - 1) / 2;
+
+        return {
+          run() {
+            const created = new Array<Cell<number>>(LIFECYCLE_NODE_COUNT);
+            for (let index = 0; index < LIFECYCLE_NODE_COUNT; index++) {
+              created[index] = adapter.signal(index);
+            }
+            groups.push(created);
+          },
+          read() {
+            let total = 0;
+            for (const group of groups) {
+              for (const source of group) total += source.get();
+            }
+            return total;
+          },
+          expected: expectedPerCycle * iterations,
+          dispose() {
+            groups.length = 0;
+          },
+        };
+      },
+    },
+    {
+      name: "Create 1,000 signals in an existing root (adapter wrappers included)",
+      iterations: 5,
+      create(adapter, iterations) {
+        const root = adapter.root(() => ({
+          groups: [] as Cell<number>[][],
+        }));
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT *
+          (LIFECYCLE_NODE_COUNT - 1) / 2;
+
+        return {
+          run() {
+            root.run(() => {
+              const created = new Array<Cell<number>>(LIFECYCLE_NODE_COUNT);
+              for (let index = 0; index < LIFECYCLE_NODE_COUNT; index++) {
+                created[index] = adapter.signal(index);
+              }
+              root.value.groups.push(created);
+            });
+          },
+          read() {
+            let total = 0;
+            for (const group of root.value.groups) {
+              for (const source of group) total += source.get();
+            }
+            return total;
+          },
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Direct signal creation: 10,000 values × 5 (no Owner/root or cell wrappers)",
+      iterations: 5,
+      create(adapter, iterations) {
+        const groups: unknown[][] = [];
+        const expectedPerBatch = PRIMITIVE_SIGNAL_BATCH_SIZE *
+          (PRIMITIVE_SIGNAL_BATCH_SIZE - 1) / 2;
+
+        return {
+          run() {
+            const created = new Array<unknown>(PRIMITIVE_SIGNAL_BATCH_SIZE);
+            for (let index = 0; index < PRIMITIVE_SIGNAL_BATCH_SIZE; index++) {
+              created[index] = adapter.primitiveSignal(index);
+            }
+            groups.push(created);
+          },
+          read() {
+            let total = 0;
+            for (const group of groups) {
+              for (const signal of group) {
+                total += adapter.readPrimitiveSignal(signal);
+              }
+            }
+            return total;
+          },
+          expected: expectedPerBatch * iterations,
+          dispose() {
+            groups.length = 0;
+          },
+        };
+      },
+    },
+    {
+      name: "Create + dispose 1,000 empty Owners/roots",
+      iterations: 1_000,
+      create(adapter, iterations) {
+        let created = 0;
+
+        return {
+          run() {
+            const root = adapter.root(() => 1);
+            created += root.value;
+            root.dispose();
+          },
+          read: () => created,
+          expected: iterations,
+          dispose() {},
+        };
+      },
+    },
+    {
+      name: "Create 10,000 primitive signals inside an existing Owner (no cell wrappers)",
+      iterations: 5,
+      create(adapter, iterations) {
+        const root = adapter.root(() => ({
+          groups: [] as unknown[][],
+        }));
+        const expectedPerBatch = PRIMITIVE_SIGNAL_BATCH_SIZE *
+          (PRIMITIVE_SIGNAL_BATCH_SIZE - 1) / 2;
+
+        return {
+          run() {
+            root.run(() => {
+              const created = new Array<unknown>(PRIMITIVE_SIGNAL_BATCH_SIZE);
+              for (let index = 0; index < PRIMITIVE_SIGNAL_BATCH_SIZE; index++) {
+                created[index] = adapter.primitiveSignal(index);
+              }
+              root.value.groups.push(created);
+            });
+          },
+          read() {
+            let total = 0;
+            for (const group of root.value.groups) {
+              for (const signal of group) {
+                total += adapter.readPrimitiveSignal(signal);
+              }
+            }
+            return total;
+          },
+          expected: expectedPerBatch * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create 10,000 primitive signals inside fresh Owners (creation only)",
+      iterations: 5,
+      create(adapter, iterations) {
+        const roots: Root<unknown[]>[] = [];
+        const expectedPerBatch = PRIMITIVE_SIGNAL_BATCH_SIZE *
+          (PRIMITIVE_SIGNAL_BATCH_SIZE - 1) / 2;
+
+        return {
+          run() {
+            const root = adapter.root(() => {
+              const signals = new Array<unknown>(PRIMITIVE_SIGNAL_BATCH_SIZE);
+              for (let index = 0; index < PRIMITIVE_SIGNAL_BATCH_SIZE; index++) {
+                signals[index] = adapter.primitiveSignal(index);
+              }
+              return signals;
+            });
+            roots.push(root);
+          },
+          read() {
+            let total = 0;
+            for (const root of roots) {
+              for (const signal of root.value) {
+                total += adapter.readPrimitiveSignal(signal);
+              }
+            }
+            return total;
+          },
+          expected: expectedPerBatch * iterations,
+          dispose() {
+            for (const root of roots) root.dispose();
+          },
+        };
+      },
+    },
+    {
+      name: "Create 1,000 signals inside a fresh root (root + adapter wrappers included)",
+      iterations: 5,
+      create(adapter, iterations) {
+        const roots: Root<number>[] = [];
+        let observed = 0;
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT *
+          (LIFECYCLE_NODE_COUNT - 1) / 2;
+
+        return {
+          run() {
+            const root = adapter.root(() => {
+              const sources = Array.from(
+                { length: LIFECYCLE_NODE_COUNT },
+                (_, index) => adapter.signal(index),
+              );
+
+              let total = 0;
+              for (const source of sources) total += source.get();
+              return total;
+            });
+
+            roots.push(root);
+            observed += root.value;
+          },
+          read: () => observed,
+          expected: expectedPerCycle * iterations,
+          dispose() {
+            for (const root of roots) root.dispose();
+          },
+        };
+      },
+    },
+    {
       name: "Create + dispose 1,000 signals",
       iterations: 5,
       create(adapter, iterations) {
@@ -507,7 +827,345 @@ function createScenarios(): Scenario[] {
       },
     },
     {
-      name: "Create 1,000 computed values",
+      name: "Create + read 1,000 dependency-free computed values in an existing root",
+      iterations: 5,
+      create(adapter, iterations) {
+        const root = adapter.root(() => ({
+          groups: [] as Array<Array<() => number>>,
+        }));
+        let observed = 0;
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT *
+          (LIFECYCLE_NODE_COUNT - 1) / 2;
+
+        return {
+          run() {
+            root.run(() => {
+              const derived = Array.from(
+                { length: LIFECYCLE_NODE_COUNT },
+                (_, index) => adapter.memo(() => index),
+              );
+
+              root.value.groups.push(derived);
+              let total = 0;
+              for (const read of derived) total += read();
+              observed += total;
+            });
+          },
+          read: () => observed,
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create + read 1,000 computed values with one reused getter in an existing root",
+      iterations: 5,
+      create(adapter, iterations) {
+        const root = adapter.root(() => ({
+          groups: [] as Array<Array<() => number>>,
+        }));
+        let observed = 0;
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT * 42;
+
+        return {
+          run() {
+            root.run(() => {
+              const derived = Array.from(
+                { length: LIFECYCLE_NODE_COUNT },
+                () => adapter.memo(CONSTANT_COMPUTED_GETTER),
+              );
+
+              root.value.groups.push(derived);
+              let total = 0;
+              for (const read of derived) total += read();
+              observed += total;
+            });
+          },
+          read: () => observed,
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create 1,000 computed values only (no Owner, reused getter)",
+      iterations: 10,
+      create(adapter, iterations) {
+        const root = adapter.root(() => ({
+          groups: [] as unknown[][],
+        }));
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT * 42;
+
+        return {
+          run() {
+            root.run(() => adapter.withoutOwner(() => {
+              const derived = new Array<unknown>(LIFECYCLE_NODE_COUNT);
+              for (let index = 0; index < LIFECYCLE_NODE_COUNT; index++) {
+                derived[index] = adapter.createMemo(CONSTANT_COMPUTED_GETTER);
+              }
+              root.value.groups.push(derived);
+            }));
+          },
+          read() {
+            let total = 0;
+            for (const group of root.value.groups) {
+              for (const memo of group) total += adapter.readMemo(memo);
+            }
+            return total;
+          },
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create 1,000 computed values only (reused getter) in an existing root",
+      iterations: 10,
+      create(adapter, iterations) {
+        const root = adapter.root(() => ({
+          groups: [] as unknown[][],
+        }));
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT * 42;
+
+        return {
+          run() {
+            root.run(() => {
+              const derived = new Array<unknown>(LIFECYCLE_NODE_COUNT);
+              for (let index = 0; index < LIFECYCLE_NODE_COUNT; index++) {
+                derived[index] = adapter.createMemo(CONSTANT_COMPUTED_GETTER);
+              }
+              root.value.groups.push(derived);
+            });
+          },
+          read() {
+            let total = 0;
+            for (const group of root.value.groups) {
+              for (const memo of group) total += adapter.readMemo(memo);
+            }
+            return total;
+          },
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create 1,000 computed values only (no Owner, shared source)",
+      iterations: 10,
+      create(adapter, iterations) {
+        const root = adapter.root(() => {
+          const source = adapter.signal(42);
+          const getter = () => source.get();
+          return { getter, groups: [] as unknown[][] };
+        });
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT * 42;
+
+        return {
+          run() {
+            root.run(() => adapter.withoutOwner(() => {
+              const derived = new Array<unknown>(LIFECYCLE_NODE_COUNT);
+              for (let index = 0; index < LIFECYCLE_NODE_COUNT; index++) {
+                derived[index] = adapter.createMemo(root.value.getter);
+              }
+              root.value.groups.push(derived);
+            }));
+          },
+          read() {
+            let total = 0;
+            for (const group of root.value.groups) {
+              for (const memo of group) total += adapter.readMemo(memo);
+            }
+            return total;
+          },
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create 1,000 computed values only (shared source + reused getter)",
+      iterations: 10,
+      create(adapter, iterations) {
+        const root = adapter.root(() => {
+          const source = adapter.signal(42);
+          const getter = () => source.get();
+          return {
+            getter,
+            groups: [] as unknown[][],
+          };
+        });
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT * 42;
+
+        return {
+          run() {
+            root.run(() => {
+              const derived = new Array<unknown>(LIFECYCLE_NODE_COUNT);
+              for (let index = 0; index < LIFECYCLE_NODE_COUNT; index++) {
+                derived[index] = adapter.createMemo(root.value.getter);
+              }
+              root.value.groups.push(derived);
+            });
+          },
+          read() {
+            let total = 0;
+            for (const group of root.value.groups) {
+              for (const memo of group) total += adapter.readMemo(memo);
+            }
+            return total;
+          },
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create 1,000 computed values only (no Owner, distinct sources)",
+      iterations: 10,
+      create(adapter, iterations) {
+        const root = adapter.root(() => {
+          const sources = Array.from(
+            { length: LIFECYCLE_NODE_COUNT },
+            (_, index) => adapter.signal(index + 1),
+          );
+          const getters = sources.map(source => () => source.get());
+          return { getters, groups: [] as unknown[][] };
+        });
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT *
+          (LIFECYCLE_NODE_COUNT + 1) / 2;
+
+        return {
+          run() {
+            root.run(() => adapter.withoutOwner(() => {
+              const derived = new Array<unknown>(LIFECYCLE_NODE_COUNT);
+              for (let index = 0; index < LIFECYCLE_NODE_COUNT; index++) {
+                derived[index] = adapter.createMemo(root.value.getters[index]!);
+              }
+              root.value.groups.push(derived);
+            }));
+          },
+          read() {
+            let total = 0;
+            for (const group of root.value.groups) {
+              for (const memo of group) total += adapter.readMemo(memo);
+            }
+            return total;
+          },
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create 1,000 computed values only (distinct sources + prebuilt getters)",
+      iterations: 10,
+      create(adapter, iterations) {
+        const root = adapter.root(() => {
+          const sources = Array.from(
+            { length: LIFECYCLE_NODE_COUNT },
+            (_, index) => adapter.signal(index + 1),
+          );
+          const getters = sources.map(source => () => source.get());
+          return {
+            getters,
+            groups: [] as unknown[][],
+          };
+        });
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT *
+          (LIFECYCLE_NODE_COUNT + 1) / 2;
+
+        return {
+          run() {
+            root.run(() => {
+              const derived = new Array<unknown>(LIFECYCLE_NODE_COUNT);
+              for (let index = 0; index < LIFECYCLE_NODE_COUNT; index++) {
+                derived[index] = adapter.createMemo(root.value.getters[index]!);
+              }
+              root.value.groups.push(derived);
+            });
+          },
+          read() {
+            let total = 0;
+            for (const group of root.value.groups) {
+              for (const memo of group) total += adapter.readMemo(memo);
+            }
+            return total;
+          },
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create + read 1,000 computed values over 1,000 distinct sources",
+      iterations: 5,
+      create(adapter, iterations) {
+        const root = adapter.root(() => ({
+          sources: Array.from(
+            { length: LIFECYCLE_NODE_COUNT },
+            (_, index) => adapter.signal(index),
+          ),
+          groups: [] as Array<Array<() => number>>,
+        }));
+        let observed = 0;
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT *
+          (LIFECYCLE_NODE_COUNT - 1);
+
+        return {
+          run() {
+            root.run(() => {
+              const derived = Array.from(
+                { length: LIFECYCLE_NODE_COUNT },
+                (_, index) => adapter.memo(() =>
+                  root.value.sources[index]!.get() + index,
+                ),
+              );
+
+              root.value.groups.push(derived);
+              let total = 0;
+              for (const read of derived) total += read();
+              observed += total;
+            });
+          },
+          read: () => observed,
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create + read 1,000 computed values in an existing root",
+      iterations: 5,
+      create(adapter, iterations) {
+        const root = adapter.root(() => ({
+          source: adapter.signal(1),
+          groups: [] as Array<Array<() => number>>,
+        }));
+        let observed = 0;
+        const expectedPerCycle = LIFECYCLE_NODE_COUNT *
+          (LIFECYCLE_NODE_COUNT + 1) / 2;
+
+        return {
+          run() {
+            root.run(() => {
+              const derived = Array.from(
+                { length: LIFECYCLE_NODE_COUNT },
+                (_, index) => adapter.memo(() => root.value.source.get() + index),
+              );
+
+              root.value.groups.push(derived);
+              let total = 0;
+              for (const read of derived) total += read();
+              observed += total;
+            });
+          },
+          read: () => observed,
+          expected: expectedPerCycle * iterations,
+          dispose: root.dispose,
+        };
+      },
+    },
+    {
+      name: "Create + read 1,000 computed values in fresh roots",
       iterations: 5,
       create(adapter, iterations) {
         const roots: Root<number>[] = [];
@@ -576,7 +1234,7 @@ function createScenarios(): Scenario[] {
       },
     },
     {
-      name: "Create + dispose 1,000 computed values",
+      name: "Create + read + dispose 1,000 computed values",
       iterations: 5,
       create(adapter, iterations) {
         let observed = 0;
@@ -607,7 +1265,7 @@ function createScenarios(): Scenario[] {
       },
     },
     {
-      name: "Create + dispose 1,000 signal/computed pairs",
+      name: "Create + read + dispose 1,000 signal/computed pairs",
       iterations: 5,
       create(adapter, iterations) {
         let observed = 0;
@@ -713,12 +1371,193 @@ function runSample(
   return elapsed;
 }
 
+function profileComputedOwnerScopeSwitch(): {
+  count: number;
+  warmupSamples: number;
+  measuredSamples: number;
+  legacyMedianNsPerRun: number;
+  sentinelMedianNsPerRun: number;
+  sentinelToLegacyRatio: number;
+} {
+  const count = 100_000;
+  const warmupSamples = 5;
+  const measuredSamples = 15;
+  const owner = { parent: null } as Owner;
+  const receiver = { total: 0 };
+  const callback = function (this: typeof receiver) {
+    this.total++;
+  };
+  const legacySamples: number[] = [];
+  const sentinelSamples: number[] = [];
+
+  for (let sample = 0; sample < warmupSamples + measuredSamples; sample++) {
+    const measureLegacy = (): number => runWithOwnerExecution(owner, () => {
+      const start = performance.now();
+      for (let index = 0; index < count; index++) {
+        // Match the previous runInNullOwnerContext implementation exactly:
+        // getOwner() check followed by a null Owner transition.
+        if (getActiveOwner() === null) callback.call(receiver);
+        else runWithOwnerExecution(null, callback, receiver);
+      }
+      return performance.now() - start;
+    });
+
+    const measureSentinel = (): number => runWithOwnerExecution(owner, () => {
+      const start = performance.now();
+      for (let index = 0; index < count; index++) {
+        runWithComputedOwnerExecution(callback, receiver);
+      }
+      return performance.now() - start;
+    });
+
+    const legacyFirst = sample % 2 === 0;
+    const legacyElapsed = legacyFirst ? measureLegacy() : measureSentinel();
+    const sentinelElapsed = legacyFirst ? measureSentinel() : measureLegacy();
+
+    if (sample >= warmupSamples) {
+      legacySamples.push(legacyFirst ? legacyElapsed : sentinelElapsed);
+      sentinelSamples.push(legacyFirst ? sentinelElapsed : legacyElapsed);
+    }
+  }
+
+  const legacyMedian = median(legacySamples);
+  const sentinelMedian = median(sentinelSamples);
+
+  return {
+    count,
+    warmupSamples,
+    measuredSamples,
+    legacyMedianNsPerRun: round(legacyMedian * 1_000_000 / count, 2),
+    sentinelMedianNsPerRun: round(sentinelMedian * 1_000_000 / count, 2),
+    sentinelToLegacyRatio: round(sentinelMedian / legacyMedian, 3),
+  };
+}
+
+function profileComputedScopeDispatch(): {
+  count: number;
+  warmupSamples: number;
+  measuredSamples: number;
+  resolverMedianNsPerCheck: number;
+  runningFlagMedianNsPerCheck: number;
+  runningFlagToResolverRatio: number;
+} {
+  const count = 100_000;
+  const warmupSamples = 5;
+  const measuredSamples = 15;
+  const samples = {
+    resolver: [] as number[],
+    runningFlag: [] as number[],
+  };
+
+  const measure = (mode: "resolver" | "runningFlag"): number => {
+    const owner = { parent: null, children: [] } as Owner;
+    const computation = createComputedComputation(() => {}, owner, true);
+    let elapsed = 0;
+    let checksum = 0;
+
+    executeInitialComputation(computation, () => {
+      const start = performance.now();
+      for (let index = 0; index < count; index++) {
+        const matches = mode === "resolver"
+          ? getActiveComputedOwnerScope() === owner
+          : computation.running === true;
+        if (matches) checksum++;
+      }
+      elapsed = performance.now() - start;
+    });
+
+    if (checksum !== count) {
+      computation.dispose();
+      throw new Error("Computed scope dispatch benchmark lost the active Owner.");
+    }
+
+    computation.dispose();
+    return elapsed;
+  };
+
+  for (let sample = 0; sample < warmupSamples + measuredSamples; sample++) {
+    const resolverFirst = sample % 2 === 0;
+    const first = measure(resolverFirst ? "resolver" : "runningFlag");
+    const second = measure(resolverFirst ? "runningFlag" : "resolver");
+
+    if (sample >= warmupSamples) {
+      samples.resolver.push((resolverFirst ? first : second) * 1_000_000 / count);
+      samples.runningFlag.push((resolverFirst ? second : first) * 1_000_000 / count);
+    }
+  }
+
+  const resolverMedian = median(samples.resolver);
+  const runningFlagMedian = median(samples.runningFlag);
+
+  return {
+    count,
+    warmupSamples,
+    measuredSamples,
+    resolverMedianNsPerCheck: round(resolverMedian, 2),
+    runningFlagMedianNsPerCheck: round(runningFlagMedian, 2),
+    runningFlagToResolverRatio: round(runningFlagMedian / resolverMedian, 3),
+  };
+}
+
+function profileVynnRawComputedConstruction(): {
+  count: number;
+  warmupSamples: number;
+  measuredSamples: number;
+  ownerlessNsPerNode: number;
+  ownerAttachedNsPerNode: number;
+  incrementalOwnerAttachNsPerNode: number;
+} {
+  const count = 25_000;
+  const warmupSamples = 2;
+  const measuredSamples = 7;
+  const callback = () => {};
+  const samples = {
+    ownerless: [] as number[],
+    attached: [] as number[],
+  };
+
+  for (let sample = 0; sample < warmupSamples + measuredSamples; sample++) {
+    for (const mode of ["ownerless", "attached"] as const) {
+      const owner = mode === "attached" ? vynn.createOwner(null) : null;
+      const nodes = new Array<unknown>(count);
+      const start = performance.now();
+
+      for (let index = 0; index < count; index++) {
+        nodes[index] = vynn.createComputedComputation(callback, owner, true);
+      }
+
+      const elapsed = performance.now() - start;
+      if (sample >= warmupSamples) {
+        samples[mode].push(elapsed * 1_000_000 / count);
+      }
+
+      if (owner) vynn.disposeOwner(owner);
+      nodes.length = 0;
+    }
+  }
+
+  const ownerlessNsPerNode = median(samples.ownerless);
+  const ownerAttachedNsPerNode = median(samples.attached);
+
+  return {
+    count,
+    warmupSamples,
+    measuredSamples,
+    ownerlessNsPerNode: round(ownerlessNsPerNode, 1),
+    ownerAttachedNsPerNode: round(ownerAttachedNsPerNode, 1),
+    incrementalOwnerAttachNsPerNode: round(ownerAttachedNsPerNode - ownerlessNsPerNode, 1),
+  };
+}
+
 describe("Vynn reactivity compared with Solid 2.0.5", () => {
   it(
     "measures signals, dependency graphs, effects, batching, and disposal without DOM work",
     () => {
       const scenarios = createScenarios();
       const measurements: Measurement[] = [];
+      let rawComputedConstruction: ReturnType<typeof profileVynnRawComputedConstruction>;
+      let computedScopeDispatch: ReturnType<typeof profileComputedScopeDispatch>;
+      const computedOwnerScopeSwitch = profileComputedOwnerScopeSwitch();
 
       for (const scenario of scenarios) {
         const samples = {
@@ -789,6 +1628,11 @@ describe("Vynn reactivity compared with Solid 2.0.5", () => {
         });
       }
 
+      // Run focused graph/context probes after comparative scenarios so their
+      // allocation/GC workload cannot skew the paired runtime measurements.
+      computedScopeDispatch = profileComputedScopeDispatch();
+      rawComputedConstruction = profileVynnRawComputedConstruction();
+
       const outputPath = resolve(
         process.cwd(),
         ".cache",
@@ -805,6 +1649,9 @@ describe("Vynn reactivity compared with Solid 2.0.5", () => {
             warmupSamples: WARMUP_COUNT,
             measuredSamples: SAMPLE_COUNT,
             measurements,
+            computedOwnerScopeSwitch,
+            computedScopeDispatch,
+            rawComputedConstruction,
           },
           null,
           2,
@@ -823,6 +1670,12 @@ describe("Vynn reactivity compared with Solid 2.0.5", () => {
           "Vynn / Solid": measurement.vynnToSolidRatio,
         })),
       );
+      console.log("\nComputed Owner scope execution (same-process paired microbenchmark)");
+      console.table([computedOwnerScopeSwitch]);
+      console.log("\nComputed scope dispatch (same-process paired microbenchmark)");
+      console.table([computedScopeDispatch]);
+      console.log("\nVynn raw computed construction (no getter execution)");
+      console.table([rawComputedConstruction]);
       console.log("\nDetailed results written to " + outputPath);
       console.log(
         "Vynn $renderEffect is compared with Solid createRenderEffect. " +

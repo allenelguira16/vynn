@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createComputation } from "../../src/reactivity/graph";
 import { $effect } from "../../src/reactivity/effect";
+import { $computed } from "../../src/reactivity/computed";
 
 import {
   bindOwner,
@@ -14,7 +15,7 @@ import {
 } from "../../src/life-cycle/owner";
 
 describe("Owner execution context", () => {
-  it("gives owner-independent computations a detached root Owner", () => {
+  it("uses an ownerless computation as its own detached root Owner", () => {
     let activeOwner: ReturnType<typeof getOwner> = null;
     const computation = createComputation(() => {
       activeOwner = getOwner();
@@ -22,13 +23,23 @@ describe("Owner execution context", () => {
 
     computation.run();
 
-    expect(computation.owner.parent).toBeNull();
-    expect(computation.owner.id).toBeUndefined();
-    expect(activeOwner).toBe(computation.owner);
+    expect(computation.parent).toBeNull();
+    expect(computation.id).toBeUndefined();
+    expect(activeOwner).toBe(computation);
 
-    const owner = computation.owner;
     computation.dispose();
-    expect(owner.disposed).toBe(true);
+    expect(computation.disposed).toBe(true);
+  });
+
+  it("releases the user callback when a computation is disposed", () => {
+    const callback = () => {};
+    const computation = createComputation(callback);
+
+    computation.run();
+    computation.dispose();
+
+    expect(computation.callback).not.toBe(callback);
+    expect(computation.parent).toBeNull();
   });
 
   it("owns and disposes effects created outside a component Owner", () => {
@@ -51,6 +62,56 @@ describe("Owner execution context", () => {
 
     expect(observed.cleanupOwner).toBe(observed.effectOwner);
     expect(observed.effectOwner?.disposed).toBe(true);
+  });
+
+  it("masks the ambient Owner for computed getters and restores explicit nested scopes", () => {
+    const owner = createOwner(null);
+    const nestedOwner = createOwner(null);
+    let computedOwner: ReturnType<typeof getOwner> = owner;
+    let nestedOwnerSeen: ReturnType<typeof getOwner> = null;
+    let nestedNullOwnerSeen: ReturnType<typeof getOwner> = owner;
+    let ownerAfterNestedRun: ReturnType<typeof getOwner> = owner;
+    let ownerAfterThrow: ReturnType<typeof getOwner> = owner;
+    let capturedOwner: ReturnType<typeof getOwner> = owner;
+
+    const value = runWithOwner(owner, () => $computed(() => {
+      computedOwner = getOwner();
+
+      runWithOwner(nestedOwner, () => {
+        nestedOwnerSeen = getOwner();
+      });
+      ownerAfterNestedRun = getOwner();
+
+      runWithOwner(null, () => {
+        nestedNullOwnerSeen = getOwner();
+      });
+
+      try {
+        runWithOwner(nestedOwner, () => {
+          throw new Error("nested owner failure");
+        });
+      } catch (cause) {
+        if (!(cause instanceof Error) || cause.message !== "nested owner failure") {
+          throw cause;
+        }
+      }
+      ownerAfterThrow = getOwner();
+
+      capturedOwner = bindOwner(() => getOwner())();
+      return 42;
+    }));
+
+    expect(value.value).toBe(42);
+    expect(computedOwner).toBeNull();
+    expect(nestedOwnerSeen).toBe(nestedOwner);
+    expect(ownerAfterNestedRun).toBeNull();
+    expect(nestedNullOwnerSeen).toBeNull();
+    expect(ownerAfterThrow).toBeNull();
+    expect(capturedOwner).toBeNull();
+    expect(getOwner()).toBeNull();
+
+    disposeOwner(owner);
+    disposeOwner(nestedOwner);
   });
 
   it("restores nested owners after synchronous callbacks", () => {

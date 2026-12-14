@@ -1,5 +1,5 @@
 import { bindOwner, getOwner, getOwnerCleanups } from "../life-cycle/owner";
-import { $renderEffect } from "../reactivity/effect";
+import { $renderEffectInternal } from "../reactivity/effect";
 import { $attr, setDOMAttributeValue, type AttributeValue } from "./$attr";
 
 type EventBinding = {
@@ -122,7 +122,7 @@ export function $spread<E extends Element, P extends Record<string, any>>(
 
   if (owner) getOwnerCleanups(owner).push(disposeSpread);
 
-  $renderEffect(() => {
+  $renderEffectInternal(() => {
     const next = props() ?? ({} as P);
     const keys = new Set(Object.keys(next));
 

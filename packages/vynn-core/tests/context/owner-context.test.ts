@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   getOwnerContext,
   modifyOwnerContext,
+  runWithOwnerContext,
   setOwnerContext,
 } from "../../src/context/owner-context";
 import {
@@ -67,6 +68,29 @@ describe("Owner context", () => {
     expect(() => setOwnerContext(Symbol("outside"), "value")).toThrow(
       "Context values require an active Owner",
     );
+  });
+
+  it("masks an outer context in an ownerless nested scope and restores it", () => {
+    const owner = createOwner(null);
+    const key = Symbol("outer-context");
+    let nestedValue: unknown = "not-read";
+    let restoredValue: unknown;
+
+    runWithOwner(owner, () => {
+      setOwnerContext(key, "outer");
+      runWithOwnerContext(owner, () => {
+        runWithOwner(null, () => {
+          runWithOwnerContext(null, () => {
+            nestedValue = getOwnerContext(key);
+          });
+        });
+        restoredValue = getOwnerContext(key);
+      });
+    });
+
+    expect(nestedValue).toBeUndefined();
+    expect(restoredValue).toBe("outer");
+    disposeOwner(owner);
   });
 
   it("returns false when there is no existing value to update", () => {

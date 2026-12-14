@@ -42,12 +42,13 @@ describe("render/$insert.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
-  it("does not allocate a render Owner for compiler-proven scalar slots", () => {
+  it("uses a graph node without allocating a render Owner for scalar slots", () => {
     const container = document.createElement("div");
     const value = $state("first");
     let element!: HTMLDivElement;
     let ownerChildrenBefore = 0;
     let ownerChildrenAfter = 0;
+    let hasDirectGraphChild = false;
 
     const unmount = renderToDOM(() => {
       const owner = getOwner();
@@ -55,10 +56,12 @@ describe("render/$insert.ts", () => {
       element = document.createElement("div");
       $insert(element, () => value.value, undefined, false);
       ownerChildrenAfter = owner?.children?.length ?? 0;
+      hasDirectGraphChild = !!owner?.children?.some(child => !!child.disposeGraph);
       return element;
     }, container);
 
-    expect(ownerChildrenAfter).toBe(ownerChildrenBefore);
+    expect(ownerChildrenAfter).toBe(ownerChildrenBefore + 1);
+    expect(hasDirectGraphChild).toBe(true);
     expect(element.textContent).toBe("first");
 
     value.value = "second";

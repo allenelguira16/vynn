@@ -9,6 +9,8 @@ This directory contains the single reactive implementation exported by `vynn-cor
 - A computed getter is a derivation, not an Owner scope. It executes without an active Owner and must not create reactive primitives. Create `$state`, `$store`, and other `$computed` values independently, then read them from the getter. Computations created while an Owner is active are still disposed with that Owner, but the Owner is not exposed during getter execution.
 - Signal-accepting computed getters, async state initializers, and async store initializers receive an `AbortSignal`. A new computed run aborts the previous signal; state writes and owner disposal abort an in-flight initializer. Stale Promise settlements are ignored even when a callback does not cooperate with cancellation. State and computed share the controller-slot and Promise-settlement helpers in `async/resource.ts`, keeping cancellation and stale-run checks consistent.
 - Derived computations flush first, renderer effects second, and normal effects third. Renderer effects stay synchronous; ordinary `$effect` callbacks retain Vynn's microtask timing.
+- Reactive computations are lifecycle nodes: the dependency-graph node is also its Owner node. Ownerless computations do not allocate a detached wrapper Owner, and parent scopes store the computation itself as the disposable entry rather than a second handle.
+- Execution context remains scoped as before: computed getters are ownerless derivations, while effects and async state initializers use the Owner captured at creation. Async cancellation is attached directly to the computation node.
 - Effects return a disposer and may return cleanup callbacks. Effects and computed subscriptions are disposed with their Vynn owner.
 - Pending reads throw `PendingReadError`, which extends Vynn's shared `NotReadyError`. This lets existing `Await`, conditional rendering, deferred SSR nodes, and streaming SSR understand the new graph's pending state.
 - Pending reads register with the active `Await` boundary through the small async-boundary context. Rejected computed/state reads are routed through the owning `Catch` boundary when they occur inside an effect.
@@ -18,9 +20,9 @@ This directory contains the single reactive implementation exported by `vynn-cor
 
 ## Async tracking boundary
 
-Dependency collection is synchronous by default. When the runtime exposes the native `AsyncContext.Variable` API, the graph uses it to carry a versioned computation context across async continuations, so reads after `await` are tracked without a shared global. In runtimes without that API, reads first performed after `await` remain untracked.
+Dependency collection is synchronous. Reads first performed after an ordinary `await` are not tracked, and Vynn does not probe for or depend on a platform async-context API. This keeps execution context explicit and avoids relying on a proposal that is not consistently available across supported runtimes.
 
-The TC39 Async Context proposal is still Stage 2, and web-platform propagation is a separate part of the work. Vynn therefore detects the API at runtime and does not assume that every browser provides it. Capturing every active async computation in a global variable would cross-contaminate concurrent work, so that fallback is deliberately not used.
+Generator callbacks provide resumable async tracking without ambient async-context propagation. Vynn awaits each yielded value and resumes every generator step inside the same versioned reactive execution, restoring dependency collection and the captured Owner for that step.
 
 Capture reactive inputs before suspending:
 
@@ -65,7 +67,7 @@ boundaries it controls. `$renderEffect` remains synchronous.
 
 ## Remaining validation and limitations
 
-- Reads first performed after `await` are supported only in runtimes that expose native `AsyncContext.Variable`; other runtimes retain synchronous-only dependency tracking.
+- Reads first performed after ordinary `await` are not tracked. Use generator callbacks and `yield` when dependencies must be collected after asynchronous work.
 - Cancellation is cooperative. A getter must pass the supplied signal to `fetch` or another cancellable operation; version checks still prevent stale results from being committed.
 - SSR and streaming use the existing Vynn pending-node pipeline through the shared suspension error. Async state/computed values participate in SSR serialization and hydration, but the complete request/hydration matrix still needs browser and server integration tests.
 - The scheduler has derived/render/effect priority, but it has not yet been benchmarked against every renderer lifecycle and nested batch scenario.

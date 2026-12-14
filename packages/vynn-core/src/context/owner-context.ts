@@ -4,28 +4,13 @@ import {
   type Owner,
 } from "../life-cycle/owner";
 
-type AsyncContextVariable<T> = {
-  get(): T | undefined;
-  run<R>(value: T, callback: () => R): R;
-};
-
-type AsyncContextRuntime = {
-  Variable: new <T>() => AsyncContextVariable<T>;
-};
-
-const AsyncContextAPI = (globalThis as typeof globalThis & {
-  AsyncContext?: AsyncContextRuntime;
-}).AsyncContext;
-
-const asyncOwnerContext = AsyncContextAPI
-  ? new AsyncContextAPI.Variable<Owner | null>()
-  : undefined;
-
-let activeOwnerContext: Owner | null = null;
+import {
+  getOwnerContextScope,
+  runWithOwnerContextScope,
+} from "../life-cycle/owner-context-scope";
 
 function getActiveOwnerContext(): Owner | null {
-  const contextOwner = asyncOwnerContext?.get();
-  return contextOwner === undefined ? activeOwnerContext : contextOwner;
+  return getOwnerContextScope() ?? null;
 }
 
 /**
@@ -34,16 +19,7 @@ function getActiveOwnerContext(): Owner | null {
  * providers while keeping getOwner() null and preventing lifecycle creation.
  */
 export function runWithOwnerContext<T>(owner: Owner | null, callback: () => T): T {
-  if (asyncOwnerContext) return asyncOwnerContext.run(owner, callback);
-
-  const previousOwner = activeOwnerContext;
-  activeOwnerContext = owner;
-
-  try {
-    return callback();
-  } finally {
-    activeOwnerContext = previousOwner;
-  }
+  return runWithOwnerContextScope(owner, callback);
 }
 
 /** Finds the closest owner that defines either context key. */

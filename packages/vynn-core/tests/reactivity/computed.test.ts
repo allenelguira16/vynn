@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createContext } from "../../src/components/provider-context";
 import { $computed, isAsyncComputed } from "../../src/reactivity/computed";
-import { isPendingInternal } from "../../src/reactivity/async/pending";
+import { isPending, isPendingInternal } from "../../src/reactivity/async/pending";
 import { $effect } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
 import { createOwner, disposeOwner, getOwner, runWithOwner } from "../../src/life-cycle/owner";
@@ -18,6 +18,18 @@ describe("reactivity/computed.ts", () => {
     const doubled = $computed(() => count.value * 2);
 
     expect(doubled.value).toBe(4);
+  });
+
+  it("tracks synchronous computed reads through the fast value path", () => {
+    const count = $state(1);
+    const doubled = $computed(() => count.value * 2);
+    const total = $computed(() => doubled.value + 1);
+
+    expect(total.value).toBe(3);
+
+    count.value = 4;
+
+    expect(total.value).toBe(9);
   });
 
   it("updates when a dependency changes", () => {
@@ -58,6 +70,26 @@ describe("reactivity/computed.ts", () => {
     expect(doubled.value).toBe(6);
 
     disposeOwner(owner);
+  });
+
+  it("flushes work queued by an initial computed evaluation", async () => {
+    const source = $state(false);
+    const values: boolean[] = [];
+    const stop = $effect(() => {
+      values.push(source.value);
+    });
+
+    await flushEffects();
+
+    const value = $computed(() => {
+      source.value = true;
+      return 42;
+    });
+
+    expect(value.value).toBe(42);
+    await flushEffects();
+    expect(values).toEqual([false, true]);
+    stop();
   });
 
   it("only reruns consumers when the derived value changes", async () => {
@@ -212,6 +244,50 @@ describe("reactivity/computed.ts", () => {
     expect(() => value.value).toThrow(failure);
   });
 
+  it("does not allocate a hydration refresh for an ownerless synchronous computed", () => {
+    const value = $computed(() => 42);
+
+    expect(value).not.toHaveProperty("refresh");
+    expect(isPending(value)).toBe(false);
+    expect(value.value).toBe(42);
+  });
+
+  it("retains the hydration refresh for an ownerless asynchronous computed", () => {
+    const value = $computed(() => new Promise<number>(() => {}));
+
+    expect(value).toHaveProperty("refresh");
+    // On the SSR test tier, a pending async value is surfaced as a
+    // PendingReadError by isPending() after it refreshes the ownerless value.
+    expect(() => isPending(value)).toThrow();
+    expect(isPendingInternal(value)).toBe(true);
+  });
+
+  it("adds an ownerless hydration refresh when a computed later becomes async", () => {
+    const shouldSuspend = $state(false);
+    const value = $computed(() =>
+      shouldSuspend.value ? new Promise<number>(() => {}) : 42,
+    );
+
+    expect(value).not.toHaveProperty("refresh");
+    expect(value.value).toBe(42);
+
+    shouldSuspend.value = true;
+
+    expect(value).toHaveProperty("refresh");
+    expect(isPendingInternal(value)).toBe(true);
+  });
+
+  it("evaluates an eligible asynchronous getter only once on its initial run", () => {
+    let calls = 0;
+    const value = $computed(() => {
+      calls++;
+      return Promise.resolve(42);
+    });
+
+    expect(calls).toBe(1);
+    expect(isAsyncComputed(value)).toBe(true);
+  });
+
   it("identifies asynchronous computations", () => {
     const synchronous = $computed(() => 1);
     const asynchronous = $computed(() => new Promise<number>(() => {}));
@@ -231,15 +307,83 @@ describe("reactivity/computed.ts", () => {
     expect(value.value).toBe(42);
   });
 
-  it("registers a synchronous computed as a disposable owner entry without a cleanup closure", () => {
+  it("preserves the public ref descriptors when reusing computed metadata", () => {
+    const value = $computed(() => 42);
+    const valueDescriptor = Object.getOwnPropertyDescriptor(value, "value");
+    const refSymbol = Object.getOwnPropertySymbols(value).find(
+      symbol => symbol.description === "vynn.reactivity.ref",
+    );
+    const refDescriptor = refSymbol
+      ? Object.getOwnPropertyDescriptor(value, refSymbol)
+      : undefined;
+
+    expect(valueDescriptor).toEqual({
+      configurable: true,
+      enumerable: true,
+      get: expect.any(Function),
+      set: undefined,
+    });
+    expect(refDescriptor).toEqual({
+      configurable: false,
+      enumerable: false,
+      writable: false,
+      value: true,
+    });
+    expect(Object.keys(value)).toContain("value");
+    expect(value.value).toBe(42);
+  });
+
+  it("uses the computation shape for pending metadata without a self-reference symbol", () => {
+    const value = $computed(() => 42);
+
+    expect(
+      Object.getOwnPropertySymbols(value).some(
+        symbol => symbol.description === "vynn.computed-pending-state",
+      ),
+    ).toBe(false);
+    expect(isPendingInternal(value)).toBe(false);
+  });
+
+  it("does not materialize async-only fields for an owner-backed synchronous computed", () => {
     const owner = createOwner(null);
     const value = runWithOwner(owner, () => $computed(() => 42));
-    const [entry] = owner.cleanups ?? [];
+
+    for (const field of [
+      "computedOwner",
+      "hydrationResourceID",
+      "resourceID",
+      "pendingPromise",
+      "pendingValue",
+      "pendingSource",
+      "registerBoundary",
+      "refresh",
+      "computedError",
+      "hydratedValue",
+      "controllerSlot",
+      "generatorController",
+      "cancelGenerator",
+      "computedOptions",
+    ]) {
+      expect(value).not.toHaveProperty(field);
+    }
+
+    expect(value.value).toBe(42);
+    expect((value as unknown as { hydrationProbeComplete: boolean }).hydrationProbeComplete).toBe(true);
+
+    disposeOwner(owner);
+    expect(value.value).toBe(42);
+  });
+
+  it("uses the computation itself as a child Owner without a cleanup entry", () => {
+    const owner = createOwner(null);
+    const value = runWithOwner(owner, () => $computed(() => 42));
+    const [entry] = owner.children ?? [];
 
     expect(entry).toBeDefined();
-    expect(typeof entry).not.toBe("function");
-    expect(entry).toHaveProperty("dispose");
-    expect(entry).not.toHaveProperty("onDispose");
+    expect(entry).toHaveProperty("disposeGraph");
+    // The public ref and lifecycle node are the same object.
+    expect(entry).toBe(value);
+    expect(owner.cleanups).toBeUndefined();
 
     disposeOwner(owner);
     expect(value.value).toBe(42);
@@ -264,6 +408,44 @@ describe("reactivity/computed.ts", () => {
     );
   });
 
+
+  it("reuses stable multi-source dependencies and trims only the stale tail", () => {
+    const switchSource = $state(false);
+    const first = $state(1);
+    const removed = $state(2);
+    const shared = $state(3);
+    const added = $state(4);
+    let runs = 0;
+
+    const total = $computed(() => {
+      runs++;
+      return switchSource.value
+        ? first.value + shared.value + added.value
+        : first.value + removed.value + shared.value;
+    });
+
+    expect(total.value).toBe(6);
+    expect(runs).toBe(1);
+
+    // Same dependency order: the ordered Set fast path should reuse all edges.
+    first.value = 10;
+    expect(total.value).toBe(15);
+    expect(runs).toBe(2);
+
+    // Change the dependency tail: the newly selected edge is linked and the
+    // old edge is removed when the execution reconciles.
+    switchSource.value = true;
+    expect(total.value).toBe(17);
+    expect(runs).toBe(3);
+
+    removed.value = 20;
+    expect(total.value).toBe(17);
+    expect(runs).toBe(3);
+
+    added.value = 8;
+    expect(total.value).toBe(21);
+    expect(runs).toBe(4);
+  });
 
   it("recovers after an asynchronous computed request rejects", async () => {
     const revision = $state(0);

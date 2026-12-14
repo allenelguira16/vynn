@@ -1,5 +1,8 @@
 import { getActiveOwner, runWithOwnerExecution } from "./owner-execution";
-import { assertNotInComputedGetter } from "../reactivity/graph";
+import {
+  assertNotInComputedGetter,
+  disposeComputedComputationChildren,
+} from "../reactivity/graph";
 
 export type OwnerCleanup = (() => void) | { dispose(): void };
 
@@ -11,31 +14,41 @@ export interface Owner {
   disposed?: boolean;
   disposing?: boolean;
   context?: Map<string | symbol, unknown>;
-  /** Stable hydration identity for this owner, when it owns an identity slot. */
-  id: string | undefined;
-  /** Nearest ancestor (or self) that owns the hydration ID sequence. */
-  identityOwner: Owner | null;
-  /** Number of identity slots allocated by this owner. */
-  nodeCount: number;
+  /** Stable hydration identity; absent on transparent lifecycle and graph nodes. */
+  id?: string;
+  /** Cached nearest ancestor (or self) owning the hydration ID sequence. */
+  identityOwner?: Owner | null;
+  /** Number of identity slots allocated; stored only by identity-bearing owners. */
+  nodeCount?: number;
+  /** Reactive graph teardown for computations that are also lifecycle nodes. */
+  disposeGraph?: (owner: Owner) => void;
+  /** True when this owner has structural lifecycle children alongside graph nodes. */
+  hasLifecycleChildren?: boolean;
+  /** True when descendants or cleanup, mount, context, or finalizer work require full teardown. */
+  hasLifecycleWork?: boolean;
 }
 
-/** Lazily creates a child list only for owners that actually acquire children. */
+/** Lazily creates a child list and marks Owners that need recursive teardown. */
 export function getOwnerChildren(owner: Owner): Owner[] {
+  owner.hasLifecycleWork = true;
   return (owner.children ??= []);
 }
 
 /** Lazily creates a cleanup list only for owners that register cleanup work. */
 export function getOwnerCleanups(owner: Owner): OwnerCleanup[] {
+  owner.hasLifecycleWork = true;
   return (owner.cleanups ??= []);
 }
 
 /** Lazily creates mount callbacks only for owners that register onMount work. */
 export function getOwnerMounts(owner: Owner): (() => void | (() => void))[] {
+  owner.hasLifecycleWork = true;
   return (owner.mount ??= []);
 }
 
 /** Lazily creates a context map only for owners that actually provide context. */
 export function getOwnerContextMap(owner: Owner): Map<string | symbol, unknown> {
+  owner.hasLifecycleWork = true;
   return (owner.context ??= new Map<string | symbol, unknown>());
 }
 
@@ -56,16 +69,33 @@ const ownerIDReservations = new WeakMap<Owner, OwnerIDReservations>();
 const ownerIDTrackers = new WeakMap<Owner, OwnerIDTracker[]>();
 
 const OWNER_DISPOSE_CALLBACK = Symbol("vynn.owner-dispose-callback");
+const OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT = Symbol("vynn.owner-dispose-callback-owner-context");
 type OwnerWithDisposeCallback = Owner & {
   [OWNER_DISPOSE_CALLBACK]?: (owner: Owner) => void;
+  [OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT]?: false;
 };
 
-/** Registers one shared finalizer for releasing private metadata after disposal. */
+/**
+ * Registers one shared finalizer for releasing private metadata after disposal.
+ * Finalizers run in Owner context by default. Internal callbacks that do not
+ * need an active Owner can opt out to avoid a redundant context transition.
+ */
 export function setOwnerDisposeCallback(
   owner: Owner,
-  callback: (owner: Owner) => void,
+  callback: ((owner: Owner) => void) | undefined,
+  runInOwnerContext = true,
 ): void {
-  (owner as OwnerWithDisposeCallback)[OWNER_DISPOSE_CALLBACK] = callback;
+  const target = owner as OwnerWithDisposeCallback;
+
+  if (callback) {
+    owner.hasLifecycleWork = true;
+    target[OWNER_DISPOSE_CALLBACK] = callback;
+    if (runInOwnerContext) delete target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT];
+    else target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT] = false;
+  } else {
+    delete target[OWNER_DISPOSE_CALLBACK];
+    delete target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT];
+  }
 }
 
 /**
@@ -173,6 +203,25 @@ function getOwnerIDTrackers(owner: Owner | null): OwnerIDTracker[] | undefined {
   return undefined;
 }
 
+/**
+ * Resolve the nearest identity-bearing scope.
+ *
+ * Graph computations omit this cached pointer because their parent already
+ * retains the same identity scope. Ordinary lifecycle owners keep the cache
+ * to make repeated child creation constant-time.
+ */
+export function getOwnerIdentityOwner(owner: Owner | null): Owner | null {
+  let current = owner;
+
+  while (current) {
+    const identityOwner = current.identityOwner;
+    if (identityOwner !== undefined) return identityOwner;
+    current = current.parent;
+  }
+
+  return null;
+}
+
 /** Resolve an owner's committed hydration identity. */
 export function getOwnerIdentityID(owner: Owner | null): string | undefined {
   return owner?.id;
@@ -191,8 +240,10 @@ export function allocateOwnerIdentityID(owner = getOwner()): string | undefined 
   const parentID = getOwnerIdentityID(identityOwner);
   if (parentID === undefined) return undefined;
 
-  const index = identityOwner.nodeCount++;
-  recordOwnerIDReservation(owner, identityOwner, identityOwner.nodeCount);
+  const index = identityOwner.nodeCount ?? 0;
+  const next = index + 1;
+  identityOwner.nodeCount = next;
+  recordOwnerIDReservation(owner, identityOwner, next);
 
   return appendOwnerIdentityID(parentID, index);
 }
@@ -253,7 +304,7 @@ export function reserveOwnerIDReservations(reservations?: Record<string, number>
     if (
       activeIdentityOwner &&
       activeIdentityOwnerID === id &&
-      next > activeIdentityOwner.nodeCount
+      next > (activeIdentityOwner.nodeCount ?? 0)
     ) {
       activeIdentityOwner.nodeCount = next;
     }
@@ -289,7 +340,7 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
   }
 
   const hasIdentity = options.identity !== false;
-  const identityParent = parent?.identityOwner ?? null;
+  const identityParent = getOwnerIdentityOwner(parent);
   const identityParentID = getOwnerIdentityID(identityParent);
   let id: string | undefined;
 
@@ -297,20 +348,26 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
     if (parent === null) {
       id = ROOT_OWNER_ID;
     } else if (identityParent && identityParentID) {
-      const index = identityParent.nodeCount++;
+      const index = identityParent.nodeCount ?? 0;
+      const next = index + 1;
+      identityParent.nodeCount = next;
       id = appendOwnerIdentityID(identityParentID, index);
-      recordOwnerIDReservation(parent, identityParent, identityParent.nodeCount);
+      recordOwnerIDReservation(parent, identityParent, next);
     }
   }
 
   const reservations = getOwnerIDReservations(parent);
-
   const owner: Owner = {
     parent,
-    id,
     identityOwner: null,
-    nodeCount: id ? (reservations?.get(id) ?? 0) : 0,
   };
+
+  // Transparent scopes do not allocate or own hydration identities. Keep
+  // those fields off their instances instead of storing undefined/zero slots.
+  if (id !== undefined) {
+    owner.id = id;
+    owner.nodeCount = reservations?.get(id) ?? 0;
+  }
 
   owner.identityOwner = hasIdentity ? owner : identityParent;
 
@@ -318,7 +375,13 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
     ownerIDReservations.set(owner, new Map<string, number>());
   }
 
-  if (parent) getOwnerChildren(parent).push(owner);
+  if (parent) {
+    // Computation children already carry their own graph teardown. Mark only
+    // parents that also acquire structural Owner scopes so disposal can avoid
+    // a two-pass child walk for graph-only reactive roots.
+    parent.hasLifecycleChildren = true;
+    getOwnerChildren(parent).push(owner);
+  }
 
   return owner;
 }
@@ -376,28 +439,156 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
     return;
   }
 
+  // Most computed nodes have graph dependencies but no independent lifecycle
+  // work. Avoid routing those through the general Owner teardown machinery:
+  // the graph disposer already releases observers, queues, and async work.
+  // Any node with children, cleanup callbacks, mount work, context, or a
+  // user finalizer falls through to the complete lifecycle path below.
+  const graphDisposer = owner.disposeGraph;
+  const graphHasCancellation = (owner as Owner & {
+    onDispose?: () => void;
+  }).onDispose !== undefined;
+
+  if (
+    graphDisposer &&
+    owner.hasLifecycleWork !== true
+  ) {
+    owner.disposed = true;
+    // A synchronous graph node has no lifecycle callback to re-enter its
+    // Owner context. Only async/resource computations need the disposing flag.
+    if (graphHasCancellation) owner.disposing = true;
+
+    let disposeError: unknown;
+    let failed = false;
+    try {
+      graphDisposer(owner);
+    } catch (cause) {
+      disposeError = cause;
+      failed = true;
+    }
+
+    if (detachParent) {
+      const siblings = owner.parent?.children;
+      if (siblings) {
+        const lastIndex = siblings.length - 1;
+        if (siblings[lastIndex] === owner) siblings.pop();
+        else {
+          const index = siblings.indexOf(owner);
+          if (index !== -1) siblings.splice(index, 1);
+        }
+      }
+    }
+
+    owner.parent = null;
+    if ("identityOwner" in owner) owner.identityOwner = null;
+    if ("context" in owner) owner.context = undefined;
+    if (graphHasCancellation) owner.disposing = false;
+
+    if (failed) throw disposeError;
+    return;
+  }
+
   owner.disposed = true;
   owner.disposing = true;
   let errors: unknown[] | undefined;
 
-  // Dispose children in reverse creation order. A child being disposed by a
-  // surrounding batch can still be present in this array; remove that stale
-  // reference so re-entrant parent disposal cannot get stuck on it.
+  // Computations are Owners too. Tear down their graph links through this
+  // lifecycle path instead of allocating and retaining a wrapper Owner.
+  // Mark the node disposed first so re-entrant teardown cannot enter twice.
+  const disposeGraph = owner.disposeGraph;
+  owner.disposeGraph = undefined;
+  if (disposeGraph) {
+    try {
+      disposeGraph(owner);
+    } catch (error) {
+      (errors ??= []).push(error);
+    }
+  }
+
+  // The child list is a single lifecycle graph. Preserve Vynn's teardown
+  // contract within it: structural scopes unwind in reverse creation order,
+  // then graph computations unwind in creation order (the former cleanup-list
+  // order). Detach the list once so disposal stays linear rather than repeatedly
+  // splicing a large sibling array.
   const children = owner.children;
   if (children) {
-    while (children.length > 0) {
-      const child = children[children.length - 1]!;
-      if (child.disposed) {
-        children.pop();
-        continue;
+    owner.children = undefined;
+
+    const computedChildrenDisposed = !owner.hasLifecycleChildren &&
+      disposeComputedComputationChildren(children, owner, (error) => {
+        (errors ??= []).push(error);
+      });
+
+    if (computedChildrenDisposed) {
+      // A homogeneous group of simple synchronous computed nodes was released
+      // in one graph-aware pass.
+    } else if (!owner.hasLifecycleChildren) {
+      // A reactive root containing other Computation children can dispose them
+      // directly in creation order. No structural reverse-order pass is needed.
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i]!;
+        if (child.disposed) continue;
+
+        const disposeGraph = child.disposeGraph;
+        if (
+          disposeGraph &&
+          child.hasLifecycleWork !== true
+        ) {
+          // Inline the graph-only teardown for this hot loop. Computations
+          // normally have no nested lifecycle work, but fall back to the full
+          // Owner path whenever one has been attached beneath the computation.
+          const hasCancellation = (child as Owner & {
+            onDispose?: () => void;
+          }).onDispose !== undefined;
+          child.disposed = true;
+          if (hasCancellation) child.disposing = true;
+
+          try {
+            disposeGraph(child);
+          } catch (error) {
+            (errors ??= []).push(error);
+          } finally {
+            child.parent = null;
+            if (hasCancellation) child.disposing = false;
+          }
+        } else {
+          try {
+            disposeOwnerInternal(child, false);
+          } catch (error) {
+            (errors ??= []).push(error);
+          }
+        }
+      }
+    } else {
+      // Mixed lifecycle trees preserve the contract: structural scopes unwind
+      // in reverse creation order, then graph computations unwind in creation order.
+      for (let i = children.length - 1; i >= 0; i--) {
+        const child = children[i]!;
+        if (child.disposed || child.disposeGraph) continue;
+
+        try {
+          disposeOwnerInternal(child, false);
+        } catch (error) {
+          (errors ??= []).push(error);
+        }
       }
 
-      try {
-        disposeOwnerInternal(child, true);
-      } catch (error) {
-        (errors ??= []).push(error);
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i]!;
+        if (child.disposed || !child.disposeGraph) continue;
+
+        try {
+          disposeOwnerInternal(child, false);
+        } catch (error) {
+          (errors ??= []).push(error);
+        }
       }
     }
+
+    // Preserve the existing observable contract: once allocated, a disposed
+    // Owner keeps its child list as an empty array rather than undefined.
+    children.length = 0;
+    owner.children = children;
   }
 
   // Detach the list before running callbacks, matching splice(0)'s behavior:
@@ -405,29 +596,28 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
   const cleanups = owner.cleanups;
   owner.cleanups = undefined;
 
-  // Every callback in one Owner's cleanup phase runs in the same execution
-  // scope. Re-entering the owner for each cleanup and its finalizer is
-  // redundant: no user code runs between callbacks, and each callback still
-  // observes this Owner as active. This avoids several context switches per
-  // row during large list removal and root disposal.
-  if (cleanups || (owner as OwnerWithDisposeCallback)[OWNER_DISPOSE_CALLBACK]) {
+  // User cleanup callbacks observe their Owner context. Run the captured
+  // cleanup list in one scope rather than re-entering for each callback.
+  if (cleanups) {
     runWithOwner(owner, () => {
-      if (cleanups) {
-        for (const cleanup of cleanups) {
-          try {
-            if (typeof cleanup === "function") cleanup();
-            else cleanup.dispose();
-          } catch (error) {
-            (errors ??= []).push(error);
-          }
+      for (const cleanup of cleanups) {
+        try {
+          if (typeof cleanup === "function") cleanup();
+          else cleanup.dispose();
+        } catch (error) {
+          (errors ??= []).push(error);
         }
       }
 
-      // Read the finalizer after cleanups, preserving the ability for a cleanup
-      // to replace it. It still runs after every captured cleanup callback.
-      const disposeCallback = (owner as OwnerWithDisposeCallback)[OWNER_DISPOSE_CALLBACK];
-      if (disposeCallback) {
-        delete (owner as OwnerWithDisposeCallback)[OWNER_DISPOSE_CALLBACK];
+      // Preserve the default callback context while sharing the cleanup scope.
+      const target = owner as OwnerWithDisposeCallback;
+      const disposeCallback = target[OWNER_DISPOSE_CALLBACK];
+      if (
+        disposeCallback &&
+        target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT] !== false
+      ) {
+        delete target[OWNER_DISPOSE_CALLBACK];
+        delete target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT];
         try {
           disposeCallback(owner);
         } catch (error) {
@@ -435,6 +625,23 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
         }
       }
     });
+  }
+
+  // Context-free internal finalizers avoid an unnecessary Owner transition.
+  // Callbacks retain the historical Owner context unless they explicitly opt out.
+  const target = owner as OwnerWithDisposeCallback;
+  const disposeCallback = target[OWNER_DISPOSE_CALLBACK];
+  if (disposeCallback) {
+    const runInOwnerContext = target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT] !== false;
+    delete target[OWNER_DISPOSE_CALLBACK];
+    delete target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT];
+
+    try {
+      if (runInOwnerContext) runWithOwner(owner, () => disposeCallback(owner));
+      else disposeCallback(owner);
+    } catch (error) {
+      (errors ??= []).push(error);
+    }
   }
 
   if (detachParent) {
