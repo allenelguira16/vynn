@@ -74,16 +74,16 @@ describe("render/$insert.ts", () => {
     const container = document.createElement("div");
     const value = $state("first");
     let element!: HTMLDivElement;
-    let parentOwner: ReturnType<typeof getOwner>;
-    let childOwner: ReturnType<typeof getOwner>;
+    let parentOwner!: NonNullable<ReturnType<typeof getOwner>>;
+    let childOwner!: NonNullable<ReturnType<typeof getOwner>>;
 
     const unmount = renderToDOM(() => {
-      parentOwner = getOwner();
+      parentOwner = getOwner()!;
       element = document.createElement("div");
       $insert(
         element,
         () => {
-          childOwner = getOwner();
+          childOwner = getOwner()!;
           return value.value;
         },
         undefined,

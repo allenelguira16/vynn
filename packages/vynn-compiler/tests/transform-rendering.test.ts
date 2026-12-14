@@ -222,7 +222,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$insert");
-    expect(code).toMatch(/_$insert\\([^;]*?,\\s*false\\)/);
+    expect(code).toMatch(/_$insert\([^;]*?,\s*false\)/);
   });
 
   it("keeps keyed rows with event handlers on the reactive row path", () => {
