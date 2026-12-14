@@ -458,14 +458,15 @@ describe("JSX expression and rendering transforms", () => {
 
   it("uses regular rendering when a void element has children", () => {
     const code = transformVynnOxc(
-      `function Page() {
-        return <img>unexpected child</img>;
+      `function Page({ value }) {
+        return <img>{value}</img>;
       }`,
       "void-element-child.tsx",
     );
 
     expect(code).toContain("_$template");
-    expect(code).toContain("unexpected child");
+    expect(code).toContain("_$insert");
+    expect(code).toContain("void 0, false");
   });
 
   it("compiles a complete html document with one direct head and body", () => {
