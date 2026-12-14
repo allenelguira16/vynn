@@ -221,7 +221,7 @@ describe("JSX expression and rendering transforms", () => {
       "keyed-component-event-root.tsx",
     );
 
-    expect(code).toMatch(/return item\\.id;\\s*},\\s*true,\\s*false,\\s*false/);
+    expect(code).toMatch(/return item\.id;\s*},\s*true,\s*false,\s*false/);
   });
 
   it("keeps keyed rows with event handlers on the reactive row path", () => {
@@ -246,7 +246,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$for");
-    expect(code).toMatch(/return item\\.id;\\s*},\\s*true,\\s*true,\\s*false/);
+    expect(code).toMatch(/return item\.id;\s*},\s*true,\s*true,\s*false/);
   });
 
   it("keeps keyed rows containing nested components on the reactive row path", () => {
