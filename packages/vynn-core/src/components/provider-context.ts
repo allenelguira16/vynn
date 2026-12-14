@@ -1,12 +1,14 @@
 import { getOwnerContext, setOwnerContext } from "../context/owner-context";
 import { createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
+import { createRenderSlotAccessor } from "../render/render-slot";
 import { JSX } from "../types/jsx";
 
 /**
  * Creates a context provider and its corresponding consumer hook.
  *
- * Each provider establishes an isolated context scope. Its children execute
- * under that scope, while the provider itself remains a transparent component.
+ * Each provider establishes an isolated context scope. Descendant render
+ * accessors capture this lightweight lifecycle Owner so context remains
+ * available after the Provider function returns.
  *
  * @template T The type of the context value.
  * @returns A readonly tuple containing the Provider component and useContext hook.
@@ -14,12 +16,28 @@ import { JSX } from "../types/jsx";
 export function createContext<T>() {
   const id = Symbol();
 
-  function Provider(props: { value: T; children: JSX.Element }) {
+  function Provider(props: { value: T; children: JSX.Element }): JSX.Element {
     const owner = createOwner(getOwner(), { identity: false });
 
     return runWithOwner(owner, () => {
       setOwnerContext(id, { value: props.value });
-      return props.children;
+
+      let hasResolvedChildren = false;
+      let resolvedChildren: JSX.Element;
+
+      const slot = createRenderSlotAccessor(
+        () => {
+          if (!hasResolvedChildren) {
+            resolvedChildren = props.children;
+            hasResolvedChildren = true;
+          }
+
+          return resolvedChildren;
+        },
+        () => ({ owner }),
+      );
+
+      return [slot] as unknown as JSX.Element;
     });
   }
 

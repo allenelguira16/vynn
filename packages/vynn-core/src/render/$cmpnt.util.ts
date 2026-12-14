@@ -217,12 +217,13 @@ export function unregisterNodeCleanup(node: Node, cleanup: () => void): void {
     return;
   }
 
+  // Keep a promoted Set until its last callback is removed. Demoting a
+  // one-entry Set allocates an iterator and rewrites the WeakMap for no
+  // lifecycle benefit; later registrations can reuse the same Set.
   if (typeof current === "function" || !current.delete(cleanup)) return;
 
   if (current.size === 0) {
     nodeCleanups.delete(node);
-  } else if (current.size === 1) {
-    nodeCleanups.set(node, current.values().next().value!);
   }
 }
 
@@ -364,6 +365,17 @@ function isOwnerOrAncestor(owner: Owner, scopeOwner: Owner): boolean {
  * and its ancestors. Those Owners own the range or host that is being updated.
  */
 export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
+  // Text, comment, and other leaf nodes cannot contain descendant lifecycle
+  // scopes. Avoid allocating the two collection Sets and traversal stack for
+  // the common dynamic-text cleanup path when the leaf has no direct metadata.
+  if (
+    node.firstChild === null &&
+    !nodeOwners.has(node) &&
+    !nodeCleanups.has(node)
+  ) {
+    return;
+  }
+
   const owners = new Set<Owner>();
   const cleanups = new Set<() => void>();
   collectNodeOwners(node, owners);
@@ -382,6 +394,9 @@ export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
 export function disposeDescendantNodeOwners(node: Node, scopeOwner?: Owner): void {
   const owners = new Set<Owner>();
   const cleanups = new Set<() => void>();
+  // Slot cleanups may be registered directly on the host element. Raw HTML
+  // replacement must stop those effects as well as descendant-owned work.
+  collectNodeCleanups(node, cleanups);
   let child = node.firstChild;
 
   while (child) {

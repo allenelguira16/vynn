@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createContext } from "../../src/components/provider-context";
 import { $computed, isAsyncComputed } from "../../src/reactivity/computed";
+import { getRenderSlotMetadata } from "../../src/render/render-slot";
 import { isPending, isPendingInternal } from "../../src/reactivity/async/pending";
 import { $effect } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
@@ -47,21 +48,28 @@ describe("reactivity/computed.ts", () => {
     const [CountProvider, useCount] = createContext<typeof count>();
     const owner = createOwner(null);
 
-    let getterOwner: ReturnType<typeof getOwner> = owner;
-    let doubled!: ReturnType<typeof $computed<number>>;
+    const rendered = runWithOwner(owner, () =>
+      CountProvider({ value: count, children: null }),
+    );
+    const providerSlot = Array.isArray(rendered)
+      ? rendered.find((child) => typeof child === "function")
+      : undefined;
+    if (typeof providerSlot !== "function") {
+      throw new Error("Expected the Provider render slot to be present.");
+    }
 
-    runWithOwner(owner, () => {
-      CountProvider({
-        value: count,
-        get children() {
-          doubled = $computed(() => {
-            getterOwner = getOwner();
-            return useCount().value * 2;
-          });
-          return null;
-        },
-      });
-    });
+    const providerOwner = getRenderSlotMetadata(providerSlot)?.owner;
+    if (!providerOwner) {
+      throw new Error("Expected the Provider render slot to capture its Owner.");
+    }
+
+    let getterOwner: ReturnType<typeof getOwner> = providerOwner;
+    const doubled = runWithOwner(providerOwner, () =>
+      $computed(() => {
+        getterOwner = getOwner();
+        return useCount().value * 2;
+      }),
+    );
 
     expect(getterOwner).toBeNull();
     expect(doubled.value).toBe(4);
@@ -71,7 +79,6 @@ describe("reactivity/computed.ts", () => {
 
     disposeOwner(owner);
   });
-
   it("flushes work queued by an initial computed evaluation", async () => {
     const source = $state(false);
     const values: boolean[] = [];

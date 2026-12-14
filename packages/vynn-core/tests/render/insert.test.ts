@@ -54,7 +54,7 @@ describe("render/$insert.ts", () => {
       const owner = getOwner();
       ownerChildrenBefore = owner?.children?.length ?? 0;
       element = document.createElement("div");
-      $insert(element, () => value.value, undefined, false);
+      $insert(element, () => value.value, undefined);
       ownerChildrenAfter = owner?.children?.length ?? 0;
       hasDirectGraphChild = !!owner?.children?.some(child => !!child.disposeGraph);
       return element;

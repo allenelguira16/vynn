@@ -763,7 +763,7 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
       ? getChildDOMNamespace(parent.namespaceURI, parentDescriptor!.tag, descriptor.tag)
       : getElementNamespace(descriptor.tag);
     const existing = getTemplateNode(instance, descriptor);
-    const claimed = claimHydrationElement<Element>();
+    const claimed = claimHydrationElement<Element>(descriptor.tag);
 
     if (!claimed && existing instanceof Element && (!parent || existing.parentNode === parent)) {
       registerTemplateNode(instance, descriptor, existing);
@@ -823,7 +823,11 @@ function claimTemplateNode(descriptor: TemplateNodeDescriptor, instance: Templat
     return;
   }
 
-  const claimed = claimHydrationText();
+  const existingText =
+    existing instanceof Text && (!parent || existing.parentNode === parent)
+      ? existing
+      : undefined;
+  const claimed = claimHydrationText(existingText);
   const claimedParent = claimed?.parentNode ?? null;
   const claimedNext = claimed?.nextSibling ?? null;
   let text: Text;
@@ -1119,7 +1123,7 @@ function hydrateDynamicTemplate(
   const instance = createTemplateInstance(blueprint);
   instance.hydrating = true;
 
-  const claimed = claimHydrationElement<Element>();
+  const claimed = claimHydrationElement<Element>(descriptor.tag);
   const claimedParent = claimed?.parentNode ?? null;
   const claimedNext = claimed?.nextSibling ?? null;
   let hydratedRoot: Element;
@@ -1142,13 +1146,15 @@ function hydrateDynamicTemplate(
       }
     }
 
-    if (claimedParent instanceof Document) {
-      claimedParent.replaceChild(hydratedRoot, claimed as Node);
-    } else if (claimedParent) {
-      claimedParent.insertBefore(
-        hydratedRoot,
-        claimedNext?.parentNode === claimedParent ? claimedNext : null,
-      );
+    if (claimedParent) {
+      if (claimed && claimed.parentNode === claimedParent) {
+        claimedParent.replaceChild(hydratedRoot, claimed);
+      } else {
+        claimedParent.insertBefore(
+          hydratedRoot,
+          claimedNext?.parentNode === claimedParent ? claimedNext : null,
+        );
+      }
     }
   }
 

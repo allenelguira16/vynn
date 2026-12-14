@@ -8,7 +8,6 @@ import {
   cloneNode,
   conditionalExpression,
   expressionStatement,
-  forEachChild,
   getJSXAttributeName,
   isArrowFunctionExpression,
   isCallExpression,
@@ -58,7 +57,7 @@ export type HostElementLowererOptions = {
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: HostElementLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
+  isDynamicExpression(expression: Node): boolean;
 };
 
 /**
@@ -306,28 +305,6 @@ export class HostElementLowerer {
 
 
 
-  private requiresRenderOwner(expression: Node): boolean {
-    let requiresOwner = false;
-
-    const visit = (node: Node): void => {
-      if (
-        isCallExpression(node) ||
-        isArrowFunctionExpression(node) ||
-        isFunctionExpression(node) ||
-        node.type === "NewExpression" ||
-        (isJSXElement(node) && isComponentElement(node))
-      ) {
-        requiresOwner = true;
-        return;
-      }
-
-      forEachChild(node, visit);
-    };
-
-    visit(expression);
-    return requiresOwner;
-  }
-
   createInsert(elementId: Node, expression: Node, slotId?: string): Node {
     let child: Node;
 
@@ -342,7 +319,7 @@ export class HostElementLowerer {
       isNumericLiteral(expression) ||
       this.options.isForExpression(expression) ||
       this.options.isIfExpression(expression) ||
-      this.options.isNodesExpression(expression)
+      this.options.isDynamicExpression(expression)
     ) {
       child = expression;
     } else if (
@@ -356,8 +333,7 @@ export class HostElementLowerer {
     }
 
     const args = [elementId, child];
-    args.push(slotId !== undefined ? stringLiteral(slotId) : voidZero());
-    args.push(booleanLiteral(this.requiresRenderOwner(expression)));
+    if (slotId !== undefined) args.push(stringLiteral(slotId));
     return callExpression(this.options.getRuntimeHelper("$insert"), args);
   }
 

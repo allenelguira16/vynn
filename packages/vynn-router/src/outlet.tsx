@@ -54,20 +54,35 @@ function RouteView<TContext>(props: {
   const routeOwner = getOwner();
   if (routeOwner) props.onOwner(routeOwner);
 
-  const RenderRoute = () => {
-    const Component = props.match.route.component;
-    const hasChildren = props.match.node.children.length > 0;
+  let renderedRoute: ReturnType<MatchedRoute<TContext>["route"]["component"]> | null = null;
+  let hasRenderedRoute = false;
+  let renderedSearchProvider: ReturnType<typeof RouteSearchProvider> | null = null;
 
-    return (
-      <Component>
-        {hasChildren && (
-          <RouteOutlet
-            router={props.router}
-            depth={props.depth + 1}
-          />
-        )}
-      </Component>
-    );
+  const renderRoute = () => {
+    // Keep this as a plain helper, not an uppercase JSX component. The
+    // component compiler wraps uppercase component declarations in $cmpnt,
+    // which would allocate a new Owner every time the parent retries this
+    // accessor. The route subtree itself is created exactly once here.
+    if (!hasRenderedRoute) {
+      const Component = props.match.route.component;
+      const hasChildren = props.match.node.children.length > 0;
+
+      if (hasChildren) {
+        renderedRoute = (
+          <Component>
+            <RouteOutlet
+              router={props.router}
+              depth={props.depth + 1}
+            />
+          </Component>
+        );
+      } else {
+        renderedRoute = <Component />;
+      }
+      hasRenderedRoute = true;
+    }
+
+    return renderedRoute;
   };
 
   const route = props.match.route;
@@ -88,7 +103,7 @@ function RouteView<TContext>(props: {
       setServerResponseStatus(404);
     }
     notifyRouteRendered(props.router, props.depth, props.match.node);
-    return <RenderRoute />;
+    return renderRoute();
   }
 
   const searchState = hasSearchSchema
@@ -244,11 +259,17 @@ function RouteView<TContext>(props: {
         setServerResponseStatus(404);
       }
 
-      return (
+      // Keep the Provider Owner stable with the memoized route component.
+      // render() can rerun when router state changes, but the route subtree is
+      // intentionally reused; recreating its Provider would strand that tree
+      // under the first Provider Owner while later renders create another one.
+      renderedSearchProvider ??= (
         <RouteSearchProvider value={searchState}>
-          <RenderRoute />
+          {renderRoute()}
         </RouteSearchProvider>
       );
+
+      return renderedSearchProvider;
     }
 
     if (import.meta.env.SSR && isNotFoundRoute(route)) {
@@ -256,10 +277,15 @@ function RouteView<TContext>(props: {
     }
 
     notifyRouteRendered(props.router, props.depth, props.match.node);
-    return <RenderRoute />;
+    return renderRoute();
   };
 
-  return <>{render()}</>;
+  // Establish the RouteView Owner before reading async guard or search
+  // resources. If render() is evaluated here, a pending value throws while
+  // the component is still being constructed; the parent then retries the
+  // whole RouteView and recreates its guard/schema computation. Returning a
+  // deferred accessor lets $insert own the retry while retaining this Owner.
+  return () => render();
 }
 
 /**
@@ -285,6 +311,26 @@ export function RouteOutlet<TContext = undefined>(props: {
   let currentViewOwner: RouteOwner | null = null;
   let hasCommitted = false;
   let disposed = false;
+
+  // The view factory changes only when the matched route node changes. Keep
+  // its rendered tree stable across render-effect retries (for example while
+  // a route guard is pending), otherwise each retry creates a fresh RouteView
+  // Owner and a new async guard computation.
+  let resolvedViewFactory: typeof view.value;
+  let resolvedView: ReturnType<typeof RouteView> | null = null;
+  let hasResolvedView = false;
+
+  const renderView = (): ReturnType<typeof RouteView> | null => {
+    const factory = view.value;
+
+    if (!hasResolvedView || factory !== resolvedViewFactory) {
+      resolvedViewFactory = factory;
+      resolvedView = factory?.() ?? null;
+      hasResolvedView = true;
+    }
+
+    return resolvedView;
+  };
 
   const renderBranch = (branch: readonly MatchedRoute<TContext>[]) => {
     const next = branch[depth];
@@ -345,5 +391,5 @@ export function RouteOutlet<TContext = undefined>(props: {
   // published immediately afterward cannot be missed.
   renderBranch(untrack(() => matchState.value));
 
-  return <>{view.value?.()}</>;
+  return <>{renderView()}</>;
 }

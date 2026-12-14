@@ -149,6 +149,7 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("get title()");
     expect(code).toContain("get active()");
     expect(code).toContain("get children()");
+    expect(code).toContain("_$children(this");
     expect(code).toContain("props.name");
   });
 
@@ -209,15 +210,15 @@ describe("Vynn JSX compiler", () => {
     expect(code).not.toContain("key=");
   });
 
-  it("uses positional item accessors for unkeyed list callbacks", () => {
+  it("uses owner-backed item cells for unkeyed list callbacks", () => {
     const code = transformVynnOxc(
       "function List() { return users.map((user) => <li>{user.name}</li>); }",
       "unkeyed-list.tsx",
     );
 
     expect(code).toContain("_$for");
+    expect(code).not.toContain("user => user.id");
     expect(code).toContain("user.value.name");
-    expect(code).not.toContain("return user.id");
   });
 
   it("rejects conditional roots with keys instead of guessing row identity", () => {
@@ -265,19 +266,6 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("__vynn_for_renderUser as");
     expect(code).toContain("__vynn_key_renderUser as");
     expect(code).toContain("_renderRowFor");
-  });
-
-  it("keeps reactive indexes for imported keyed callback companions", () => {
-    const code = transformVynnOxc(
-      `import { renderUser } from "./render-user";
-      export function List() {
-        return <>{users.map(renderUser)}</>;
-      }`,
-      "user-list-keyed-index.tsx",
-    );
-
-    expect(code).toContain("__vynn_key_renderUser");
-    expect(code).toMatch(/_renderUserKey,\s+false,\s+true,\s+true,\s+true/);
   });
 
   it("preserves the map callback thisArg", () => {
@@ -781,4 +769,16 @@ describe("Vynn JSX compiler", () => {
 
     expect(transformVynnOxc(source, "plain.ts")).toBe(source);
   });
+
+  it("keeps an explicit children prop as a reactive getter", () => {
+    const code = transformVynnOxc(
+      "function Parent(props: { label: string }) { return <Card children={props.label} />; }",
+      "explicit-children.tsx",
+    );
+
+    expect(code).toContain("get children()");
+    expect(code).toContain("props.label");
+    expect(code).not.toContain("_$children");
+  });
+
 });

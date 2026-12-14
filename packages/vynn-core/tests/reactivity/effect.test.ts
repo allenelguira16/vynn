@@ -4,6 +4,7 @@ import { $computed } from "../../src/reactivity/computed";
 import { $effect, $renderEffect, $renderEffectInternal, batch } from "../../src/reactivity/effect";
 import { createOwner, disposeOwner, getOwner, runWithOwner } from "../../src/life-cycle/owner";
 import { $state } from "../../src/reactivity/state";
+import { $store } from "../../src/reactivity/store";
 
 async function flushEffects(): Promise<void> {
   await Promise.resolve();
@@ -27,6 +28,39 @@ describe("reactivity/effect.ts", () => {
     ).toBe(false);
 
     disposeOwner(owner);
+  });
+
+  it("batch-disposes parent-owned effects sharing a store source", () => {
+    const owner = createOwner(null);
+    const state = $store({ value: 0 });
+    const observed: number[] = [];
+
+    runWithOwner(owner, () => {
+      for (let index = 0; index < 4; index++) {
+        $renderEffectInternal(() => {
+          observed.push(state.value);
+        });
+      }
+    });
+
+    expect(observed).toEqual([0, 0, 0, 0]);
+
+    disposeOwner(owner);
+    state.value = 1;
+
+    expect(observed).toEqual([0, 0, 0, 0]);
+
+    const nextOwner = createOwner(null);
+    runWithOwner(nextOwner, () => {
+      $renderEffectInternal(() => {
+        observed.push(state.value);
+      });
+    });
+    expect(observed).toEqual([0, 0, 0, 0, 1]);
+
+    state.value = 2;
+    expect(observed).toEqual([0, 0, 0, 0, 1, 2]);
+    disposeOwner(nextOwner);
   });
 
   it("lets the Owner tree dispose internal effects without a stop handle", () => {
