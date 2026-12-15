@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { $computed } from "vynn";
-import { getActiveComputedOwnerScope } from "@vynn/reactivity/internal/graph";
-import { getOwnerExecutionScopeValue } from "@vynn/reactivity/internal/owner-execution";
+import { getActiveComputedOwnerScope } from "../../vynn-core/src/reactivity/graph";
+import { getOwnerExecutionScopeValue } from "../../vynn-core/src/life-cycle/owner-execution";
 import {
   getOwnerContextScope,
   getResourceReadOwnerScope,
