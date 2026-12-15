@@ -223,7 +223,7 @@ describe("render/$insert.ts", () => {
       element = document.createElement("div");
       anchor = document.createComment("slot");
       element.append(anchor);
-      $insert(element, () => label.value, anchor);
+      $insert(element, () => label.value, anchor, false);
       return element;
     }, container);
 

@@ -444,7 +444,6 @@ export function $insert<E extends Element>(
 
     if (
       owner &&
-      before === null &&
       requiresRenderOwner === false &&
       element.localName !== "title" &&
       !slotMetadata &&
@@ -471,7 +470,10 @@ export function $insert<E extends Element>(
 
         text ??= document.createTextNode(textValue);
         if (text.data !== textValue) text.data = textValue;
-        if (text.parentNode !== element) element.insertBefore(text, null);
+        if (text.parentNode !== element) {
+          const reference = slotAnchor?.parentNode === element ? slotAnchor : null;
+          element.insertBefore(text, reference);
+        }
 
         oldText = text;
         rendered = true;
