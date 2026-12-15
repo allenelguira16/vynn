@@ -8,6 +8,7 @@ import { $cmpnt } from "../../src/render/$cmpnt";
 import { $for } from "../../src/render/$for";
 import { $if } from "../../src/render/$if";
 import { $insert } from "../../src/render/$insert";
+import { setDOMAttributeValue } from "../../src/render/$attr";
 import { $state } from "../../src/reactivity/state";
 
 type Item = { id: string; label: string };
@@ -252,6 +253,56 @@ describe("render conditionals and keyed list reconciliation", () => {
     unmount();
     expect(container.childNodes).toHaveLength(0);
     expect(destroyed).toEqual(["replacement"]);
+  });
+
+  it("disposes stable row Owners when raw HTML replaces the list contents", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([{ id: "first", label: "First" }]);
+    const destroyed: string[] = [];
+    let list!: HTMLUListElement;
+
+    const Row = $cmpnt((props: { row: Item }) => {
+      const row = document.createElement("li");
+      row.textContent = props.row.label;
+      onDestroy(() => destroyed.push(props.row.id));
+      return row;
+    });
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => Row({
+            get row() {
+              return item.value;
+            },
+          }),
+          undefined,
+          false,
+          true,
+          false,
+        ),
+      );
+      return list;
+    }, container);
+
+    expect(list.textContent).toBe("First");
+    expect(destroyed).toEqual([]);
+
+    setDOMAttributeValue(list, "html", "<li>Replaced</li>");
+
+    expect(list.innerHTML).toBe("<li>Replaced</li>");
+    expect(destroyed).toEqual(["first"]);
+
+    items.value = [{ id: "second", label: "Second" }];
+    expect(list.innerHTML).toBe("<li>Replaced</li>");
+    expect(destroyed).toEqual(["first"]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["first"]);
   });
 
   it("reuses keyed rows when items move and when an item object is replaced", () => {

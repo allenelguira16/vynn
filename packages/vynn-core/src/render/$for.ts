@@ -15,7 +15,6 @@ import { untrack } from "../reactivity/effect";
 import { $renderEffectInternal } from "../reactivity/effect";
 import { createStateValue, type State } from "../reactivity/state";
 import { markRef } from "../reactivity/ref";
-import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
 import { createRenderSlotAccessor } from "./render-slot";
 import { getCurrentDOMNamespace, withDOMNamespaceTwo } from "./namespace";
 import { resolveSSRChild } from "./resolve-node";
@@ -123,19 +122,6 @@ type ForBucket = {
 };
 
 type ForIdentityEntry = number | ForBucket;
-
-function registerRenderedNodes(value: JSX.Element, owner: Owner): void {
-  if (Array.isArray(value)) {
-    for (const child of value) {
-      registerRenderedNodes(child as JSX.Element, owner);
-    }
-    return;
-  }
-
-  if (value && typeof value === "object" && "nodeType" in value) {
-    if (!hasRegisteredOwnerNode(value as Node)) registerOwnerNode(value as Node, owner);
-  }
-}
 
 function releaseForRow(owner: Owner): void {
   const entry = owner as ForRow<unknown>;
@@ -272,7 +258,6 @@ export function $for<T>(
           ? renderEach(renderedItem, renderedIndex)
           : createRowNode(renderedItem, renderedIndex, owner);
 
-        if (stableRow) registerRenderedNodes(rendered, owner);
 
         if (outputIndex === undefined) outputNodes.push(rendered);
         else outputNodes[outputIndex] = rendered;
