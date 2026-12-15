@@ -692,14 +692,16 @@ describe("reactivity dependency storage", () => {
     }
   });
 
-  it("promotes to a Set only when a computation tracks a third dependency", () => {
+  it("promotes to a Set only when a computation tracks a fourth dependency", () => {
     const first = node();
     const second = node();
     const third = node();
+    const fourth = node();
     const computation = createComputation(() => {
       track(first);
       track(second);
       track(third);
+      track(fourth);
       track(second);
     });
 
@@ -707,31 +709,37 @@ describe("reactivity dependency storage", () => {
       execute(computation, computation.callback);
 
       expect(computation.dependencies).toBeInstanceOf(Set);
-      expect(computation.dependencies).toEqual(new Set([first, second, third]));
+      expect(computation.dependencies).toEqual(new Set([first, second, third, fourth]));
       expect(computation.secondDependency).toBeUndefined();
+      expect(computation.thirdDependency).toBeUndefined();
       expect(hasDependency(computation, first)).toBe(true);
       expect(hasDependency(computation, second)).toBe(true);
       expect(hasDependency(computation, third)).toBe(true);
+      expect(hasDependency(computation, fourth)).toBe(true);
 
       cleanup(computation);
 
       expect(computation.dependencies).toBeUndefined();
       expect(computation.secondDependency).toBeUndefined();
-      expect(first.firstObserver).toBeUndefined();
-      expect(second.firstObserver).toBeUndefined();
-      expect(third.firstObserver).toBeUndefined();
+      expect(computation.thirdDependency).toBeUndefined();
+      for (const source of [first, second, third, fourth]) {
+        expect(source.firstObserver).toBeUndefined();
+        expect(source.secondObserver).toBeUndefined();
+        expect(source.observers).toBeUndefined();
+      }
     } finally {
       computation.dispose();
     }
   });
   it("reuses the dependency Set when a computation is invalidated", () => {
-    const sources = [node(), node(), node(), node()];
-    let readFourth = false;
+    const sources = [node(), node(), node(), node(), node()];
+    let readFifth = false;
     const computation = createComputation(() => {
       track(sources[0]!);
       track(sources[1]!);
       track(sources[2]!);
-      if (readFourth) track(sources[3]!);
+      track(sources[3]!);
+      if (readFifth) track(sources[4]!);
     });
 
     try {
@@ -744,7 +752,7 @@ describe("reactivity dependency storage", () => {
       expect(computation.dependencies).toBeUndefined();
       expect(computation.dependencySet).toBe(firstSet);
 
-      readFourth = true;
+      readFifth = true;
       execute(computation, computation.callback);
 
       // Repeated execution fills the same allocated Set instead of replacing it.
