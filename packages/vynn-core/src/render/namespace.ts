@@ -23,6 +23,30 @@ export function withDOMNamespace<T>(namespace: string, callback: () => T): T {
   }
 }
 
+
+/**
+ * Invokes a two-argument render callback in the requested DOM namespace.
+ * Passing the callback and arguments separately avoids allocating a wrapper
+ * closure for each row rendered by a list.
+ */
+export function withDOMNamespaceTwo<TFirst, TSecond, TResult>(
+  namespace: string,
+  callback: (first: TFirst, second: TSecond) => TResult,
+  first: TFirst,
+  second: TSecond,
+): TResult {
+  if (namespace === currentNamespace) return callback(first, second);
+
+  const previous = currentNamespace;
+  currentNamespace = namespace;
+
+  try {
+    return callback(first, second);
+  } finally {
+    currentNamespace = previous;
+  }
+}
+
 /** Returns the namespace active for the current JSX child render. */
 export function getCurrentDOMNamespace(): string {
   return currentNamespace;

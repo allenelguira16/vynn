@@ -17,7 +17,7 @@ import { createStateValue, type State } from "../reactivity/state";
 import { markRef } from "../reactivity/ref";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
 import { createRenderSlotAccessor } from "./render-slot";
-import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
+import { getCurrentDOMNamespace, withDOMNamespace, withDOMNamespaceTwo } from "./namespace";
 import { resolveSSRChild } from "./resolve-node";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
@@ -215,8 +215,7 @@ export function $for<T>(
   const renderEach = (
     item: T | State<T>,
     index: number | State<number>,
-  ): JSX.Element =>
-    withDOMNamespace(namespace, () => invokeEach(item, index));
+  ): JSX.Element => withDOMNamespaceTwo(namespace, invokeEach, item, index);
 
   const createRowNode = (
     item: T | State<T>,
