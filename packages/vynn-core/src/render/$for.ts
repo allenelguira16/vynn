@@ -92,11 +92,6 @@ function setForRowValue<T>(this: ForItemOwner<T>, next: T): void {
   notify(this);
 }
 
-/**
- * Reuse the row Owner as its reactive item source. Keyed and positional rows
- * already need a stable Owner; giving that same object the State source fields
- * avoids allocating a second object for every row.
- */
 // Reuse these immutable descriptors for every row. The public ref shape stays
 // unchanged: an own, enumerable value accessor and non-enumerable ref brands.
 const FOR_ITEM_STATE_DESCRIPTORS: PropertyDescriptorMap = {
@@ -110,6 +105,11 @@ const FOR_ITEM_STATE_DESCRIPTORS: PropertyDescriptorMap = {
   [WRITABLE_REF]: { value: true },
 };
 
+/**
+ * Reuse the row Owner as its reactive item source. Keyed and positional rows
+ * already need a stable Owner; giving that same object the State source fields
+ * avoids allocating a second object for every row.
+ */
 function createForItemState<T>(owner: ForRow<T>, value: T): State<T> {
   const source = owner as ForItemOwner<T>;
 
@@ -120,7 +120,7 @@ function createForItemState<T>(owner: ForRow<T>, value: T): State<T> {
   // allocating a separate State source for the row.
   Object.defineProperties(source, FOR_ITEM_STATE_DESCRIPTORS);
 
-  return source as State<T>;
+  return source as unknown as State<T>;
 }
 
 type ForBucket = {
