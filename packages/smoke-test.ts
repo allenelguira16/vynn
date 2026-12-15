@@ -9,6 +9,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temp = mkdtempSync(join(tmpdir(), "vynn-package-smoke-"));
 const packages: string[] = [
   "packages/vynn-reactivity",
+  "packages/vynn-runtime",
   "packages/vynn-core",
   "packages/vynn-router",
   "packages/vynn-compiler",
@@ -78,6 +79,7 @@ try {
 import assert from "node:assert/strict";
 
 const reactivity = await import("@vynn/reactivity");
+const runtime = await import("@vynn/runtime");
 const core = await import("vynn");
 const jsxRuntime = await import("vynn/jsx-runtime");
 const render = await import("vynn/render");
@@ -91,6 +93,8 @@ const plugin = await import("vite-plugin-vynn");
 
 assert.equal(typeof reactivity.$state, "function");
 assert.equal(typeof reactivity.$computed, "function");
+assert.equal(typeof runtime.getOwnerContext, "function");
+assert.equal(typeof runtime.onMount, "function");
 assert.equal(typeof core.$state, "function");
 assert.ok(jsxRuntime);
 assert.equal(typeof render.$insert, "function");
