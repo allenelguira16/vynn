@@ -222,17 +222,19 @@ describe("render/$insert.ts", () => {
     const unmount = renderToDOM(() => {
       element = document.createElement("div");
       anchor = document.createComment("slot");
-      element.append(anchor);
+      element.append(document.createTextNode("Hi "), anchor);
       $insert(element, () => label.value, anchor, false);
       return element;
     }, container);
 
-    expect(element.childNodes).toHaveLength(2);
-    expect(element.firstChild?.textContent).toBe("first");
+    expect(element.childNodes).toHaveLength(3);
+    expect(element.firstChild?.textContent).toBe("Hi ");
+    expect(element.childNodes[1]?.textContent).toBe("first");
     expect(element.lastChild).toBe(anchor);
 
     label.value = "second";
-    expect(element.firstChild?.textContent).toBe("second");
+    expect(element.textContent).toBe("Hi second");
+    expect(element.childNodes[1]?.textContent).toBe("second");
     expect(element.lastChild).toBe(anchor);
 
     unmount();
