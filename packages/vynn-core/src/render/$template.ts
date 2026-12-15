@@ -66,6 +66,7 @@ type TemplateData = {
   blueprint?: TemplateBlueprint;
   template?: HTMLTemplateElement;
   documentRoot?: Element;
+  contextualRoot?: Element;
   simpleTag?: string;
 };
 
@@ -936,6 +937,24 @@ function getTemplateData(markup: string, namespace: string): TemplateData {
     return data;
   }
 
+  const rootTag = /^<([A-Za-z][A-Za-z0-9:._-]*)/.exec(markup)?.[1]?.toLowerCase();
+
+  if (namespace === HTML_NAMESPACE && rootTag === "tr") {
+    const context = document.createElement("tbody");
+    const range = document.createRange();
+    range.selectNodeContents(context);
+    const fragment = range.createContextualFragment(markup);
+    const contextualRoot = fragment.firstElementChild;
+
+    if (!contextualRoot || contextualRoot.localName !== "tr") {
+      throw new Error("[vynn]: A table-row template must contain exactly one <tr> root.");
+    }
+
+    const data = { contextualRoot };
+    templateDataCache.set(key, data);
+    return data;
+  }
+
   const template = document.createElement("template");
   template.innerHTML = namespace === SVG_NAMESPACE ? "<svg>" + markup + "</svg>" : markup;
 
@@ -1104,17 +1123,19 @@ function createDynamicTemplateFactory<T extends Element = Element>(
     const fragment = data.template?.content.cloneNode(true) as DocumentFragment | undefined;
     const root = data.documentRoot
       ? data.documentRoot.cloneNode(true)
-      : data.simpleTag
-        ? createDOMElement(data.simpleTag, namespace)
-        : namespace === SVG_NAMESPACE
-          ? fragment?.firstElementChild?.firstElementChild
-          : fragment?.firstElementChild;
+      : data.contextualRoot
+        ? data.contextualRoot.cloneNode(true)
+        : data.simpleTag
+          ? createDOMElement(data.simpleTag, namespace)
+          : namespace === SVG_NAMESPACE
+            ? fragment?.firstElementChild?.firstElementChild
+            : fragment?.firstElementChild;
 
     if (!root) {
       throw new Error("[vynn]: A compiled template must contain exactly one root element.");
     }
 
-    normalizeTemplateTextAnchors(root);
+    if (!data.contextualRoot) normalizeTemplateTextAnchors(root);
     return (dynamicTemplateHydrator?.(root as Element, namespace, data) ?? root) as T;
   };
 }
@@ -1174,7 +1195,7 @@ function hydrateDynamicTemplate(
     }
   }
 
-  normalizeTemplateTextAnchors(hydratedRoot);
+  if (!data.contextualRoot) normalizeTemplateTextAnchors(hydratedRoot);
   registerTemplateNode(instance, descriptor, hydratedRoot);
   mapHydratedTemplateNode(descriptor, hydratedRoot, instance);
 
