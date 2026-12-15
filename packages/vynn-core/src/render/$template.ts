@@ -1379,7 +1379,7 @@ export function $claimTemplateText(parent: Element, id: string): Text {
     throw new Error("[vynn]: Text slot anchors are only available in client rendering.");
   }
 
-  const anchor = $claimTemplateAnchor(parent, id);
+  const anchor = $claimTemplateAnchor(parent, id) as Node;
   if (anchor.nodeType !== Node.COMMENT_NODE || anchor.parentNode !== parent) {
     throw new Error("[vynn]: A batched text slot must claim a live comment anchor.");
   }
