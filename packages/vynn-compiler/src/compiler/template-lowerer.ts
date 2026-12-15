@@ -180,7 +180,12 @@ export class TemplateLowerer {
       );
 
     if (canBatchScalarBindings) {
-      const descriptors = bindings.map((binding) => {
+      // Keep the descriptors flat. Each slot is [element, slotId, getter, state]
+      // so the runtime can store its Text anchor and structural fallback State
+      // in this same array instead of allocating parallel per-row arrays.
+      const descriptors: Node[] = [];
+
+      for (const binding of bindings) {
         const expression = (binding.node as NodeOfType<"JSXExpressionContainer">).expression;
         if (!isExpression(expression) || !binding.slot) {
           throw new Error("[vynn compiler]: Invalid scalar slot selected for batching.");
@@ -191,8 +196,9 @@ export class TemplateLowerer {
           [],
           this.options.transformEmbeddedExpression(expression, allocator),
         );
-        return arrayExpression([parent, stringLiteral(binding.slot), getter]);
-      });
+
+        descriptors.push(parent, stringLiteral(binding.slot), getter, booleanLiteral(false));
+      }
 
       statements.push(
         expressionStatement(

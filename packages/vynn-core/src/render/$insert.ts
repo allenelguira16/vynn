@@ -700,27 +700,50 @@ type InsertBatchEntry = {
  * computation. Complex values fall back to ordinary $insert for that slot.
  * SSR and hydration deliberately keep the sequential insertion path.
  */
+type FlatInsertBatchSlots = readonly unknown[];
+
 export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[];
 export function $insertBatch(
   slots: readonly InsertBatchSlot[],
   ownerManaged: false,
 ): Node[];
 export function $insertBatch(
-  slots: readonly InsertBatchSlot[],
+  slots: FlatInsertBatchSlots,
   ownerManaged: true,
 ): void;
 export function $insertBatch(
-  slots: readonly InsertBatchSlot[],
+  slots: readonly InsertBatchSlot[] | FlatInsertBatchSlots,
   ownerManaged = false,
 ): Node[] | void {
-  const insertIndividually = (): Node[] =>
-    slots.map(([element, slotId, read]) =>
-      $insert(element, read, slotId, false) as Node,
-    );
+  // Compiler-generated batches use flat four-field records:
+  // [element, slotId, getter, fallbackState]. Hand-authored/internal callers
+  // using the original tuple shape remain supported.
+  const flat = slots.length > 0 && !Array.isArray(slots[0]);
+  if (flat && slots.length % 4 !== 0) {
+    throw new Error("[vynn]: A flat scalar batch must contain four fields per slot.");
+  }
+  const slotCount = flat ? slots.length / 4 : slots.length;
+
+  const insertIndividually = (): Node[] => {
+    if (!flat) {
+      return (slots as readonly InsertBatchSlot[]).map(([element, slotId, read]) =>
+        $insert(element, read, slotId, false) as Node,
+      );
+    }
+
+    const nodes: Node[] = [];
+    for (let offset = 0; offset < slots.length; offset += 4) {
+      const element = slots[offset] as Element;
+      const slotId = slots[offset + 1] as string;
+      const read = slots[offset + 2] as () => JSX.Element;
+      nodes.push($insert(element, read, slotId, false) as Node);
+    }
+    return nodes;
+  };
 
   const owner = getOwner();
   if (
-    slots.length < 2 ||
+    slotCount < 2 ||
     !owner ||
     import.meta.env.SSR ||
     isHydrating() ||
@@ -729,10 +752,96 @@ export function $insertBatch(
     return insertIndividually();
   }
 
-  for (const [element] of slots) {
-    if (hasRawHTMLContent(element)) {
-      throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
+  if (flat) {
+    for (let offset = 0; offset < slots.length; offset += 4) {
+      if (hasRawHTMLContent(slots[offset] as Element)) {
+        throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
+      }
     }
+  } else {
+    for (const [element] of slots as readonly InsertBatchSlot[]) {
+      if (hasRawHTMLContent(element)) {
+        throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
+      }
+    }
+  }
+
+  if (ownerManaged && flat) {
+    const mutableSlots = slots as unknown[];
+
+    // The descriptor array owns all per-slot runtime state. Replace the slot
+    // ID with its retained Text anchor and the false placeholder with a
+    // fallback State only when that slot first renders structural content.
+    for (let offset = 0; offset < mutableSlots.length; offset += 4) {
+      const element = mutableSlots[offset] as Element;
+      const slotId = mutableSlots[offset + 1] as string;
+      mutableSlots[offset + 1] = $claimTemplateText(element, slotId);
+    }
+
+    let disposed = false;
+    let disposeEffect: (() => void) | undefined;
+
+    const cleanup = (): void => {
+      if (disposed) return;
+      disposed = true;
+
+      if (owner.cleanups) {
+        const index = owner.cleanups.indexOf(cleanup);
+        if (index !== -1) owner.cleanups.splice(index, 1);
+      }
+
+      if (owner.disposing !== true) disposeEffect?.();
+    };
+
+    addOwnerCleanup(owner, cleanup, false);
+
+    const renderOwned = (): void => {
+      if (disposed) return;
+
+      for (let offset = 0; offset < mutableSlots.length; offset += 4) {
+        const element = mutableSlots[offset] as Element;
+        const anchor = mutableSlots[offset + 1] as Text;
+        const read = mutableSlots[offset + 2] as () => JSX.Element;
+        let value: JSX.Element;
+
+        try {
+          value = read();
+        } catch (error) {
+          if (error instanceof NotReadyError) continue;
+          throw error;
+        }
+
+        const current = mutableSlots[offset + 3] as State<JSX.Element> | false;
+        if (current) {
+          current.value = value;
+          continue;
+        }
+
+        if (!isPrimitiveChild(value)) {
+          if (anchor.data !== "") anchor.data = "";
+
+          const state = createStateValue(value);
+          mutableSlots[offset + 3] = state;
+          $insert(element, () => state.value, anchor, false);
+          continue;
+        }
+
+        const textValue =
+          typeof value === "string" || typeof value === "number"
+            ? String(value)
+            : "";
+        if (anchor.data !== textValue) anchor.data = textValue;
+      }
+    };
+
+    try {
+      disposeEffect = $renderEffect(renderOwned);
+    } catch (error) {
+      cleanup();
+      throw error;
+    }
+
+    return;
   }
 
   if (ownerManaged) {

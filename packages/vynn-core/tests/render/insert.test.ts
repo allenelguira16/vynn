@@ -150,8 +150,8 @@ describe("render/$insert.ts", () => {
       const beforeCleanups = owner.cleanups?.length ?? 0;
       element = $template("<div><!--$v0--><!--$v1--></div>")() as HTMLDivElement;
       batchResult = $insertBatch([
-        [element, "0", () => first.value],
-        [element, "1", () => second.value],
+        element, "0", () => first.value, false,
+        element, "1", () => second.value, false,
       ], true);
       graphChildrenAdded = (owner.children?.length ?? 0) - beforeChildren;
       cleanupCount = (owner.cleanups?.length ?? 0) - beforeCleanups;
