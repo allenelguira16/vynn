@@ -156,6 +156,14 @@ const voidElements = new Set([
   "wbr",
 ]);
 
+function getSimpleTemplateTag(markup: string): string | undefined {
+  const simpleVoid = /^<([A-Za-z][A-Za-z0-9:._-]*)\s*>$/.exec(markup);
+  const simplePair = /^<([A-Za-z][A-Za-z0-9:._-]*)>\s*<\/\1\s*>$/.exec(markup);
+
+  return simplePair?.[1] ??
+    (simpleVoid && voidElements.has(simpleVoid[1].toLowerCase()) ? simpleVoid[1] : undefined);
+}
+
 function normalizeTemplateTextAnchors(root: Node): void {
   const ownerDocument = root.ownerDocument ?? document;
   const walker = ownerDocument.createTreeWalker(root, 4);
@@ -888,11 +896,7 @@ function getTemplateData(markup: string, namespace: string): TemplateData {
   // those roots directly avoids HTML fragment-parser special cases for
   // document and remaining context-sensitive elements such as <html>, <head>,
   // <body>, and <option>, while still using the single $template API.
-  const simpleVoid = /^<([A-Za-z][A-Za-z0-9:._-]*)\s*>$/.exec(markup);
-  const simplePair = /^<([A-Za-z][A-Za-z0-9:._-]*)>\s*<\/\1\s*>$/.exec(markup);
-  const simpleTag =
-    simplePair?.[1] ??
-    (simpleVoid && voidElements.has(simpleVoid[1].toLowerCase()) ? simpleVoid[1] : undefined);
+  const simpleTag = getSimpleTemplateTag(markup);
 
   if (import.meta.env.SSR) {
     const descriptor: TemplateElementDescriptor = simpleTag
@@ -956,11 +960,7 @@ function getStaticTemplateData(markup: string, namespace: string): StaticTemplat
   const cached = staticTemplateDataCache.get(key);
   if (cached) return cached;
 
-  const simpleVoid = /^<([A-Za-z][A-Za-z0-9:._-]*)\s*>$/.exec(markup);
-  const simplePair = /^<([A-Za-z][A-Za-z0-9:._-]*)>\s*<\/\1\s*>$/.exec(markup);
-  const simpleTag =
-    simplePair?.[1] ??
-    (simpleVoid && voidElements.has(simpleVoid[1].toLowerCase()) ? simpleVoid[1] : undefined);
+  const simpleTag = getSimpleTemplateTag(markup);
 
   if (import.meta.env.SSR) {
     const descriptor: TemplateElementDescriptor = simpleTag
@@ -1075,9 +1075,25 @@ function createDynamicTemplateFactory<T extends Element = Element>(
   markup: string,
 ): () => T {
   const rootTag = /^<([A-Za-z][A-Za-z0-9:._-]*)/.exec(markup)?.[1] ?? "div";
+  const simpleTag = getSimpleTemplateTag(markup);
 
   return function template(): T {
     const namespace = getElementNamespace(rootTag);
+
+    // The common compiler fallback is an empty intrinsic element. In ordinary
+    // CSR it needs only createElement/createElementNS: no template-data cache
+    // lookup, TreeWalker normalization, or optional hydration dispatch.
+    if (!import.meta.env.SSR && simpleTag) {
+      const root = createDOMElement(simpleTag, namespace);
+
+      if (dynamicTemplateHydrator && isHydrationClaimActive()) {
+        const data = getTemplateData(markup, namespace);
+        return dynamicTemplateHydrator(root, namespace, data) as T;
+      }
+
+      return root as T;
+    }
+
     const data = getTemplateData(markup, namespace);
 
     if (import.meta.env.SSR) {
