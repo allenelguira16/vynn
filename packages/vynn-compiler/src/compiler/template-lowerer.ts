@@ -117,17 +117,18 @@ export class TemplateLowerer {
       const batchName = context.slots.some((slot) => slot.identifier)
         ? this.options.generateUidIdentifier("slots")
         : undefined;
-      const batchArguments = context.slots.flatMap((slot) => [
-        cloneNode(slot.element),
-        slot.slotId === null
-          ? generatedNode({ type: "Literal", value: null, raw: "null" })
-          : stringLiteral(slot.slotId),
-        arrowFunctionExpression([], slot.expression),
-      ]);
-      const batchCall = callExpression(
-        this.options.getRuntimeHelper("$insertBatch"),
-        batchArguments,
+      const descriptors = context.slots.map((slot) =>
+        arrayExpression([
+          cloneNode(slot.element),
+          slot.slotId === null
+            ? generatedNode({ type: "Literal", value: null, raw: "null" })
+            : stringLiteral(slot.slotId),
+          arrowFunctionExpression([], slot.expression),
+        ]),
       );
+      const batchCall = callExpression(this.options.getRuntimeHelper("$insertBatch"), [
+        arrayExpression(descriptors),
+      ]);
 
       if (batchName) {
         statements.push(
