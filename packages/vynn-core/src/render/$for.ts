@@ -381,6 +381,26 @@ export function $for<T>(
       const sharedLength = Math.min(oldLength, newLength);
       const replaceRawRows = !trackItem && trackRawItem;
 
+      // Tail truncation does not need row staging or a manual output-array
+      // rebuild. Keep the surviving Owners, update their item sources, and let
+      // the native array operations handle the two retained prefixes.
+      if (newLength < oldLength && !replaceRawRows) {
+        if (trackItem) {
+          for (let index = 0; index < newLength; index++) {
+            updateRow(oldEntries[index]!, itemBuffer[index]!, index);
+          }
+        }
+
+        const nextNodes = result.slice(0, newLength);
+        const removedEntries = oldEntries.splice(newLength);
+        result = nextNodes;
+        disposeOwners(
+          removedEntries,
+          "[Vynn] Multiple positional list entry cleanups failed.",
+        );
+        return;
+      }
+
       // Stage only positional rows that are genuinely new: changed raw-item
       // rows and the appended tail. Retained row Owners stay in their live
       // array, matching mapArray's index-mode bookkeeping.
@@ -520,6 +540,50 @@ export function $for<T>(
       for (let index = 0; index < newLength; index++) {
         updateRow(oldEntries[index]!, itemBuffer[index]!, index);
       }
+      const recycled = oldIdentities;
+      oldIdentities = newIdentities!;
+      recycled.length = 0;
+      identityBuffer = recycled;
+      return;
+    }
+
+    // Appending preserves the entire old keyed prefix. Skip the old-window
+    // Map and nextEntries allocation; only the new row Owners need staging.
+    if (prefix === oldLength && newLength > oldLength) {
+      for (let index = 0; index < oldLength; index++) {
+        updateRow(oldEntries[index]!, itemBuffer[index]!, index);
+      }
+
+      const nextNodes = result.slice();
+      const createdEntries: ForRow<T>[] = [];
+
+      try {
+        for (let index = oldLength; index < newLength; index++) {
+          const entry = createRow(itemBuffer[index]!, index, nextNodes);
+          createdEntries.push(entry);
+        }
+      } catch (cause) {
+        const cleanupErrors: unknown[] = [];
+        for (let index = createdEntries.length - 1; index >= 0; index--) {
+          try {
+            disposeOwner(createdEntries[index]!);
+          } catch (cleanupCause) {
+            cleanupErrors.push(cleanupCause);
+          }
+        }
+
+        if (cleanupErrors.length > 0) {
+          throw new AggregateError(
+            [cause, ...cleanupErrors],
+            "[Vynn] A keyed append failed and cleanup of staged rows also failed.",
+          );
+        }
+        throw cause;
+      }
+
+      for (const entry of createdEntries) oldEntries.push(entry);
+      result = nextNodes;
+
       const recycled = oldIdentities;
       oldIdentities = newIdentities!;
       recycled.length = 0;

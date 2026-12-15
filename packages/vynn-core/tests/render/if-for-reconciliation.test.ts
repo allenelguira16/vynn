@@ -589,6 +589,22 @@ describe("render conditionals and keyed list reconciliation", () => {
 
     expect([...list.children]).toEqual([a, c, e]);
     expect(list.textContent).toBe("AlphaGamma filteredEpsilon");
+    expect(list.contains(b)).toBe(false);
+    expect(list.contains(d)).toBe(false);
+    expect(new Set(destroyed)).toEqual(new Set(["b", "d"]));
+
+    // Extending the same keyed prefix is a pure append: existing row nodes and
+    // their Owners must survive while only the new tail row is created.
+    items.value = [
+      { id: "a", label: "Alpha" },
+      { id: "c", label: "Gamma filtered" },
+      { id: "e", label: "Epsilon" },
+      { id: "f", label: "Zeta" },
+    ];
+
+    const f = rows.get("f")!;
+    expect([...list.children]).toEqual([a, c, e, f]);
+    expect(list.textContent).toBe("AlphaGamma filteredEpsilonZeta");
     expect(new Set(destroyed)).toEqual(new Set(["b", "d"]));
 
     // This order cannot be retained as a subsequence. It must fall back to
@@ -600,11 +616,11 @@ describe("render conditionals and keyed list reconciliation", () => {
 
     expect([...list.children]).toEqual([e, a]);
     expect(list.textContent).toBe("Epsilon movedAlpha moved");
-    expect(new Set(destroyed)).toEqual(new Set(["b", "c", "d"]));
+    expect(new Set(destroyed)).toEqual(new Set(["b", "c", "d", "f"]));
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
-    expect(new Set(destroyed)).toEqual(new Set(["a", "b", "c", "d", "e"]));
+    expect(new Set(destroyed)).toEqual(new Set(["a", "b", "c", "d", "e", "f"]));
   });
 
   it("keeps keyed row identity aligned with list-owned key buffers", () => {
