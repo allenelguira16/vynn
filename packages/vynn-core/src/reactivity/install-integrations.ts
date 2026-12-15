@@ -1,12 +1,7 @@
 import { installReactiveIntegrations } from "@vynn/reactivity";
-import { getAsyncBoundary } from "../context/async-boundary";
-import { getErrorBoundary } from "../context/error-boundary";
 import { areHydrationClaimsDisabled, withHydrationClaimsDisabled } from "../client/hydration-runtime";
-import {
-  runWithComputedOwnerScopes,
-  setActiveComputedOwnerResolver,
-} from "../life-cycle/owner-context-scope";
 import { runWithOwner } from "../life-cycle/owner";
+import { getAsyncBoundary, getErrorBoundary, runWithComputedOwnerScopes, setActiveComputedOwnerResolver, setRuntimeServerResolver } from "@vynn/runtime";
 import {
   allocateAsyncResourceID,
   allocateAsyncResourceIDFor,
@@ -25,6 +20,7 @@ import {
  * import-only side effect, which bundlers may legally remove.
  */
 export function installRuntimeIntegrations(): void {
+  setRuntimeServerResolver(() => import.meta.env.SSR);
   installReactiveIntegrations({
     isServer: () => import.meta.env.SSR,
     getAsyncResourceReadOwner,

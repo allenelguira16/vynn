@@ -1,0 +1,1 @@
+export const ERROR_BOUNDARY_DATA_SSR_KEY = "$EBD";

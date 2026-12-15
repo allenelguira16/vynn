@@ -20,6 +20,8 @@ describe("Owner context", () => {
     runWithOwner(owner, () => {
       setOwnerContext(key, "value");
       expect(getOwnerContext(key)).toBe("value");
+      // Framework context now lives in the runtime sidecar, not the reactive Owner.
+      expect(owner.context).toBeUndefined();
     });
 
     disposeOwner(owner);
