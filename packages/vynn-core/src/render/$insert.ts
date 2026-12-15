@@ -728,6 +728,96 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
     }
   }
 
+  // Compiler-generated unanchored batches are terminal child slots whose
+  // elements share the current component Owner. They can use one Owner cleanup
+  // instead of a cleanup closure and node-cleanup registry entry per cell.
+  if (slots.every(([, slotId]) => slotId === null)) {
+    const texts: Array<Text | undefined> = new Array(slots.length);
+    const fallbackStates: Array<State<JSX.Element> | undefined> = new Array(slots.length);
+    let disposed = false;
+    let disposeEffect: (() => void) | undefined;
+
+    const cleanup = (): void => {
+      if (disposed) return;
+      disposed = true;
+
+      if (owner.cleanups) {
+        const index = owner.cleanups.indexOf(cleanup);
+        if (index !== -1) owner.cleanups.splice(index, 1);
+      }
+
+      if (owner.disposing !== true) {
+        disposeEffect?.();
+        for (let index = 0; index < slots.length; index++) {
+          const text = texts[index];
+          if (text) removeRenderedNode(slots[index]![0], text, owner);
+        }
+      }
+    };
+
+    addOwnerCleanup(owner, cleanup, false);
+
+    const renderUnanchored = (): void => {
+      if (disposed) return;
+
+      for (let index = 0; index < slots.length; index++) {
+        const [element, , read] = slots[index]!;
+        let value: JSX.Element;
+
+        try {
+          value = read();
+        } catch (error) {
+          if (error instanceof NotReadyError) continue;
+          throw error;
+        }
+
+        const fallbackState = fallbackStates[index];
+        if (fallbackState) {
+          fallbackState.value = value;
+          continue;
+        }
+
+        if (!isPrimitiveChild(value)) {
+          const text = texts[index];
+          if (text) {
+            removeRenderedNode(element, text, owner);
+            texts[index] = undefined;
+          }
+
+          const state = createStateValue(value);
+          fallbackStates[index] = state;
+          $insert(element, () => state.value, null, false);
+          continue;
+        }
+
+        const textValue =
+          typeof value === "string" || typeof value === "number"
+            ? String(value)
+            : "";
+        let text = texts[index];
+
+        if (!text) {
+          text = document.createTextNode(textValue);
+          texts[index] = text;
+        } else if (text.data !== textValue) {
+          text.data = textValue;
+        }
+
+        if (text.parentNode !== element) element.appendChild(text);
+      }
+    };
+
+    try {
+      disposeEffect = $renderEffect(renderUnanchored);
+    } catch (error) {
+      cleanup();
+      throw error;
+    }
+
+    // The compiler ignores the return value for unanchored batches.
+    return [];
+  }
+
   let activeCount = slots.length;
   let disposeEffect: (() => void) | undefined;
   const entries: InsertBatchEntry[] = slots.map(([element, slotId, read]) => ({
