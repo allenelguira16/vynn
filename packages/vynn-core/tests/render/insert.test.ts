@@ -83,13 +83,13 @@ describe("render/$insert.ts", () => {
     parent.append(first, second);
     $append(parent, first);
 
-    expect(parent.childNodes).toEqual([first, second]);
+    expect(Array.from(parent.childNodes)).toEqual([first, second]);
     expect(parent.textContent).toBe("firstsecond");
 
     const third = document.createElement("em");
     third.textContent = "third";
     $append(parent, third);
-    expect(parent.childNodes).toEqual([first, second, third]);
+    expect(Array.from(parent.childNodes)).toEqual([first, second, third]);
   });
 
   it("batches scalar slots while preserving independent updates and fallback nodes", () => {
