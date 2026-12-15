@@ -480,9 +480,9 @@ describe("render/$insert.ts", () => {
       const owner = getOwner()!;
       ownerChildrenBefore = owner.children?.length ?? 0;
       element = document.createElement("div");
-      $insert(element, "static text");
-      $insert(element, 42);
-      $insert(element, false);
+      $insert(element, "static text", undefined, false);
+      $insert(element, 42, undefined, false);
+      $insert(element, false, undefined, false);
       ownerChildrenAfter = owner.children?.length ?? 0;
       return element;
     }, container);
@@ -516,6 +516,28 @@ describe("render/$insert.ts", () => {
     expect(element.firstChild?.textContent).toBe("static before");
     expect(element.lastChild).toBe(anchor);
     expect(hasRegisteredNodeCleanup(anchor)).toBe(true);
+
+    unmount();
+  });
+
+
+  it("keeps explicit $insert cleanup semantics unless the compiler opts into static insertion", () => {
+    const container = document.createElement("div");
+    let element!: HTMLDivElement;
+    let cleanup!: () => void;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      cleanup = $insert(element, "manual static text") as () => void;
+      return element;
+    }, container);
+
+    expect(element.textContent).toBe("manual static text");
+    expect(hasRegisteredNodeCleanup(element)).toBe(true);
+
+    cleanup();
+    expect(element.childNodes).toHaveLength(0);
+    expect(hasRegisteredNodeCleanup(element)).toBe(false);
 
     unmount();
   });
