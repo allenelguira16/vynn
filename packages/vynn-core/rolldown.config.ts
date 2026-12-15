@@ -17,7 +17,7 @@ const common = {
   cwd: packageRoot,
   platform: "neutral" as const,
   tsconfig,
-  external: (id: string) => nodeBuiltins.has(id),
+  external: (id: string) => nodeBuiltins.has(id) || id.startsWith("@vynn/reactivity"),
   preserveEntrySignatures: "strict" as const,
 };
 
@@ -120,7 +120,7 @@ export default defineConfig([
       "server-functions/server": "src/server-functions/server.ts",
     },
     platform: "neutral",
-    external: (id: string) => nodeBuiltins.has(id),
+    external: (id: string) => nodeBuiltins.has(id) || id.startsWith("@vynn/reactivity"),
     plugins: [
       dts({
         generator: "tsgo",

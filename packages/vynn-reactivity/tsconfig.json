@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true,
+    "composite": true,
+    "lib": [
+      "ESNext",
+      "DOM"
+    ],
+    "types": []
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "exclude": [
+    "dist/**/*"
+  ]
+}
