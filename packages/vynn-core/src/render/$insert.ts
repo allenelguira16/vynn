@@ -824,3 +824,29 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
 
   return entries.map((entry) => entry.anchor);
 }
+
+
+/**
+ * Appends a compiler-created intrinsic element without a reactive render range.
+ * The node is created once under the active Owner; its own bindings manage
+ * their reactivity and lifecycle independently.
+ */
+export function $append<E extends Element>(element: E, child: Node): void {
+  if (import.meta.env.SSR) {
+    const parent = element as unknown as SSR_ELEMENT;
+    if (parent.innerHTML !== undefined) {
+      throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
+    }
+    parent.appendChild(child as unknown as SSR_NODE);
+    return;
+  }
+
+  if (hasRawHTMLContent(element)) {
+    throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
+  }
+
+  // During hydration the template factory may already have claimed this node
+  // from the server DOM. Do not move it to the end of a parent with later
+  // siblings that have not yet been visited by the compiler setup sequence.
+  if (child.parentNode !== element) element.appendChild(child);
+}

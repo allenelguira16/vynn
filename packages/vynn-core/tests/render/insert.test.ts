@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
-import { $insert, $insertBatch } from "../../src/render/$insert";
+import { $append, $insert, $insertBatch } from "../../src/render/$insert";
 import { $template, $finishTemplate } from "../../src/render/$template";
 import { setDOMAttributeValue } from "../../src/render/$attr";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
@@ -71,6 +71,25 @@ describe("render/$insert.ts", () => {
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("appends an intrinsic child directly without moving an already-hydrated node", () => {
+    const parent = document.createElement("div");
+    const first = document.createElement("span");
+    const second = document.createElement("strong");
+    first.textContent = "first";
+    second.textContent = "second";
+
+    parent.append(first, second);
+    $append(parent, first);
+
+    expect(parent.childNodes).toEqual([first, second]);
+    expect(parent.textContent).toBe("firstsecond");
+
+    const third = document.createElement("em");
+    third.textContent = "third";
+    $append(parent, third);
+    expect(parent.childNodes).toEqual([first, second, third]);
   });
 
   it("batches scalar slots while preserving independent updates and fallback nodes", () => {

@@ -25,6 +25,7 @@ export type RuntimeHelperName =
   | "$children"
   | "$insert"
   | "$insertBatch"
+  | "$append"
   | "$attr"
   | "$on"
   | "$spread"

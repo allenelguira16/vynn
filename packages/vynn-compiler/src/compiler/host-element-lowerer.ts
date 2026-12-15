@@ -43,7 +43,8 @@ export type HostElementRuntimeHelperName =
   | "$spread"
   | "$attr"
   | "$on"
-  | "$insert";
+  | "$insert"
+  | "$append";
 
 export type HostElementLowererOptions = {
   templateStatements: Node[];
@@ -152,10 +153,20 @@ export class HostElementLowerer {
         continue;
       }
       if (isJSXElement(child)) {
-        const childExpression = isComponentElement(child)
-          ? this.options.createComponentCall(child, allocator)
-          : this.options.createElement(child, allocator);
-        statements.push(expressionStatement(this.createInsert(elementId, childExpression)));
+        if (isComponentElement(child)) {
+          const childExpression = this.options.createComponentCall(child, allocator);
+          statements.push(expressionStatement(this.createInsert(elementId, childExpression)));
+        } else {
+          // Intrinsic elements are constructed exactly once by this parent
+          // render. Their own bindings already attach to the active Owner, so
+          // a second render-range computation around the element is redundant.
+          const childExpression = this.options.createElement(child, allocator);
+          statements.push(
+            expressionStatement(
+              callExpression(this.options.getRuntimeHelper("$append"), [elementId, childExpression]),
+            ),
+          );
+        }
         continue;
       }
       if (isJSXFragment(child)) {

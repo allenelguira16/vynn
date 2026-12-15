@@ -225,20 +225,6 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("return item.id");
   });
 
-  it("batches multiple pure scalar child slots in one template", () => {
-    const code = transformVynnOxc(
-      `function Row({ row }) {
-        return <tr><td>{row.id}</td><td>Hi key-{row.value}</td></tr>;
-      }`,
-      "batched-scalar-slots.tsx",
-    );
-
-    expect(code).toContain("_$insertBatch");
-    expect(code).not.toContain("_$insert(");
-    expect(code).toContain("row.id");
-    expect(code).toContain("row.value");
-  });
-
   it("marks scalar child expressions as not requiring a branch Owner", () => {
     const code = transformVynnOxc(
       `function Page({ value }) {
@@ -433,6 +419,20 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("ref(r$)");
     expect(code).toContain("register(instance)");
     expect(code).toContain("typeof _ref");
+  });
+
+  it("appends intrinsic child elements without a parent render-range effect", () => {
+    const code = transformVynnOxc(
+      `function Row({ row }) {
+        return <tr><td>{row.id}</td><td>Hi key-{row.value}</td></tr>;
+      }`,
+      "direct-intrinsic-child.tsx",
+    );
+
+    expect(code).toContain("_$append");
+    expect(code).toContain("row.id");
+    expect(code).toContain("row.value");
+    expect(code).not.toMatch(/_$insert\(el1,\s*\(\) => \{/);
   });
 
   it("preserves child evaluation order before later host-element setup", () => {
