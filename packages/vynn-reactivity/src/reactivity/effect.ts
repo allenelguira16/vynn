@@ -33,7 +33,7 @@ type EffectCallback = () =>
 function reportError(error: unknown, owner: ReturnType<typeof getOwner>): void {
   if (error instanceof NotReadyError) return;
 
-  const boundary = runWithOwner(owner, getReactiveErrorBoundary);
+  const boundary = getReactiveErrorBoundary(owner);
   if (error instanceof Error && boundary) {
     boundary(error);
     return;

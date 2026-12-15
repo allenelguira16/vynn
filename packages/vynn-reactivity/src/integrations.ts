@@ -104,7 +104,9 @@ export function writeAsyncResourceValue(
 }
 
 export function withAsyncHydrationProbe<T>(callback: () => T): T {
-  return integrations?.withAsyncHydrationProbe(callback) ?? callback();
+  return integrations
+    ? integrations.withAsyncHydrationProbe(callback)
+    : callback();
 }
 
 export function createAsyncResourceScopeRunner(
@@ -127,8 +129,9 @@ export function runWithComputedOwnerScopes<T>(
   computation: object,
   callback: () => T,
 ): T {
-  return integrations?.runWithComputedOwnerScopes(owner, computation, callback) ??
-    callback();
+  return integrations
+    ? integrations.runWithComputedOwnerScopes(owner, computation, callback)
+    : callback();
 }
 
 export function getReactiveAsyncBoundary():
@@ -148,5 +151,7 @@ export function areReactiveHydrationClaimsDisabled(): boolean {
 }
 
 export function withReactiveHydrationClaimsDisabled<T>(callback: () => T): T {
-  return integrations?.withHydrationClaimsDisabled(callback) ?? callback();
+  return integrations
+    ? integrations.withHydrationClaimsDisabled(callback)
+    : callback();
 }
