@@ -10,6 +10,44 @@ import { $cmpnt } from "../../src/render/$cmpnt";
 import { $insert } from "../../src/render/$insert";
 
 describe("client dynamic template hydration", () => {
+  it("hydrates a standalone table row parsed in tbody context", () => {
+    const container = document.createElement("tbody");
+    container.innerHTML =
+      "<tr><td>Server id<!--$v0--></td><td>Hi key-Server value<!--$v1--></td></tr>";
+
+    const serverRow = container.firstElementChild as HTMLTableRowElement;
+    const serverIdCell = serverRow.cells[0]!;
+    const serverValueCell = serverRow.cells[1]!;
+    const id = $state("Client id");
+    const value = $state("Client value");
+    const createRow = $template<HTMLTableRowElement>(
+      "<tr><td><!--$v0--></td><td>Hi key-<!--$v1--></td></tr>",
+    );
+
+    let row!: HTMLTableRowElement;
+    const unmount = hydrateToDOM(() => {
+      row = createRow();
+      $insert(row.cells[0]!, () => id.value, "0");
+      $insert(row.cells[1]!, () => "Hi key-" + value.value, "1");
+      $finishTemplate(row);
+      return row;
+    }, container);
+
+    expect(row).toBe(serverRow);
+    expect(row.cells[0]).toBe(serverIdCell);
+    expect(row.cells[1]).toBe(serverValueCell);
+    expect(serverIdCell.textContent).toBe("Client id");
+    expect(serverValueCell.textContent).toBe("Hi key-Client value");
+
+    id.value = "Updated id";
+    value.value = "Updated value";
+    expect(serverIdCell.textContent).toBe("Updated id");
+    expect(serverValueCell.textContent).toBe("Hi key-Updated value");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("reuses server nodes across multiple interleaved template slots", () => {
     const container = document.createElement("main");
     container.innerHTML =
