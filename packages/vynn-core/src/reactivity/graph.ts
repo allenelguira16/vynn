@@ -1057,21 +1057,24 @@ function disposeComputationGraph(owner: Owner): void {
   const dependencies = computation.dependencies;
   const secondDependency = computation.secondDependency;
 
-  // Most synchronous computeds have zero or one ordinary state dependency.
-  // They have no store-unobserved hook or async cancellation to run, so avoid
-  // the generic cleanup/finalizer machinery for this common teardown shape.
-  if (
-    !onDispose &&
-    secondDependency === undefined &&
-    !(dependencies instanceof Set)
-  ) {
+  // Synchronous computations with up to two inline dependencies have no
+  // store-unobserved hook or async cancellation to run. Remove their edges
+  // directly instead of routing this common teardown shape through cleanup().
+  if (!onDispose && !(dependencies instanceof Set)) {
     if (dependencies) {
       removeObserver(dependencies, computation);
       if (dependencies.storeTarget !== undefined) {
         releaseIfUnobservedStoreSource(dependencies, false);
       }
     }
+    if (secondDependency) {
+      removeObserver(secondDependency, computation);
+      if (secondDependency.storeTarget !== undefined) {
+        releaseIfUnobservedStoreSource(secondDependency, false);
+      }
+    }
     computation.dependencies = undefined;
+    if (secondDependency !== undefined) delete computation.secondDependency;
     computation.dependencySet = undefined;
     computation.callback = DISPOSED_COMPUTATION_CALLBACK;
     return;

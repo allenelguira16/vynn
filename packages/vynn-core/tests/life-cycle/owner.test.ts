@@ -547,4 +547,31 @@ describe("life-cycle/owner.ts", () => {
     expect(calls).toEqual([1, 1, 1, 1, 2]);
   });
 
+
+  it("fast-disposes render computations with two inline dependencies", () => {
+    const owner = createOwner(null);
+    const first = $state(0);
+    const second = $state(0);
+    let runs = 0;
+
+    runWithOwner(owner, () => {
+      $renderEffect(() => {
+        first.value;
+        second.value;
+        runs++;
+      });
+    });
+
+    first.value = 1;
+    expect(runs).toBe(2);
+    second.value = 1;
+    expect(runs).toBe(3);
+
+    disposeOwner(owner);
+    first.value = 2;
+    second.value = 2;
+
+    expect(runs).toBe(3);
+  });
+
 });
