@@ -19,8 +19,6 @@ import {
   isJSXSpreadAttribute,
   isJSXText,
   isType,
-  memberExpression,
-  numericLiteral,
   normalizeJSXText,
   returnStatement,
   stringLiteral,
