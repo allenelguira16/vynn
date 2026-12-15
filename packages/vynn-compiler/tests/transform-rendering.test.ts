@@ -258,7 +258,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$for");
-    expect(code).toMatch(/void 0,\\s*true,\\s*true,\\s*false/);
+    expect(code).toMatch(/void 0,\s*true,\s*true,\s*false/);
   });
 
   it("keeps positional component roots with event props on the conservative row path", () => {
@@ -269,7 +269,7 @@ describe("JSX expression and rendering transforms", () => {
       "positional-component-event-root.tsx",
     );
 
-    expect(code).toMatch(/void 0,\\s*true,\\s*false,\\s*false/);
+    expect(code).toMatch(/void 0,\s*true,\s*false,\s*false/);
   });
 
   it("uses a stable row for simple keyed component roots", () => {
