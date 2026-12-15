@@ -17,7 +17,7 @@ import { createStateValue, type State } from "../reactivity/state";
 import { markRef } from "../reactivity/ref";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
 import { createRenderSlotAccessor } from "./render-slot";
-import { getCurrentDOMNamespace, withDOMNamespace, withDOMNamespaceTwo } from "./namespace";
+import { getCurrentDOMNamespace, withDOMNamespaceTwo } from "./namespace";
 import { resolveSSRChild } from "./resolve-node";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
