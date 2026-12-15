@@ -232,6 +232,8 @@ class TransformState {
       createElement: (node, allocator) => this.elementLowerer.createElement(node, allocator),
       createInsert: (elementId, expression, slotId) =>
         this.hostElementLowerer.createInsert(elementId, expression, slotId),
+      canBatchScalarExpression: (expression) =>
+        this.hostElementLowerer.isBatchableScalarExpression(expression),
       createSpreadAttribute: (elementId, expression) =>
         this.hostElementLowerer.createSpreadAttribute(elementId, expression),
       createRef: (elementId, expression) => this.hostElementLowerer.createRef(elementId, expression),

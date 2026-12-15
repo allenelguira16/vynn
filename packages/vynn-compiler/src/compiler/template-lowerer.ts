@@ -18,6 +18,8 @@ import {
   isJSXSpreadAttribute,
   isJSXText,
   isType,
+  memberExpression,
+  numericLiteral,
   normalizeJSXText,
   returnStatement,
   stringLiteral,
@@ -35,6 +37,7 @@ export type TemplateRuntimeHelperName =
   | "$staticTemplate"
   | "$template"
   | "$finishTemplate"
+  | "$insertBatch"
   | "$sibling"
   | "$child";
 
@@ -57,6 +60,7 @@ export type TemplateLowererOptions = {
     allocator: TemplateLowererAllocator,
   ): ExpressionNode;
   createInsert(elementId: Node, expression: Node, slotId?: string): Node;
+  canBatchScalarExpression(expression: Node): boolean;
   createSpreadAttribute(elementId: Node, expression: Node): Node;
   createRef(elementId: Node, expression: Node): Node[];
   getEventAttribute(name: string): { name: string; capture: boolean } | null;
@@ -166,7 +170,59 @@ export class TemplateLowerer {
       return reference;
     };
 
-    for (const binding of bindings) {
+    const canBatchScalarBindings =
+      bindings.length > 1 &&
+      bindings.every((binding) =>
+        binding.kind === "child" &&
+        !!binding.slot &&
+        isJSXExpressionContainer(binding.node) &&
+        isExpression(binding.node.expression) &&
+        this.options.canBatchScalarExpression(binding.node.expression),
+      );
+
+    if (canBatchScalarBindings) {
+      const batchName = this.options.generateUidIdentifier("slots");
+      const descriptors = bindings.map((binding) => {
+        const expression = (binding.node as NodeOfType<"JSXExpressionContainer">).expression;
+        if (!isExpression(expression) || !binding.slot) {
+          throw new Error("[vynn compiler]: Invalid scalar slot selected for batching.");
+        }
+
+        const parent = getReference(binding.path.slice(0, -1));
+        const getter = arrowFunctionExpression(
+          [],
+          this.options.transformEmbeddedExpression(expression, allocator),
+        );
+        return arrayExpression([parent, stringLiteral(binding.slot), getter]);
+      });
+
+      statements.push(
+        variableDeclaration("const", [
+          variableDeclarator(
+            batchName,
+            callExpression(
+              this.options.getRuntimeHelper("$insertBatch"),
+              [arrayExpression(descriptors)],
+            ),
+          ),
+        ]),
+      );
+
+      for (let index = 0; index < bindings.length; index++) {
+        const binding = bindings[index]!;
+        const slot = allocator.nextElement();
+        statements.push(
+          variableDeclaration("const", [
+            variableDeclarator(
+              slot,
+              memberExpression(cloneNode(batchName), numericLiteral(index), true),
+            ),
+          ]),
+        );
+        references.set(JSON.stringify(binding.path), slot);
+      }
+    } else {
+      for (const binding of bindings) {
       if (binding.kind === "title") {
         if (!isJSXElement(binding.node)) continue;
 
@@ -274,6 +330,7 @@ export class TemplateLowerer {
             ),
           ),
         );
+      }
       }
     }
 

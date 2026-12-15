@@ -310,6 +310,10 @@ export class HostElementLowerer {
    * can run in the parent Owner; their reactive render effect supplies the
    * subscription boundary.
    */
+  isBatchableScalarExpression(expression: Node): boolean {
+    return !this.requiresRenderOwner(expression);
+  }
+
   private requiresRenderOwner(expression: Node): boolean {
     let requiresOwner = false;
 
