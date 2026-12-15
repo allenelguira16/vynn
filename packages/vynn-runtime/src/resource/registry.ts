@@ -137,9 +137,9 @@ function getRootOwner(owner: Owner | null): Owner | undefined {
 }
 
 function readHydrationPayload(): Record<string, unknown> {
-  if (isRuntimeServer() || typeof window === "undefined") return Object.create(null);
+  if (isRuntimeServer()) return Object.create(null);
 
-  const payload = (window as unknown as Record<string, unknown>)[ASYNC_DATA_SSR_KEY];
+  const payload = (globalThis as unknown as Record<string, unknown>)[ASYNC_DATA_SSR_KEY];
   return payload !== null && typeof payload === "object"
     ? payload as Record<string, unknown>
     : Object.create(null);
@@ -224,7 +224,7 @@ export function allocateAsyncResourceID(owner = getOwner()): string | undefined 
  * per root instead of walking the Owner tree for every synchronous computed.
  */
 export function peekAsyncHydrationResourceID(owner = getOwner()): string | undefined {
-  if (isRuntimeServer() || typeof window === "undefined" || !owner) {
+  if (isRuntimeServer() || !owner) {
     return undefined;
   }
 
