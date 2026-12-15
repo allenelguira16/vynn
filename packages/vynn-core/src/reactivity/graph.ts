@@ -19,6 +19,7 @@ export type Source = {
 export type Computation = Owner & {
   dependencies?: Source | Set<Source>;
   secondDependency?: Source;
+  thirdDependency?: Source;
   dependencySet?: Set<Source>;
   callback: () => void;
   run: () => void;
@@ -42,6 +43,7 @@ export type ExecutionContext = {
   /** Dependencies from the previous run, retained until reconciliation. */
   previousDependencies?: Source | Set<Source>;
   previousSecondDependency?: Source;
+  previousThirdDependency?: Source;
   /** Reusable dependency Set reserved for this execution's current reads. */
   dependencySet?: Set<Source>;
   /** Ordered reuse fast path for a stable multi-source dependency Set. */
@@ -218,7 +220,8 @@ export function track(source: Source): void {
     if (
       !computation.disposed &&
       computation.dependencies === undefined &&
-      computation.secondDependency === undefined
+      computation.secondDependency === undefined &&
+      computation.thirdDependency === undefined
     ) {
       computation.dependencies = source;
       addObserver(source, computation);
@@ -266,6 +269,7 @@ export function track(source: Source): void {
     execution.dependencySet = undefined;
     computation.dependencies = current;
     delete computation.secondDependency;
+    delete computation.thirdDependency;
     execution.stableDependencyActive = false;
     if (!wasPreviouslyTracked) addObserver(source, computation);
     return;
@@ -276,6 +280,7 @@ export function track(source: Source): void {
   if (
     dependencies === source ||
     computation.secondDependency === source ||
+    computation.thirdDependency === source ||
     (dependencies instanceof Set && dependencies.has(source))
   ) {
     return;
@@ -288,10 +293,11 @@ export function track(source: Source): void {
   const wasPreviouslyTracked =
     previousDependencies === source ||
     execution.previousSecondDependency === source ||
+    execution.previousThirdDependency === source ||
     (previousDependencies instanceof Set && previousDependencies.has(source));
 
-  // Most renderer computations read one or two sources. Keep both edges
-  // inline and allocate a Set only for computations with three or more
+  // Most renderer computations read one to three sources. Keep those edges
+  // inline and allocate a Set only for computations with four or more
   // dependencies.
   if (dependencies === undefined) {
     computation.dependencies = source;
@@ -299,6 +305,8 @@ export function track(source: Source): void {
     dependencies.add(source);
   } else if (computation.secondDependency === undefined) {
     computation.secondDependency = source;
+  } else if (computation.thirdDependency === undefined) {
+    computation.thirdDependency = source;
   } else {
     const dependencySet = execution.dependencySet ??
       computation.dependencySet ??
@@ -306,6 +314,7 @@ export function track(source: Source): void {
     dependencySet.clear();
     dependencySet.add(dependencies);
     dependencySet.add(computation.secondDependency);
+    dependencySet.add(computation.thirdDependency);
     dependencySet.add(source);
 
     if (execution.dependencySet) execution.dependencySet = undefined;
@@ -313,6 +322,7 @@ export function track(source: Source): void {
 
     computation.dependencies = dependencySet;
     delete computation.secondDependency;
+    delete computation.thirdDependency;
   }
 
   if (!wasPreviouslyTracked) addObserver(source, computation);
@@ -713,6 +723,7 @@ function releaseIfUnobservedStoreSource(
 export function cleanup(computation: Computation, deferStoreSources = false): void {
   const dependencies = computation.dependencies;
   const secondDependency = computation.secondDependency;
+  const thirdDependency = computation.thirdDependency;
   if (!dependencies) return;
 
   if (dependencies instanceof Set) {
@@ -736,10 +747,18 @@ export function cleanup(computation: Computation, deferStoreSources = false): vo
         releaseIfUnobservedStoreSource(secondDependency, deferStoreSources);
       }
     }
+
+    if (thirdDependency) {
+      removeObserver(thirdDependency, computation);
+      if (thirdDependency.storeTarget !== undefined) {
+        releaseIfUnobservedStoreSource(thirdDependency, deferStoreSources);
+      }
+    }
   }
 
   computation.dependencies = undefined;
   if (secondDependency !== undefined) delete computation.secondDependency;
+  if (thirdDependency !== undefined) delete computation.thirdDependency;
 }
 
 function runWithOwnerIfNeeded<T>(owner: Owner, callback: () => T): T {
@@ -838,6 +857,7 @@ function reconcileDependencies(execution: ExecutionContext): void {
 
     execution.previousDependencies = undefined;
     execution.previousSecondDependency = undefined;
+    execution.previousThirdDependency = undefined;
     execution.stableDependencies = undefined;
     execution.stableDependencyIterator = undefined;
     execution.dependencySet = undefined;
@@ -846,6 +866,7 @@ function reconcileDependencies(execution: ExecutionContext): void {
 
   const previous = execution.previousDependencies;
   const previousSecond = execution.previousSecondDependency;
+  const previousThird = execution.previousThirdDependency;
 
   const removeIfStale = (source: Source): void => {
     if (hasDependency(computation, source)) return;
@@ -861,8 +882,12 @@ function reconcileDependencies(execution: ExecutionContext): void {
   } else if (previous) {
     removeIfStale(previous);
     if (previousSecond) removeIfStale(previousSecond);
+    if (previousThird) removeIfStale(previousThird);
   } else if (previousSecond) {
     removeIfStale(previousSecond);
+    if (previousThird) removeIfStale(previousThird);
+  } else if (previousThird) {
+    removeIfStale(previousThird);
   }
 
   // Keep the previous large Set as the spare buffer. If the current run used
@@ -875,6 +900,7 @@ function reconcileDependencies(execution: ExecutionContext): void {
 
   execution.previousDependencies = undefined;
   execution.previousSecondDependency = undefined;
+  execution.previousThirdDependency = undefined;
   execution.dependencySet = undefined;
 }
 
@@ -926,6 +952,7 @@ export function execute<T>(
 
   const previousDependencies = computation.dependencies;
   const previousSecondDependency = computation.secondDependency;
+  const previousThirdDependency = computation.thirdDependency;
   const reusableDependencySet = computation.dependencySet;
   const hasStableSet = previousDependencies instanceof Set;
 
@@ -934,12 +961,17 @@ export function execute<T>(
   if (!hasStableSet) {
     computation.dependencies = undefined;
     delete computation.secondDependency;
+    delete computation.thirdDependency;
   }
   computation.dependencySet = undefined;
 
   // First execution has no stale edges to reconcile. Keep that common
   // construction path lean and simply return an unused Set buffer afterward.
-  if (previousDependencies === undefined && previousSecondDependency === undefined) {
+  if (
+    previousDependencies === undefined &&
+    previousSecondDependency === undefined &&
+    previousThirdDependency === undefined
+  ) {
     // The computation already owns the fields needed for a first-run context.
     // Reuse it rather than allocating a short-lived ExecutionContext per node.
     const execution = computation as Computation & ExecutionContext;
@@ -957,6 +989,7 @@ export function execute<T>(
     runID: ++computation.runID,
     previousDependencies,
     previousSecondDependency,
+    previousThirdDependency,
     dependencySet: reusableDependencySet,
     ...(hasStableSet
       ? {
@@ -1056,8 +1089,9 @@ function disposeComputationGraph(owner: Owner): void {
 
   const dependencies = computation.dependencies;
   const secondDependency = computation.secondDependency;
+  const thirdDependency = computation.thirdDependency;
 
-  // Synchronous computations with up to two inline dependencies have no
+  // Synchronous computations with up to three inline dependencies have no
   // store-unobserved hook or async cancellation to run. Remove their edges
   // directly instead of routing this common teardown shape through cleanup().
   if (!onDispose && !(dependencies instanceof Set)) {
@@ -1073,8 +1107,15 @@ function disposeComputationGraph(owner: Owner): void {
         releaseIfUnobservedStoreSource(secondDependency, false);
       }
     }
+    if (thirdDependency) {
+      removeObserver(thirdDependency, computation);
+      if (thirdDependency.storeTarget !== undefined) {
+        releaseIfUnobservedStoreSource(thirdDependency, false);
+      }
+    }
     computation.dependencies = undefined;
     if (secondDependency !== undefined) delete computation.secondDependency;
+    if (thirdDependency !== undefined) delete computation.thirdDependency;
     computation.dependencySet = undefined;
     computation.callback = DISPOSED_COMPUTATION_CALLBACK;
     return;
@@ -1379,6 +1420,7 @@ export function disposeComputedComputationChildren(
       computation.onDispose !== undefined ||
       computation.queued !== undefined ||
       computation.secondDependency !== undefined ||
+      computation.thirdDependency !== undefined ||
       dependencies instanceof Set
     ) {
       finish();
@@ -1436,5 +1478,6 @@ export function hasDependency(computation: Computation, source: Source): boolean
   const dependencies = computation.dependencies;
   return dependencies === source ||
     computation.secondDependency === source ||
+    computation.thirdDependency === source ||
     (dependencies instanceof Set && dependencies.has(source));
 }
