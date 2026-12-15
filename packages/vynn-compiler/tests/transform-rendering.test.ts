@@ -296,19 +296,6 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toMatch(/return item\.id;\s*},\s*true,\s*true,\s*false/);
   });
 
-  it("serializes standalone table-row component roots as one dynamic template", () => {
-    const code = transformVynnOxc(
-      `function RowItem({ row }) {
-        return <tr><td>{row.id}</td><td>Hi key-{row.value}</td></tr>;
-      }`,
-      "standalone-row-template.tsx",
-    );
-
-    expect(code).toContain("<tr><td><!--$v0--></td><td>Hi key-<!--$v1--></td></tr>");
-    expect(code).not.toContain("_$append");
-    expect(code).toContain("_$insert");
-  });
-
   it("keeps keyed rows containing nested components on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {
@@ -434,7 +421,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("typeof _ref");
   });
 
-  it("appends intrinsic child elements without a parent render-range effect", () => {
+  it("serializes standalone table-row component roots into one template", () => {
     const code = transformVynnOxc(
       `function Row({ row }) {
         return <tr><td>{row.id}</td><td>Hi key-{row.value}</td></tr>;
@@ -442,10 +429,11 @@ describe("JSX expression and rendering transforms", () => {
       "direct-intrinsic-child.tsx",
     );
 
-    expect(code).toContain("_$append");
+    expect(code).toContain("<tr><td><!--$v0--></td><td>Hi key-<!--$v1--></td></tr>");
+    expect(code).toContain("_$insertBatch");
     expect(code).toContain("row.id");
     expect(code).toContain("row.value");
-    expect(code).not.toMatch(/_$insert\(el1,\s*\(\) => \{/);
+    expect(code).not.toContain("_$append");
   });
 
   it("preserves child evaluation order before later host-element setup", () => {
