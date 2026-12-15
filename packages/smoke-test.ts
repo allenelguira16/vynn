@@ -80,6 +80,7 @@ import assert from "node:assert/strict";
 
 const reactivity = await import("@vynn/reactivity");
 const runtime = await import("@vynn/runtime");
+const renderSlot = await import("@vynn/runtime/internal/render-slot");
 const core = await import("vynn");
 const jsxRuntime = await import("vynn/jsx-runtime");
 const render = await import("vynn/render");
@@ -95,6 +96,8 @@ assert.equal(typeof reactivity.$state, "function");
 assert.equal(typeof reactivity.$computed, "function");
 assert.equal(typeof runtime.getOwnerContext, "function");
 assert.equal(typeof runtime.onMount, "function");
+assert.equal(typeof runtime.createContext, "function");
+assert.equal(typeof renderSlot.createRenderSlotAccessor, "function");
 assert.equal(typeof core.$state, "function");
 assert.ok(jsxRuntime);
 assert.equal(typeof render.$insert, "function");

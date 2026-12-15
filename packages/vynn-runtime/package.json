@@ -64,6 +64,14 @@
     "./resource/registry": {
       "types": "./dist/types/resource/registry.d.ts",
       "import": "./dist/resource/registry.js"
+    },
+    "./internal/render-slot": {
+      "types": "./dist/types/internal/render-slot.d.ts",
+      "import": "./dist/internal/render-slot.js"
+    },
+    "./context/create-context": {
+      "types": "./dist/types/context/create-context.d.ts",
+      "import": "./dist/context/create-context.js"
     }
   },
   "scripts": {

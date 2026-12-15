@@ -22,6 +22,8 @@ const input = {
   "life-cycle/on-destroy": "src/life-cycle/on-destroy.ts",
   "life-cycle/owner-scope": "src/life-cycle/owner-scope.ts",
   "resource/registry": "src/resource/registry.ts",
+  "internal/render-slot": "src/render/render-slot.ts",
+  "context/create-context": "src/context/create-context.ts",
   environment: "src/environment.ts",
   constants: "src/constants.ts",
 };
