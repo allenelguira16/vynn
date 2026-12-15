@@ -3,7 +3,6 @@ import {
   arrayExpression,
   arrowFunctionExpression,
   blockStatement,
-  generatedNode,
   callExpression,
   cloneNode,
   expressionStatement,
@@ -42,18 +41,6 @@ export type TemplateRuntimeHelperName =
   | "$sibling"
   | "$child";
 
-export type TemplateInsertBatchSlot = {
-  element: NodeOfType<"Identifier">;
-  slotId: string | null;
-  expression: ExpressionNode;
-  identifier?: NodeOfType<"Identifier">;
-};
-
-export type TemplateInsertBatchContext = {
-  slots: TemplateInsertBatchSlot[];
-  roots: NodeOfType<"Identifier">[];
-};
-
 export type TemplateLowererOptions = {
   serializer: TemplateSerializer;
   templateStatements: Node[];
@@ -89,91 +76,10 @@ export type TemplateLowererOptions = {
 export class TemplateLowerer {
   constructor(private readonly options: TemplateLowererOptions) {}
 
-  createInsertBatchContext(): TemplateInsertBatchContext {
-    return { slots: [], roots: [] };
-  }
-
-  flushInsertBatchContext(
-    context: TemplateInsertBatchContext,
-    statements: Node[],
-  ): void {
-    if (context.slots.length === 1) {
-      const slot = context.slots[0]!;
-      if (slot.identifier && slot.slotId !== null) {
-        statements.push(
-          variableDeclaration("const", [
-            variableDeclarator(
-              cloneNode(slot.identifier),
-              this.options.createInsert(slot.element, slot.expression, slot.slotId),
-            ),
-          ]),
-        );
-      } else {
-        statements.push(
-          expressionStatement(this.options.createInsert(slot.element, slot.expression)),
-        );
-      }
-    } else if (context.slots.length > 1) {
-      const batchName = context.slots.some((slot) => slot.identifier)
-        ? this.options.generateUidIdentifier("slots")
-        : undefined;
-      const descriptors = context.slots.map((slot) =>
-        arrayExpression([
-          cloneNode(slot.element),
-          slot.slotId === null
-            ? generatedNode({ type: "Literal", value: null, raw: "null" })
-            : stringLiteral(slot.slotId),
-          arrowFunctionExpression([], slot.expression),
-        ]),
-      );
-      const batchCall = callExpression(this.options.getRuntimeHelper("$insertBatch"), [
-        arrayExpression(descriptors),
-      ]);
-
-      if (batchName) {
-        statements.push(
-          variableDeclaration("const", [
-            variableDeclarator(batchName, batchCall),
-          ]),
-        );
-      } else {
-        statements.push(expressionStatement(batchCall));
-      }
-
-      if (batchName) {
-        for (let index = 0; index < context.slots.length; index++) {
-          const slot = context.slots[index]!;
-          if (!slot.identifier) continue;
-          statements.push(
-            variableDeclaration("const", [
-              variableDeclarator(
-                cloneNode(slot.identifier),
-                memberExpression(cloneNode(batchName), numericLiteral(index), true),
-              ),
-            ]),
-          );
-        }
-      }
-    }
-
-    // Claim all slot anchors before releasing any template's descriptors.
-    for (const root of context.roots) {
-      statements.push(
-        expressionStatement(
-          callExpression(this.options.getRuntimeHelper("$finishTemplate"), [cloneNode(root)]),
-        ),
-      );
-    }
-
-    context.slots.length = 0;
-    context.roots.length = 0;
-  }
-
   lower(
     node: NodeOfType<"JSXElement">,
     allocator: TemplateLowererAllocator,
     outerStatements?: Node[],
-    batchContext?: TemplateInsertBatchContext,
   ): ExpressionNode | null {
     const serialized = this.options.serializer.serialize(node);
     if (!serialized) return null;
@@ -213,17 +119,10 @@ export class TemplateLowerer {
         variableDeclaration("const", [
           variableDeclarator(root, callExpression(cloneNode(templateName), [])),
         ]),
+        expressionStatement(
+          callExpression(this.options.getRuntimeHelper("$finishTemplate"), [cloneNode(root)]),
+        ),
       );
-
-      if (batchContext) {
-        batchContext.roots.push(root);
-      } else {
-        statements.push(
-          expressionStatement(
-            callExpression(this.options.getRuntimeHelper("$finishTemplate"), [cloneNode(root)]),
-          ),
-        );
-      }
 
       if (outerStatements) {
         return inheritSourceLocation(cloneNode(root), node);
@@ -272,7 +171,6 @@ export class TemplateLowerer {
     };
 
     const canBatchScalarBindings =
-      !batchContext &&
       bindings.length > 1 &&
       bindings.every((binding) =>
         binding.kind === "child" &&
@@ -331,31 +229,6 @@ export class TemplateLowerer {
         const target = getReference(binding.path);
         const content = this.createTitleContentExpression(binding.node, allocator);
         statements.push(expressionStatement(this.options.createInsert(target, content)));
-        continue;
-      }
-
-      if (
-        batchContext &&
-        binding.kind === "child" &&
-        !!binding.slot &&
-        isJSXExpressionContainer(binding.node) &&
-        isExpression(binding.node.expression) &&
-        this.options.canBatchScalarExpression(binding.node.expression)
-      ) {
-        const parent = getReference(binding.path.slice(0, -1));
-        const slot = allocator.nextElement();
-        const expression = this.options.transformEmbeddedExpression(
-          binding.node.expression,
-          allocator,
-        );
-
-        batchContext.slots.push({
-          element: parent,
-          slotId: binding.slot,
-          expression,
-          identifier: slot,
-        });
-        references.set(JSON.stringify(binding.path), slot);
         continue;
       }
 
@@ -461,15 +334,11 @@ export class TemplateLowerer {
       }
     }
 
-    if (batchContext) {
-      batchContext.roots.push(root);
-    } else {
-      statements.push(
-        expressionStatement(
-          callExpression(this.options.getRuntimeHelper("$finishTemplate"), [cloneNode(root)]),
-        ),
-      );
-    }
+    statements.push(
+      expressionStatement(
+        callExpression(this.options.getRuntimeHelper("$finishTemplate"), [cloneNode(root)]),
+      ),
+    );
 
     if (outerStatements) {
       return inheritSourceLocation(cloneNode(root), node);
