@@ -908,17 +908,6 @@ function getTemplateData(markup: string, namespace: string): TemplateData {
     return data;
   }
 
-  const tableCellMarkup = /^<(td|th)>([\s\S]*)<\/\1>$/.exec(markup);
-  if (tableCellMarkup && tableCellMarkup[2].length > 0) {
-    const root = createDOMElement(tableCellMarkup[1]!, namespace);
-    const text = decodeStaticValue(tableCellMarkup[2]!);
-    if (text) root.appendChild(document.createTextNode(text));
-    normalizeTemplateTextAnchors(root);
-    const data = { documentRoot: root };
-    templateDataCache.set(key, data);
-    return data;
-  }
-
   if (simpleTag) {
     const data = { simpleTag };
     templateDataCache.set(key, data);
