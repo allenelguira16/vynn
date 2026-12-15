@@ -250,6 +250,18 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$finishTemplate");
   });
 
+  it("does not batch a scalar slot that precedes a later sibling", () => {
+    const code = transformVynnOxc(
+      `function RowItem({ row }) {
+        return <div>{row.id}<span>later</span></div>;
+      }`,
+      "row-scalar-before-sibling.tsx",
+    );
+
+    expect(code).not.toContain("_$insertBatch(");
+    expect(code).toContain("_$insert");
+  });
+
   it("keeps keyed component roots with event props on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {
