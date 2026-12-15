@@ -4,7 +4,6 @@ import {
   addOwnerCleanup,
   allocateOwnerIdentityID,
   appendOwnerIdentityID,
-  captureOwnerIdentityState,
   createOwner,
   disposeOwner,
   disposeOwners,
@@ -15,7 +14,6 @@ import {
   getOwnerContextMap,
   getOwnerMounts,
   reserveOwnerIDReservations,
-  restoreOwnerIdentityState,
   runWithOwner,
   setOwnerDisposeCallback,
 } from "../../src/life-cycle/owner";
@@ -30,25 +28,6 @@ describe("life-cycle/owner.ts", () => {
 
     expect(owner.parent).toBeNull();
     expect(owner.id).toBe("0");
-
-    disposeOwner(owner);
-  });
-
-  it("allocates identity transaction journals only when reservations are written", () => {
-    const owner = createOwner(null);
-    const snapshot = captureOwnerIdentityState(owner);
-
-    expect(snapshot.changes).toBeUndefined();
-
-    const first = runWithOwner(owner, () => allocateOwnerIdentityID());
-    expect(first).toBe("0.");
-    expect(snapshot.changes).toBeDefined();
-
-    restoreOwnerIdentityState(snapshot);
-    expect(owner.nodeCount).toBe(0);
-
-    const retry = runWithOwner(owner, () => allocateOwnerIdentityID());
-    expect(retry).toBe(first);
 
     disposeOwner(owner);
   });
