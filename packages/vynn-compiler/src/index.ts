@@ -206,7 +206,11 @@ class TransformState {
       transformEmbeddedExpression: (expression, allocator) =>
         this.expressionLowerer.transform(expression, allocator),
       createComponentCall: (node, allocator) => this.elementLowerer.createComponentCall(node, allocator),
-      createElement: (node, allocator) => this.elementLowerer.createElement(node, allocator),
+      createElement: (node, allocator, outerStatements, batchContext) =>
+        this.elementLowerer.createElement(node, allocator, outerStatements, batchContext),
+      createTemplateBatchContext: () => this.templateLowerer.createInsertBatchContext(),
+      flushTemplateBatchContext: (context, statements) =>
+        this.templateLowerer.flushInsertBatchContext(context, statements),
       transformFragment: (fragment, allocator, dynamicExpressions) =>
         this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions),
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
@@ -399,10 +403,10 @@ class TransformState {
     });
     this.elementLowerer = new ElementLowerer({
       createComponentCall: (node, allocator) => this.componentLowerer.createComponentCall(node, allocator),
-      lowerTemplate: (node, allocator, outerStatements) =>
-        this.templateLowerer.lower(node, allocator, outerStatements),
-      createElementStatements: (node, statements, allocator) =>
-        this.hostElementLowerer.createElementStatements(node, statements, allocator),
+      lowerTemplate: (node, allocator, outerStatements, batchContext) =>
+        this.templateLowerer.lower(node, allocator, outerStatements, batchContext),
+      createElementStatements: (node, statements, allocator, batchContext) =>
+        this.hostElementLowerer.createElementStatements(node, statements, allocator, batchContext),
       transformFragment: (fragment, allocator, dynamicExpressions) =>
         this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions),
       transformExpression: (expression, allocator) => this.expressionLowerer.transform(expression, allocator),
