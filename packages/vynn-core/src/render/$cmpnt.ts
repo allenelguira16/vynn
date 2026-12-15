@@ -7,7 +7,7 @@ import {
   commitOwnerIdentityState,
   disposeOwner,
   getOwner,
-  getOwnerCleanups,
+  addOwnerCleanup,
   restoreOwnerIdentityState,
   type OwnerCleanup,
 } from "../life-cycle/owner";
@@ -124,7 +124,7 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
               const cleanup = mount();
 
               if (typeof cleanup === "function") {
-                getOwnerCleanups(owner).push(bindOwner(cleanup));
+                addOwnerCleanup(owner, bindOwner(cleanup), false);
               }
             }
           }, false);

@@ -26,6 +26,8 @@ export interface Owner {
   hasLifecycleChildren?: boolean;
   /** True when descendants or cleanup, mount, context, or finalizer work require full teardown. */
   hasLifecycleWork?: boolean;
+  /** False when every registered cleanup is context-free or explicitly Owner-bound. */
+  cleanupNeedsOwnerContext?: boolean;
 }
 
 /** Lazily creates a child list and marks Owners that need recursive teardown. */
@@ -37,7 +39,26 @@ export function getOwnerChildren(owner: Owner): Owner[] {
 /** Lazily creates a cleanup list only for owners that register cleanup work. */
 export function getOwnerCleanups(owner: Owner): OwnerCleanup[] {
   owner.hasLifecycleWork = true;
+  owner.cleanupNeedsOwnerContext = true;
   return (owner.cleanups ??= []);
+}
+
+/**
+ * Registers cleanup work and records whether its callback needs the Owner
+ * execution context. Internal renderer cleanup should opt out; public lifecycle
+ * callbacks remain Owner-bound through bindOwner or the default context path.
+ */
+export function addOwnerCleanup(
+  owner: Owner,
+  cleanup: OwnerCleanup,
+  requiresOwnerContext = true,
+): void {
+  owner.hasLifecycleWork = true;
+  if (requiresOwnerContext) owner.cleanupNeedsOwnerContext = true;
+  else if (owner.cleanupNeedsOwnerContext === undefined) {
+    owner.cleanupNeedsOwnerContext = false;
+  }
+  (owner.cleanups ??= []).push(cleanup);
 }
 
 /** Lazily creates mount callbacks only for owners that register onMount work. */
@@ -670,7 +691,13 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
   // User cleanup callbacks observe their Owner context. Run the captured
   // cleanup list in one scope rather than re-entering for each callback.
   if (cleanups) {
-    runWithOwner(owner, () => {
+    const target = owner as OwnerWithDisposeCallback;
+    const disposeCallback = target[OWNER_DISPOSE_CALLBACK];
+    const callbackNeedsOwnerContext =
+      disposeCallback !== undefined &&
+      target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT] !== false;
+
+    const runCleanups = () => {
       for (const cleanup of cleanups) {
         try {
           if (typeof cleanup === "function") cleanup();
@@ -681,12 +708,7 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
       }
 
       // Preserve the default callback context while sharing the cleanup scope.
-      const target = owner as OwnerWithDisposeCallback;
-      const disposeCallback = target[OWNER_DISPOSE_CALLBACK];
-      if (
-        disposeCallback &&
-        target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT] !== false
-      ) {
+      if (callbackNeedsOwnerContext && disposeCallback) {
         delete target[OWNER_DISPOSE_CALLBACK];
         delete target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT];
         try {
@@ -695,7 +717,13 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
           (errors ??= []).push(error);
         }
       }
-    });
+    };
+
+    if (owner.cleanupNeedsOwnerContext === false && !callbackNeedsOwnerContext) {
+      runCleanups();
+    } else {
+      runWithOwner(owner, runCleanups);
+    }
   }
 
   // Context-free internal finalizers avoid an unnecessary Owner transition.

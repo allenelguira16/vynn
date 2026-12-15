@@ -8,7 +8,7 @@ import {
   allocateOwnerIdentityID,
   createOwner,
   getOwner,
-  getOwnerCleanups,
+  addOwnerCleanup,
   runWithOwner,
 } from "../life-cycle/owner";
 import {
@@ -114,7 +114,7 @@ export function $scope(render: () => JSX.Element): JSX.Element {
 
       if (!import.meta.env.SSR) {
         registerScopeNodes(content, owner);
-        getOwnerCleanups(owner).push(() => removeScopeNodes(content, owner));
+        addOwnerCleanup(owner, () => removeScopeNodes(content, owner), false);
       }
 
       return content;
@@ -141,10 +141,10 @@ export function $scope(render: () => JSX.Element): JSX.Element {
   return withServerRenderedHydrationScope(id, owner, () => {
     const content = bindScopeRenderSlots(render(), owner);
     registerScopeNodes(content, owner);
-    getOwnerCleanups(owner).push(() => {
+    addOwnerCleanup(owner, () => {
       discardServerRenderedHydrationScope(id);
       removeScopeRange(start, end, owner);
-    });
+    }, false);
 
     return [start, content, end] as JSX.Element;
   });

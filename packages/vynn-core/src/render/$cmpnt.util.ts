@@ -1,4 +1,4 @@
-import { disposeOwner, getOwnerCleanups, type Owner } from "../life-cycle/owner";
+import { addOwnerCleanup, disposeOwner, type Owner } from "../life-cycle/owner";
 
 /**
  * Associates renderer anchors and managed slot ranges with their owning scopes.
@@ -36,7 +36,7 @@ export function registerOwnerNode(node: Node, owner: Owner): void {
 
     // Release reverse references when this Owner is disposed. This matters
     // when a renderer reuses a DOM node for a later list row or branch.
-    getOwnerCleanups(owner).push(() => {
+    addOwnerCleanup(owner, () => {
       const currentNodes = ownerNodes.get(owner);
 
       if (currentNodes instanceof Set) {
@@ -48,7 +48,7 @@ export function registerOwnerNode(node: Node, owner: Owner): void {
       }
 
       ownerNodes.delete(owner);
-    });
+    }, false);
   } else if (registeredNodes instanceof Set) {
     if (registeredNodes.has(node)) return;
     registeredNodes.add(node);
@@ -85,10 +85,10 @@ export function registerChildOwnerScope(element: Element, owner: Owner): void {
   }
 
   scopes.add(owner);
-  getOwnerCleanups(owner).push(() => {
+  addOwnerCleanup(owner, () => {
     scopes!.delete(owner);
     if (scopes!.size === 0) childOwnerScopes.delete(element);
-  });
+  }, false);
 }
 
 /** Returns whether the element currently has a live renderer child scope. */

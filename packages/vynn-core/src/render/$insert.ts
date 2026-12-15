@@ -20,7 +20,7 @@ import {
   createOwner,
   disposeOwner,
   getOwner,
-  getOwnerCleanups,
+  addOwnerCleanup,
   runWithOwner,
   type Owner,
 } from "../life-cycle/owner";
@@ -580,7 +580,7 @@ export function $insert<E extends Element>(
   };
 
   if (owner) {
-    getOwnerCleanups(owner).push(cleanup);
+    addOwnerCleanup(owner, cleanup, false);
   }
   registerNodeCleanup(cleanupTarget, cleanup);
 

@@ -1,4 +1,4 @@
-import { bindOwner, getOwner, getOwnerCleanups } from "./owner";
+import { addOwnerCleanup, bindOwner, getOwner } from "./owner";
 
 export type DestroyFn = () => void;
 
@@ -16,5 +16,5 @@ export function onDestroy(callback: DestroyFn): void {
     throw new Error("onDestroy must be called within an active owner");
   }
 
-  getOwnerCleanups(owner).push(bindOwner(callback));
+  addOwnerCleanup(owner, bindOwner(callback), false);
 }

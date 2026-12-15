@@ -1,4 +1,4 @@
-import { bindOwner, getOwner, getOwnerCleanups } from "../life-cycle/owner";
+import { addOwnerCleanup, bindOwner, getOwner } from "../life-cycle/owner";
 import { $renderEffectInternal } from "../reactivity/effect";
 import { $attr, setDOMAttributeValue, type AttributeValue } from "./$attr";
 
@@ -120,7 +120,7 @@ export function $spread<E extends Element, P extends Record<string, any>>(
     clearRef();
   };
 
-  if (owner) getOwnerCleanups(owner).push(disposeSpread);
+  if (owner) addOwnerCleanup(owner, disposeSpread, true);
 
   $renderEffectInternal(() => {
     const next = props() ?? ({} as P);

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  addOwnerCleanup,
   allocateOwnerIdentityID,
   appendOwnerIdentityID,
   createOwner,
@@ -474,6 +475,41 @@ describe("life-cycle/owner.ts", () => {
 
     disposeOwner(owner);
     expect(lateCleanup).not.toHaveBeenCalled();
+  });
+
+
+  it("skips Owner context for explicitly context-free internal cleanups", () => {
+    const owner = createOwner(null);
+    let activeOwner: ReturnType<typeof getOwner> = owner;
+    const calls: string[] = [];
+
+    addOwnerCleanup(owner, () => {
+      activeOwner = getOwner();
+      calls.push("renderer cleanup");
+    }, false);
+
+    disposeOwner(owner);
+
+    expect(calls).toEqual(["renderer cleanup"]);
+    expect(activeOwner).toBeNull();
+  });
+
+  it("preserves Owner context when a raw cleanup is mixed with context-free cleanups", () => {
+    const owner = createOwner(null);
+    let contextFreeOwner: ReturnType<typeof getOwner> = null;
+    let rawOwner: ReturnType<typeof getOwner> = null;
+
+    addOwnerCleanup(owner, () => {
+      contextFreeOwner = getOwner();
+    }, false);
+    getOwnerCleanups(owner).push(() => {
+      rawOwner = getOwner();
+    });
+
+    disposeOwner(owner);
+
+    expect(contextFreeOwner).toBe(owner);
+    expect(rawOwner).toBe(owner);
   });
 
 });

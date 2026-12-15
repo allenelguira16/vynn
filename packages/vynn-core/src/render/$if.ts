@@ -8,7 +8,7 @@ import {
   createOwner,
   disposeOwner,
   getOwner,
-  getOwnerCleanups,
+  addOwnerCleanup,
   runWithOwner,
   type Owner,
 } from "../life-cycle/owner";
@@ -211,10 +211,10 @@ export function $if(
 
             // Disposing the branch also removes its complete DOM range. This runs
             // after descendant owners and branch effects have been cleaned up.
-            getOwnerCleanups(owner).push(() => {
+            addOwnerCleanup(owner, () => {
               if (branches?.get(key) === branch) branches.delete(key);
               removeBranchRange(start, end, fragment, owner);
-            });
+            }, false);
             branches?.set(key, branch);
 
             return branch;
@@ -376,9 +376,9 @@ export function $if(
         }
       });
 
-      getOwnerCleanups(owner).push(() => {
+      addOwnerCleanup(owner, () => {
         removeManagedNode(marker, { scopeOwner: owner, disposeOwners: false });
-      });
+      }, false);
 
       return [...activeBranch.nodes, marker];
     });
