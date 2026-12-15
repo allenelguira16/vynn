@@ -1,6 +1,7 @@
 import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
 import {
   arrayExpression,
+  booleanLiteral,
   arrowFunctionExpression,
   blockStatement,
   callExpression,
