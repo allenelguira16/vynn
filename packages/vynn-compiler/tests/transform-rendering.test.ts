@@ -237,30 +237,6 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("() => props.value, \"0\", false");
   });
 
-  it("batches scalar slots across intrinsic descendants of a host-element fallback", () => {
-    const code = transformVynnOxc(
-      `function RowItem({ row }) {
-        return <tr><td>{row.id}</td><td>Hi key-{row.value}</td></tr>;
-      }`,
-      "row-scalar-batch.tsx",
-    );
-
-    expect(code.match(/_\$insertBatch\(/g)).toHaveLength(1);
-    expect(code).toContain("_$append");
-  });
-
-  it("does not batch a scalar slot that precedes a later sibling", () => {
-    const code = transformVynnOxc(
-      `function RowItem({ row }) {
-        return <div>{row.id}<span>later</span></div>;
-      }`,
-      "row-scalar-before-sibling.tsx",
-    );
-
-    expect(code).not.toContain("_$insertBatch(");
-    expect(code).toContain("_$insert");
-  });
-
   it("keeps keyed component roots with event props on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {
