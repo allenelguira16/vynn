@@ -5,8 +5,7 @@
     "rewriteRelativeImportExtensions": true,
     "composite": true,
     "lib": [
-      "ESNext",
-      "DOM"
+      "ESNext"
     ],
     "types": []
   },
