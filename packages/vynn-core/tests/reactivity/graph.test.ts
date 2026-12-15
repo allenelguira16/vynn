@@ -312,7 +312,66 @@ describe("reactivity dependency storage", () => {
     expect(source.firstObserver).toBeUndefined();
   });
 
-  it("links the first dependency directly before promoting inline dependency slots", () => {
+  it("keeps three dependency edges inline and promotes the fourth to a Set", () => {
+    const first = node();
+    const second = node();
+    const third = node();
+    const fourth = node();
+    const inline = createComputation(() => {
+      track(first);
+      track(second);
+      track(third);
+    });
+
+    try {
+      execute(inline, inline.callback);
+
+      expect(inline.dependencies).toBe(first);
+      expect(inline.secondDependency).toBe(second);
+      expect(inline.thirdDependency).toBe(third);
+      expect(inline.dependencySet).toBeUndefined();
+      expect(first.firstObserver).toBe(inline);
+      expect(second.firstObserver).toBe(inline);
+      expect(third.firstObserver).toBe(inline);
+    } finally {
+      inline.dispose();
+    }
+
+    expect(first.firstObserver).toBeUndefined();
+    expect(second.firstObserver).toBeUndefined();
+    expect(third.firstObserver).toBeUndefined();
+
+    const promoted = createComputation(() => {
+      track(first);
+      track(second);
+      track(third);
+      track(fourth);
+    });
+
+    try {
+      execute(promoted, promoted.callback);
+
+      expect(promoted.dependencies).toBeInstanceOf(Set);
+      expect(promoted.dependencies).toEqual(new Set([first, second, third, fourth]));
+      expect(promoted.secondDependency).toBeUndefined();
+      expect(promoted.thirdDependency).toBeUndefined();
+      expect([first, second, third, fourth].every((source) =>
+        source.observers?.includes(promoted) ||
+        source.firstObserver === promoted ||
+        source.secondObserver === promoted,
+      )).toBe(true);
+    } finally {
+      promoted.dispose();
+    }
+
+    for (const source of [first, second, third, fourth]) {
+      expect(source.observers).toBeUndefined();
+      expect(source.firstObserver).toBeUndefined();
+      expect(source.secondObserver).toBeUndefined();
+    }
+  });
+
+  it("cleans up all three inline dependency edges", () => {
     const first = node();
     const second = node();
     const third = node();
@@ -322,22 +381,14 @@ describe("reactivity dependency storage", () => {
       track(third);
     });
 
-    try {
-      execute(computation, computation.callback);
+    execute(computation, computation.callback);
+    computation.dispose();
 
-      expect(computation.dependencies).toBeInstanceOf(Set);
-      expect(computation.dependencies).toEqual(new Set([first, second, third]));
-      expect(first.observers ?? new Set([first.firstObserver, first.secondObserver]))
-        .toContain(computation);
-      expect(second.firstObserver).toBe(computation);
-      expect(third.firstObserver).toBe(computation);
-    } finally {
-      computation.dispose();
+    for (const source of [first, second, third]) {
+      expect(source.firstObserver).toBeUndefined();
+      expect(source.secondObserver).toBeUndefined();
+      expect(source.observers).toBeUndefined();
     }
-
-    expect(first.observers).toBeUndefined();
-    expect(second.firstObserver).toBeUndefined();
-    expect(third.firstObserver).toBeUndefined();
   });
 
   it("links the initial dependency directly and deduplicates repeated reads", () => {
