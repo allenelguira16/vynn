@@ -15,6 +15,7 @@ import {
 import { withTitleText } from "./title-text-context";
 
 import { $renderEffect } from "../reactivity/effect";
+import { createStateValue, type State } from "../reactivity/state";
 import { NotReadyError } from "../reactivity/async/not-ready-error";
 import {
   createOwner,
@@ -675,4 +676,151 @@ export function $insert<E extends Element>(
   registerNodeCleanup(cleanupTarget, cleanup);
 
   return typeof before === "string" ? slotAnchor! : cleanup;
+}
+
+
+export type InsertBatchSlot = readonly [
+  element: Element,
+  slotId: string,
+  read: () => JSX.Element,
+];
+
+type InsertBatchEntry = {
+  element: Element;
+  anchor: Node;
+  read: () => JSX.Element;
+  active: boolean;
+  text?: Text;
+  fallbackState?: State<JSX.Element>;
+  cleanup: () => void;
+};
+
+/**
+ * Renders adjacent compiler-proven scalar child slots with one shared
+ * computation. Complex values fall back to ordinary $insert for that slot.
+ * SSR and hydration deliberately keep the sequential insertion path.
+ */
+export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
+  const insertIndividually = (): Node[] =>
+    slots.map(([element, slotId, read]) =>
+      $insert(element, read, slotId, false) as Node,
+    );
+
+  const owner = getOwner();
+  if (
+    slots.length < 2 ||
+    !owner ||
+    import.meta.env.SSR ||
+    isHydrating() ||
+    isHydrationClaimActive()
+  ) {
+    return insertIndividually();
+  }
+
+  for (const [element] of slots) {
+    if (hasRawHTMLContent(element)) {
+      throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
+    }
+  }
+
+  let activeCount = slots.length;
+  let disposeEffect: (() => void) | undefined;
+  const entries: InsertBatchEntry[] = slots.map(([element, slotId, read]) => ({
+    element,
+    anchor: $claimTemplateAnchor(element, slotId),
+    read,
+    active: true,
+    cleanup: () => {},
+  }));
+
+  for (const entry of entries) {
+    const cleanup = (): void => {
+      if (!entry.active) return;
+      entry.active = false;
+      activeCount--;
+
+      unregisterNodeCleanup(entry.anchor, cleanup);
+
+      if (owner.cleanups) {
+        const index = owner.cleanups.indexOf(cleanup);
+        if (index !== -1) owner.cleanups.splice(index, 1);
+      }
+
+      if (owner.disposing !== true && entry.text) {
+        removeRenderedNode(entry.element, entry.text, owner);
+      }
+
+      entry.text = undefined;
+
+      if (activeCount === 0 && owner.disposing !== true) {
+        disposeEffect?.();
+      }
+    };
+
+    entry.cleanup = cleanup;
+    addOwnerCleanup(owner, cleanup, false);
+    registerNodeCleanup(entry.anchor, cleanup);
+  }
+
+  const render = (): void => {
+    for (const entry of entries) {
+      if (!entry.active) continue;
+
+      let value: JSX.Element;
+      try {
+        value = entry.read();
+      } catch (error) {
+        // A pending read has already subscribed this shared computation.
+        // Continue so unrelated scalar slots can still update this pass.
+        if (error instanceof NotReadyError) continue;
+        throw error;
+      }
+
+      if (entry.fallbackState) {
+        entry.fallbackState.value = value;
+        continue;
+      }
+
+      if (!isPrimitiveChild(value)) {
+        if (entry.text) {
+          removeRenderedNode(entry.element, entry.text, owner);
+          entry.text = undefined;
+        }
+
+        const state = createStateValue(value);
+        entry.fallbackState = state;
+        $insert(entry.element, () => state.value, entry.anchor, false);
+        continue;
+      }
+
+      const textValue =
+        typeof value === "string" || typeof value === "number"
+          ? String(value)
+          : "";
+
+      let text = entry.text;
+      if (!text) {
+        text = document.createTextNode(textValue);
+        entry.text = text;
+      } else if (text.data !== textValue) {
+        text.data = textValue;
+      }
+
+      if (text.parentNode !== entry.element) {
+        const reference = entry.anchor.parentNode === entry.element
+          ? entry.anchor
+          : null;
+        entry.element.insertBefore(text, reference);
+      }
+    }
+  };
+
+  try {
+    disposeEffect = $renderEffect(render);
+  } catch (error) {
+    for (const entry of entries) entry.cleanup();
+    throw error;
+  }
+
+  return entries.map((entry) => entry.anchor);
 }

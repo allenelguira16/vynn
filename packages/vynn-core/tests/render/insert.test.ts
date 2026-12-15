@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
-import { $insert } from "../../src/render/$insert";
+import { $insert, $insertBatch } from "../../src/render/$insert";
+import { $template, $finishTemplate } from "../../src/render/$template";
 import { setDOMAttributeValue } from "../../src/render/$attr";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
 import {
@@ -67,6 +68,49 @@ describe("render/$insert.ts", () => {
     value.value = "second";
     expect(element.textContent).toBe("second");
     expect(element.firstChild).not.toBe(originalText);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("batches scalar slots while preserving independent updates and fallback nodes", () => {
+    const container = document.createElement("div");
+    const first = $state<JSX.Element>("first");
+    const second = $state<JSX.Element>("second");
+    let element!: HTMLDivElement;
+    let anchors!: Node[];
+    let graphChildrenAdded = 0;
+
+    const unmount = renderToDOM(() => {
+      const owner = getOwner()!;
+      const before = owner.children?.length ?? 0;
+      element = $template("<div><!--$v0--><!--$v1--></div>")() as HTMLDivElement;
+      anchors = $insertBatch([
+        [element, "0", () => first.value],
+        [element, "1", () => second.value],
+      ]);
+      graphChildrenAdded = (owner.children?.length ?? 0) - before;
+      $finishTemplate(element);
+      return element;
+    }, container);
+
+    expect(graphChildrenAdded).toBe(1);
+    expect(element.textContent).toBe("firstsecond");
+    expect(element.childNodes[1]).toBe(anchors[0]);
+    expect(element.childNodes[3]).toBe(anchors[1]);
+
+    first.value = "updated";
+    second.value = "two";
+    expect(element.textContent).toBe("updatedtwo");
+
+    const node = document.createElement("span");
+    node.textContent = "node";
+    first.value = node;
+    expect(element.firstElementChild).toBe(node);
+    expect(element.textContent).toBe("nodetwo");
+
+    first.value = "after-node";
+    expect(element.textContent).toBe("after-nodetwo");
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
