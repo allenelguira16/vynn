@@ -49,10 +49,6 @@
       "types": "./dist/types/reactivity/async/not-ready-error.d.ts",
       "import": "./dist/reactivity/async/not-ready-error.js"
     },
-    "./internal/integrations": {
-      "types": "./dist/types/integrations.d.ts",
-      "import": "./dist/integrations.js"
-    },
     "./internal/state": {
       "types": "./dist/types/reactivity/state.d.ts",
       "import": "./dist/reactivity/state.js"

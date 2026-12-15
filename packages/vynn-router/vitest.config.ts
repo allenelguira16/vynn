@@ -18,7 +18,7 @@ export default defineConfig({
     deps: {
       optimizer: {
         client: {
-          include: ["vynn", "vynn/client", "@vynn/reactivity"],
+          include: ["vynn"],
         },
       },
     },

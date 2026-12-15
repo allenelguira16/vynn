@@ -1,4 +1,4 @@
-import { installReactiveIntegrations } from "@vynn/reactivity/internal/integrations";
+import { installReactiveIntegrations } from "@vynn/reactivity";
 import { getAsyncBoundary } from "../context/async-boundary";
 import { getErrorBoundary } from "../context/error-boundary";
 import { areHydrationClaimsDisabled, withHydrationClaimsDisabled } from "../client/hydration-runtime";

@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { $computed, getOwner, __debugGetOwnerContextScope } from "vynn";
+import { $computed } from "vynn";
 import { renderToDOM } from "vynn/client";
 
 import { createMemoryHistory } from "../src/history";
 import { Router } from "../src/router";
 import { $params, $search } from "../src/params";
-import { useRoutePath } from "../src/context";
 import { $location } from "../src/location";
 import { createRouter } from "../src/create-router";
 import type { Route, StandardSchemaV1, RouterInstance, RouterOptions } from "../src/types";
@@ -68,45 +67,7 @@ describe("reactive route params and search", () => {
       routes: [{
         path: "/users/:id",
         component: () => {
-          const describeOwner = (owner: ReturnType<typeof getOwner>) => {
-            const result: Array<{ id?: string; contextSize: number; parent?: string }> = [];
-            let current = owner;
-            while (current) {
-              result.push({
-                id: current.id,
-                contextSize: current.context?.size ?? 0,
-                parent: current.parent?.id,
-              });
-              current = current.parent;
-            }
-            return result;
-          };
-          console.log("[route-debug] before", {
-            owner: describeOwner(getOwner()),
-            contextScope: __debugGetOwnerContextScope() === undefined
-              ? "undefined"
-              : __debugGetOwnerContextScope() === null
-                ? null
-                : describeOwner(__debugGetOwnerContextScope()),
-          });
-          const id = $computed(() => {
-            const scope = __debugGetOwnerContextScope();
-            console.log("[route-debug] inside-before-context", {
-              scope: scope === undefined ? "undefined" : scope === null ? null : describeOwner(scope),
-              owner: getOwner(),
-            });
-            const path = useRoutePath();
-            console.log("[route-debug] inside-after-context", { path });
-            return $params.id;
-          });
-          const node = id as unknown as {
-            parent?: ReturnType<typeof getOwner>;
-            computedOwner?: ReturnType<typeof getOwner>;
-          };
-          console.log("[route-debug] computed-owner", {
-            parent: describeOwner(node.parent ?? null),
-            computedOwner: describeOwner(node.computedOwner ?? null),
-          });
+          const id = $computed(() => $params.id);
           return <p>{String(id.value)}</p>;
         },
       }],

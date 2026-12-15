@@ -19,16 +19,6 @@ function getComputedScopeOwner(scope: ComputedOwnerScope): Owner | null {
   return scope.parent ?? scope.computedOwner ?? null;
 }
 
-/** Whether an Owner is already visible through another Owner's parent chain. */
-function isOwnerAncestorOrSelf(candidate: Owner, owner: Owner): boolean {
-  let current: Owner | null = owner;
-  while (current) {
-    if (current === candidate) return true;
-    current = current.parent;
-  }
-  return false;
-}
-
 type ScopeValue = ScopeOverlay | ComputedOwnerScope;
 
 let activeOwnerScope: ScopeValue | undefined;
@@ -125,19 +115,10 @@ export function runWithComputedOwnerScopes<T>(
 ): T {
   const current = getActiveScope();
 
-  // An ownerless computed inherits Provider context but deliberately
-  // drops any render-root resource Owner. A resource-read overlay may be
-  // active while a provider context is also inherited, so preserve the
-  // context side of that scope and reset only its resource side.
-  if (owner === null) {
-    if (current === undefined) return callback();
-
-    return runScope({
-      [OWNER_SCOPE_KIND]: true,
-      ownerContext: getOwnerContextScope() ?? null,
-      resourceReadOwner: null,
-    }, callback);
-  }
+  // An ownerless computed already runs with a null lifecycle Owner. When no
+  // inherited context scope exists, the default Provider/resource lookups
+  // resolve to null without installing a temporary ComputedNode scope.
+  if (current === undefined && owner === null) return callback();
 
   // The graph marks a computed as running for the full getter execution.
   // Use that local state instead of calling back into the graph just to
@@ -147,33 +128,9 @@ export function runWithComputedOwnerScopes<T>(
     return callback();
   }
 
-  const inheritedContextOwner = current
-    ? getOwnerContextScope()
-    : undefined;
-
-  // A render/provider scope can supply context independently of the lifecycle
-  // Owner captured by a computation. Preserve that context when it is not
-  // already reachable through the computation Owner's parent chain. When it
-  // is an ancestor, use the ComputedNode scope so nearer descendant context
-  // values remain visible.
   if (
     current &&
-    inheritedContextOwner !== undefined &&
-    (
-      inheritedContextOwner === null ||
-      !isOwnerAncestorOrSelf(inheritedContextOwner, owner)
-    )
-  ) {
-    return runScope({
-      [OWNER_SCOPE_KIND]: true,
-      ownerContext: inheritedContextOwner,
-      resourceReadOwner: owner,
-    }, callback);
-  }
-
-  if (
-    current &&
-    inheritedContextOwner === owner &&
+    getOwnerContextScope() === owner &&
     getResourceReadOwnerScope() === owner
   ) {
     return callback();

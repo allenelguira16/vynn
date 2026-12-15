@@ -58,3 +58,6 @@ export { resolve } from "./reactivity/async/resolve";
 
 import type { State as StateValue } from "./reactivity/state";
 export type Async<T> = StateValue<T>;
+
+/** Internal framework bridge used by the Vynn runtime package. */
+export { installReactiveIntegrations } from "./integrations";
