@@ -99,6 +99,14 @@ describe("reactive route params and search", () => {
             console.log("[route-debug] inside-after-context", { path });
             return $params.id;
           });
+          const node = id as unknown as {
+            parent?: ReturnType<typeof getOwner>;
+            computedOwner?: ReturnType<typeof getOwner>;
+          };
+          console.log("[route-debug] computed-owner", {
+            parent: describeOwner(node.parent ?? null),
+            computedOwner: describeOwner(node.computedOwner ?? null),
+          });
           return <p>{String(id.value)}</p>;
         },
       }],
