@@ -758,15 +758,9 @@ export function $insertBatch(
         throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
       }
     }
-  } else {
-    for (const [element] of slots as readonly InsertBatchSlot[]) {
-      if (hasRawHTMLContent(element)) {
-        throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
-      }
-    }
-  }
 
-  if (ownerManaged && flat) {
+    if (!ownerManaged) return insertIndividually();
+
     const mutableSlots = slots as unknown[];
 
     // The descriptor array owns all per-slot runtime state. Replace the slot
@@ -844,15 +838,16 @@ export function $insertBatch(
     return;
   }
 
+  const legacySlots = slots as readonly InsertBatchSlot[];
   if (ownerManaged) {
     // A retained Text node doubles as the scalar value and the insertion anchor
     // for structural fallback. This removes one comment node per scalar slot.
     // SSR and hydration take the fallback path above and retain comment markers.
-    const anchors = slots.map(([element, slotId]) =>
+    const anchors = legacySlots.map(([element, slotId]) =>
       $claimTemplateText(element, slotId),
     );
     const rendered: Array<State<JSX.Element> | undefined> =
-      new Array(slots.length);
+      new Array(legacySlots.length);
     let disposed = false;
     let disposeEffect: (() => void) | undefined;
 
@@ -875,8 +870,8 @@ export function $insertBatch(
     const renderOwned = (): void => {
       if (disposed) return;
 
-      for (let index = 0; index < slots.length; index++) {
-        const [element, , read] = slots[index]!;
+      for (let index = 0; index < legacySlots.length; index++) {
+        const [element, , read] = legacySlots[index]!;
         const anchor = anchors[index]!;
         let value: JSX.Element;
 
@@ -921,9 +916,9 @@ export function $insertBatch(
 
     return;
   }
-  let activeCount = slots.length;
+  let activeCount = legacySlots.length;
   let disposeEffect: (() => void) | undefined;
-  const entries: InsertBatchEntry[] = slots.map(([element, slotId, read]) => ({
+  const entries: InsertBatchEntry[] = legacySlots.map(([element, slotId, read]) => ({
     element,
     anchor: $claimTemplateAnchor(element, slotId) as Node,
     read,
@@ -969,7 +964,7 @@ export function $insertBatch(
         value = entry.read();
       } catch (error) {
         // A pending read has already subscribed this shared computation.
-        // Continue so unrelated scalar slots can still update this pass.
+        // Continue so unrelated scalar legacySlots can still update this pass.
         if (error instanceof NotReadyError) continue;
         throw error;
       }
