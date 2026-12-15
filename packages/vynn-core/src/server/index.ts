@@ -1,4 +1,6 @@
-import "../reactivity/install-integrations";
+import { installRuntimeIntegrations } from "../reactivity/install-integrations";
+
+installRuntimeIntegrations();
 export { renderToServer, type SsrRenderResult } from "./render-to-server";
 export {
   createMiddlewareHandler,

@@ -1,4 +1,6 @@
-import "../reactivity/install-integrations";
+import { installRuntimeIntegrations } from "../reactivity/install-integrations";
+
+installRuntimeIntegrations();
 export { $attr } from "./$attr";
 export { $cache } from "./$cache";
 export { $cmpnt } from "./$cmpnt";

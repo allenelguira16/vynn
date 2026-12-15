@@ -1,4 +1,6 @@
-import "./reactivity/install-integrations";
+import { installRuntimeIntegrations } from "./reactivity/install-integrations";
+
+installRuntimeIntegrations();
 
 export { onMount } from "./life-cycle/on-mount";
 export { onDestroy } from "./life-cycle/on-destroy";

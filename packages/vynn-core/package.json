@@ -25,9 +25,7 @@
     "README.md"
   ],
   "type": "module",
-  "sideEffects": [
-    "**/reactivity/install-integrations.js"
-  ],
+  "sideEffects": false,
   "main": "./dist/server/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {

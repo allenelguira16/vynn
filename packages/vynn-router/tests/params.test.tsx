@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { $computed } from "vynn";
-import { getActiveComputedOwnerScope } from "../../vynn-core/src/reactivity/graph";
-import { getOwnerExecutionScopeValue } from "../../vynn-core/src/life-cycle/owner-execution";
-import {
-  getOwnerContextScope,
-  getResourceReadOwnerScope,
-} from "../../vynn-core/src/life-cycle/owner-context-scope";
 import { renderToDOM } from "vynn/client";
 
 import { createMemoryHistory } from "../src/history";
@@ -73,25 +67,7 @@ describe("reactive route params and search", () => {
       routes: [{
         path: "/users/:id",
         component: () => {
-          const id = $computed(() => {
-            const resolver = getOwnerExecutionScopeValue(
-              "vynn.owner-context.active-computed-owner-resolver",
-            );
-            const integrations = getOwnerExecutionScopeValue(
-              "vynn.reactivity.integrations",
-            );
-            const graphOwner = getActiveComputedOwnerScope();
-            const contextOwner = getOwnerContextScope();
-            const resourceOwner = getResourceReadOwnerScope();
-            console.log("[scope-diag]", {
-              resolver: typeof resolver,
-              integrations: typeof integrations,
-              graphOwner: graphOwner?.context?.size ?? graphOwner,
-              contextOwner: contextOwner?.context?.size ?? contextOwner,
-              resourceOwner: resourceOwner?.context?.size ?? resourceOwner,
-            });
-            return $params.id;
-          });
+          const id = $computed(() => $params.id);
           return <p>{String(id.value)}</p>;
         },
       }],
