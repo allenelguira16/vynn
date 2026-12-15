@@ -549,83 +549,136 @@ export function $for<T>(
       nextNodes[newIndex] = result[oldIndex]!;
     }
 
-    // Index the old changed window only. Unique identities store a single
-    // old index; duplicate identities promote to a FIFO bucket.
-    const oldByIdentity = new Map<unknown, ForIdentityEntry>();
+    let removedEntries: ForRow<T>[] | undefined;
+    let usedPureRemoval = false;
 
-    for (let index = prefix; index < oldLength - suffix; index++) {
-      const identity = normalizeIdentity(oldIdentities[index]);
-      const previous = oldByIdentity.get(identity);
+    // Solid's mapArray fast path: if the new changed window is an ordered
+    // subsequence of the old one, retain the survivors directly and skip the
+    // identity Map. Do not mutate row state until the whole subsequence matches;
+    // otherwise the general path below handles reorders/replacements.
+    if (newWindowLength < oldWindowLength) {
+      const stagedRemoved: ForRow<T>[] = [];
+      let oldIndex = prefix;
+      let matches = true;
 
-      if (previous === undefined) {
-        oldByIdentity.set(identity, index);
-      } else if (typeof previous === "number") {
-        oldByIdentity.set(identity, {
-          entries: [previous, index],
-          nextIndex: 0,
-        });
-      } else {
-        previous.entries.push(index);
+      for (let newIndex = prefix; newIndex < newLength - suffix; newIndex++) {
+        const identity = normalizeIdentity(newIdentities![newIndex]);
+
+        while (
+          oldIndex < oldLength - suffix &&
+          !Object.is(normalizeIdentity(oldIdentities[oldIndex]), identity)
+        ) {
+          stagedRemoved.push(oldEntries[oldIndex]!);
+          oldIndex++;
+        }
+
+        if (oldIndex >= oldLength - suffix) {
+          matches = false;
+          break;
+        }
+
+        nextEntries[newIndex - prefix] = oldEntries[oldIndex]!;
+        nextNodes[newIndex] = result[oldIndex]!;
+        oldIndex++;
+      }
+
+      if (matches) {
+        for (let newIndex = prefix; newIndex < newLength - suffix; newIndex++) {
+          updateRow(
+            nextEntries[newIndex - prefix]!,
+            itemBuffer[newIndex]!,
+            newIndex,
+          );
+        }
+
+        for (; oldIndex < oldLength - suffix; oldIndex++) {
+          stagedRemoved.push(oldEntries[oldIndex]!);
+        }
+
+        removedEntries = stagedRemoved;
+        usedPureRemoval = true;
       }
     }
 
-    const createdEntries: ForRow<T>[] = [];
+    if (!usedPureRemoval) {
+      // Index only the old changed window. Unique identities store a single
+      // old index; duplicate identities promote to a FIFO bucket.
+      const oldByIdentity = new Map<unknown, ForIdentityEntry>();
 
-    try {
-      for (let index = prefix; index < newLength - suffix; index++) {
-        const item = itemBuffer[index]!;
-        const identity = newIdentities![index];
-        const normalizedIdentity = normalizeIdentity(identity);
-        const bucket = oldByIdentity.get(normalizedIdentity);
-        let oldIndex: number | undefined;
+      for (let index = prefix; index < oldLength - suffix; index++) {
+        const identity = normalizeIdentity(oldIdentities[index]);
+        const previous = oldByIdentity.get(identity);
 
-        if (typeof bucket === "number") {
-          oldIndex = bucket;
-          oldByIdentity.delete(normalizedIdentity);
-        } else if (bucket && bucket.nextIndex < bucket.entries.length) {
-          oldIndex = bucket.entries[bucket.nextIndex++];
-          if (bucket.nextIndex === bucket.entries.length) {
+        if (previous === undefined) {
+          oldByIdentity.set(identity, index);
+        } else if (typeof previous === "number") {
+          oldByIdentity.set(identity, {
+            entries: [previous, index],
+            nextIndex: 0,
+          });
+        } else {
+          previous.entries.push(index);
+        }
+      }
+
+      const createdEntries: ForRow<T>[] = [];
+
+      try {
+        for (let index = prefix; index < newLength - suffix; index++) {
+          const item = itemBuffer[index]!;
+          const identity = newIdentities![index];
+          const normalizedIdentity = normalizeIdentity(identity);
+          const bucket = oldByIdentity.get(normalizedIdentity);
+          let oldIndex: number | undefined;
+
+          if (typeof bucket === "number") {
+            oldIndex = bucket;
             oldByIdentity.delete(normalizedIdentity);
+          } else if (bucket && bucket.nextIndex < bucket.entries.length) {
+            oldIndex = bucket.entries[bucket.nextIndex++];
+            if (bucket.nextIndex === bucket.entries.length) {
+              oldByIdentity.delete(normalizedIdentity);
+            }
+          }
+
+          if (oldIndex !== undefined) {
+            const entry = oldEntries[oldIndex]!;
+            updateRow(entry, item, index);
+            nextEntries[index - prefix] = entry;
+            nextNodes[index] = result[oldIndex]!;
+          } else {
+            const entry = createRow(item, index, nextNodes, index);
+            createdEntries.push(entry);
+            nextEntries[index - prefix] = entry;
+          }
+        }
+      } catch (cause) {
+        const cleanupErrors: unknown[] = [];
+        for (let index = createdEntries.length - 1; index >= 0; index--) {
+          try {
+            disposeOwner(createdEntries[index]!);
+          } catch (cleanupCause) {
+            cleanupErrors.push(cleanupCause);
           }
         }
 
-        if (oldIndex !== undefined) {
-          const entry = oldEntries[oldIndex]!;
-          updateRow(entry, item, index);
-          nextEntries[index - prefix] = entry;
-          nextNodes[index] = result[oldIndex]!;
+        if (cleanupErrors.length > 0) {
+          throw new AggregateError(
+            [cause, ...cleanupErrors],
+            "[Vynn] A keyed list update failed and cleanup of new rows also failed.",
+          );
+        }
+        throw cause;
+      }
+
+      removedEntries = [];
+      for (const entry of oldByIdentity.values()) {
+        if (typeof entry === "number") {
+          removedEntries.push(oldEntries[entry]!);
         } else {
-          const entry = createRow(item, index, nextNodes, index);
-          createdEntries.push(entry);
-          nextEntries[index - prefix] = entry;
-        }
-      }
-    } catch (cause) {
-      const cleanupErrors: unknown[] = [];
-      for (let index = createdEntries.length - 1; index >= 0; index--) {
-        try {
-          disposeOwner(createdEntries[index]!);
-        } catch (cleanupCause) {
-          cleanupErrors.push(cleanupCause);
-        }
-      }
-
-      if (cleanupErrors.length > 0) {
-        throw new AggregateError(
-          [cause, ...cleanupErrors],
-          "[Vynn] A keyed list update failed and cleanup of new rows also failed.",
-        );
-      }
-      throw cause;
-    }
-
-    const removedEntries: ForRow<T>[] = [];
-    for (const entry of oldByIdentity.values()) {
-      if (typeof entry === "number") {
-        removedEntries.push(oldEntries[entry]!);
-      } else {
-        for (let index = entry.nextIndex; index < entry.entries.length; index++) {
-          removedEntries.push(oldEntries[entry.entries[index]!]!);
+          for (let index = entry.nextIndex; index < entry.entries.length; index++) {
+            removedEntries.push(oldEntries[entry.entries[index]!]!);
+          }
         }
       }
     }
@@ -657,7 +710,7 @@ export function $for<T>(
     recycled.length = 0;
     identityBuffer = recycled;
     disposeOwners(
-      removedEntries,
+      removedEntries!,
       "[Vynn] Multiple removed list entry cleanups failed.",
     );
 

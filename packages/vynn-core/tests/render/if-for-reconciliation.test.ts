@@ -540,6 +540,73 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(destroyed).toEqual(["b", "a"]);
   });
 
+  it("uses the ordered-subsequence fast path for keyed filtering and falls back for reorders", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" },
+      { id: "c", label: "Gamma" },
+      { id: "d", label: "Delta" },
+      { id: "e", label: "Epsilon" },
+    ]);
+    const rows = new Map<string, HTMLLIElement>();
+    const destroyed: string[] = [];
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => {
+            const row = document.createElement("li");
+            rows.set(item.value.id, row);
+            $insert(row, () => item.value.label);
+            onDestroy(() => destroyed.push(item.value.id));
+            return row;
+          },
+          (item) => item.id,
+          false,
+          true,
+          false,
+        ),
+      );
+      return list;
+    }, container);
+
+    const a = rows.get("a")!;
+    const b = rows.get("b")!;
+    const c = rows.get("c")!;
+    const d = rows.get("d")!;
+    const e = rows.get("e")!;
+
+    items.value = [
+      { id: "a", label: "Alpha" },
+      { id: "c", label: "Gamma filtered" },
+      { id: "e", label: "Epsilon" },
+    ];
+
+    expect([...list.children]).toEqual([a, c, e]);
+    expect(list.textContent).toBe("AlphaGamma filteredEpsilon");
+    expect(new Set(destroyed)).toEqual(new Set(["b", "d"]));
+
+    // This order cannot be retained as a subsequence. It must fall back to
+    // keyed identity matching and keep both surviving row Owners.
+    items.value = [
+      { id: "e", label: "Epsilon moved" },
+      { id: "a", label: "Alpha moved" },
+    ];
+
+    expect([...list.children]).toEqual([e, a]);
+    expect(list.textContent).toBe("Epsilon movedAlpha moved");
+    expect(new Set(destroyed)).toEqual(new Set(["b", "c", "d"]));
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(new Set(destroyed)).toEqual(new Set(["a", "b", "c", "d", "e"]));
+  });
+
   it("keeps keyed row identity aligned with list-owned key buffers", () => {
     const container = document.createElement("div");
     const items = $state<Item[]>([
