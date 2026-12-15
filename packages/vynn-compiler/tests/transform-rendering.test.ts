@@ -245,7 +245,7 @@ describe("JSX expression and rendering transforms", () => {
       "row-scalar-batch.tsx",
     );
 
-    expect(code.match(/_\$insertBatch/g)).toHaveLength(1);
+    expect(code.match(/_\$insertBatch\(/g)).toHaveLength(1);
     expect(code).toContain("_$append");
     expect(code).toContain("_$finishTemplate");
   });
