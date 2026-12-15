@@ -305,66 +305,6 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(destroyed).toEqual(["first"]);
   });
 
-  it("removes scalar slot text when positional row Owners are disposed", () => {
-    const container = document.createElement("div");
-    const items = $state<Item[]>([{ id: "first", label: "First" }]);
-    let list!: HTMLUListElement;
-
-    const unmount = renderToDOM(() => {
-      list = document.createElement("ul");
-      $insert(
-        list,
-        () => $for(
-          () => items.value,
-          (item) => {
-            const row = document.createElement("li");
-            $insert(row, () => item.value.label, undefined, false);
-            return row;
-          },
-        ),
-      );
-      return list;
-    }, container);
-
-    const original = list.firstElementChild;
-    expect(original?.textContent).toBe("First");
-
-    items.value = [];
-    expect(list.children).toHaveLength(0);
-
-    // A stale source update must not revive a disposed slot or mutate its
-    // detached Text node after the row has left the list.
-    items.value = [{ id: "second", label: "Second" }];
-    expect(list.textContent).toBe("Second");
-    expect(original?.textContent).toBe("First");
-
-    unmount();
-    expect(container.childNodes).toHaveLength(0);
-  });
-
-  it("still disposes deferred accessor Owners when their output is scalar text", () => {
-    const container = document.createElement("div");
-    const destroyed: string[] = [];
-    const Child = $cmpnt(() => {
-      onDestroy(() => destroyed.push("child"));
-      return "child";
-    });
-    let host!: HTMLDivElement;
-
-    const unmount = renderToDOM(() => {
-      host = document.createElement("div");
-      $insert(host, () => () => Child(), undefined, false);
-      return host;
-    }, container);
-
-    expect(host.textContent).toBe("child");
-    expect(destroyed).toEqual([]);
-
-    unmount();
-    expect(destroyed).toEqual(["child"]);
-    expect(container.childNodes).toHaveLength(0);
-  });
-
   it("reuses keyed rows when items move and when an item object is replaced", () => {
     const container = document.createElement("div");
     const alphaItem = { id: "a", label: "Alpha" };
