@@ -146,6 +146,25 @@ export class ListLowerer {
    * Keep callback-time behavior such as event handlers, refs, and spread props
    * on the conservative row-range path.
    */
+  /**
+   * A callback is safe to lower as a stable row only when its body is exactly
+   * one JSX return. That ensures all item-dependent work lives in compiled
+   * bindings, rather than in callback-local values that would need rerunning.
+   */
+  getSimpleJSXCallbackRoot(callback: Node): NodeOfType<"JSXElement"> | null {
+    if (!isFunctionLike(callback)) return null;
+
+    if (isJSXElement(callback.body)) return callback.body;
+    if (!isBlockStatement(callback.body) || callback.body.body.length !== 1) {
+      return null;
+    }
+
+    const statement = callback.body.body[0];
+    return isReturnStatement(statement) && isJSXElement(statement.argument)
+      ? statement.argument
+      : null;
+  }
+
   canUseStableComponentRow(node: Node): boolean {
     if (!isJSXElement(node) || !isComponentElement(node) || node.children.length > 0) {
       return false;
@@ -165,8 +184,10 @@ export class ListLowerer {
   }
 
   /**
-   * Event handlers, refs, and nested component invocations remain on the
-   * ordinary row-range path.
+   * Event handlers, refs, and spreads can capture callback-time values or
+   * register row lifecycle work, so keep those callbacks on the conservative
+   * row-range path. Nested components use lazy props and remain under the row
+   * Owner, so they do not require the extra row computation by themselves.
    */
   hasRowLifecycleBindings(node: Node): boolean {
     let found = false;
@@ -175,14 +196,14 @@ export class ListLowerer {
       if (found) return;
 
       if (isJSXElement(current)) {
-        // Nested components must be reevaluated when a keyed row's item cell
-        // changes. Keep those callbacks on the ordinary reactive row range.
-        if (isComponentElement(current)) {
-          found = true;
-          return;
-        }
-
+        // Component calls execute under the row Owner and receive lazy props.
+        // Their own compiled bindings track item/index cells, so a nested
+        // component does not by itself require rerunning the row callback.
         for (const attribute of current.openingElement.attributes) {
+          if (isJSXSpreadAttribute(attribute)) {
+            found = true;
+            return;
+          }
           if (!isJSXAttribute(attribute)) continue;
 
           const name = getJSXAttributeName(attribute.name);
@@ -387,16 +408,16 @@ export class ListLowerer {
     const callbackSource = this.options.namedMapCallbackSources.get(expression) ?? callback;
     const listKey = this.getMapCallbackKey(callbackSource);
     // Determine this before transforming the callback body into runtime calls.
-    // Simple component roots can own positional and keyed rows directly.
-    // Their lazy props let compiled bindings subscribe to the row item source
-    // without a second row-level render computation.
-    // Event handlers, refs, and spread props keep the conservative row path.
-    const stableRow =
-      isArrowFunctionExpression(callbackSource) &&
-      isJSXElement(callbackSource.body) &&
-      (isComponentElement(callbackSource.body)
-        ? this.canUseStableComponentRow(callbackSource.body)
-        : !!listKey && !this.hasRowLifecycleBindings(callbackSource.body));
+    // A direct JSX root can own its row without a second row-level render
+    // computation when every dynamic read is emitted as a compiled binding.
+    // Those bindings subscribe directly to the row item/index cells, so this
+    // is safe for both keyed and positional lists. Lifecycle-sensitive shapes
+    // retain the conservative row path.
+    const rowRoot = this.getSimpleJSXCallbackRoot(callbackSource);
+    const stableRow = rowRoot !== null &&
+      (isComponentElement(rowRoot)
+        ? this.canUseStableComponentRow(rowRoot)
+        : !this.hasRowLifecycleBindings(rowRoot));
     // An omitted map index cannot be observed by the callback. Avoid creating
     // one reactive state cell per row when the callback has only an item arg.
     const trackIndex = !(

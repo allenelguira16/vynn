@@ -255,6 +255,103 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(destroyed).toEqual(["replacement"]);
   });
 
+  it("keeps positional intrinsic rows reactive without rerunning their row factory", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([{ id: "first", label: "First" }]);
+    let renderCount = 0;
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => {
+            renderCount++;
+            const row = document.createElement("li");
+            $insert(row, () => item.value.label);
+            return row;
+          },
+          undefined,
+          false,
+          true,
+          false,
+        ),
+      );
+      return list;
+    }, container);
+
+    const originalRow = list.firstElementChild;
+    expect(list.textContent).toBe("First");
+    expect(renderCount).toBe(1);
+
+    items.value = [{ id: "replacement", label: "Replacement" }];
+
+    expect(list.firstElementChild).toBe(originalRow);
+    expect(list.textContent).toBe("Replacement");
+    expect(renderCount).toBe(1);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("keeps nested component instances mounted while their row item changes", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([{ id: "first", label: "First" }]);
+    const destroyed: string[] = [];
+    let componentRenderCount = 0;
+    let list!: HTMLUListElement;
+
+    const Row = $cmpnt((props: { item: Item }) => {
+      componentRenderCount++;
+      const row = document.createElement("li");
+      $insert(row, () => props.item.label);
+      onDestroy(() => destroyed.push(props.item.id));
+      return row;
+    });
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => Row({
+            get item() {
+              return item.value;
+            },
+          }),
+          (item) => item.id,
+          false,
+          true,
+          false,
+        ),
+      );
+      return list;
+    }, container);
+
+    const originalRow = list.firstElementChild;
+    expect(list.textContent).toBe("First");
+    expect(componentRenderCount).toBe(1);
+
+    items.value = [{ id: "first", label: "Replacement" }];
+
+    expect(list.firstElementChild).toBe(originalRow);
+    expect(list.textContent).toBe("Replacement");
+    expect(componentRenderCount).toBe(1);
+    expect(destroyed).toEqual([]);
+
+    items.value = [];
+
+    expect(list.children).toHaveLength(0);
+    expect(destroyed).toEqual(["first"]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["first"]);
+  });
+
   it("disposes stable row Owners when raw HTML replaces the list contents", () => {
     const container = document.createElement("div");
     const items = $state<Item[]>([{ id: "first", label: "First" }]);

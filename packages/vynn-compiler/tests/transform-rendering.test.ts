@@ -261,6 +261,45 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("select(item.value)");
   });
 
+  it("uses a stable row for a single-return positional intrinsic callback", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => {
+          return <li>{item.name}</li>;
+        })}</>;
+      }` ,
+      "positional-intrinsic-single-return.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain("item.value.name");
+    expect(code).toMatch(/void 0,\s*true,\s*true,\s*false/);
+  });
+  it("uses a stable row for simple positional intrinsic roots", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => <li>{item.name}</li>)}</>;
+      }`,
+      "positional-intrinsic-root.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain("item.value.name");
+    expect(code).toMatch(/void 0,\s*true,\s*true,\s*false/);
+  });
+
+  it("keeps positional intrinsic roots with spread props on the reactive row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => <li {...getProps(item)}>{item.name}</li>)}</>;
+      }`,
+      "positional-intrinsic-spread-root.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/void 0,\s*true,\s*false,\s*false/);
+  });
+
   it("uses a stable row for simple positional component roots", () => {
     const code = transformVynnOxc(
       `function Page() {
@@ -296,7 +335,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toMatch(/return item\.id;\s*},\s*true,\s*true,\s*false/);
   });
 
-  it("keeps keyed rows containing nested components on the reactive row path", () => {
+  it("uses a stable row for intrinsic roots containing nested components", () => {
     const code = transformVynnOxc(
       `function Page() {
         return <>{items.map((item) => <li key={item.id}><Row item={item} /></li>)}</>;
@@ -307,6 +346,8 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$for");
     expect(code).toContain("Row(");
     expect(code).toContain("item.value");
+    expect(code).toContain("return item.id;");
+    expect(code).toContain("true,\n\t\ttrue,\n\t\tfalse");
   });
 
   it("lowers nested head elements as ordinary JSX without metadata registration", () => {

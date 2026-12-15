@@ -496,12 +496,22 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
  * @param fn The function to execute.
  * @returns The function's return value.
  */
-export function runWithOwner<T>(owner: Owner | null, fn: () => T): T {
+export function runWithOwner<T>(owner: Owner | null, fn: () => T): T;
+export function runWithOwner<T, This>(
+  owner: Owner | null,
+  fn: (this: This) => T,
+  thisArg: This,
+): T;
+export function runWithOwner<T>(
+  owner: Owner | null,
+  fn: () => T,
+  thisArg?: unknown,
+): T {
   if (owner?.disposed && !owner.disposing) {
     throw new Error("[Vynn] Cannot run code inside a disposed Owner.");
   }
 
-  return runWithOwnerExecution(owner, fn);
+  return runWithOwnerExecution(owner, fn, thisArg);
 }
 
 /** Captures the Owner active in the current synchronous execution. */

@@ -20,7 +20,6 @@ import { getCurrentDOMNamespace, withDOMNamespaceTwo } from "./namespace";
 import { resolveSSRChild } from "./resolve-node";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
-const FOR_ITEM_STATE = Symbol("vynn.for.item-state");
 const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
 
@@ -74,7 +73,6 @@ export function $forItemProps<T>(item: State<T>): T {
 
 type ForRow<T> = Owner & {
   [FOR_IDENTITY]?: unknown;
-  [FOR_ITEM_STATE]?: State<T>;
   [FOR_ITEM_VALUE]?: T;
   [FOR_INDEX_STATE]?: State<number>;
 };
@@ -125,12 +123,10 @@ type ForIdentityEntry = number | ForBucket;
 
 function releaseForRow(owner: Owner): void {
   const entry = owner as ForRow<unknown>;
-  const itemState = entry[FOR_ITEM_STATE];
   delete entry[FOR_IDENTITY];
-  delete entry[FOR_ITEM_STATE];
-  // When the Owner is also the item State, keep its current value readable
-  // for any stale accessor retained by user code, matching createStateValue.
-  if (itemState !== (owner as unknown as State<unknown>)) delete entry[FOR_ITEM_VALUE];
+  // A tracked row Owner is also its item State. Keep the value available to
+  // stale accessors; only raw-item bookkeeping needs to be released.
+  if (!("value" in owner)) delete entry[FOR_ITEM_VALUE];
   delete entry[FOR_INDEX_STATE];
 }
 
@@ -229,6 +225,25 @@ export function $for<T>(
     ) as unknown as JSX.Element;
   };
 
+  // One initializer is shared by every row in this list. The item is
+  // passed as its receiver, while the active Owner and row index come from
+  // the execution context. This avoids both a per-row closure and temporary
+  // property writes on the Owner.
+  let activeRowIndex = 0;
+  const renderRowInOwner = function (this: T): JSX.Element {
+    const owner = getOwner() as ForRow<T>;
+    const index = activeRowIndex;
+    const itemState = trackItem ? createForItemState(owner, this) : undefined;
+    if (!itemState && trackRawItem) owner[FOR_ITEM_VALUE] = this;
+    const indexState = keyed && trackIndex ? createStateValue(index) : undefined;
+
+    if (indexState) owner[FOR_INDEX_STATE] = indexState;
+
+    return stableRow
+      ? renderEach(itemState ?? this, indexState ?? index)
+      : createRowNode(itemState ?? this, indexState ?? index, owner);
+  };
+
   const createRow = (
     item: T,
     identity: unknown,
@@ -240,30 +255,23 @@ export function $for<T>(
     // disposed when the row leaves the collection.
     const owner = createOwner(parentOwner, { identity: false });
     const entry = owner as ForRow<T>;
-    setOwnerDisposeCallback(owner, releaseForRow, false);
+    // Positional tracked rows reuse the Owner itself as the item State and
+    // carry no other row metadata that needs releasing on disposal.
+    if (keyed || (!trackItem && trackRawItem)) {
+      setOwnerDisposeCallback(owner, releaseForRow, false);
+    }
 
+    if (keyed) entry[FOR_IDENTITY] = identity;
+
+    let rendered: JSX.Element;
+    const previousRowIndex = activeRowIndex;
+    activeRowIndex = index;
     try {
-      return runWithOwner(owner, () => {
-        const itemState = trackItem ? createForItemState(entry, item) : undefined;
-        const indexState = keyed && trackIndex ? createStateValue(index) : undefined;
-        const renderedItem = itemState ?? item;
-        const renderedIndex = indexState ?? index;
-
-        entry[FOR_IDENTITY] = identity;
-        entry[FOR_ITEM_STATE] = itemState;
-        if (!itemState && trackRawItem) entry[FOR_ITEM_VALUE] = item;
-        entry[FOR_INDEX_STATE] = indexState;
-
-        const rendered = stableRow
-          ? renderEach(renderedItem, renderedIndex)
-          : createRowNode(renderedItem, renderedIndex, owner);
-
-
-        if (outputIndex === undefined) outputNodes.push(rendered);
-        else outputNodes[outputIndex] = rendered;
-
-        return entry;
-      });
+      try {
+        rendered = runWithOwner(owner, renderRowInOwner, item);
+      } finally {
+        activeRowIndex = previousRowIndex;
+      }
     } catch (cause) {
       try {
         disposeOwner(owner);
@@ -275,19 +283,20 @@ export function $for<T>(
       }
       throw cause;
     }
+
+    if (outputIndex === undefined) outputNodes.push(rendered);
+    else outputNodes[outputIndex] = rendered;
+
+    return entry;
   };
 
   const updateRow = (
     entry: ForRow<T>,
     item: T,
-    identity: unknown,
     index: number,
   ): void => {
-    entry[FOR_IDENTITY] = identity;
-
-    const itemState = entry[FOR_ITEM_STATE];
-    if (itemState) {
-      if (!Object.is(itemState.value, item)) itemState.value = item;
+    if (trackItem) {
+      setForRowValue.call(entry as ForItemOwner<T>, item);
     } else if (trackRawItem) {
       entry[FOR_ITEM_VALUE] = item;
     }
@@ -426,7 +435,7 @@ export function $for<T>(
         if (!needsStructureUpdate) {
           if (trackItem) {
             for (let index = 0; index < sharedLength; index++) {
-              updateRow(oldEntries[index]!, itemBuffer[index]!, index, index);
+              updateRow(oldEntries[index]!, itemBuffer[index]!, index);
             }
           }
           return;
@@ -448,7 +457,7 @@ export function $for<T>(
               removedEntries.push(previous);
               entries.push(entry);
             } else {
-              updateRow(previous, item, index, index);
+              updateRow(previous, item, index);
               entries.push(previous);
               nodes.push(result[index]!);
             }
@@ -525,18 +534,22 @@ export function $for<T>(
       // new arrays, a Map, or temporary row buckets.
       if (prefix === oldLength && prefix === newLength) {
         for (let index = 0; index < newLength; index++) {
-          updateRow(oldEntries[index]!, itemBuffer[index]!, newIdentities![index], index);
+          updateRow(oldEntries[index]!, itemBuffer[index]!, index);
         }
         return;
       }
 
-      const nextEntries = new Array<ForRow<T>>(newLength);
+      // Only the changed middle window needs Owner staging. The retained
+      // prefix/suffix stay in the existing array and are committed in place
+      // after every newly-created row has rendered successfully.
+      const oldWindowLength = oldLength - prefix - suffix;
+      const newWindowLength = newLength - prefix - suffix;
+      const nextEntries = new Array<ForRow<T>>(newWindowLength);
       const nextNodes = new Array<JSX.Element>(newLength);
 
       for (let index = 0; index < prefix; index++) {
         const entry = oldEntries[index]!;
-        updateRow(entry, itemBuffer[index]!, newIdentities![index], index);
-        nextEntries[index] = entry;
+        updateRow(entry, itemBuffer[index]!, index);
         nextNodes[index] = result[index]!;
       }
 
@@ -544,8 +557,7 @@ export function $for<T>(
         const oldIndex = oldLength - suffix + offset;
         const newIndex = newLength - suffix + offset;
         const entry = oldEntries[oldIndex]!;
-        updateRow(entry, itemBuffer[newIndex]!, newIdentities![newIndex], newIndex);
-        nextEntries[newIndex] = entry;
+        updateRow(entry, itemBuffer[newIndex]!, newIndex);
         nextNodes[newIndex] = result[oldIndex]!;
       }
 
@@ -591,13 +603,13 @@ export function $for<T>(
 
           if (oldIndex !== undefined) {
             const entry = oldEntries[oldIndex]!;
-            updateRow(entry, item, identity, index);
-            nextEntries[index] = entry;
+            updateRow(entry, item, index);
+            nextEntries[index - prefix] = entry;
             nextNodes[index] = result[oldIndex]!;
           } else {
             const entry = createRow(item, identity, index, nextNodes, index);
             createdEntries.push(entry);
-            nextEntries[index] = entry;
+            nextEntries[index - prefix] = entry;
           }
         }
       } catch (cause) {
@@ -630,7 +642,27 @@ export function $for<T>(
         }
       }
 
-      oldEntries = nextEntries;
+      // Commit the staged row window into the existing Owner array. Shift
+      // the retained suffix from the safe side so no second full-length
+      // Owner array is needed for appends, removals, or middle edits.
+      if (newWindowLength > oldWindowLength) {
+        oldEntries.length = newLength;
+        for (let offset = suffix - 1; offset >= 0; offset--) {
+          oldEntries[newLength - suffix + offset] =
+            oldEntries[oldLength - suffix + offset]!;
+        }
+      } else if (newWindowLength < oldWindowLength) {
+        for (let offset = 0; offset < suffix; offset++) {
+          oldEntries[newLength - suffix + offset] =
+            oldEntries[oldLength - suffix + offset]!;
+        }
+        oldEntries.length = newLength;
+      }
+
+      for (let offset = 0; offset < newWindowLength; offset++) {
+        oldEntries[prefix + offset] = nextEntries[offset]!;
+      }
+
       result = nextNodes;
       disposeOwners(
         removedEntries,
