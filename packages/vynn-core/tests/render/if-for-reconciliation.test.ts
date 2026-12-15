@@ -540,6 +540,69 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(destroyed).toEqual(["b", "a"]);
   });
 
+  it("keeps keyed row identity aligned with list-owned key buffers", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" },
+      { id: "c", label: "Gamma" },
+    ]);
+    const rows = new Map<string, HTMLLIElement>();
+    const destroyed: string[] = [];
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => {
+            const row = document.createElement("li");
+            rows.set(item.value.id, row);
+            $insert(row, () => item.value.label);
+            onDestroy(() => destroyed.push(item.value.id));
+            return row;
+          },
+          (item) => item.id,
+          false,
+          true,
+          false,
+        ),
+      );
+      return list;
+    }, container);
+
+    const alpha = rows.get("a")!;
+    const beta = rows.get("b")!;
+    const gamma = rows.get("c")!;
+
+    items.value = [
+      { id: "c", label: "Gamma updated" },
+      { id: "a", label: "Alpha updated" },
+      { id: "b", label: "Beta updated" },
+    ];
+
+    expect([...list.children]).toEqual([gamma, alpha, beta]);
+    expect(list.textContent).toBe("Gamma updatedAlpha updatedBeta updated");
+    expect(destroyed).toEqual([]);
+
+    items.value = [
+      { id: "c", label: "Gamma updated again" },
+      { id: "x", label: "New X" },
+      { id: "b", label: "Beta updated again" },
+    ];
+
+    const x = rows.get("x")!;
+    expect([...list.children]).toEqual([gamma, x, beta]);
+    expect(list.textContent).toBe("Gamma updated againNew XBeta updated again");
+    expect(destroyed).toEqual(["a"]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(new Set(destroyed)).toEqual(new Set(["a", "b", "c", "x"]));
+  });
+
   it("does not rescan a removed $for row after its row Owner has disposed", () => {
     const container = document.createElement("div");
     const firstItem = { id: "first", label: "First" };

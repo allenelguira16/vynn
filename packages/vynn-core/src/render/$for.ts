@@ -19,7 +19,6 @@ import { createRenderSlotAccessor } from "./render-slot";
 import { getCurrentDOMNamespace, withDOMNamespaceTwo } from "./namespace";
 import { resolveSSRChild } from "./resolve-node";
 
-const FOR_IDENTITY = Symbol("vynn.for.identity");
 const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
 const FOR_OWNER_OPTIONS = { identity: false } as const;
@@ -73,7 +72,6 @@ export function $forItemProps<T>(item: State<T>): T {
 }
 
 type ForRow<T> = Owner & {
-  [FOR_IDENTITY]?: unknown;
   [FOR_ITEM_VALUE]?: T;
   [FOR_INDEX_STATE]?: State<number>;
 };
@@ -124,7 +122,6 @@ type ForIdentityEntry = number | ForBucket;
 
 function releaseForRow(owner: Owner): void {
   const entry = owner as ForRow<unknown>;
-  delete entry[FOR_IDENTITY];
   // A tracked row Owner is also its item State. Keep the value available to
   // stale accessors; only raw-item bookkeeping needs to be released.
   if (!("value" in owner)) delete entry[FOR_ITEM_VALUE];
@@ -247,7 +244,6 @@ export function $for<T>(
 
   const createRow = (
     item: T,
-    identity: unknown,
     index: number,
     outputNodes: JSX.Element[],
     outputIndex?: number,
@@ -258,11 +254,9 @@ export function $for<T>(
     const entry = owner as ForRow<T>;
     // Positional tracked rows reuse the Owner itself as the item State and
     // carry no other row metadata that needs releasing on disposal.
-    if (keyed || (!trackItem && trackRawItem)) {
+    if ((keyed && trackIndex) || (!trackItem && trackRawItem)) {
       setOwnerDisposeCallback(owner, releaseForRow, false);
     }
-
-    if (keyed) entry[FOR_IDENTITY] = identity;
 
     let rendered: JSX.Element;
     const previousRowIndex = activeRowIndex;
@@ -326,6 +320,7 @@ export function $for<T>(
   let oldEntries: ForRow<T>[] = [];
   let itemBuffer: T[] = [];
   let identityBuffer: unknown[] = [];
+  let oldIdentities: unknown[] = [];
   let duplicateIdentities: Set<unknown> | undefined;
   let initialized = false;
 
@@ -342,12 +337,7 @@ export function $for<T>(
 
       try {
         for (let index = 0; index < newLength; index++) {
-          const entry = createRow(
-            itemBuffer[index]!,
-            keyed ? newIdentities![index] : index,
-            index,
-            nodes,
-          );
+          const entry = createRow(itemBuffer[index]!, index, nodes);
           entries.push(entry);
         }
       } catch (cause) {
@@ -371,6 +361,11 @@ export function $for<T>(
 
       oldEntries = entries;
       result = nodes;
+      if (keyed) {
+        const recycled = oldIdentities;
+        oldIdentities = newIdentities!;
+        identityBuffer = recycled;
+      }
       initialized = true;
       return;
     }
@@ -401,7 +396,7 @@ export function $for<T>(
 
             const nodes = (createdNodes ??= []);
             const slot = createdEntries?.length ?? 0;
-            const entry = createRow(itemBuffer[index]!, index, index, nodes, slot);
+            const entry = createRow(itemBuffer[index]!, index, nodes, slot);
             (createdEntries ??= []).push(entry);
             (replacedIndexes ??= []).push(index);
           }
@@ -410,7 +405,7 @@ export function $for<T>(
         for (let index = sharedLength; index < newLength; index++) {
           const nodes = (createdNodes ??= []);
           const slot = createdEntries?.length ?? 0;
-          const entry = createRow(itemBuffer[index]!, index, index, nodes, slot);
+          const entry = createRow(itemBuffer[index]!, index, nodes, slot);
           (createdEntries ??= []).push(entry);
         }
       } catch (cause) {
@@ -499,7 +494,7 @@ export function $for<T>(
     while (
       prefix < sharedLength &&
       Object.is(
-        normalizeIdentity(oldEntries[prefix]![FOR_IDENTITY]),
+        normalizeIdentity(oldIdentities[prefix]),
         normalizeIdentity(newIdentities![prefix]),
       )
     ) {
@@ -511,7 +506,7 @@ export function $for<T>(
       suffix < oldLength - prefix &&
       suffix < newLength - prefix &&
       Object.is(
-        normalizeIdentity(oldEntries[oldLength - suffix - 1]![FOR_IDENTITY]),
+        normalizeIdentity(oldIdentities[oldLength - suffix - 1]),
         normalizeIdentity(newIdentities![newLength - suffix - 1]),
       )
     ) {
@@ -524,6 +519,9 @@ export function $for<T>(
       for (let index = 0; index < newLength; index++) {
         updateRow(oldEntries[index]!, itemBuffer[index]!, index);
       }
+      const recycled = oldIdentities;
+      oldIdentities = newIdentities!;
+      identityBuffer = recycled;
       return;
     }
 
@@ -554,7 +552,7 @@ export function $for<T>(
     const oldByIdentity = new Map<unknown, ForIdentityEntry>();
 
     for (let index = prefix; index < oldLength - suffix; index++) {
-      const identity = normalizeIdentity(oldEntries[index]![FOR_IDENTITY]);
+      const identity = normalizeIdentity(oldIdentities[index]);
       const previous = oldByIdentity.get(identity);
 
       if (previous === undefined) {
@@ -595,7 +593,7 @@ export function $for<T>(
           nextEntries[index - prefix] = entry;
           nextNodes[index] = result[oldIndex]!;
         } else {
-          const entry = createRow(item, identity, index, nextNodes, index);
+          const entry = createRow(item, index, nextNodes, index);
           createdEntries.push(entry);
           nextEntries[index - prefix] = entry;
         }
@@ -652,6 +650,9 @@ export function $for<T>(
     }
 
     result = nextNodes;
+    const recycled = oldIdentities;
+    oldIdentities = newIdentities!;
+    identityBuffer = recycled;
     disposeOwners(
       removedEntries,
       "[Vynn] Multiple removed list entry cleanups failed.",
