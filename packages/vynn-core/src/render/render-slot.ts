@@ -5,6 +5,8 @@ export const RENDER_SLOT = Symbol("vynn.render-slot");
 
 export type RenderSlotMetadata = {
   owner?: Owner;
+  /** True when a structural producer disposes removed node Owners before publishing its next value. */
+  disposesRemovedOwners?: boolean;
 };
 
 type RenderSlotAccessor = (() => unknown) & {

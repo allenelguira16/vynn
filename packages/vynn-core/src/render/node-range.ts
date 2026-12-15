@@ -47,12 +47,13 @@ export function removeRenderedNode(
   parent: Node,
   node: Node,
   scopeOwner?: Owner,
+  disposeOwners = true,
 ): void {
   if (node.parentNode !== parent) return;
 
   const rangeEnd = rangeEndByStart.get(node);
   if (!rangeEnd || rangeEnd.parentNode !== parent) {
-    removeManagedNode(node, { scopeOwner });
+    removeManagedNode(node, { scopeOwner, disposeOwners });
     return;
   }
 
@@ -66,12 +67,12 @@ export function removeRenderedNode(
   }
 
   if (range.at(-1) !== rangeEnd) {
-    removeManagedNode(node, { scopeOwner });
+    removeManagedNode(node, { scopeOwner, disposeOwners });
     return;
   }
 
   try {
-    disposeNodeOwners(node, scopeOwner);
+    if (disposeOwners) disposeNodeOwners(node, scopeOwner);
   } finally {
     for (const rangeNode of range) {
       removeManagedNode(rangeNode, { scopeOwner, disposeOwners: false });
@@ -129,6 +130,7 @@ export function reconcileRenderedNodes(
   nextNodes: readonly Node[],
   before: Node | null = null,
   scopeOwner?: Owner,
+  disposeRemovedOwners = true,
 ): void {
   const anchor = before?.parentNode === parent ? before : null;
 
@@ -209,7 +211,7 @@ export function reconcileRenderedNodes(
     areNodesContiguousBefore(parent, previousNodes, nextNodes, 0, anchor)
   ) {
     for (let index = nextNodes.length; index < previousNodes.length; index++) {
-      removeRenderedNode(parent, previousNodes[index]!, scopeOwner);
+      removeRenderedNode(parent, previousNodes[index]!, scopeOwner, disposeRemovedOwners);
     }
     return;
   }
@@ -230,7 +232,7 @@ export function reconcileRenderedNodes(
     isNodeRangeBoundarySafe(previousNodes, previousNodes.length - nextNodes.length)
   ) {
     for (let index = 0; index < previousNodes.length - nextNodes.length; index++) {
-      removeRenderedNode(parent, previousNodes[index]!, scopeOwner);
+      removeRenderedNode(parent, previousNodes[index]!, scopeOwner, disposeRemovedOwners);
     }
     return;
   }
@@ -239,7 +241,7 @@ export function reconcileRenderedNodes(
 
   for (const previous of previousNodes) {
     if (retained.has(previous) || previous.parentNode !== parent) continue;
-    removeRenderedNode(parent, previous, scopeOwner);
+    removeRenderedNode(parent, previous, scopeOwner, disposeRemovedOwners);
   }
 
   let cursor = anchor;

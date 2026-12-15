@@ -219,7 +219,11 @@ export function $insert<E extends Element>(
 
   const owner = slotMetadata?.owner ?? getOwner();
 
-  const updateValue = (value: JSX.Element, renderOwner: Owner) => {    const initialHydration = !rendered && isHydrating();
+  const updateValue = (
+    value: JSX.Element,
+    renderOwner: Owner,
+    skipRemovedOwnerDisposal = false,
+  ) => {    const initialHydration = !rendered && isHydrating();
     if (element.localName === "title") {
       const newNodes = withDOMNamespace(childNamespace, () =>
         withTitleText(() =>
@@ -275,7 +279,7 @@ export function $insert<E extends Element>(
       const retainedSet = new Set(retained);
       for (const node of [...(oldNodes ?? []), ...initialTitleNodes]) {
         if (!retainedSet.has(node) && node.parentNode === element) {
-          removeRenderedNode(element, node, renderOwner);
+          removeRenderedNode(element, node, renderOwner, !skipRemovedOwnerDisposal);
         }
       }
 
@@ -340,7 +344,7 @@ export function $insert<E extends Element>(
       // Retire a previous non-scalar child before switching to this Text node.
       for (const node of oldNodes ?? []) {
         if (node !== text && node.parentNode === element) {
-          removeRenderedNode(element, node, renderOwner);
+          removeRenderedNode(element, node, renderOwner, !skipRemovedOwnerDisposal);
         }
       }
       oldNodes = undefined;
@@ -381,6 +385,7 @@ export function $insert<E extends Element>(
         newNodes,
         reference,
         renderOwner,
+        !skipRemovedOwnerDisposal,
       );
     }
 
@@ -464,6 +469,10 @@ export function $insert<E extends Element>(
     }
 
     const sourceOwner = slotMetadata?.owner ?? nextOwner;
+    const skipRemovedOwnerDisposal =
+      slotMetadata?.disposesRemovedOwners === true ||
+      (typeof source === "function" &&
+        getRenderSlotMetadata(source)?.disposesRemovedOwners === true);
 
     try {
       if (
@@ -485,12 +494,18 @@ export function $insert<E extends Element>(
               const nestedValue = typeof source === "function"
                 ? readRenderSlotAccessor(source as () => JSX.Element)
                 : source;
-              updateValue(resolveRenderSlotValue(nestedValue) as JSX.Element, nextOwner);
+              updateValue(
+                resolveRenderSlotValue(nestedValue) as JSX.Element,
+                nextOwner,
+                skipRemovedOwnerDisposal,
+              );
             });
           }),
         );
       } else {
-        runWithOwner(sourceOwner, () => updateValue(source, nextOwner));
+        runWithOwner(sourceOwner, () =>
+          updateValue(source, nextOwner, skipRemovedOwnerDisposal),
+        );
       }
     } catch (error) {
       if (error instanceof NotReadyError) {

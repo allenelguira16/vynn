@@ -266,4 +266,57 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(container.childNodes).toHaveLength(0);
     expect(destroyed).toEqual(["b", "a"]);
   });
+
+  it("does not rescan a removed $for row after its row Owner has disposed", () => {
+    const container = document.createElement("div");
+    const firstItem = { id: "first", label: "First" };
+    const secondItem = { id: "second", label: "Second" };
+    const items = $state([firstItem, secondItem]);
+    const destroyed: string[] = [];
+    const rows = new Map<string, HTMLLIElement>();
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => {
+            const row = document.createElement("li");
+            rows.set(item.value.id, row);
+            $insert(row, () => item.value.label);
+            onDestroy(() => destroyed.push(item.value.id));
+            return row;
+          },
+          (item) => item.id,
+        ),
+      );
+      return list;
+    }, container);
+
+    const removedRow = rows.get("first")!;
+    const firstChildGetter = Object.getOwnPropertyDescriptor(Node.prototype, "firstChild")?.get;
+    expect(firstChildGetter).toBeTypeOf("function");
+
+    let firstChildReads = 0;
+    Object.defineProperty(removedRow, "firstChild", {
+      configurable: true,
+      get() {
+        firstChildReads++;
+        return firstChildGetter!.call(removedRow);
+      },
+    });
+
+    items.value = [secondItem];
+
+    expect(list.textContent).toBe("Second");
+    expect(destroyed).toEqual(["first"]);
+    expect(firstChildReads).toBe(0);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["first", "second"]);
+  });
+
 });

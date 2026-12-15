@@ -658,7 +658,10 @@ export function $for<T>(
   };
 
   const value = runWithOwner(listOwner, () => $computed(getListValue));
-  return createRenderSlotAccessor(() => value.value, () => ({ owner: listOwner })) as unknown as JSX.Element;
+  return createRenderSlotAccessor(
+    () => value.value,
+    () => ({ owner: listOwner, disposesRemovedOwners: true }),
+  ) as unknown as JSX.Element;
 }
 
 export function isEqual(a: unknown, b: unknown): boolean {
