@@ -433,7 +433,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$insertBatch");
     expect(code).toContain("row.id");
     expect(code).toContain("row.value");
-    expect(code).toMatch(/_\$insertBatch\([\s\S]*, true\)/);
+    expect(code).toMatch(/_\$insertBatch\([\s\S]*,\s*true\s*\)/);
     expect(code).not.toContain("_$append");
   });
 
