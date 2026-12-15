@@ -172,6 +172,7 @@ export class TemplateLowerer {
 
     const canBatchScalarBindings =
       bindings.length > 1 &&
+      !/^<tr(?:\s|>)/i.test(markup) &&
       bindings.every((binding) =>
         binding.kind === "child" &&
         !!binding.slot &&
