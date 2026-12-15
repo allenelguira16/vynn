@@ -296,6 +296,75 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("stages positional appends and truncations without recreating retained rows", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([
+      { id: "first", label: "First" },
+      { id: "second", label: "Second" },
+    ]);
+    const rows = new Map<string, HTMLLIElement>();
+    const destroyed: string[] = [];
+    let renderCount = 0;
+    let list!: HTMLUListElement;
+
+    const Row = $cmpnt((props: { item: Item }) => {
+      renderCount++;
+      const itemId = props.item.id;
+      const row = document.createElement("li");
+      rows.set(itemId, row);
+      $insert(row, () => props.item.label);
+      onDestroy(() => destroyed.push(itemId));
+      return row;
+    });
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => Row({
+            get item() {
+              return item.value;
+            },
+          }),
+          undefined,
+          false,
+          true,
+          false,
+        ),
+      );
+      return list;
+    }, container);
+
+    const first = rows.get("first")!;
+    const second = rows.get("second")!;
+    expect([...list.children]).toEqual([first, second]);
+    expect(renderCount).toBe(2);
+
+    items.value = [
+      ...items.value,
+      { id: "third", label: "Third" },
+    ];
+
+    const third = rows.get("third")!;
+    expect([...list.children]).toEqual([first, second, third]);
+    expect(list.textContent).toBe("FirstSecondThird");
+    expect(renderCount).toBe(3);
+    expect(destroyed).toEqual([]);
+
+    items.value = [items.value[0]!];
+
+    expect([...list.children]).toEqual([first]);
+    expect(list.textContent).toBe("First");
+    expect(renderCount).toBe(3);
+    expect(new Set(destroyed)).toEqual(new Set(["second", "third"]));
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(new Set(destroyed)).toEqual(new Set(["first", "second", "third"]));
+  });
+
   it("keeps nested component instances mounted while their row item changes", () => {
     const container = document.createElement("div");
     const items = $state<Item[]>([{ id: "first", label: "First" }]);

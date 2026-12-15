@@ -22,6 +22,7 @@ import { resolveSSRChild } from "./resolve-node";
 const FOR_IDENTITY = Symbol("vynn.for.identity");
 const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
+const FOR_OWNER_OPTIONS = { identity: false } as const;
 
 /**
  * Adapts a reactive list item to the plain props-object contract expected by
@@ -253,7 +254,7 @@ export function $for<T>(
   ): ForRow<T> => {
     // Each row is a lifecycle boundary. Effects and nested components must be
     // disposed when the row leaves the collection.
-    const owner = createOwner(parentOwner, { identity: false });
+    const owner = createOwner(parentOwner, FOR_OWNER_OPTIONS);
     const entry = owner as ForRow<T>;
     // Positional tracked rows reuse the Owner itself as the item State and
     // carry no other row metadata that needs releasing on disposal.
@@ -318,7 +319,7 @@ export function $for<T>(
     }) as unknown as JSX.Element;
   }
 
-  const listOwner = createOwner(parentOwner, { identity: false });
+  const listOwner = createOwner(parentOwner, FOR_OWNER_OPTIONS);
   parentOwner = listOwner;
 
   let result: JSX.Element[] = [];
@@ -328,9 +329,340 @@ export function $for<T>(
   let duplicateIdentities: Set<unknown> | undefined;
   let initialized = false;
 
+  // Like Solid's bound mapArray updater, keep the reconciliation callback
+  // stable across list updates instead of allocating a fresh closure per pass.
+  let currentLength = 0;
+  const reconcileRows = () => {
+    const newLength = currentLength;
+    const newIdentities = keyed ? identityBuffer : undefined;
+    // Initial render.
+    if (!initialized) {
+      const entries: ForRow<T>[] = [];
+      const nodes: JSX.Element[] = [];
+
+      try {
+        for (let index = 0; index < newLength; index++) {
+          const entry = createRow(
+            itemBuffer[index]!,
+            keyed ? newIdentities![index] : index,
+            index,
+            nodes,
+          );
+          entries.push(entry);
+        }
+      } catch (cause) {
+        const cleanupErrors: unknown[] = [];
+        for (let index = entries.length - 1; index >= 0; index--) {
+          try {
+            disposeOwner(entries[index]!);
+          } catch (cleanupCause) {
+            cleanupErrors.push(cleanupCause);
+          }
+        }
+
+        if (cleanupErrors.length > 0) {
+          throw new AggregateError(
+            [cause, ...cleanupErrors],
+            "[Vynn] A list failed to render and cleanup of earlier entries also failed.",
+          );
+        }
+        throw cause;
+      }
+
+      oldEntries = entries;
+      result = nodes;
+      initialized = true;
+      return;
+    }
+
+    /*
+     * Default mode is positional, equivalent to index-keyed rows:
+     * existing slots retain their row Owners and receive the new item value.
+     * No identity Map or key buffer is needed.
+     */
+    if (!keyed) {
+      const oldLength = oldEntries.length;
+      const sharedLength = Math.min(oldLength, newLength);
+      const replaceRawRows = !trackItem && trackRawItem;
+
+      // Stage only positional rows that are genuinely new: changed raw-item
+      // rows and the appended tail. Retained row Owners stay in their live
+      // array, matching mapArray's index-mode bookkeeping.
+      let createdEntries: ForRow<T>[] | undefined;
+      let createdNodes: JSX.Element[] | undefined;
+      let replacedIndexes: number[] | undefined;
+
+      try {
+        if (replaceRawRows) {
+          for (let index = 0; index < sharedLength; index++) {
+            if (Object.is(oldEntries[index]![FOR_ITEM_VALUE], itemBuffer[index])) {
+              continue;
+            }
+
+            const nodes = (createdNodes ??= []);
+            const slot = createdEntries?.length ?? 0;
+            const entry = createRow(itemBuffer[index]!, index, index, nodes, slot);
+            (createdEntries ??= []).push(entry);
+            (replacedIndexes ??= []).push(index);
+          }
+        }
+
+        for (let index = sharedLength; index < newLength; index++) {
+          const nodes = (createdNodes ??= []);
+          const slot = createdEntries?.length ?? 0;
+          const entry = createRow(itemBuffer[index]!, index, index, nodes, slot);
+          (createdEntries ??= []).push(entry);
+        }
+      } catch (cause) {
+        const cleanupErrors: unknown[] = [];
+        for (let index = (createdEntries?.length ?? 0) - 1; index >= 0; index--) {
+          try {
+            disposeOwner(createdEntries![index]!);
+          } catch (cleanupCause) {
+            cleanupErrors.push(cleanupCause);
+          }
+        }
+
+        if (cleanupErrors.length > 0) {
+          throw new AggregateError(
+            [cause, ...cleanupErrors],
+            "[Vynn] A positional list update failed and cleanup of staged rows also failed.",
+          );
+        }
+        throw cause;
+      }
+
+      const needsStructureUpdate =
+        oldLength !== newLength || (createdEntries?.length ?? 0) > 0;
+
+      if (!needsStructureUpdate) {
+        if (trackItem) {
+          for (let index = 0; index < sharedLength; index++) {
+            updateRow(oldEntries[index]!, itemBuffer[index]!, index);
+          }
+        }
+        return;
+      }
+
+      // The mapped array is the computed's change signal, so create a fresh
+      // result for structural edits. In contrast, the Owner array is updated
+      // in place and retains every unaffected positional row.
+      const nextNodes = new Array<JSX.Element>(newLength);
+      let removedEntries: ForRow<T>[] | undefined;
+      let createdIndex = 0;
+      let replacementIndex = 0;
+
+      for (let index = 0; index < sharedLength; index++) {
+        if (replacedIndexes?.[replacementIndex] === index) {
+          (removedEntries ??= []).push(oldEntries[index]!);
+          oldEntries[index] = createdEntries![createdIndex]!;
+          nextNodes[index] = createdNodes![createdIndex]!;
+          createdIndex++;
+          replacementIndex++;
+        } else {
+          const entry = oldEntries[index]!;
+          if (trackItem) updateRow(entry, itemBuffer[index]!, index);
+          nextNodes[index] = result[index]!;
+        }
+      }
+
+      for (let index = sharedLength; index < newLength; index++) {
+        oldEntries.push(createdEntries![createdIndex]!);
+        nextNodes[index] = createdNodes![createdIndex]!;
+        createdIndex++;
+      }
+
+      for (let index = newLength; index < oldLength; index++) {
+        (removedEntries ??= []).push(oldEntries[index]!);
+      }
+
+      oldEntries.length = newLength;
+      result = nextNodes;
+
+      if (removedEntries) {
+        disposeOwners(
+          removedEntries,
+          "[Vynn] Multiple positional list entry cleanups failed.",
+        );
+      }
+      return;
+    }
+
+    /*
+     * Explicit-key mode follows custom identity. First retain the longest
+     * common prefix and suffix, then diff only the changed middle window.
+     */
+    const oldLength = oldEntries.length;
+    let prefix = 0;
+    const sharedLength = Math.min(oldLength, newLength);
+
+    while (
+      prefix < sharedLength &&
+      Object.is(
+        normalizeIdentity(oldEntries[prefix]![FOR_IDENTITY]),
+        normalizeIdentity(newIdentities![prefix]),
+      )
+    ) {
+      prefix++;
+    }
+
+    let suffix = 0;
+    while (
+      suffix < oldLength - prefix &&
+      suffix < newLength - prefix &&
+      Object.is(
+        normalizeIdentity(oldEntries[oldLength - suffix - 1]![FOR_IDENTITY]),
+        normalizeIdentity(newIdentities![newLength - suffix - 1]),
+      )
+    ) {
+      suffix++;
+    }
+
+    // No structural change: update same-key item accessors without building
+    // new arrays, a Map, or temporary row buckets.
+    if (prefix === oldLength && prefix === newLength) {
+      for (let index = 0; index < newLength; index++) {
+        updateRow(oldEntries[index]!, itemBuffer[index]!, index);
+      }
+      return;
+    }
+
+    // Only the changed middle window needs Owner staging. The retained
+    // prefix/suffix stay in the existing array and are committed in place
+    // after every newly-created row has rendered successfully.
+    const oldWindowLength = oldLength - prefix - suffix;
+    const newWindowLength = newLength - prefix - suffix;
+    const nextEntries = new Array<ForRow<T>>(newWindowLength);
+    const nextNodes = new Array<JSX.Element>(newLength);
+
+    for (let index = 0; index < prefix; index++) {
+      const entry = oldEntries[index]!;
+      updateRow(entry, itemBuffer[index]!, index);
+      nextNodes[index] = result[index]!;
+    }
+
+    for (let offset = 0; offset < suffix; offset++) {
+      const oldIndex = oldLength - suffix + offset;
+      const newIndex = newLength - suffix + offset;
+      const entry = oldEntries[oldIndex]!;
+      updateRow(entry, itemBuffer[newIndex]!, newIndex);
+      nextNodes[newIndex] = result[oldIndex]!;
+    }
+
+    // Index the old changed window only. Unique identities store a single
+    // old index; duplicate identities promote to a FIFO bucket.
+    const oldByIdentity = new Map<unknown, ForIdentityEntry>();
+
+    for (let index = prefix; index < oldLength - suffix; index++) {
+      const identity = normalizeIdentity(oldEntries[index]![FOR_IDENTITY]);
+      const previous = oldByIdentity.get(identity);
+
+      if (previous === undefined) {
+        oldByIdentity.set(identity, index);
+      } else if (typeof previous === "number") {
+        oldByIdentity.set(identity, {
+          entries: [previous, index],
+          nextIndex: 0,
+        });
+      } else {
+        previous.entries.push(index);
+      }
+    }
+
+    const createdEntries: ForRow<T>[] = [];
+
+    try {
+      for (let index = prefix; index < newLength - suffix; index++) {
+        const item = itemBuffer[index]!;
+        const identity = newIdentities![index];
+        const normalizedIdentity = normalizeIdentity(identity);
+        const bucket = oldByIdentity.get(normalizedIdentity);
+        let oldIndex: number | undefined;
+
+        if (typeof bucket === "number") {
+          oldIndex = bucket;
+          oldByIdentity.delete(normalizedIdentity);
+        } else if (bucket && bucket.nextIndex < bucket.entries.length) {
+          oldIndex = bucket.entries[bucket.nextIndex++];
+          if (bucket.nextIndex === bucket.entries.length) {
+            oldByIdentity.delete(normalizedIdentity);
+          }
+        }
+
+        if (oldIndex !== undefined) {
+          const entry = oldEntries[oldIndex]!;
+          updateRow(entry, item, index);
+          nextEntries[index - prefix] = entry;
+          nextNodes[index] = result[oldIndex]!;
+        } else {
+          const entry = createRow(item, identity, index, nextNodes, index);
+          createdEntries.push(entry);
+          nextEntries[index - prefix] = entry;
+        }
+      }
+    } catch (cause) {
+      const cleanupErrors: unknown[] = [];
+      for (let index = createdEntries.length - 1; index >= 0; index--) {
+        try {
+          disposeOwner(createdEntries[index]!);
+        } catch (cleanupCause) {
+          cleanupErrors.push(cleanupCause);
+        }
+      }
+
+      if (cleanupErrors.length > 0) {
+        throw new AggregateError(
+          [cause, ...cleanupErrors],
+          "[Vynn] A keyed list update failed and cleanup of new rows also failed.",
+        );
+      }
+      throw cause;
+    }
+
+    const removedEntries: ForRow<T>[] = [];
+    for (const entry of oldByIdentity.values()) {
+      if (typeof entry === "number") {
+        removedEntries.push(oldEntries[entry]!);
+      } else {
+        for (let index = entry.nextIndex; index < entry.entries.length; index++) {
+          removedEntries.push(oldEntries[entry.entries[index]!]!);
+        }
+      }
+    }
+
+    // Commit the staged row window into the existing Owner array. Shift
+    // the retained suffix from the safe side so no second full-length
+    // Owner array is needed for appends, removals, or middle edits.
+    if (newWindowLength > oldWindowLength) {
+      oldEntries.length = newLength;
+      for (let offset = suffix - 1; offset >= 0; offset--) {
+        oldEntries[newLength - suffix + offset] =
+          oldEntries[oldLength - suffix + offset]!;
+      }
+    } else if (newWindowLength < oldWindowLength) {
+      for (let offset = 0; offset < suffix; offset++) {
+        oldEntries[newLength - suffix + offset] =
+          oldEntries[oldLength - suffix + offset]!;
+      }
+      oldEntries.length = newLength;
+    }
+
+    for (let offset = 0; offset < newWindowLength; offset++) {
+      oldEntries[prefix + offset] = nextEntries[offset]!;
+    }
+
+    result = nextNodes;
+    disposeOwners(
+      removedEntries,
+      "[Vynn] Multiple removed list entry cleanups failed.",
+    );
+
+  };
+
   const getListValue = () => {
     const newItems = items();
     const newLength = newItems.length;
+    currentLength = newLength;
     warnAboutMissingKey(newLength);
 
     // Snapshot each reactive slot exactly once. All subsequent key selection
@@ -369,306 +701,7 @@ export function $for<T>(
       }
     }
 
-    untrack(() => {
-      // Initial render.
-      if (!initialized) {
-        const entries: ForRow<T>[] = [];
-        const nodes: JSX.Element[] = [];
-
-        try {
-          for (let index = 0; index < newLength; index++) {
-            const entry = createRow(
-              itemBuffer[index]!,
-              keyed ? newIdentities![index] : index,
-              index,
-              nodes,
-            );
-            entries.push(entry);
-          }
-        } catch (cause) {
-          const cleanupErrors: unknown[] = [];
-          for (let index = entries.length - 1; index >= 0; index--) {
-            try {
-              disposeOwner(entries[index]!);
-            } catch (cleanupCause) {
-              cleanupErrors.push(cleanupCause);
-            }
-          }
-
-          if (cleanupErrors.length > 0) {
-            throw new AggregateError(
-              [cause, ...cleanupErrors],
-              "[Vynn] A list failed to render and cleanup of earlier entries also failed.",
-            );
-          }
-          throw cause;
-        }
-
-        oldEntries = entries;
-        result = nodes;
-        initialized = true;
-        return;
-      }
-
-      /*
-       * Default mode is positional, equivalent to index-keyed rows:
-       * existing slots retain their row Owners and receive the new item value.
-       * No identity Map or key buffer is needed.
-       */
-      if (!keyed) {
-        const oldLength = oldEntries.length;
-        const sharedLength = Math.min(oldLength, newLength);
-        let needsStructureUpdate = oldLength !== newLength;
-
-        // When the compiler cannot expose an item accessor (for example, an
-        // unsupported destructuring pattern or direct component callback),
-        // replace only the affected row if its positional value changes.
-        if (!trackItem && trackRawItem && !needsStructureUpdate) {
-          for (let index = 0; index < sharedLength; index++) {
-            if (!Object.is(oldEntries[index]![FOR_ITEM_VALUE], itemBuffer[index])) {
-              needsStructureUpdate = true;
-              break;
-            }
-          }
-        }
-
-        if (!needsStructureUpdate) {
-          if (trackItem) {
-            for (let index = 0; index < sharedLength; index++) {
-              updateRow(oldEntries[index]!, itemBuffer[index]!, index);
-            }
-          }
-          return;
-        }
-
-        const entries: ForRow<T>[] = [];
-        const nodes: JSX.Element[] = [];
-        const createdEntries: ForRow<T>[] = [];
-        const removedEntries: ForRow<T>[] = [];
-
-        try {
-          for (let index = 0; index < sharedLength; index++) {
-            const previous = oldEntries[index]!;
-            const item = itemBuffer[index]!;
-
-            if (!trackItem && trackRawItem && !Object.is(previous[FOR_ITEM_VALUE], item)) {
-              const entry = createRow(item, index, index, nodes);
-              createdEntries.push(entry);
-              removedEntries.push(previous);
-              entries.push(entry);
-            } else {
-              updateRow(previous, item, index);
-              entries.push(previous);
-              nodes.push(result[index]!);
-            }
-          }
-
-          for (let index = sharedLength; index < newLength; index++) {
-            const entry = createRow(itemBuffer[index]!, index, index, nodes);
-            createdEntries.push(entry);
-            entries.push(entry);
-          }
-
-          for (let index = newLength; index < oldLength; index++) {
-            removedEntries.push(oldEntries[index]!);
-          }
-        } catch (cause) {
-          const cleanupErrors: unknown[] = [];
-          for (let index = createdEntries.length - 1; index >= 0; index--) {
-            try {
-              disposeOwner(createdEntries[index]!);
-            } catch (cleanupCause) {
-              cleanupErrors.push(cleanupCause);
-            }
-          }
-
-          if (cleanupErrors.length > 0) {
-            throw new AggregateError(
-              [cause, ...cleanupErrors],
-              "[Vynn] A positional list update failed and cleanup of new rows also failed.",
-            );
-          }
-          throw cause;
-        }
-
-        oldEntries = entries;
-        result = nodes;
-        disposeOwners(
-          removedEntries,
-          "[Vynn] Multiple positional list entry cleanups failed.",
-        );
-        return;
-      }
-
-      /*
-       * Explicit-key mode follows custom identity. First retain the longest
-       * common prefix and suffix, then diff only the changed middle window.
-       */
-      const oldLength = oldEntries.length;
-      let prefix = 0;
-      const sharedLength = Math.min(oldLength, newLength);
-
-      while (
-        prefix < sharedLength &&
-        Object.is(
-          normalizeIdentity(oldEntries[prefix]![FOR_IDENTITY]),
-          normalizeIdentity(newIdentities![prefix]),
-        )
-      ) {
-        prefix++;
-      }
-
-      let suffix = 0;
-      while (
-        suffix < oldLength - prefix &&
-        suffix < newLength - prefix &&
-        Object.is(
-          normalizeIdentity(oldEntries[oldLength - suffix - 1]![FOR_IDENTITY]),
-          normalizeIdentity(newIdentities![newLength - suffix - 1]),
-        )
-      ) {
-        suffix++;
-      }
-
-      // No structural change: update same-key item accessors without building
-      // new arrays, a Map, or temporary row buckets.
-      if (prefix === oldLength && prefix === newLength) {
-        for (let index = 0; index < newLength; index++) {
-          updateRow(oldEntries[index]!, itemBuffer[index]!, index);
-        }
-        return;
-      }
-
-      // Only the changed middle window needs Owner staging. The retained
-      // prefix/suffix stay in the existing array and are committed in place
-      // after every newly-created row has rendered successfully.
-      const oldWindowLength = oldLength - prefix - suffix;
-      const newWindowLength = newLength - prefix - suffix;
-      const nextEntries = new Array<ForRow<T>>(newWindowLength);
-      const nextNodes = new Array<JSX.Element>(newLength);
-
-      for (let index = 0; index < prefix; index++) {
-        const entry = oldEntries[index]!;
-        updateRow(entry, itemBuffer[index]!, index);
-        nextNodes[index] = result[index]!;
-      }
-
-      for (let offset = 0; offset < suffix; offset++) {
-        const oldIndex = oldLength - suffix + offset;
-        const newIndex = newLength - suffix + offset;
-        const entry = oldEntries[oldIndex]!;
-        updateRow(entry, itemBuffer[newIndex]!, newIndex);
-        nextNodes[newIndex] = result[oldIndex]!;
-      }
-
-      // Index the old changed window only. Unique identities store a single
-      // old index; duplicate identities promote to a FIFO bucket.
-      const oldByIdentity = new Map<unknown, ForIdentityEntry>();
-
-      for (let index = prefix; index < oldLength - suffix; index++) {
-        const identity = normalizeIdentity(oldEntries[index]![FOR_IDENTITY]);
-        const previous = oldByIdentity.get(identity);
-
-        if (previous === undefined) {
-          oldByIdentity.set(identity, index);
-        } else if (typeof previous === "number") {
-          oldByIdentity.set(identity, {
-            entries: [previous, index],
-            nextIndex: 0,
-          });
-        } else {
-          previous.entries.push(index);
-        }
-      }
-
-      const createdEntries: ForRow<T>[] = [];
-
-      try {
-        for (let index = prefix; index < newLength - suffix; index++) {
-          const item = itemBuffer[index]!;
-          const identity = newIdentities![index];
-          const normalizedIdentity = normalizeIdentity(identity);
-          const bucket = oldByIdentity.get(normalizedIdentity);
-          let oldIndex: number | undefined;
-
-          if (typeof bucket === "number") {
-            oldIndex = bucket;
-            oldByIdentity.delete(normalizedIdentity);
-          } else if (bucket && bucket.nextIndex < bucket.entries.length) {
-            oldIndex = bucket.entries[bucket.nextIndex++];
-            if (bucket.nextIndex === bucket.entries.length) {
-              oldByIdentity.delete(normalizedIdentity);
-            }
-          }
-
-          if (oldIndex !== undefined) {
-            const entry = oldEntries[oldIndex]!;
-            updateRow(entry, item, index);
-            nextEntries[index - prefix] = entry;
-            nextNodes[index] = result[oldIndex]!;
-          } else {
-            const entry = createRow(item, identity, index, nextNodes, index);
-            createdEntries.push(entry);
-            nextEntries[index - prefix] = entry;
-          }
-        }
-      } catch (cause) {
-        const cleanupErrors: unknown[] = [];
-        for (let index = createdEntries.length - 1; index >= 0; index--) {
-          try {
-            disposeOwner(createdEntries[index]!);
-          } catch (cleanupCause) {
-            cleanupErrors.push(cleanupCause);
-          }
-        }
-
-        if (cleanupErrors.length > 0) {
-          throw new AggregateError(
-            [cause, ...cleanupErrors],
-            "[Vynn] A keyed list update failed and cleanup of new rows also failed.",
-          );
-        }
-        throw cause;
-      }
-
-      const removedEntries: ForRow<T>[] = [];
-      for (const entry of oldByIdentity.values()) {
-        if (typeof entry === "number") {
-          removedEntries.push(oldEntries[entry]!);
-        } else {
-          for (let index = entry.nextIndex; index < entry.entries.length; index++) {
-            removedEntries.push(oldEntries[entry.entries[index]!]!);
-          }
-        }
-      }
-
-      // Commit the staged row window into the existing Owner array. Shift
-      // the retained suffix from the safe side so no second full-length
-      // Owner array is needed for appends, removals, or middle edits.
-      if (newWindowLength > oldWindowLength) {
-        oldEntries.length = newLength;
-        for (let offset = suffix - 1; offset >= 0; offset--) {
-          oldEntries[newLength - suffix + offset] =
-            oldEntries[oldLength - suffix + offset]!;
-        }
-      } else if (newWindowLength < oldWindowLength) {
-        for (let offset = 0; offset < suffix; offset++) {
-          oldEntries[newLength - suffix + offset] =
-            oldEntries[oldLength - suffix + offset]!;
-        }
-        oldEntries.length = newLength;
-      }
-
-      for (let offset = 0; offset < newWindowLength; offset++) {
-        oldEntries[prefix + offset] = nextEntries[offset]!;
-      }
-
-      result = nextNodes;
-      disposeOwners(
-        removedEntries,
-        "[Vynn] Multiple removed list entry cleanups failed.",
-      );
-    });
+    untrack(reconcileRows);
 
     return result;
   };
