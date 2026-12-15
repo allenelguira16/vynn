@@ -4,6 +4,8 @@ import { createComputation } from "../../src/reactivity/graph";
 import { $effect } from "../../src/reactivity/effect";
 import { $computed } from "../../src/reactivity/computed";
 
+import { runWithOwnerExecutionTwo } from "../../src/life-cycle/owner-execution";
+
 import {
   bindOwner,
   captureOwner,
@@ -15,6 +17,37 @@ import {
 } from "../../src/life-cycle/owner";
 
 describe("Owner execution context", () => {
+  it("passes two arguments under one Owner scope and restores it afterward", () => {
+    const owner = createOwner(null);
+    const callback = vi.fn((item: string, index: number) => {
+      expect(getOwner()).toBe(owner);
+      return item + index;
+    });
+
+    const result = runWithOwnerExecutionTwo(owner, callback, "row-", 4);
+
+    expect(result).toBe("row-4");
+    expect(callback).toHaveBeenCalledOnce();
+    expect(getOwner()).toBeNull();
+
+    disposeOwner(owner);
+  });
+
+  it("restores the previous Owner when a two-argument callback throws", () => {
+    const owner = createOwner(null);
+    const error = new Error("row callback failed");
+
+    expect(() =>
+      runWithOwnerExecutionTwo(owner, () => {
+        expect(getOwner()).toBe(owner);
+        throw error;
+      }, "row", 3),
+    ).toThrow(error);
+
+    expect(getOwner()).toBeNull();
+    disposeOwner(owner);
+  });
+
   it("uses an ownerless computation as its own detached root Owner", () => {
     let activeOwner: ReturnType<typeof getOwner> = null;
     const computation = createComputation(() => {

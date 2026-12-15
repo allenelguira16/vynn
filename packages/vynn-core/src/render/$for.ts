@@ -9,6 +9,7 @@ import {
   setOwnerDisposeCallback,
   type Owner,
 } from "../life-cycle/owner";
+import { runWithOwnerExecutionTwo } from "../life-cycle/owner-execution";
 import { $computed } from "../reactivity/computed";
 import { node, notify, track, type Source } from "../reactivity/graph";
 import { untrack } from "../reactivity/effect";
@@ -233,23 +234,20 @@ export function $for<T>(
     ) as unknown as JSX.Element;
   };
 
-  // One initializer is shared by every row in this list. The item is
-  // passed as its receiver, while the active Owner and row index come from
-  // the execution context. This avoids both a per-row closure and temporary
-  // property writes on the Owner.
-  let activeRowIndex = 0;
-  const renderRowInOwner = function (this: T): JSX.Element {
+  // One initializer is shared by every row in this list. Item and index are
+  // passed directly, so row creation needs neither a per-row closure nor a
+  // mutable active-index side channel.
+  const renderRowInOwner = (item: T, index: number): JSX.Element => {
     const owner = getOwner() as ForRow<T>;
-    const index = activeRowIndex;
-    const itemState = trackItem ? createForItemState(owner, this) : undefined;
-    if (!itemState && trackRawItem) owner[FOR_ITEM_VALUE] = this;
+    const itemState = trackItem ? createForItemState(owner, item) : undefined;
+    if (!itemState && trackRawItem) owner[FOR_ITEM_VALUE] = item;
     const indexState = keyed && trackIndex ? createStateValue(index) : undefined;
 
     if (indexState) owner[FOR_INDEX_STATE] = indexState;
 
     return stableRow
-      ? renderEach(itemState ?? this, indexState ?? index)
-      : createRowNode(itemState ?? this, indexState ?? index, owner);
+      ? renderEach(itemState ?? item, indexState ?? index)
+      : createRowNode(itemState ?? item, indexState ?? index, owner);
   };
 
   const createRow = (
@@ -269,14 +267,8 @@ export function $for<T>(
     }
 
     let rendered: JSX.Element;
-    const previousRowIndex = activeRowIndex;
-    activeRowIndex = index;
     try {
-      try {
-        rendered = runWithOwner(owner, renderRowInOwner, item);
-      } finally {
-        activeRowIndex = previousRowIndex;
-      }
+      rendered = runWithOwnerExecutionTwo(owner, renderRowInOwner, item, index);
     } catch (cause) {
       try {
         disposeOwner(owner);

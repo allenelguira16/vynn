@@ -51,3 +51,23 @@ export function runWithOwnerExecution<T>(
     activeOwner = previousOwner;
   }
 }
+
+/**
+ * Temporarily activates an Owner and invokes a shared callback with two
+ * arguments. This avoids a per-row closure and Function.call in list creation.
+ */
+export function runWithOwnerExecutionTwo<TFirst, TSecond, TResult>(
+  owner: Owner | null,
+  callback: (first: TFirst, second: TSecond) => TResult,
+  first: TFirst,
+  second: TSecond,
+): TResult {
+  const previousOwner = activeOwner;
+  activeOwner = owner;
+
+  try {
+    return callback(first, second);
+  } finally {
+    activeOwner = previousOwner;
+  }
+}
