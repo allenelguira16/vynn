@@ -142,13 +142,14 @@ describe("render/$insert.ts", () => {
     let element!: HTMLDivElement;
     let cleanupCount = 0;
     let graphChildrenAdded = 0;
+    let batchResult: Node[] | void;
 
     const unmount = renderToDOM(() => {
       const owner = getOwner()!;
       const beforeChildren = owner.children?.length ?? 0;
       const beforeCleanups = owner.cleanups?.length ?? 0;
       element = $template("<div><!--$v0--><!--$v1--></div>")() as HTMLDivElement;
-      $insertBatch([
+      batchResult = $insertBatch([
         [element, "0", () => first.value],
         [element, "1", () => second.value],
       ], true);
@@ -160,6 +161,7 @@ describe("render/$insert.ts", () => {
 
     expect(graphChildrenAdded).toBe(1);
     expect(cleanupCount).toBe(1);
+    expect(batchResult).toBeUndefined();
     expect(element.textContent).toBe("firstsecond");
 
     first.value = "updated";
