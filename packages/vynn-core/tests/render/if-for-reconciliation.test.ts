@@ -198,6 +198,62 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("keeps simple component roots reactive when a positional item is replaced", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([{ id: "first", label: "First" }]);
+    const destroyed: string[] = [];
+    let renderCount = 0;
+    let list!: HTMLUListElement;
+
+    const Row = $cmpnt((props: { row: Item }) => {
+      renderCount++;
+      const row = document.createElement("li");
+      $insert(row, () => props.row.label);
+      onDestroy(() => destroyed.push(props.row.id));
+      return row;
+    });
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => Row({
+            get row() {
+              return item.value;
+            },
+          }),
+          undefined,
+          false,
+          true,
+          false,
+        ),
+      );
+      return list;
+    }, container);
+
+    const originalRow = list.firstElementChild;
+    expect(originalRow?.textContent).toBe("First");
+    expect(renderCount).toBe(1);
+
+    items.value = [{ id: "replacement", label: "Replacement" }];
+
+    expect(list.firstElementChild).toBe(originalRow);
+    expect(list.textContent).toBe("Replacement");
+    expect(renderCount).toBe(1);
+    expect(destroyed).toEqual([]);
+
+    items.value = [];
+
+    expect(list.children).toHaveLength(0);
+    expect(destroyed).toEqual(["replacement"]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["replacement"]);
+  });
+
   it("reuses keyed rows when items move and when an item object is replaced", () => {
     const container = document.createElement("div");
     const alphaItem = { id: "a", label: "Alpha" };

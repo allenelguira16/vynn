@@ -249,6 +249,29 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("select(item.value)");
   });
 
+  it("uses a stable row for simple positional component roots", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => <Row row={item} />)}</>;
+      }`,
+      "positional-component-root.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/void 0,\\s*true,\\s*true,\\s*false/);
+  });
+
+  it("keeps positional component roots with event props on the conservative row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => <Row row={item} onClick={() => select(item)} />)}</>;
+      }`,
+      "positional-component-event-root.tsx",
+    );
+
+    expect(code).toMatch(/void 0,\\s*true,\\s*false,\\s*false/);
+  });
+
   it("uses a stable row for simple keyed component roots", () => {
     const code = transformVynnOxc(
       `function Page() {

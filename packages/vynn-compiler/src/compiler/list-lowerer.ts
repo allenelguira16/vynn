@@ -384,17 +384,16 @@ export class ListLowerer {
     const callbackSource = this.options.namedMapCallbackSources.get(expression) ?? callback;
     const listKey = this.getMapCallbackKey(callbackSource);
     // Determine this before transforming the callback body into runtime calls.
-    // Simple component roots can own the row directly: their props are lazy
-    // getters, so nested render bindings track the keyed item source themselves.
-    // Components with callback-time refs, events, or spread props keep the
-    // conservative row render computation.
+    // Simple component roots can own positional and keyed rows directly.
+    // Their lazy props let compiled bindings subscribe to the row item source
+    // without a second row-level render computation.
+    // Event handlers, refs, and spread props keep the conservative row path.
     const stableRow =
-      !!listKey &&
       isArrowFunctionExpression(callbackSource) &&
       isJSXElement(callbackSource.body) &&
       (isComponentElement(callbackSource.body)
         ? this.canUseStableComponentRow(callbackSource.body)
-        : !this.hasRowLifecycleBindings(callbackSource.body));
+        : !!listKey && !this.hasRowLifecycleBindings(callbackSource.body));
     // An omitted map index cannot be observed by the callback. Avoid creating
     // one reactive state cell per row when the callback has only an item arg.
     const trackIndex = !(
