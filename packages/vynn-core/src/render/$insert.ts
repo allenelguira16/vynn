@@ -700,6 +700,15 @@ type InsertBatchEntry = {
  * computation. Complex values fall back to ordinary $insert for that slot.
  * SSR and hydration deliberately keep the sequential insertion path.
  */
+export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[];
+export function $insertBatch(
+  slots: readonly InsertBatchSlot[],
+  ownerManaged: false,
+): Node[];
+export function $insertBatch(
+  slots: readonly InsertBatchSlot[],
+  ownerManaged: true,
+): void;
 export function $insertBatch(
   slots: readonly InsertBatchSlot[],
   ownerManaged = false,
