@@ -142,7 +142,7 @@ describe("render/$insert.ts", () => {
     let element!: HTMLDivElement;
     let cleanupCount = 0;
     let graphChildrenAdded = 0;
-    let batchResult: Node[] | void;
+    let batchResult: Node[] | void = [];
 
     const unmount = renderToDOM(() => {
       const owner = getOwner()!;
