@@ -342,6 +342,29 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("still disposes deferred accessor Owners when their output is scalar text", () => {
+    const container = document.createElement("div");
+    const destroyed: string[] = [];
+    const Child = $cmpnt(() => {
+      onDestroy(() => destroyed.push("child"));
+      return "child";
+    });
+    let host!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      host = document.createElement("div");
+      $insert(host, () => () => Child(), undefined, false);
+      return host;
+    }, container);
+
+    expect(host.textContent).toBe("child");
+    expect(destroyed).toEqual([]);
+
+    unmount();
+    expect(destroyed).toEqual(["child"]);
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("reuses keyed rows when items move and when an item object is replaced", () => {
     const container = document.createElement("div");
     const alphaItem = { id: "a", label: "Alpha" };

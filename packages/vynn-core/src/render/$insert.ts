@@ -562,6 +562,9 @@ export function $insert<E extends Element>(
 
     const previousOwner = branchOwner;
     branchOwner = ownsNextOwner ? nextOwner : undefined;
+    // A deferred accessor can yield primitive text while still owning a
+    // detached render generation. Its cleanup must dispose that generation.
+    if (ownsNextOwner) fastPrimitiveSlot = false;
     if (pendingOwner === nextOwner) pendingOwner = undefined;
     previousSource = source;
     hasPreviousSource = true;
