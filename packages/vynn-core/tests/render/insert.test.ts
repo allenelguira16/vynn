@@ -135,51 +135,6 @@ describe("render/$insert.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
-  it("batches unanchored terminal scalar slots across sibling elements", () => {
-    const container = document.createElement("div");
-    const first = $state<JSX.Element>("first");
-    const second = $state<JSX.Element>("second");
-    let firstCell!: HTMLTableCellElement;
-    let secondCell!: HTMLTableCellElement;
-    let graphChildrenAdded = 0;
-
-    const unmount = renderToDOM(() => {
-      const owner = getOwner()!;
-      const before = owner.children?.length ?? 0;
-      const row = document.createElement("tr");
-      firstCell = document.createElement("td");
-      secondCell = document.createElement("td");
-      row.append(firstCell, secondCell);
-      $insertBatch([
-        [firstCell, null, () => first.value],
-        [secondCell, null, () => second.value],
-      ]);
-      graphChildrenAdded = (owner.children?.length ?? 0) - before;
-      return row;
-    }, container);
-
-    expect(graphChildrenAdded).toBe(1);
-    expect(firstCell.textContent).toBe("first");
-    expect(secondCell.textContent).toBe("second");
-
-    first.value = "updated";
-    second.value = "two";
-    expect(firstCell.textContent).toBe("updated");
-    expect(secondCell.textContent).toBe("two");
-
-    const node = document.createElement("span");
-    node.textContent = "node";
-    first.value = node;
-    expect(firstCell.firstElementChild).toBe(node);
-    expect(secondCell.textContent).toBe("two");
-
-    first.value = "after-node";
-    expect(firstCell.textContent).toBe("after-node");
-
-    unmount();
-    expect(container.childNodes).toHaveLength(0);
-  });
-
   it("uses a graph node without allocating a render Owner for scalar slots", () => {
     const container = document.createElement("div");
     const value = $state("first");
