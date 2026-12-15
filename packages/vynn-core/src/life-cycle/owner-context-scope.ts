@@ -1,4 +1,9 @@
 import type { Owner } from "./owner";
+import {
+  getOwnerExecutionScopeValue,
+  runWithOwnerExecutionScopeValue,
+  setOwnerExecutionScopeValue,
+} from "./owner-execution";
 
 const OWNER_SCOPE_KIND = Symbol("vynn.owner-context-scope");
 
@@ -21,8 +26,17 @@ function getComputedScopeOwner(scope: ComputedOwnerScope): Owner | null {
 
 type ScopeValue = ScopeOverlay | ComputedOwnerScope;
 
-let activeOwnerScope: ScopeValue | undefined;
-let activeComputedOwnerResolver: (() => Owner | null | undefined) | undefined;
+const OWNER_CONTEXT_SCOPE_KEY = "vynn.owner-context.scope";
+const ACTIVE_COMPUTED_OWNER_RESOLVER_KEY =
+  "vynn.owner-context.active-computed-owner-resolver";
+
+function getActiveComputedOwnerResolver():
+  | (() => Owner | null | undefined)
+  | undefined {
+  return getOwnerExecutionScopeValue<() => Owner | null | undefined>(
+    ACTIVE_COMPUTED_OWNER_RESOLVER_KEY,
+  );
+}
 
 /**
  * Installs the graph's active-computed Owner resolver without importing the
@@ -31,22 +45,19 @@ let activeComputedOwnerResolver: (() => Owner | null | undefined) | undefined;
 export function setActiveComputedOwnerResolver(
   resolver: (() => Owner | null | undefined) | undefined,
 ): void {
-  activeComputedOwnerResolver = resolver;
+  setOwnerExecutionScopeValue(ACTIVE_COMPUTED_OWNER_RESOLVER_KEY, resolver);
 }
 
 function getActiveScope(): ScopeValue | undefined {
-  return activeOwnerScope;
+  return getOwnerExecutionScopeValue<ScopeValue>(OWNER_CONTEXT_SCOPE_KEY);
 }
 
 function runScope<T>(scope: ScopeValue, callback: () => T): T {
-  const previous = activeOwnerScope;
-  activeOwnerScope = scope;
-
-  try {
-    return callback();
-  } finally {
-    activeOwnerScope = previous;
-  }
+  return runWithOwnerExecutionScopeValue(
+    OWNER_CONTEXT_SCOPE_KEY,
+    scope,
+    callback,
+  );
 }
 
 function isOverlay(scope: ScopeValue): scope is ScopeOverlay {
@@ -56,7 +67,7 @@ function isOverlay(scope: ScopeValue): scope is ScopeOverlay {
 /** Current Owner used for inherited Provider/context lookups. */
 export function getOwnerContextScope(): Owner | null | undefined {
   const scope = getActiveScope();
-  if (!scope) return activeComputedOwnerResolver?.();
+  if (!scope) return getActiveComputedOwnerResolver()?.();
 
   return isOverlay(scope)
     ? scope.ownerContext
@@ -66,7 +77,7 @@ export function getOwnerContextScope(): Owner | null | undefined {
 /** Current render-root Owner used by nested async resource reads. */
 export function getResourceReadOwnerScope(): Owner | null | undefined {
   const scope = getActiveScope();
-  if (!scope) return activeComputedOwnerResolver?.();
+  if (!scope) return getActiveComputedOwnerResolver()?.();
 
   return isOverlay(scope)
     ? scope.resourceReadOwner

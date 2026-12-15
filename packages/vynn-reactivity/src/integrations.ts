@@ -1,4 +1,26 @@
 import type { Owner } from "./life-cycle/owner";
+import {
+  getOwnerExecutionScopeValue,
+  setOwnerExecutionScopeValue,
+} from "./life-cycle/owner-execution";
+
+const REACTIVE_INTEGRATIONS_KEY = "vynn.reactivity.integrations";
+const ACTIVE_COMPUTED_OWNER_RESOLVER_KEY =
+  "vynn.reactivity.active-computed-owner-resolver";
+
+function getReactiveIntegrations(): ReactiveIntegrations | undefined {
+  return getOwnerExecutionScopeValue<ReactiveIntegrations>(
+    REACTIVE_INTEGRATIONS_KEY,
+  );
+}
+
+function getActiveComputedOwnerResolver():
+  | (() => Owner | null | undefined)
+  | undefined {
+  return getOwnerExecutionScopeValue<() => Owner | null | undefined>(
+    ACTIVE_COMPUTED_OWNER_RESOLVER_KEY,
+  );
+}
 
 export type ReactiveResourceValue<T = unknown> = {
   found: boolean;
@@ -40,56 +62,52 @@ export type ReactiveIntegrations = {
   withHydrationClaimsDisabled: <T>(callback: () => T) => T;
 };
 
-let integrations: ReactiveIntegrations | undefined;
-let activeComputedOwnerResolver: (() => Owner | null | undefined) | undefined;
-
 /**
  * Installs optional framework integrations without making the reactive package
  * depend on context, hydration, or renderer packages. The common signal graph
  * never calls these adapters while tracking or notifying dependencies.
  */
 export function installReactiveIntegrations(next: ReactiveIntegrations): void {
-  integrations = next;
-  if (activeComputedOwnerResolver) {
-    next.setActiveComputedOwnerResolver(activeComputedOwnerResolver);
-  }
+  setOwnerExecutionScopeValue(REACTIVE_INTEGRATIONS_KEY, next);
+  const resolver = getActiveComputedOwnerResolver();
+  if (resolver) next.setActiveComputedOwnerResolver(resolver);
 }
 
 export function isReactiveServer(): boolean {
-  return integrations?.isServer() ?? false;
+  return getReactiveIntegrations()?.isServer() ?? false;
 }
 
 export function getAsyncResourceReadOwner(): Owner | null {
-  return integrations?.getAsyncResourceReadOwner() ?? null;
+  return getReactiveIntegrations()?.getAsyncResourceReadOwner() ?? null;
 }
 
 export function allocateAsyncResourceID(owner?: Owner | null): string | undefined {
-  return integrations?.allocateAsyncResourceID(owner);
+  return getReactiveIntegrations()?.allocateAsyncResourceID(owner);
 }
 
 export function allocateAsyncResourceIDFor(
   resource: object,
   owner?: Owner | null,
 ): string | undefined {
-  return integrations?.allocateAsyncResourceIDFor(resource, owner);
+  return getReactiveIntegrations()?.allocateAsyncResourceIDFor(resource, owner);
 }
 
 export function peekAsyncHydrationResourceID(owner?: Owner | null): string | undefined {
-  return integrations?.peekAsyncHydrationResourceID(owner);
+  return getReactiveIntegrations()?.peekAsyncHydrationResourceID(owner);
 }
 
 export function hasAsyncResourceValue(
   resourceID: string | undefined,
   owner?: Owner | null,
 ): boolean {
-  return integrations?.hasAsyncResourceValue(resourceID, owner) ?? false;
+  return getReactiveIntegrations()?.hasAsyncResourceValue(resourceID, owner) ?? false;
 }
 
 export function readAsyncResourceValue<T = unknown>(
   resourceID: string | undefined,
   owner?: Owner | null,
 ): ReactiveResourceValue<T> {
-  return integrations?.readAsyncResourceValue<T>(resourceID, owner) ?? {
+  return getReactiveIntegrations()?.readAsyncResourceValue<T>(resourceID, owner) ?? {
     found: false,
     value: undefined,
   };
@@ -100,10 +118,11 @@ export function writeAsyncResourceValue(
   value: unknown,
   owner?: Owner | null,
 ): void {
-  integrations?.writeAsyncResourceValue(resourceID, value, owner);
+  getReactiveIntegrations()?.writeAsyncResourceValue(resourceID, value, owner);
 }
 
 export function withAsyncHydrationProbe<T>(callback: () => T): T {
+  const integrations = getReactiveIntegrations();
   return integrations
     ? integrations.withAsyncHydrationProbe(callback)
     : callback();
@@ -113,15 +132,18 @@ export function createAsyncResourceScopeRunner(
   resourceID: string | undefined,
   owner?: Owner | null,
 ): <T>(callback: () => T) => T {
-  return integrations?.createAsyncResourceScopeRunner(resourceID, owner) ??
+  return getReactiveIntegrations()?.createAsyncResourceScopeRunner(resourceID, owner) ??
     (callback => callback());
 }
 
 export function setActiveComputedOwnerResolver(
   resolver: (() => Owner | null | undefined) | undefined,
 ): void {
-  activeComputedOwnerResolver = resolver;
-  integrations?.setActiveComputedOwnerResolver(resolver);
+  setOwnerExecutionScopeValue(
+    ACTIVE_COMPUTED_OWNER_RESOLVER_KEY,
+    resolver,
+  );
+  getReactiveIntegrations()?.setActiveComputedOwnerResolver(resolver);
 }
 
 export function runWithComputedOwnerScopes<T>(
@@ -129,6 +151,7 @@ export function runWithComputedOwnerScopes<T>(
   computation: object,
   callback: () => T,
 ): T {
+  const integrations = getReactiveIntegrations();
   return integrations
     ? integrations.runWithComputedOwnerScopes(owner, computation, callback)
     : callback();
@@ -137,20 +160,21 @@ export function runWithComputedOwnerScopes<T>(
 export function getReactiveAsyncBoundary():
   | ((promise: Promise<unknown>) => void)
   | undefined {
-  return integrations?.getAsyncBoundary();
+  return getReactiveIntegrations()?.getAsyncBoundary();
 }
 
 export function getReactiveErrorBoundary(
   owner: Owner | null,
 ): ((error: Error) => void) | undefined {
-  return integrations?.getErrorBoundary(owner);
+  return getReactiveIntegrations()?.getErrorBoundary(owner);
 }
 
 export function areReactiveHydrationClaimsDisabled(): boolean {
-  return integrations?.areHydrationClaimsDisabled() ?? false;
+  return getReactiveIntegrations()?.areHydrationClaimsDisabled() ?? false;
 }
 
 export function withReactiveHydrationClaimsDisabled<T>(callback: () => T): T {
+  const integrations = getReactiveIntegrations();
   return integrations
     ? integrations.withHydrationClaimsDisabled(callback)
     : callback();

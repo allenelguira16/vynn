@@ -5,6 +5,15 @@ import { $effect } from "../../src/reactivity/effect";
 import { $computed } from "../../src/reactivity/computed";
 
 import { runWithOwnerExecutionTwo } from "../../src/life-cycle/owner-execution";
+import {
+  getOwnerExecutionScopeValue as getCompatExecutionScopeValue,
+  runWithOwnerExecutionScopeValue,
+  setOwnerExecutionScopeValue as setCompatExecutionScopeValue,
+} from "../../src/life-cycle/owner-execution";
+import {
+  getOwnerExecutionScopeValue as getPackageExecutionScopeValue,
+  setOwnerExecutionScopeValue as setPackageExecutionScopeValue,
+} from "@vynn/reactivity/internal/owner-execution";
 
 import {
   bindOwner,
@@ -17,6 +26,22 @@ import {
 } from "../../src/life-cycle/owner";
 
 describe("Owner execution context", () => {
+  it("shares framework scope slots across compatibility and package entry points", () => {
+    const key = Symbol("shared-execution-scope");
+
+    setPackageExecutionScopeValue(key, "outer");
+    expect(getCompatExecutionScopeValue(key)).toBe("outer");
+
+    runWithOwnerExecutionScopeValue(key, "inner", () => {
+      expect(getPackageExecutionScopeValue(key)).toBe("inner");
+    });
+
+    expect(getPackageExecutionScopeValue(key)).toBe("outer");
+
+    setCompatExecutionScopeValue(key, undefined);
+    expect(getPackageExecutionScopeValue(key)).toBeUndefined();
+  });
+
   it("passes two arguments under one Owner scope and restores it afterward", () => {
     const owner = createOwner(null);
     const callback = vi.fn((item: string, index: number) => {

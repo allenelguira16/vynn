@@ -9,6 +9,47 @@ import type { Owner } from "./owner";
 const COMPUTED_OWNERLESS = Symbol("vynn.computed-ownerless");
 let activeOwner: Owner | null | typeof COMPUTED_OWNERLESS = null;
 
+/**
+ * Shared synchronous scope slots for framework integrations.
+ *
+ * This is deliberately separate from the reactive graph and is used only by
+ * cold-path runtime/context operations. It lets sibling package entry points
+ * share one ambient scope even when a bundler loads them through separate
+ * optimized entry graphs.
+ */
+const ownerExecutionScopeValues = new Map<string | symbol, unknown>();
+
+export function getOwnerExecutionScopeValue<T>(
+  key: string | symbol,
+): T | undefined {
+  return ownerExecutionScopeValues.get(key) as T | undefined;
+}
+
+export function setOwnerExecutionScopeValue<T>(
+  key: string | symbol,
+  value: T | undefined,
+): void {
+  if (value === undefined) ownerExecutionScopeValues.delete(key);
+  else ownerExecutionScopeValues.set(key, value);
+}
+
+export function runWithOwnerExecutionScopeValue<TValue, TResult>(
+  key: string | symbol,
+  value: TValue,
+  callback: () => TResult,
+): TResult {
+  const hadPrevious = ownerExecutionScopeValues.has(key);
+  const previous = ownerExecutionScopeValues.get(key);
+  ownerExecutionScopeValues.set(key, value);
+
+  try {
+    return callback();
+  } finally {
+    if (hadPrevious) ownerExecutionScopeValues.set(key, previous);
+    else ownerExecutionScopeValues.delete(key);
+  }
+}
+
 /** Returns the Owner active in the current synchronous call stack. */
 export function getActiveOwner(): Owner | null {
   return activeOwner === COMPUTED_OWNERLESS ? null : activeOwner;
