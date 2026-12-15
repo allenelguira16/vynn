@@ -3,9 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   addOwnerCleanup,
   allocateOwnerIdentityID,
+  captureOwnerIdentityState,
+  commitOwnerIdentityState,
   appendOwnerIdentityID,
   createOwner,
   disposeOwner,
+  restoreOwnerIdentityState,
   disposeOwners,
   enterOwnerIDTracker,
   getOwner,
@@ -197,6 +200,39 @@ describe("life-cycle/owner.ts", () => {
     expect(owner.hasLifecycleWork).toBe(true);
 
     disposeOwner(owner);
+  });
+
+  it("keeps identity transaction journals unallocated when a component creates no identities", () => {
+    const root = createOwner(null);
+    const snapshot = runWithOwner(root, () => captureOwnerIdentityState(root));
+
+    expect(snapshot.changes).toBeUndefined();
+
+    runWithOwner(root, () => commitOwnerIdentityState(snapshot));
+    disposeOwner(root);
+  });
+
+  it("lazily journals and restores identity reservations on rollback", () => {
+    const root = createOwner(null);
+    const tracker = new Map<string, number>();
+
+    runWithOwner(root, () => {
+      enterOwnerIDTracker(tracker);
+    });
+
+    const snapshot = runWithOwner(root, () => captureOwnerIdentityState(root));
+    const child = runWithOwner(root, () => createOwner());
+
+    expect(child.id).toBe("0.");
+    expect(snapshot.changes).toBeDefined();
+    expect(tracker.get("0")).toBe(1);
+
+    restoreOwnerIdentityState(snapshot);
+
+    expect(root.nodeCount).toBe(0);
+    expect(tracker.has("0")).toBe(false);
+
+    disposeOwner(root);
   });
 
   it("supports transparent owners without consuming an identity slot", () => {
