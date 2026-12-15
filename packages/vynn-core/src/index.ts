@@ -30,7 +30,7 @@ export {
   captureOwner,
   bindOwner,
   type Owner,
-} from "./life-cycle/owner";
+} from "@vynn/reactivity";
 
 export { createContext } from "./components/provider-context";
 
