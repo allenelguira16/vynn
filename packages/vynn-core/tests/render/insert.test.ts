@@ -104,10 +104,10 @@ describe("render/$insert.ts", () => {
       const owner = getOwner()!;
       const before = owner.children?.length ?? 0;
       element = $template("<div><!--$v0--><!--$v1--></div>")() as HTMLDivElement;
-      anchors = $insertBatch([
-        [element, "0", () => first.value],
-        [element, "1", () => second.value],
-      ]);
+      anchors = $insertBatch(
+        element, "0", () => first.value,
+        element, "1", () => second.value,
+      );
       graphChildrenAdded = (owner.children?.length ?? 0) - before;
       $finishTemplate(element);
       return element;
@@ -150,10 +150,10 @@ describe("render/$insert.ts", () => {
       firstCell = document.createElement("td");
       secondCell = document.createElement("td");
       row.append(firstCell, secondCell);
-      $insertBatch([
-        [firstCell, null, () => first.value],
-        [secondCell, null, () => second.value],
-      ]);
+      $insertBatch(
+        firstCell, null, () => first.value,
+        secondCell, null, () => second.value,
+      );
       graphChildrenAdded = (owner.children?.length ?? 0) - before;
       return row;
     }, container);
