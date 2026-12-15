@@ -237,6 +237,19 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("() => props.value, \"0\", false");
   });
 
+  it("batches scalar slots across intrinsic descendants of a host-element fallback", () => {
+    const code = transformVynnOxc(
+      `function RowItem({ row }) {
+        return <tr><td>{row.id}</td><td>Hi key-{row.value}</td></tr>;
+      }`,
+      "row-scalar-batch.tsx",
+    );
+
+    expect(code.match(/_\$insertBatch/g)).toHaveLength(1);
+    expect(code).toContain("_$append");
+    expect(code).toContain("_$finishTemplate");
+  });
+
   it("keeps keyed component roots with event props on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {
