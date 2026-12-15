@@ -14,7 +14,7 @@ import { node, notify, track, type Source } from "../reactivity/graph";
 import { untrack } from "../reactivity/effect";
 import { $renderEffectInternal } from "../reactivity/effect";
 import { createStateValue, type State } from "../reactivity/state";
-import { markRef } from "../reactivity/ref";
+import { REF, WRITABLE_REF } from "../reactivity/ref";
 import { createRenderSlotAccessor } from "./render-slot";
 import { getCurrentDOMNamespace, withDOMNamespaceTwo } from "./namespace";
 import { resolveSSRChild } from "./resolve-node";
@@ -97,20 +97,30 @@ function setForRowValue<T>(this: ForItemOwner<T>, next: T): void {
  * already need a stable Owner; giving that same object the State source fields
  * avoids allocating a second object for every row.
  */
+// Reuse these immutable descriptors for every row. The public ref shape stays
+// unchanged: an own, enumerable value accessor and non-enumerable ref brands.
+const FOR_ITEM_STATE_DESCRIPTORS: PropertyDescriptorMap = {
+  value: {
+    configurable: true,
+    enumerable: true,
+    get: getForRowValue,
+    set: setForRowValue,
+  },
+  [REF]: { value: true },
+  [WRITABLE_REF]: { value: true },
+};
+
 function createForItemState<T>(owner: ForRow<T>, value: T): State<T> {
   const source = owner as ForItemOwner<T>;
 
   // Observer slots are installed lazily by the graph when this row is read.
   source[FOR_ITEM_VALUE] = value;
 
-  Object.defineProperty(source, "value", {
-    configurable: true,
-    enumerable: true,
-    get: getForRowValue,
-    set: setForRowValue,
-  });
+  // Define the accessor and both brands in one native operation without
+  // allocating a separate State source for the row.
+  Object.defineProperties(source, FOR_ITEM_STATE_DESCRIPTORS);
 
-  return markRef<ForItemOwner<T>, T>(source, true) as State<T>;
+  return source as State<T>;
 }
 
 type ForBucket = {
