@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { $insert } from "../../src/render/$insert";
-import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $staticTemplate, $template } from "../../src/render/$template";
+import { $child, $claimTemplateAnchor, $claimTemplateText, $finishTemplate, $sibling, $staticTemplate, $template } from "../../src/render/$template";
 import { $state } from "../../src/reactivity/state";
 
 describe("render/$template.ts", () => {
@@ -130,6 +130,20 @@ describe("render/$template.ts", () => {
     $finishTemplate(root);
   });
 
+
+  it("claims a batched scalar slot as a reusable Text node", () => {
+    const createTemplate = $template<HTMLDivElement>("<div><!--$vslot--></div>");
+    const root = createTemplate();
+    const text = $claimTemplateText(root, "slot");
+
+    expect(text).toBeInstanceOf(Text);
+    expect(text).toBe(root.firstChild);
+    expect(text.data).toBe("");
+    expect(() => $claimTemplateAnchor(root, "slot")).toThrow(
+      "Missing dynamic child anchor",
+    );
+    $finishTemplate(root);
+  });
 
   it("creates dynamic SVG templates with HTML content inside foreignObject", () => {
     const createSVG = $template<SVGSVGElement>(

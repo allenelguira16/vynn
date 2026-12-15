@@ -6,7 +6,7 @@ import {
   isHydrating,
   synchronizeHydrationText,
 } from "../client/hydration-runtime";
-import { $claimTemplateAnchor } from "./$template";
+import { $claimTemplateAnchor, $claimTemplateText } from "./$template";
 import {
   getRenderSlotMetadata,
   readRenderSlotAccessor,
@@ -736,10 +736,13 @@ export function $insertBatch(
   }
 
   if (ownerManaged) {
+    // A retained Text node doubles as the scalar value and the insertion anchor
+    // for structural fallback. This removes one comment node per scalar slot.
+    // SSR and hydration take the fallback path above and retain comment markers.
     const anchors = slots.map(([element, slotId]) =>
-      $claimTemplateAnchor(element, slotId) as Node,
+      $claimTemplateText(element, slotId),
     );
-    const rendered: Array<Text | State<JSX.Element> | undefined> =
+    const rendered: Array<State<JSX.Element> | undefined> =
       new Array(slots.length);
     let disposed = false;
     let disposeEffect: (() => void) | undefined;
@@ -755,12 +758,6 @@ export function $insertBatch(
 
       if (owner.disposing !== true) {
         disposeEffect?.();
-        for (let index = 0; index < slots.length; index++) {
-          const current = rendered[index];
-          if (current instanceof Text) {
-            removeRenderedNode(slots[index]![0], current, owner);
-          }
-        }
       }
     };
 
@@ -782,16 +779,14 @@ export function $insertBatch(
         }
 
         const current = rendered[index];
-        if (current && !(current instanceof Text)) {
+        if (current) {
           current.value = value;
           continue;
         }
 
         if (!isPrimitiveChild(value)) {
-          if (current instanceof Text) {
-            removeRenderedNode(element, current, owner);
-          }
-
+          // Keep the empty Text anchor in place. The generic insertion path
+          // renders structural children immediately before it.
           const state = createStateValue(value);
           rendered[index] = state;
           $insert(element, () => state.value, anchor, false);
@@ -802,19 +797,7 @@ export function $insertBatch(
           typeof value === "string" || typeof value === "number"
             ? String(value)
             : "";
-        let text = current instanceof Text ? current : undefined;
-
-        if (!text) {
-          text = document.createTextNode(textValue);
-          rendered[index] = text;
-        } else if (text.data !== textValue) {
-          text.data = textValue;
-        }
-
-        if (text.parentNode !== element) {
-          const reference = anchor.parentNode === element ? anchor : null;
-          element.insertBefore(text, reference);
-        }
+        if (anchor.data !== textValue) anchor.data = textValue;
       }
     };
 
@@ -827,7 +810,6 @@ export function $insertBatch(
 
     return;
   }
-
   let activeCount = slots.length;
   let disposeEffect: (() => void) | undefined;
   const entries: InsertBatchEntry[] = slots.map(([element, slotId, read]) => ({

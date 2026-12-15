@@ -163,10 +163,19 @@ describe("render/$insert.ts", () => {
     expect(cleanupCount).toBe(1);
     expect(batchResult).toBeUndefined();
     expect(element.textContent).toBe("firstsecond");
+    expect(element.childNodes).toHaveLength(2);
+    expect(element.childNodes[0]).toBeInstanceOf(Text);
+    expect(element.childNodes[1]).toBeInstanceOf(Text);
+    const firstText = element.childNodes[0] as Text;
+    const secondText = element.childNodes[1] as Text;
 
     first.value = "updated";
     second.value = "two";
     expect(element.textContent).toBe("updatedtwo");
+    expect(element.childNodes[0]).toBe(firstText);
+    expect(element.childNodes[1]).toBe(secondText);
+    expect(firstText.data).toBe("updated");
+    expect(secondText.data).toBe("two");
 
     const node = document.createElement("span");
     node.textContent = "node";

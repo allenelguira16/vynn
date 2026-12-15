@@ -1367,6 +1367,28 @@ export function $claimTemplateAnchor(parent: Element | SSR_ELEMENT, id: string):
   throw new Error("[vynn]: Missing dynamic child anchor " + JSON.stringify(marker) + ".");
 }
 
+/**
+ * Claims a batched scalar slot as its retained Text node.
+ *
+ * Client-only batches can use the text node itself as both the value node and
+ * the structural insertion anchor. SSR and hydration keep comment anchors so
+ * their serialized markers and claim order remain unchanged.
+ */
+export function $claimTemplateText(parent: Element, id: string): Text {
+  if (import.meta.env.SSR) {
+    throw new Error("[vynn]: Text slot anchors are only available in client rendering.");
+  }
+
+  const anchor = $claimTemplateAnchor(parent, id);
+  if (anchor.nodeType !== Node.COMMENT_NODE || anchor.parentNode !== parent) {
+    throw new Error("[vynn]: A batched text slot must claim a live comment anchor.");
+  }
+
+  const text = parent.ownerDocument.createTextNode("");
+  parent.replaceChild(text, anchor);
+  return text;
+}
+
 /** Completes remaining static hydration claims after the template bindings. */
 export function $finishTemplate(root: Element | SSR_ELEMENT): void {
   if (import.meta.env.SSR) return;
