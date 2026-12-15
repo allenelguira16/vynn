@@ -515,7 +515,7 @@ describe("render/$insert.ts", () => {
     expect(element.firstChild).toBeInstanceOf(Text);
     expect(element.firstChild?.textContent).toBe("static before");
     expect(element.lastChild).toBe(anchor);
-    expect(hasRegisteredNodeCleanup(anchor)).toBe(false);
+    expect(hasRegisteredNodeCleanup(anchor)).toBe(true);
 
     unmount();
   });

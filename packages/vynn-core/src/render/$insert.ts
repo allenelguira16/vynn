@@ -212,6 +212,7 @@ export function $insert<E extends Element>(
   // directly instead of allocating a render effect, Owner cleanup, and node
   // cleanup registration for content that has no reactive dependencies.
   if (
+    before === null &&
     element.localName !== "title" &&
     typeof child !== "function" &&
     isPrimitiveChild(child)
