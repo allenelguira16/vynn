@@ -318,7 +318,7 @@ describe("render conditionals and keyed list reconciliation", () => {
           () => items.value,
           (item) => {
             const row = document.createElement("li");
-            $insert(row, () => item.value.label);
+            $insert(row, () => item.value.label, undefined, false);
             return row;
           },
         ),
