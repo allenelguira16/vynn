@@ -15,3 +15,9 @@ Reactive primitives that currently depend on runtime, resource hydration, or
 renderer integrations will move here only after those dependencies have been
 inverted. This package must remain independent of `@vynn/runtime`,
 `@vynn/client`, and `@vynn/server`.
+
+The package also owns framework-independent reactive support primitives:
+ref branding, abort-controller slots, async settlement, generator execution,
+and the base `NotReadyError`. The framework-specific pending boundary error
+remains in the compatibility/runtime layer until its boundary integration is
+inverted.

@@ -32,6 +32,22 @@
     "./internal/owner-execution": {
       "types": "./dist/types/life-cycle/owner-execution.d.ts",
       "import": "./dist/life-cycle/owner-execution.js"
+    },
+    "./internal/ref": {
+      "types": "./dist/types/reactivity/ref.d.ts",
+      "import": "./dist/reactivity/ref.js"
+    },
+    "./internal/async/resource": {
+      "types": "./dist/types/reactivity/async/resource.d.ts",
+      "import": "./dist/reactivity/async/resource.js"
+    },
+    "./internal/async/generator": {
+      "types": "./dist/types/reactivity/async/generator.d.ts",
+      "import": "./dist/reactivity/async/generator.js"
+    },
+    "./internal/async/not-ready-error": {
+      "types": "./dist/types/reactivity/async/not-ready-error.d.ts",
+      "import": "./dist/reactivity/async/not-ready-error.js"
     }
   },
   "scripts": {

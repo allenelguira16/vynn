@@ -16,6 +16,10 @@ const input = {
   "reactivity/graph": "src/reactivity/graph.ts",
   "life-cycle/owner": "src/life-cycle/owner.ts",
   "life-cycle/owner-execution": "src/life-cycle/owner-execution.ts",
+  "reactivity/ref": "src/reactivity/ref.ts",
+  "reactivity/async/resource": "src/reactivity/async/resource.ts",
+  "reactivity/async/generator": "src/reactivity/async/generator.ts",
+  "reactivity/async/not-ready-error": "src/reactivity/async/not-ready-error.ts",
 };
 
 export default defineConfig([
