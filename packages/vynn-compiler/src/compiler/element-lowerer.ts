@@ -1,4 +1,5 @@
 import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
+import type { TemplateInsertBatchContext } from "./template-lowerer.ts";
 import {
   arrowFunctionExpression,
   blockStatement,
@@ -20,11 +21,13 @@ export type ElementLowererOptions = {
     node: NodeOfType<"JSXElement">,
     allocator: ElementLowererAllocator,
     outerStatements?: Node[],
+    batchContext?: TemplateInsertBatchContext,
   ): ExpressionNode | null;
   createElementStatements(
     node: NodeOfType<"JSXElement">,
     statements: Node[],
     allocator: ElementLowererAllocator,
+    batchContext?: TemplateInsertBatchContext,
   ): NodeOfType<"Identifier">;
   transformFragment(
     fragment: NodeOfType<"JSXFragment">,
@@ -75,9 +78,15 @@ export class ElementLowerer {
     node: NodeOfType<"JSXElement">,
     allocator: ElementLowererAllocator,
     outerStatements?: Node[],
+    batchContext?: TemplateInsertBatchContext,
   ): ExpressionNode {
     const templateStatements = outerStatements ?? [];
-    const template = this.options.lowerTemplate(node, allocator, templateStatements);
+    const template = this.options.lowerTemplate(
+      node,
+      allocator,
+      templateStatements,
+      batchContext,
+    );
 
     if (template) {
       if (outerStatements) return template;
@@ -91,7 +100,12 @@ export class ElementLowerer {
     }
 
     const statements = outerStatements ?? [];
-    const elementId = this.options.createElementStatements(node, statements, allocator);
+    const elementId = this.options.createElementStatements(
+      node,
+      statements,
+      allocator,
+      batchContext,
+    );
 
     if (outerStatements) return elementId;
 
