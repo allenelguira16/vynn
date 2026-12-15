@@ -1,5 +1,6 @@
 import { getOwner } from "@vynn/reactivity";
 import { ERROR_BOUNDARY_DATA_SSR_KEY } from "../constants";
+import { isRuntimeServer } from "../environment";
 import {
   getOwnerContext,
   modifyOwnerContext,
@@ -65,9 +66,9 @@ export function getErrorBoundaryID(): number {
 export function getErrorBoundaryValue(
   errorBoundaryID: number,
 ): ErrorBoundarySSRState | undefined {
-  if (typeof window === "undefined") return undefined;
+  if (isRuntimeServer()) return undefined;
 
-  const target = window as unknown as Record<string, unknown>;
+  const target = globalThis as unknown as Record<string, unknown>;
   const values = target[ERROR_BOUNDARY_DATA_SSR_KEY] as
     | ErrorBoundarySSRState[]
     | undefined;
