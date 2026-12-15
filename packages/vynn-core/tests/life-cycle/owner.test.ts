@@ -212,6 +212,36 @@ describe("life-cycle/owner.ts", () => {
     disposeOwner(root);
   });
 
+  it("keeps nested identity transactions isolated when completed frames are reused", () => {
+    const root = createOwner(null);
+    const tracker = new Map<string, number>();
+
+    runWithOwner(root, () => {
+      enterOwnerIDTracker(tracker);
+    });
+
+    const outer = runWithOwner(root, () => captureOwnerIdentityState(root));
+    const first = runWithOwner(root, () => createOwner());
+    const inner = runWithOwner(root, () => captureOwnerIdentityState(root));
+    runWithOwner(root, () => createOwner());
+
+    restoreOwnerIdentityState(inner);
+
+    expect(root.nodeCount).toBe(1);
+    expect(tracker.get("0")).toBe(1);
+    runWithOwner(root, () => commitOwnerIdentityState(outer));
+
+    const next = runWithOwner(root, () => captureOwnerIdentityState(root));
+    runWithOwner(root, () => createOwner());
+    restoreOwnerIdentityState(next);
+
+    expect(root.nodeCount).toBe(1);
+    expect(tracker.get("0")).toBe(1);
+    expect(first.id).toBe("0.");
+
+    disposeOwner(root);
+  });
+
   it("lazily journals and restores identity reservations on rollback", () => {
     const root = createOwner(null);
     const tracker = new Map<string, number>();

@@ -234,6 +234,9 @@ export type OwnerIdentityState = {
 
 const ownerIdentityTransactions: OwnerIdentityState[] = [];
 
+// Reuse closed transaction frames. Active nested transactions always own distinct frames.
+const reusableOwnerIdentityStates: OwnerIdentityState[] = [];
+
 function recordOwnerIdentityMapWrite(map: Map<string, number>, id: string): void {
   for (const transaction of ownerIdentityTransactions) {
     let transactionChanges = transaction.changes;
@@ -258,10 +261,14 @@ function recordOwnerIdentityMapWrite(map: Map<string, number>, id: string): void
 }
 
 export function captureOwnerIdentityState(owner: Owner | null = getOwner()): OwnerIdentityState {
-  const snapshot: OwnerIdentityState = {
-    identityOwner: owner?.identityOwner ?? null,
-    nodeCount: owner?.identityOwner?.nodeCount ?? 0,
+  const snapshot = reusableOwnerIdentityStates.pop() ?? {
+    identityOwner: null,
+    nodeCount: 0,
   };
+
+  snapshot.identityOwner = owner?.identityOwner ?? null;
+  snapshot.nodeCount = owner?.identityOwner?.nodeCount ?? 0;
+  snapshot.changes = undefined;
 
   ownerIdentityTransactions.push(snapshot);
   return snapshot;
@@ -276,8 +283,17 @@ function finishOwnerIdentityState(snapshot: OwnerIdentityState): void {
 }
 
 /** Commit identity allocations made by a successful speculative subtree. */
+function releaseOwnerIdentityState(snapshot: OwnerIdentityState): void {
+  snapshot.identityOwner = null;
+  snapshot.nodeCount = 0;
+  snapshot.changes = undefined;
+  reusableOwnerIdentityStates.push(snapshot);
+}
+
+/** Commit identity allocations made by a successful speculative subtree. */
 export function commitOwnerIdentityState(snapshot: OwnerIdentityState): void {
   finishOwnerIdentityState(snapshot);
+  releaseOwnerIdentityState(snapshot);
 }
 
 /** Restore identity allocations made by a failed speculative subtree. */
@@ -294,6 +310,8 @@ export function restoreOwnerIdentityState(snapshot: OwnerIdentityState): void {
       else map.delete(id);
     }
   }
+
+  releaseOwnerIdentityState(snapshot);
 }
 
 /**
