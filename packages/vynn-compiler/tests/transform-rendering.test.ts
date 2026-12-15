@@ -430,9 +430,10 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("<tr><td><!--$v0--></td><td>Hi key-<!--$v1--></td></tr>");
-    expect(code).toContain("_$insertBatch");
+    expect(code).toContain("_$insert(");
     expect(code).toContain("row.id");
     expect(code).toContain("row.value");
+    expect(code).not.toContain("_$insertBatch(");
     expect(code).not.toContain("_$append");
   });
 
