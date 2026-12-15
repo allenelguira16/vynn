@@ -616,10 +616,9 @@ export function $insert<E extends Element>(
     if (previousOwner && previousOwner !== branchOwner) disposeOwner(previousOwner);
   };
 
-  const createEffect = () => $renderEffect(render);
   const dispose = owner && getOwner() !== owner
-    ? runWithOwner(owner, createEffect)
-    : createEffect();
+    ? runWithOwner(owner, () => $renderEffect(render))
+    : $renderEffect(render);
 
   let disposed = false;
   const cleanupTarget = slotAnchor ?? element;
