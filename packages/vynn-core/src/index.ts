@@ -48,3 +48,6 @@ export * from "./types/props";
 export * from "./types/svg-attributes";
 
 export type { RenderMode } from "./render/render-mode";
+
+/** Temporary diagnostic export for the package split test investigation. */
+export { getOwnerContextScope as __debugGetOwnerContextScope } from "./life-cycle/owner-context-scope";
