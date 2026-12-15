@@ -1,18 +1,22 @@
 import { installReactiveIntegrations } from "@vynn/reactivity";
 import { areHydrationClaimsDisabled, withHydrationClaimsDisabled } from "../client/hydration-runtime";
 import { runWithOwner } from "../life-cycle/owner";
-import { getAsyncBoundary, getErrorBoundary, runWithComputedOwnerScopes, setActiveComputedOwnerResolver, setRuntimeServerResolver } from "@vynn/runtime";
 import {
+  getAsyncBoundary,
+  getErrorBoundary,
+  runWithComputedOwnerScopes,
+  setActiveComputedOwnerResolver,
+  setRuntimeServerResolver,
+  getAsyncResourceReadOwner,
   allocateAsyncResourceID,
   allocateAsyncResourceIDFor,
   createAsyncResourceScopeRunner,
-  getAsyncResourceReadOwner,
   hasAsyncResourceValue,
   peekAsyncHydrationResourceID,
   readAsyncResourceValue,
   withAsyncHydrationProbe,
   writeAsyncResourceValue,
-} from "../resource/registry";
+} from "@vynn/runtime";
 
 /**
  * Explicitly installs the Vynn framework services consumed by @vynn/reactivity.

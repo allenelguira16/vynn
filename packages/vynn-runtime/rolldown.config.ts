@@ -20,6 +20,8 @@ const input = {
   "context/error-boundary": "src/context/error-boundary.ts",
   "life-cycle/on-mount": "src/life-cycle/on-mount.ts",
   "life-cycle/on-destroy": "src/life-cycle/on-destroy.ts",
+  "life-cycle/owner-scope": "src/life-cycle/owner-scope.ts",
+  "resource/registry": "src/resource/registry.ts",
   environment: "src/environment.ts",
   constants: "src/constants.ts",
 };

@@ -56,6 +56,14 @@
     "./internal/constants": {
       "types": "./dist/types/constants.d.ts",
       "import": "./dist/constants.js"
+    },
+    "./life-cycle/owner-scope": {
+      "types": "./dist/types/life-cycle/owner-scope.d.ts",
+      "import": "./dist/life-cycle/owner-scope.js"
+    },
+    "./resource/registry": {
+      "types": "./dist/types/resource/registry.d.ts",
+      "import": "./dist/resource/registry.js"
     }
   },
   "scripts": {

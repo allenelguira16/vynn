@@ -17,5 +17,5 @@ export const RAW_HTML_SSR_ATTRIBUTE = "data-vynn-raw-html";
 
 export const APPLY_PATCH_SSR_KEY = "$AP";
 export const APPLY_ERROR_BOUNDARY_PATCH_SSR_KEY = "$AEBP";
-export const ASYNC_DATA_SSR_KEY = "$AD";
+export { ASYNC_DATA_SSR_KEY } from "@vynn/runtime";
 export const ERROR_BOUNDARY_DATA_SSR_KEY = "$EBD";
