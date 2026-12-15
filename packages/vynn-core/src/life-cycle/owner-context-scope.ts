@@ -115,10 +115,11 @@ export function runWithComputedOwnerScopes<T>(
 ): T {
   const current = getActiveScope();
 
-  // An ownerless computed already runs with a null lifecycle Owner. When no
-  // inherited context scope exists, the default Provider/resource lookups
-  // resolve to null without installing a temporary ComputedNode scope.
-  if (current === undefined && owner === null) return callback();
+  // An ownerless computed must not replace an inherited Provider/resource
+  // scope with its own ComputedNode scope. It has no lifecycle Owner to add;
+  // preserve any active overlay (or outer computed scope) as-is. With no
+  // inherited scope, the default lookups naturally resolve to null.
+  if (owner === null) return callback();
 
   // The graph marks a computed as running for the full getter execution.
   // Use that local state instead of calling back into the graph just to
