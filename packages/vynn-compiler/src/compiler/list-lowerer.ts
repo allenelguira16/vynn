@@ -293,7 +293,7 @@ export class ListLowerer {
   withForCallback<T>(
     parameters: Node[],
     callback: () => T,
-    _keyed = false,
+    keyed = false,
   ): T {
     const previousIndices = this.activeForIndexNames;
     const previousItems = this.activeForItemNames;
@@ -302,7 +302,10 @@ export class ListLowerer {
 
     const nextIndices = previousIndices.filter((name) => !shadowed.has(name));
     const nextItems = previousItems.filter((name) => !shadowed.has(name));
-    const indexName = this.getForIndexName(parameters[1]);
+    // Unkeyed rows keep their positional index as a plain number. Only keyed
+    // rows receive a reactive index State from the runtime, so only those
+    // callbacks may rewrite index reads to `.value`.
+    const indexName = keyed ? this.getForIndexName(parameters[1]) : null;
     const itemName = this.getForItemName(parameters[0]);
 
     this.activeForIndexNames = indexName ? [...nextIndices, indexName] : nextIndices;

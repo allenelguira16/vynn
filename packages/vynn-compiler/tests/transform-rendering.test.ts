@@ -189,6 +189,18 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("return index");
   });
 
+  it("keeps positional map indices as plain numbers", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item, index) => <li>{item.name}: {index}</li>)}</>;
+      }`,
+      "positional-index.tsx",
+    );
+
+    expect(code).toContain("item.value.name");
+    expect(code).not.toContain("index.value");
+  });
+
   it("transforms keyed item references inside call callees", () => {
     const code = transformVynnOxc(
       `function Page() {
