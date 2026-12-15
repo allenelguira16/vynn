@@ -364,6 +364,7 @@ export function $for<T>(
       if (keyed) {
         const recycled = oldIdentities;
         oldIdentities = newIdentities!;
+        recycled.length = 0;
         identityBuffer = recycled;
       }
       initialized = true;
@@ -521,6 +522,7 @@ export function $for<T>(
       }
       const recycled = oldIdentities;
       oldIdentities = newIdentities!;
+      recycled.length = 0;
       identityBuffer = recycled;
       return;
     }
@@ -652,6 +654,7 @@ export function $for<T>(
     result = nextNodes;
     const recycled = oldIdentities;
     oldIdentities = newIdentities!;
+    recycled.length = 0;
     identityBuffer = recycled;
     disposeOwners(
       removedEntries,
