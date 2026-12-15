@@ -218,7 +218,7 @@ export class TemplateSerializer {
         );
       }
       if (tableSections.has(tag)) return parentTag === "table";
-      if (tag === "tr") return tableSections.has(parentTag ?? "");
+      if (tag === "tr") return parentTag === null || tableSections.has(parentTag ?? "");
       if (tag === "td" || tag === "th") return parentTag === "tr";
       if (parentTag === "table") return false;
       if (tableSections.has(parentTag ?? "")) return false;
