@@ -69,7 +69,32 @@ export type HostElementLowererOptions = {
 export class HostElementLowerer {
   constructor(private readonly options: HostElementLowererOptions) {}
 
-  private createElementTemplateMarkup(tagName: string): string {
+  private getStaticLeadingText(
+    children: Node[],
+    tagName: string,
+  ): { text: string; consumed: number } {
+    const parserSensitiveTags = [
+      "listing", "noscript", "plaintext", "pre", "script", "style",
+      "textarea", "title", "xmp",
+    ];
+
+    if (parserSensitiveTags.includes(tagName.toLowerCase())) {
+      return { text: "", consumed: 0 };
+    }
+
+    let text = "";
+    let consumed = 0;
+
+    for (const child of children) {
+      if (!isJSXText(child)) break;
+      text += normalizeJSXText(child.value);
+      consumed++;
+    }
+
+    return { text, consumed };
+  }
+
+  private createElementTemplateMarkup(tagName: string, staticText = ""): string {
     const voidTags = new Set([
       "area",
       "base",
@@ -86,9 +111,15 @@ export class HostElementLowerer {
       "track",
       "wbr",
     ]);
-    return voidTags.has(tagName.toLowerCase())
-      ? `<${tagName}>`
-      : `<${tagName}></${tagName}>`;
+
+    if (voidTags.has(tagName.toLowerCase())) return `<${tagName}>`;
+
+    const escapedText = staticText
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+    return `<${tagName}>${escapedText}</${tagName}>`;
   }
 
   createElementStatements(
@@ -99,7 +130,8 @@ export class HostElementLowerer {
     const tagName = this.options.getJSXIdentifierName(node.openingElement.name);
     const elementId = allocator.nextElement();
 
-    const markup = this.createElementTemplateMarkup(tagName);
+    const staticPrefix = this.getStaticLeadingText(node.children, tagName);
+    const markup = this.createElementTemplateMarkup(tagName, staticPrefix.text);
     const existingTemplate = this.options.templateFactories.get(markup);
     const templateName = existingTemplate ?? this.options.generateUidIdentifier("tmpl");
 
@@ -122,7 +154,13 @@ export class HostElementLowerer {
     );
 
     this.transformAttributes(node.openingElement, elementId, statements, allocator);
-    this.transformElementChildren(node.children, elementId, statements, allocator);
+    this.transformElementChildren(
+      node.children,
+      elementId,
+      statements,
+      allocator,
+      staticPrefix.consumed,
+    );
 
     return elementId;
   }
@@ -132,8 +170,10 @@ export class HostElementLowerer {
     elementId: Node,
     statements: Node[],
     allocator: HostElementLowererAllocator,
+    skipChildren = 0,
   ): void {
-    for (const child of children) {
+    for (let childIndex = skipChildren; childIndex < children.length; childIndex++) {
+      const child = children[childIndex]!;
       if (isJSXText(child)) {
         const text = normalizeJSXText(child.value);
         if (text)

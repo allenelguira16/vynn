@@ -740,4 +740,16 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("middle");
     expect(code).toContain(" last");
   });
+  it("folds leading static text into a dynamic host template", () => {
+    const code = transformVynnOxc(
+      `function Cell(props: { value: string }) {
+        return <td>Hi key-{props.value}</td>;
+      }`,
+      "static-text-prefix.tsx",
+    );
+
+    expect(code).toContain("<td>Hi key-</td>");
+    expect((code.match(/\$insert\(/g) ?? []).length).toBe(1);
+    expect(code).toContain("props.value");
+  });
 });

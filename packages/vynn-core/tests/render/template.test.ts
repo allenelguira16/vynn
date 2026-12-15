@@ -182,4 +182,17 @@ describe("render/$template.ts", () => {
     expect(image.childNodes).toHaveLength(0);
   });
 
+  it("preserves static text in table-cell dynamic template roots", () => {
+    const createCell = $template<HTMLTableCellElement>("<td>Hi key-</td>");
+    const first = createCell();
+    const second = createCell();
+
+    expect(first.localName).toBe("td");
+    expect(first.textContent).toBe("Hi key-");
+    expect(second.textContent).toBe("Hi key-");
+    expect(first).not.toBe(second);
+
+    first.textContent = "Changed";
+    expect(second.textContent).toBe("Hi key-");
+  });
 });
