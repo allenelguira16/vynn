@@ -229,17 +229,23 @@ function getOwnerIDTrackers(owner: Owner | null): OwnerIDTracker[] | undefined {
 export type OwnerIdentityState = {
   identityOwner: Owner | null;
   nodeCount: number;
-  changes: Map<Map<string, number>, Map<string, { hadValue: boolean; value?: number }>>;
+  changes?: Map<Map<string, number>, Map<string, { hadValue: boolean; value?: number }>>;
 };
 
 const ownerIdentityTransactions: OwnerIdentityState[] = [];
 
 function recordOwnerIdentityMapWrite(map: Map<string, number>, id: string): void {
   for (const transaction of ownerIdentityTransactions) {
-    let changes = transaction.changes.get(map);
+    let transactionChanges = transaction.changes;
+    if (!transactionChanges) {
+      transactionChanges = new Map();
+      transaction.changes = transactionChanges;
+    }
+
+    let changes = transactionChanges.get(map);
     if (!changes) {
       changes = new Map();
-      transaction.changes.set(map, changes);
+      transactionChanges.set(map, changes);
     }
 
     if (!changes.has(id)) {
@@ -255,7 +261,6 @@ export function captureOwnerIdentityState(owner: Owner | null = getOwner()): Own
   const snapshot: OwnerIdentityState = {
     identityOwner: owner?.identityOwner ?? null,
     nodeCount: owner?.identityOwner?.nodeCount ?? 0,
-    changes: new Map(),
   };
 
   ownerIdentityTransactions.push(snapshot);
@@ -283,7 +288,7 @@ export function restoreOwnerIdentityState(snapshot: OwnerIdentityState): void {
     snapshot.identityOwner.nodeCount = snapshot.nodeCount;
   }
 
-  for (const [map, entries] of snapshot.changes) {
+  for (const [map, entries] of snapshot.changes ?? []) {
     for (const [id, previous] of entries) {
       if (previous.hadValue) map.set(id, previous.value!);
       else map.delete(id);
