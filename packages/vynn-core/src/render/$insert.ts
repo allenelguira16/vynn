@@ -207,6 +207,39 @@ export function $insert<E extends Element>(
       ? ($claimTemplateAnchor(element, before) as Node)
       : before;
   const childNamespace = getChildDOMNamespace(element.namespaceURI, element.localName);
+
+  // Compiler-emitted literal children never change. Insert their Text node
+  // directly instead of allocating a render effect, Owner cleanup, and node
+  // cleanup registration for content that has no reactive dependencies.
+  if (
+    element.localName !== "title" &&
+    typeof child !== "function" &&
+    isPrimitiveChild(child)
+  ) {
+    const isTextValue = typeof child === "string" || typeof child === "number";
+    const textValue = isTextValue ? String(child) : "";
+
+    // Title content is RCDATA and its empty values produce no text node.
+    if (element.localName !== "title" || textValue.length > 0) {
+      let text: Text | undefined;
+
+      if (isTextValue) {
+        const hydrating = isHydrationClaimActive();
+        const claimed = claimHydrationText();
+        if (claimed && (!hydrating || synchronizeHydrationText(claimed, textValue))) {
+          text = claimed;
+        }
+      }
+
+      text ??= document.createTextNode(textValue);
+      if (text.parentNode !== element) {
+        element.insertBefore(text, slotAnchor?.parentNode === element ? slotAnchor : null);
+      }
+    }
+
+    return typeof before === "string" ? slotAnchor! : undefined;
+  }
+
   const renderChild = typeof child === "function" ? child : () => child;
   const slotMetadata = typeof child === "function" ? getRenderSlotMetadata(child) : undefined;
 

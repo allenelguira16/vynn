@@ -469,4 +469,55 @@ describe("render/$insert.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+
+  it("inserts static primitive children without render effects or cleanup registrations", () => {
+    const container = document.createElement("div");
+    let element!: HTMLDivElement;
+    let ownerChildrenBefore = 0;
+    let ownerChildrenAfter = 0;
+
+    const unmount = renderToDOM(() => {
+      const owner = getOwner()!;
+      ownerChildrenBefore = owner.children?.length ?? 0;
+      element = document.createElement("div");
+      $insert(element, "static text");
+      $insert(element, 42);
+      $insert(element, false);
+      ownerChildrenAfter = owner.children?.length ?? 0;
+      return element;
+    }, container);
+
+    expect(element.childNodes).toHaveLength(3);
+    expect([...element.childNodes].every(node => node instanceof Text)).toBe(true);
+    expect(element.textContent).toBe("static text42");
+    expect(ownerChildrenAfter).toBe(ownerChildrenBefore);
+    expect(hasRegisteredNodeCleanup(element)).toBe(false);
+    expect(hasRegisteredOwnerNode(element.firstChild!)).toBe(false);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("inserts static text before an existing slot anchor", () => {
+    const container = document.createElement("div");
+    let element!: HTMLDivElement;
+    let anchor!: Comment;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      anchor = document.createComment("slot");
+      element.append(anchor);
+      $insert(element, "static before", anchor);
+      return element;
+    }, container);
+
+    expect(element.childNodes).toHaveLength(2);
+    expect(element.firstChild).toBeInstanceOf(Text);
+    expect(element.firstChild?.textContent).toBe("static before");
+    expect(element.lastChild).toBe(anchor);
+    expect(hasRegisteredNodeCleanup(anchor)).toBe(false);
+
+    unmount();
+  });
+
 });
