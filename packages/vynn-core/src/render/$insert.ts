@@ -681,13 +681,13 @@ export function $insert<E extends Element>(
 
 export type InsertBatchSlot = readonly [
   element: Element,
-  slotId: string,
+  slotId: string | null,
   read: () => JSX.Element,
 ];
 
 type InsertBatchEntry = {
   element: Element;
-  anchor: Node;
+  anchor: Node | null;
   read: () => JSX.Element;
   active: boolean;
   text?: Text;
@@ -702,9 +702,14 @@ type InsertBatchEntry = {
  */
 export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
   const insertIndividually = (): Node[] =>
-    slots.map(([element, slotId, read]) =>
-      $insert(element, read, slotId, false) as Node,
-    );
+    slots.map(([element, slotId, read]) => {
+      if (slotId === null) {
+        $insert(element, read, null, false);
+        return element;
+      }
+
+      return $insert(element, read, slotId, false) as Node;
+    });
 
   const owner = getOwner();
   if (
@@ -727,7 +732,7 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
   let disposeEffect: (() => void) | undefined;
   const entries: InsertBatchEntry[] = slots.map(([element, slotId, read]) => ({
     element,
-    anchor: $claimTemplateAnchor(element, slotId) as Node,
+    anchor: slotId === null ? null : ($claimTemplateAnchor(element, slotId) as Node),
     read,
     active: true,
     cleanup: () => {},
@@ -739,7 +744,7 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
       entry.active = false;
       activeCount--;
 
-      unregisterNodeCleanup(entry.anchor, cleanup);
+      unregisterNodeCleanup(entry.anchor ?? entry.element, cleanup);
 
       if (owner.cleanups) {
         const index = owner.cleanups.indexOf(cleanup);
@@ -759,7 +764,7 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
 
     entry.cleanup = cleanup;
     addOwnerCleanup(owner, cleanup, false);
-    registerNodeCleanup(entry.anchor, cleanup);
+    registerNodeCleanup(entry.anchor ?? entry.element, cleanup);
   }
 
   const render = (): void => {
@@ -807,7 +812,7 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
       }
 
       if (text.parentNode !== entry.element) {
-        const reference = entry.anchor.parentNode === entry.element
+        const reference = entry.anchor?.parentNode === entry.element
           ? entry.anchor
           : null;
         entry.element.insertBefore(text, reference);
@@ -822,7 +827,7 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
     throw error;
   }
 
-  return entries.map((entry) => entry.anchor);
+  return entries.map((entry) => entry.anchor ?? entry.element);
 }
 
 
