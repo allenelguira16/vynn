@@ -182,7 +182,6 @@ export class TemplateLowerer {
       );
 
     if (canBatchScalarBindings) {
-      const batchName = this.options.generateUidIdentifier("slots");
       const descriptors = bindings.map((binding) => {
         const expression = (binding.node as NodeOfType<"JSXExpressionContainer">).expression;
         if (!isExpression(expression) || !binding.slot) {
@@ -198,30 +197,13 @@ export class TemplateLowerer {
       });
 
       statements.push(
-        variableDeclaration("const", [
-          variableDeclarator(
-            batchName,
-            callExpression(
-              this.options.getRuntimeHelper("$insertBatch"),
-              [arrayExpression(descriptors), booleanLiteral(true)],
-            ),
+        expressionStatement(
+          callExpression(
+            this.options.getRuntimeHelper("$insertBatch"),
+            [arrayExpression(descriptors), booleanLiteral(true)],
           ),
-        ]),
+        ),
       );
-
-      for (let index = 0; index < bindings.length; index++) {
-        const binding = bindings[index]!;
-        const slot = allocator.nextElement();
-        statements.push(
-          variableDeclaration("const", [
-            variableDeclarator(
-              slot,
-              memberExpression(cloneNode(batchName), numericLiteral(index), true),
-            ),
-          ]),
-        );
-        references.set(JSON.stringify(binding.path), slot);
-      }
     } else {
       for (const binding of bindings) {
       if (binding.kind === "title") {
