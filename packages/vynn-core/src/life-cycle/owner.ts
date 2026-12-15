@@ -1,5 +1,6 @@
 export {
   addOwnerCleanup,
+  allocateOwnerIdentityID,
   appendOwnerIdentityID,
   bindOwner,
   captureOwner,
