@@ -683,12 +683,19 @@ export function transaction<T>(callback: () => T): T {
   return batch(callback);
 }
 
-export function untrack<T>(callback: () => T): T {
+export function untrack<T>(callback: () => T): T;
+export function untrack<T, TArgument>(callback: (argument: TArgument) => T, argument: TArgument): T;
+export function untrack<T, TArgument>(
+  callback: (() => T) | ((argument: TArgument) => T),
+  argument?: TArgument,
+): T {
   const previous = active;
   active = undefined;
 
   try {
-    return callback();
+    return arguments.length > 1
+      ? (callback as (argument: TArgument) => T)(argument as TArgument)
+      : (callback as () => T)();
   } finally {
     active = previous;
   }

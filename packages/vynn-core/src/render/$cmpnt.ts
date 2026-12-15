@@ -59,7 +59,7 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
     let completed = false;
 
     try {
-      const result = untrack(() => Component(props));
+      const result = untrack(Component as (props: P | undefined) => JSX.Element, props);
       const bound = owner ? bindRenderSlotOwner(result, owner) : result;
 
       if (identityState) commitOwnerIdentityState(identityState);

@@ -130,6 +130,30 @@ describe("reactivity dependency storage", () => {
   });
 
 
+  it("passes arguments through untrack without allocating a wrapper callback", () => {
+    const source = node();
+    let received = 0;
+    let trackingInside = true;
+    let trackingAfter = false;
+
+    const computation = createComputation(() => {
+      received = untrack((value: number) => {
+        trackingInside = isTracking();
+        track(source);
+        return value;
+      }, 42);
+      trackingAfter = isTracking();
+    });
+
+    execute(computation, computation.callback);
+
+    expect(received).toBe(42);
+    expect(trackingInside).toBe(false);
+    expect(trackingAfter).toBe(true);
+    expect(hasDependency(computation, source)).toBe(false);
+    computation.dispose();
+  });
+
   it("uses the synchronous execution slot and suppresses it inside untrack", () => {
     const source = node();
     let trackingInside = true;
