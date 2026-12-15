@@ -28,7 +28,7 @@ describe("client dynamic template hydration", () => {
     const unmount = hydrateToDOM(() => {
       row = createRow();
       $insert(row.cells[0]!, () => id.value, "0");
-      $insert(row.cells[1]!, () => "Hi key-" + value.value, "1");
+      $insert(row.cells[1]!, () => value.value, "1");
       $finishTemplate(row);
       return row;
     }, container);
