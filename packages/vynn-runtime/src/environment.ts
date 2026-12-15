@@ -17,5 +17,5 @@ export function isRuntimeServer(): boolean {
   const resolver = getOwnerExecutionScopeValue<(() => boolean) | undefined>(
     RUNTIME_SERVER_RESOLVER_KEY,
   );
-  return resolver ? resolver() : typeof window === "undefined";
+  return resolver ? resolver() : typeof (globalThis as typeof globalThis & { window?: unknown }).window === "undefined";
 }
