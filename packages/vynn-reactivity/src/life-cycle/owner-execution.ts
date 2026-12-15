@@ -17,7 +17,20 @@ let activeOwner: Owner | null | typeof COMPUTED_OWNERLESS = null;
  * share one ambient scope even when a bundler loads them through separate
  * optimized entry graphs.
  */
-const ownerExecutionScopeValues = new Map<string | symbol, unknown>();
+const OWNER_EXECUTION_SCOPE_REGISTRY = Symbol.for(
+  "vynn.owner-execution.scope-values",
+);
+const globalOwnerExecutionRegistry = globalThis as unknown as Record<symbol, unknown>;
+const existingOwnerExecutionScopeValues =
+  globalOwnerExecutionRegistry[OWNER_EXECUTION_SCOPE_REGISTRY];
+
+const ownerExecutionScopeValues =
+  existingOwnerExecutionScopeValues instanceof Map
+    ? existingOwnerExecutionScopeValues as Map<string | symbol, unknown>
+    : new Map<string | symbol, unknown>();
+
+globalOwnerExecutionRegistry[OWNER_EXECUTION_SCOPE_REGISTRY] =
+  ownerExecutionScopeValues;
 
 export function getOwnerExecutionScopeValue<T>(
   key: string | symbol,
