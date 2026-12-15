@@ -1,3 +1,4 @@
+import "../reactivity/install-integrations";
 export { renderToServer, type SsrRenderResult } from "./render-to-server";
 export {
   createMiddlewareHandler,

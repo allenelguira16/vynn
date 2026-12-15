@@ -1,3 +1,4 @@
+import "../reactivity/install-integrations";
 export { $attr } from "./$attr";
 export { $cache } from "./$cache";
 export { $cmpnt } from "./$cmpnt";

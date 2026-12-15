@@ -48,6 +48,42 @@
     "./internal/async/not-ready-error": {
       "types": "./dist/types/reactivity/async/not-ready-error.d.ts",
       "import": "./dist/reactivity/async/not-ready-error.js"
+    },
+    "./internal/integrations": {
+      "types": "./dist/types/integrations.d.ts",
+      "import": "./dist/integrations.js"
+    },
+    "./internal/state": {
+      "types": "./dist/types/reactivity/state.d.ts",
+      "import": "./dist/reactivity/state.js"
+    },
+    "./internal/computed": {
+      "types": "./dist/types/reactivity/computed.d.ts",
+      "import": "./dist/reactivity/computed.js"
+    },
+    "./internal/effect": {
+      "types": "./dist/types/reactivity/effect.d.ts",
+      "import": "./dist/reactivity/effect.js"
+    },
+    "./internal/store": {
+      "types": "./dist/types/reactivity/store.d.ts",
+      "import": "./dist/reactivity/store.js"
+    },
+    "./internal/lazy-metadata": {
+      "types": "./dist/types/reactivity/lazy-metadata.d.ts",
+      "import": "./dist/reactivity/lazy-metadata.js"
+    },
+    "./internal/async/pending": {
+      "types": "./dist/types/reactivity/async/pending.d.ts",
+      "import": "./dist/reactivity/async/pending.js"
+    },
+    "./internal/async/pending-error": {
+      "types": "./dist/types/reactivity/async/pending-error.d.ts",
+      "import": "./dist/reactivity/async/pending-error.js"
+    },
+    "./internal/async/resolve": {
+      "types": "./dist/types/reactivity/async/resolve.d.ts",
+      "import": "./dist/reactivity/async/resolve.js"
     }
   },
   "scripts": {

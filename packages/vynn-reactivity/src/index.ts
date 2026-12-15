@@ -44,3 +44,17 @@ export {
 } from "./reactivity/async/generator";
 
 export { NotReadyError } from "./reactivity/async/not-ready-error";
+
+export { $state, type State } from "./reactivity/state";
+export {
+  $computed,
+  type Computed,
+  type ComputedOptions,
+  isPending,
+} from "./reactivity/computed";
+export { $effect, $renderEffect } from "./reactivity/effect";
+export { $store, type Store, type StoreValue } from "./reactivity/store";
+export { resolve } from "./reactivity/async/resolve";
+
+import type { State as StateValue } from "./reactivity/state";
+export type Async<T> = StateValue<T>;

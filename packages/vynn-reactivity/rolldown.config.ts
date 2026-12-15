@@ -20,6 +20,15 @@ const input = {
   "reactivity/async/resource": "src/reactivity/async/resource.ts",
   "reactivity/async/generator": "src/reactivity/async/generator.ts",
   "reactivity/async/not-ready-error": "src/reactivity/async/not-ready-error.ts",
+  integrations: "src/integrations.ts",
+  "reactivity/state": "src/reactivity/state.ts",
+  "reactivity/computed": "src/reactivity/computed.ts",
+  "reactivity/effect": "src/reactivity/effect.ts",
+  "reactivity/store": "src/reactivity/store.ts",
+  "reactivity/lazy-metadata": "src/reactivity/lazy-metadata.ts",
+  "reactivity/async/pending": "src/reactivity/async/pending.ts",
+  "reactivity/async/pending-error": "src/reactivity/async/pending-error.ts",
+  "reactivity/async/resolve": "src/reactivity/async/resolve.ts",
 };
 
 export default defineConfig([
