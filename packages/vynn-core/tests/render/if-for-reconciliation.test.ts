@@ -305,6 +305,43 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(destroyed).toEqual(["first"]);
   });
 
+  it("removes scalar slot text when positional row Owners are disposed", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([{ id: "first", label: "First" }]);
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => {
+            const row = document.createElement("li");
+            $insert(row, () => item.value.label);
+            return row;
+          },
+        ),
+      );
+      return list;
+    }, container);
+
+    const original = list.firstElementChild;
+    expect(original?.textContent).toBe("First");
+
+    items.value = [];
+    expect(list.children).toHaveLength(0);
+
+    // A stale source update must not revive a disposed slot or mutate its
+    // detached Text node after the row has left the list.
+    items.value = [{ id: "second", label: "Second" }];
+    expect(list.textContent).toBe("Second");
+    expect(original?.textContent).toBe("First");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("reuses keyed rows when items move and when an item object is replaced", () => {
     const container = document.createElement("div");
     const alphaItem = { id: "a", label: "Alpha" };

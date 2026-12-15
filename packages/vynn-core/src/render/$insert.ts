@@ -254,11 +254,15 @@ export function $insert<E extends Element>(
 
   const owner = slotMetadata?.owner ?? getOwner();
 
+  let fastPrimitiveSlot = false;
+
   const updateValue = (
     value: JSX.Element,
     renderOwner: Owner,
     skipRemovedOwnerDisposal = false,
-  ) => {    const initialHydration = !rendered && isHydrating();
+  ) => {
+    fastPrimitiveSlot = false;
+    const initialHydration = !rendered && isHydrating();
     if (element.localName === "title") {
       const newNodes = withDOMNamespace(childNamespace, () =>
         withTitleText(() =>
@@ -354,6 +358,10 @@ export function $insert<E extends Element>(
     });
 
     if (resolved.kind === "text") {
+      // A scalar child under a parent-owned slot has no render-generation
+      // Owner. During parent disposal its effect has already been stopped by
+      // the graph pass, so its cleanup only needs to unregister the host slot.
+      fastPrimitiveSlot = before === null && requiresRenderOwner === false && !slotMetadata;
       const previousLast = oldNodes?.[oldNodes.length - 1];
       const inferredReference =
         previousLast?.parentNode === element ? previousLast.nextSibling : null;
@@ -572,6 +580,15 @@ export function $insert<E extends Element>(
     if (disposed) return;
     disposed = true;
     unregisterNodeCleanup(cleanupTarget, cleanup);
+
+    // Parent Owner disposal already stopped this scalar slot's graph
+    // computation and will remove the containing host subtree. Avoid entering
+    // the generic branch-owner cleanup path for the common text-only slot.
+    if (fastPrimitiveSlot && owner?.disposing === true) {
+      oldText = undefined;
+      oldNodes = undefined;
+      return;
+    }
 
     if (owner?.cleanups) {
       const index = owner.cleanups.indexOf(cleanup);
