@@ -436,6 +436,51 @@ export function $insert<E extends Element>(
   let hasPreviousSource = false;
 
   const render = (): void => {
+    // Parent-owned unanchored slots commonly produce scalar text. Resolve that
+    // value directly before entering branch-Owner selection and generic child
+    // normalization. Non-primitive output is reused by the ordinary path below.
+    let directSource: JSX.Element | undefined;
+    let hasDirectSource = false;
+
+    if (
+      owner &&
+      before === null &&
+      requiresRenderOwner === false &&
+      element.localName !== "title" &&
+      !slotMetadata &&
+      !branchOwner &&
+      !pendingOwner &&
+      (!hasPreviousSource || isPrimitiveChild(previousSource))
+    ) {
+      directSource = runWithOwner(owner, renderChild);
+      hasDirectSource = true;
+
+      if (isPrimitiveChild(directSource)) {
+        const isTextValue =
+          typeof directSource === "string" || typeof directSource === "number";
+        const textValue = isTextValue ? String(directSource) : "";
+        let text = oldText;
+
+        if (!text && isTextValue) {
+          const hydrating = isHydrationClaimActive();
+          const claimed = claimHydrationText();
+          if (claimed && (!hydrating || synchronizeHydrationText(claimed, textValue))) {
+            text = claimed;
+          }
+        }
+
+        text ??= document.createTextNode(textValue);
+        if (text.data !== textValue) text.data = textValue;
+        if (text.parentNode !== element) element.insertBefore(text, null);
+
+        oldText = text;
+        rendered = true;
+        previousSource = directSource;
+        hasPreviousSource = true;
+        return;
+      }
+    }
+
     // The outer computation tracks the authored child expression. If that
     // expression returns another accessor, a nested computation consumes it
     // without rerunning the child factory when the nested value changes.
@@ -470,9 +515,11 @@ export function $insert<E extends Element>(
     let source: JSX.Element;
 
     try {
-      source = slotMetadata?.owner
-        ? runWithOwner(slotMetadata.owner, renderChild)
-        : runWithOwner(nextOwner, renderChild);
+      source = hasDirectSource
+        ? directSource!
+        : slotMetadata?.owner
+          ? runWithOwner(slotMetadata.owner, renderChild)
+          : runWithOwner(nextOwner, renderChild);
     } catch (error) {
       if (error instanceof NotReadyError) {
         // Pending async reads may have registered callbacks against this

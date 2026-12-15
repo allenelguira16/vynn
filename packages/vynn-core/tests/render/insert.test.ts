@@ -42,6 +42,36 @@ describe("render/$insert.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("uses the scalar fast path and falls back when the value becomes a Node", () => {
+    const container = document.createElement("div");
+    const value = $state<JSX.Element>("first");
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => value.value, undefined, false);
+      return element;
+    }, container);
+
+    const originalText = element.firstChild;
+    expect(originalText).toBeInstanceOf(Text);
+    expect(element.textContent).toBe("first");
+
+    const child = document.createElement("span");
+    child.textContent = "node";
+    value.value = child;
+
+    expect(element.firstElementChild).toBe(child);
+    expect(element.textContent).toBe("node");
+
+    value.value = "second";
+    expect(element.textContent).toBe("second");
+    expect(element.firstChild).not.toBe(originalText);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("uses a graph node without allocating a render Owner for scalar slots", () => {
     const container = document.createElement("div");
     const value = $state("first");
