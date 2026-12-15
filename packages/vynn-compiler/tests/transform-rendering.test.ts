@@ -296,6 +296,19 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toMatch(/return item\.id;\s*},\s*true,\s*true,\s*false/);
   });
 
+  it("serializes standalone table-row component roots as one dynamic template", () => {
+    const code = transformVynnOxc(
+      `function RowItem({ row }) {
+        return <tr><td>{row.id}</td><td>Hi key-{row.value}</td></tr>;
+      }`,
+      "standalone-row-template.tsx",
+    );
+
+    expect(code).toContain("<tr><td><!--$v0--></td><td>Hi key-<!--$v1--></td></tr>");
+    expect(code).not.toContain("_$append");
+    expect(code).toContain("_$insert");
+  });
+
   it("keeps keyed rows containing nested components on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {
