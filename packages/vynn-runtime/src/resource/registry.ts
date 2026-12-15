@@ -1,4 +1,4 @@
-import { isRuntimeServer } from "../environment";
+import { getRuntimeWindow, isRuntimeServer } from "../environment";
 import { ASYNC_DATA_SSR_KEY } from "../constants";
 import {
   getResourceReadOwnerScope,
@@ -137,9 +137,10 @@ function getRootOwner(owner: Owner | null): Owner | undefined {
 }
 
 function readHydrationPayload(): Record<string, unknown> {
-  if (isRuntimeServer()) return Object.create(null);
+  const target = getRuntimeWindow();
+  if (isRuntimeServer() || !target) return Object.create(null);
 
-  const payload = (globalThis as unknown as Record<string, unknown>)[ASYNC_DATA_SSR_KEY];
+  const payload = target[ASYNC_DATA_SSR_KEY];
   return payload !== null && typeof payload === "object"
     ? payload as Record<string, unknown>
     : Object.create(null);
@@ -224,7 +225,7 @@ export function allocateAsyncResourceID(owner = getOwner()): string | undefined 
  * per root instead of walking the Owner tree for every synchronous computed.
  */
 export function peekAsyncHydrationResourceID(owner = getOwner()): string | undefined {
-  if (isRuntimeServer() || !owner) {
+  if (isRuntimeServer() || !getRuntimeWindow() || !owner) {
     return undefined;
   }
 
