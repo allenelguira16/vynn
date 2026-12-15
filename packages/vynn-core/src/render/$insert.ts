@@ -681,13 +681,13 @@ export function $insert<E extends Element>(
 
 export type InsertBatchSlot = readonly [
   element: Element,
-  slotId: string | null,
+  slotId: string,
   read: () => JSX.Element,
 ];
 
 type InsertBatchEntry = {
   element: Element;
-  anchor: Node | null;
+  anchor: Node;
   read: () => JSX.Element;
   active: boolean;
   text?: Text;
@@ -702,14 +702,9 @@ type InsertBatchEntry = {
  */
 export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
   const insertIndividually = (): Node[] =>
-    slots.map(([element, slotId, read]) => {
-      if (slotId === null) {
-        $insert(element, read, null, false);
-        return element;
-      }
-
-      return $insert(element, read, slotId, false) as Node;
-    });
+    slots.map(([element, slotId, read]) =>
+      $insert(element, read, slotId, false) as Node,
+    );
 
   const owner = getOwner();
   if (
@@ -728,100 +723,11 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
     }
   }
 
-  // Compiler-generated unanchored batches are terminal child slots whose
-  // elements share the current component Owner. They can use one Owner cleanup
-  // instead of a cleanup closure and node-cleanup registry entry per cell.
-  if (slots.every(([, slotId]) => slotId === null)) {
-    const rendered: Array<Text | State<JSX.Element> | undefined> = new Array(slots.length);
-    let disposed = false;
-    let disposeEffect: (() => void) | undefined;
-
-    const cleanup = (): void => {
-      if (disposed) return;
-      disposed = true;
-
-      if (owner.cleanups) {
-        const index = owner.cleanups.indexOf(cleanup);
-        if (index !== -1) owner.cleanups.splice(index, 1);
-      }
-
-      if (owner.disposing !== true) {
-        disposeEffect?.();
-        for (let index = 0; index < slots.length; index++) {
-          const current = rendered[index];
-          if (current instanceof Text) {
-            removeRenderedNode(slots[index]![0], current, owner);
-          }
-        }
-      }
-    };
-
-    addOwnerCleanup(owner, cleanup, false);
-
-    const renderUnanchored = (): void => {
-      if (disposed) return;
-
-      for (let index = 0; index < slots.length; index++) {
-        const [element, , read] = slots[index]!;
-        let value: JSX.Element;
-
-        try {
-          value = read();
-        } catch (error) {
-          if (error instanceof NotReadyError) continue;
-          throw error;
-        }
-
-        const current = rendered[index];
-        if (current && !(current instanceof Text)) {
-          current.value = value;
-          continue;
-        }
-
-        if (!isPrimitiveChild(value)) {
-          if (current instanceof Text) {
-            removeRenderedNode(element, current, owner);
-          }
-
-          const state = createStateValue(value);
-          rendered[index] = state;
-          $insert(element, () => state.value, null, false);
-          continue;
-        }
-
-        const textValue =
-          typeof value === "string" || typeof value === "number"
-            ? String(value)
-            : "";
-        let text = current instanceof Text ? current : undefined;
-
-        if (!text) {
-          text = document.createTextNode(textValue);
-          rendered[index] = text;
-        } else if (text.data !== textValue) {
-          text.data = textValue;
-        }
-
-        if (text.parentNode !== element) element.appendChild(text);
-      }
-    };
-
-    try {
-      disposeEffect = $renderEffect(renderUnanchored);
-    } catch (error) {
-      cleanup();
-      throw error;
-    }
-
-    // The compiler ignores the return value for unanchored batches.
-    return [];
-  }
-
   let activeCount = slots.length;
   let disposeEffect: (() => void) | undefined;
   const entries: InsertBatchEntry[] = slots.map(([element, slotId, read]) => ({
     element,
-    anchor: slotId === null ? null : ($claimTemplateAnchor(element, slotId) as Node),
+    anchor: $claimTemplateAnchor(element, slotId) as Node,
     read,
     active: true,
     cleanup: () => {},
@@ -833,7 +739,7 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
       entry.active = false;
       activeCount--;
 
-      unregisterNodeCleanup(entry.anchor ?? entry.element, cleanup);
+      unregisterNodeCleanup(entry.anchor, cleanup);
 
       if (owner.cleanups) {
         const index = owner.cleanups.indexOf(cleanup);
@@ -853,7 +759,7 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
 
     entry.cleanup = cleanup;
     addOwnerCleanup(owner, cleanup, false);
-    registerNodeCleanup(entry.anchor ?? entry.element, cleanup);
+    registerNodeCleanup(entry.anchor, cleanup);
   }
 
   const render = (): void => {
@@ -901,7 +807,7 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
       }
 
       if (text.parentNode !== entry.element) {
-        const reference = entry.anchor?.parentNode === entry.element
+        const reference = entry.anchor.parentNode === entry.element
           ? entry.anchor
           : null;
         entry.element.insertBefore(text, reference);
@@ -916,7 +822,7 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
     throw error;
   }
 
-  return entries.map((entry) => entry.anchor ?? entry.element);
+  return entries.map((entry) => entry.anchor);
 }
 
 
