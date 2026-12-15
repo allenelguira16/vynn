@@ -703,7 +703,7 @@ type InsertBatchEntry = {
 export function $insertBatch(
   slots: readonly InsertBatchSlot[],
   ownerManaged = false,
-): Node[] {
+): Node[] | void {
   const insertIndividually = (): Node[] =>
     slots.map(([element, slotId, read]) =>
       $insert(element, read, slotId, false) as Node,
@@ -816,7 +816,7 @@ export function $insertBatch(
       throw error;
     }
 
-    return anchors;
+    return;
   }
 
   let activeCount = slots.length;
