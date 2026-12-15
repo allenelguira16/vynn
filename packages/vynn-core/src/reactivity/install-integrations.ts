@@ -5,7 +5,7 @@ import { areHydrationClaimsDisabled, withHydrationClaimsDisabled } from "../clie
 import {
   runWithComputedOwnerScopes,
   setActiveComputedOwnerResolver,
-} from "./owner-context-scope";
+} from "../life-cycle/owner-context-scope";
 import { runWithOwner } from "../life-cycle/owner";
 import {
   allocateAsyncResourceID,
