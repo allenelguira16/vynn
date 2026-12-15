@@ -727,7 +727,7 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
   let disposeEffect: (() => void) | undefined;
   const entries: InsertBatchEntry[] = slots.map(([element, slotId, read]) => ({
     element,
-    anchor: $claimTemplateAnchor(element, slotId),
+    anchor: $claimTemplateAnchor(element, slotId) as Node,
     read,
     active: true,
     cleanup: () => {},
