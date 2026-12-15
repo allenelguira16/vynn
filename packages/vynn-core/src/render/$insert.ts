@@ -436,9 +436,10 @@ export function $insert<E extends Element>(
   let hasPreviousSource = false;
 
   const render = (): void => {
-    // Parent-owned unanchored slots commonly produce scalar text. Resolve that
-    // value directly before entering branch-Owner selection and generic child
-    // normalization. Non-primitive output is reused by the ordinary path below.
+    // Compiler-marked parent-owned slots commonly produce scalar text. The
+    // render effect already executes in its parent Owner, so evaluate directly
+    // without re-entering that same Owner. Non-primitive output is reused by
+    // the ordinary path below.
     let directSource: JSX.Element | undefined;
     let hasDirectSource = false;
 
@@ -451,7 +452,7 @@ export function $insert<E extends Element>(
       !pendingOwner &&
       (!hasPreviousSource || isPrimitiveChild(previousSource))
     ) {
-      directSource = runWithOwner(owner, renderChild);
+      directSource = renderChild();
       hasDirectSource = true;
 
       if (isPrimitiveChild(directSource)) {
@@ -521,7 +522,9 @@ export function $insert<E extends Element>(
         ? directSource!
         : slotMetadata?.owner
           ? runWithOwner(slotMetadata.owner, renderChild)
-          : runWithOwner(nextOwner, renderChild);
+          : nextOwner === owner
+            ? renderChild()
+            : runWithOwner(nextOwner, renderChild);
     } catch (error) {
       if (error instanceof NotReadyError) {
         // Pending async reads may have registered callbacks against this
@@ -586,6 +589,9 @@ export function $insert<E extends Element>(
             });
           }),
         );
+      } else if (owner && sourceOwner === owner) {
+        // The outer render effect is already running in this Owner context.
+        updateValue(source, nextOwner, skipRemovedOwnerDisposal);
       } else {
         runWithOwner(sourceOwner, () =>
           updateValue(source, nextOwner, skipRemovedOwnerDisposal),
@@ -610,9 +616,10 @@ export function $insert<E extends Element>(
     if (previousOwner && previousOwner !== branchOwner) disposeOwner(previousOwner);
   };
 
-  const dispose = owner
-    ? runWithOwner(owner, () => $renderEffect(render))
-    : $renderEffect(render);
+  const createEffect = () => $renderEffect(render);
+  const dispose = owner && getOwner() !== owner
+    ? runWithOwner(owner, createEffect)
+    : createEffect();
 
   let disposed = false;
   const cleanupTarget = slotAnchor ?? element;
