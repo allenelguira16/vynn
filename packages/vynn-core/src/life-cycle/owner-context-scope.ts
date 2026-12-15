@@ -19,6 +19,16 @@ function getComputedScopeOwner(scope: ComputedOwnerScope): Owner | null {
   return scope.parent ?? scope.computedOwner ?? null;
 }
 
+/** Whether an Owner is already visible through another Owner's parent chain. */
+function isOwnerAncestorOrSelf(candidate: Owner, owner: Owner): boolean {
+  let current: Owner | null = owner;
+  while (current) {
+    if (current === candidate) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
 type ScopeValue = ScopeOverlay | ComputedOwnerScope;
 
 let activeOwnerScope: ScopeValue | undefined;
@@ -137,9 +147,33 @@ export function runWithComputedOwnerScopes<T>(
     return callback();
   }
 
+  const inheritedContextOwner = current
+    ? getOwnerContextScope()
+    : undefined;
+
+  // A render/provider scope can supply context independently of the lifecycle
+  // Owner captured by a computation. Preserve that context when it is not
+  // already reachable through the computation Owner's parent chain. When it
+  // is an ancestor, use the ComputedNode scope so nearer descendant context
+  // values remain visible.
   if (
     current &&
-    getOwnerContextScope() === owner &&
+    inheritedContextOwner !== undefined &&
+    (
+      inheritedContextOwner === null ||
+      !isOwnerAncestorOrSelf(inheritedContextOwner, owner)
+    )
+  ) {
+    return runScope({
+      [OWNER_SCOPE_KIND]: true,
+      ownerContext: inheritedContextOwner,
+      resourceReadOwner: owner,
+    }, callback);
+  }
+
+  if (
+    current &&
+    inheritedContextOwner === owner &&
     getResourceReadOwnerScope() === owner
   ) {
     return callback();
