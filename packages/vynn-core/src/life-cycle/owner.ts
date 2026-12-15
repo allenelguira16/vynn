@@ -439,19 +439,35 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
 
   const hasIdentity = options.identity !== false;
   const identityParent = getOwnerIdentityOwner(parent);
+
+  // Transparent Owners do not allocate or consult hydration identity state.
+  // This is the hot path for $for list and row scopes: retain only the inherited
+  // identity pointer and parent link, then attach the Owner to its parent.
+  if (!hasIdentity) {
+    const owner: Owner = {
+      parent,
+      identityOwner: identityParent,
+    };
+
+    if (parent) {
+      parent.hasLifecycleChildren = true;
+      getOwnerChildren(parent).push(owner);
+    }
+
+    return owner;
+  }
+
   const identityParentID = getOwnerIdentityID(identityParent);
   let id: string | undefined;
 
-  if (hasIdentity) {
-    if (parent === null) {
-      id = ROOT_OWNER_ID;
-    } else if (identityParent && identityParentID) {
-      const index = identityParent.nodeCount ?? 0;
-      const next = index + 1;
-      identityParent.nodeCount = next;
-      id = appendOwnerIdentityID(identityParentID, index);
-      recordOwnerIDReservation(parent, identityParent, next);
-    }
+  if (parent === null) {
+    id = ROOT_OWNER_ID;
+  } else if (identityParent && identityParentID) {
+    const index = identityParent.nodeCount ?? 0;
+    const next = index + 1;
+    identityParent.nodeCount = next;
+    id = appendOwnerIdentityID(identityParentID, index);
+    recordOwnerIDReservation(parent, identityParent, next);
   }
 
   const reservations = getOwnerIDReservations(parent);
@@ -467,7 +483,7 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
     owner.nodeCount = reservations?.get(id) ?? 0;
   }
 
-  owner.identityOwner = hasIdentity ? owner : identityParent;
+  owner.identityOwner = owner;
 
   if (parent === null && hasIdentity) {
     ownerIDReservations.set(owner, new Map<string, number>());
