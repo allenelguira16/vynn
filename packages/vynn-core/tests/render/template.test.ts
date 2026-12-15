@@ -132,7 +132,7 @@ describe("render/$template.ts", () => {
 
 
   it("claims a batched scalar slot as a reusable Text node", () => {
-    const createTemplate = $template<HTMLDivElement>("<div><!--$vslot--></div>");
+    const createTemplate = $template<HTMLDivElement>("<div><!--$v~slot--></div>");
     const root = createTemplate();
     const text = $claimTemplateText(root, "slot");
 

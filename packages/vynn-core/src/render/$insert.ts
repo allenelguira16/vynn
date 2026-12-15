@@ -785,8 +785,10 @@ export function $insertBatch(
         }
 
         if (!isPrimitiveChild(value)) {
-          // Keep the empty Text anchor in place. The generic insertion path
-          // renders structural children immediately before it.
+          // Clear a previously rendered scalar before reusing this Text node
+          // as the insertion anchor for structural children.
+          if (anchor.data !== "") anchor.data = "";
+
           const state = createStateValue(value);
           rendered[index] = state;
           $insert(element, () => state.value, anchor, false);
