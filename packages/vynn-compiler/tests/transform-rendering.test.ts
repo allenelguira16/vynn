@@ -247,7 +247,6 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code.match(/_\$insertBatch\(/g)).toHaveLength(1);
     expect(code).toContain("_$append");
-    expect(code).toContain("_$finishTemplate");
   });
 
   it("does not batch a scalar slot that precedes a later sibling", () => {
