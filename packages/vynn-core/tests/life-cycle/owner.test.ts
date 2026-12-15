@@ -18,6 +18,7 @@ import {
   setOwnerDisposeCallback,
 } from "../../src/life-cycle/owner";
 import { createComputation } from "../../src/reactivity/graph";
+import { $renderEffect } from "../../src/reactivity/effect";
 import { $computed } from "../../src/reactivity/computed";
 import { $state } from "../../src/reactivity/state";
 
@@ -510,6 +511,40 @@ describe("life-cycle/owner.ts", () => {
 
     expect(contextFreeOwner).toBe(owner);
     expect(rawOwner).toBe(owner);
+  });
+
+
+  it("bulk-unlinks shared observers owned by removed sibling Owners", () => {
+    const parent = createOwner(null);
+    const source = $state(0);
+    const owners = Array.from({ length: 5 }, () =>
+      runWithOwner(parent, () => createOwner()),
+    );
+    const calls = Array.from({ length: 5 }, () => 0);
+    
+    owners.forEach((owner, index) => {
+      const executionOwner = index === 0
+        ? runWithOwner(owner, () => createOwner())
+        : owner;
+      runWithOwner(executionOwner, () => {
+        $renderEffect(() => {
+          source.value;
+          calls[index]!++;
+        });
+      });
+    });
+
+    expect(calls).toEqual([1, 1, 1, 1, 1]);
+
+    disposeOwners(owners.slice(0, 4));
+    expect(parent.children).toEqual([owners[4]]);
+
+    source.value = 1;
+    expect(calls).toEqual([1, 1, 1, 1, 2]);
+
+    disposeOwner(parent);
+    source.value = 2;
+    expect(calls).toEqual([1, 1, 1, 1, 2]);
   });
 
 });

@@ -2,6 +2,7 @@ import { getActiveOwner, runWithOwnerExecution } from "./owner-execution";
 import {
   assertNotInComputedGetter,
   disposeComputedComputationChildren,
+  withOwnerDisposalBatch,
 } from "../reactivity/graph";
 
 export type OwnerCleanup = (() => void) | { dispose(): void };
@@ -805,25 +806,30 @@ export function disposeOwners(
   let multipleParents: Set<Owner> | undefined;
   let errors: unknown[] | undefined;
 
-  for (const owner of owners) {
-    const parent = owner.parent;
+  const disposeBatch = () => {
+    for (const owner of owners) {
+      const parent = owner.parent;
 
-    if (commonParent === undefined) {
-      commonParent = parent;
-    } else if (parent !== commonParent) {
-      if (!multipleParents) {
-        multipleParents = new Set<Owner>();
-        if (commonParent) multipleParents.add(commonParent);
+      if (commonParent === undefined) {
+        commonParent = parent;
+      } else if (parent !== commonParent) {
+        if (!multipleParents) {
+          multipleParents = new Set<Owner>();
+          if (commonParent) multipleParents.add(commonParent);
+        }
+        if (parent) multipleParents.add(parent);
       }
-      if (parent) multipleParents.add(parent);
-    }
 
-    try {
-      disposeOwnerInternal(owner, false);
-    } catch (error) {
-      (errors ??= []).push(error);
+      try {
+        disposeOwnerInternal(owner, false);
+      } catch (error) {
+        (errors ??= []).push(error);
+      }
     }
-  }
+  };
+
+  if (owners.length > 1) withOwnerDisposalBatch(owners, disposeBatch);
+  else disposeBatch();
 
   const compactChildren = (parent: Owner): void => {
     const children = parent.children;

@@ -77,6 +77,45 @@ const renderQueue = createComputationQueue();
 const effectQueue = createComputationQueue();
 const unobservedStoreSources = new Set<Source>();
 let hasUnobservedStoreSources = false;
+
+type OwnerDisposalBatch = {
+  owners: Set<Owner>;
+  processedSources: WeakSet<Source>;
+  releasedSources: WeakSet<Source>;
+};
+
+let activeOwnerDisposalBatch: OwnerDisposalBatch | undefined;
+
+/** Runs a group of Owner teardowns with batch-aware shared-Source unlinking. */
+export function withOwnerDisposalBatch<T>(
+  owners: readonly Owner[],
+  callback: () => T,
+): T {
+  const previous = activeOwnerDisposalBatch;
+  activeOwnerDisposalBatch = {
+    owners: new Set(owners),
+    processedSources: new WeakSet<Source>(),
+    releasedSources: new WeakSet<Source>(),
+  };
+
+  try {
+    return callback();
+  } finally {
+    activeOwnerDisposalBatch = previous;
+  }
+}
+
+function isOwnerInDisposalBatch(
+  owner: Owner | null,
+  batch: OwnerDisposalBatch,
+): boolean {
+  let current = owner;
+  while (current) {
+    if (batch.owners.has(current)) return true;
+    current = current.parent;
+  }
+  return false;
+}
 let sourceUnobservedHandler: ((source: Source) => void) | undefined;
 
 export function setSourceUnobservedHandler(
@@ -493,6 +532,14 @@ function addObserver(source: Source, computation: Computation): void {
 }
 
 function removeObserver(source: Source, computation: Computation): void {
+  const batch = activeOwnerDisposalBatch;
+  if (
+    batch?.processedSources.has(source) &&
+    isOwnerInDisposalBatch(computation.parent, batch)
+  ) {
+    return;
+  }
+
   const observers = source.observers;
   if (observers) {
     const parent = computation.parent;
@@ -504,6 +551,47 @@ function removeObserver(source: Source, computation: Computation): void {
       delete source.firstObserver;
       delete source.secondObserver;
       delete source.observerParent;
+      batch?.processedSources.add(source);
+      return;
+    }
+
+    // During a sibling-Owner disposal batch, unlink all observers inside the
+    // batch in one stable linear pass. Row computations often share store
+    // Sources while belonging to distinct row Owners, making repeated
+    // indexOf/splice work quadratic during a list removal or root unmount.
+    if (batch && isOwnerInDisposalBatch(parent, batch)) {
+      let writeIndex = 0;
+      let sharedParent: Owner | null | undefined;
+
+      for (let readIndex = 0; readIndex < observers.length; readIndex++) {
+        const observer = observers[readIndex]!;
+        if (isOwnerInDisposalBatch(observer.parent, batch)) continue;
+
+        observers[writeIndex++] = observer;
+        if (writeIndex === 1) sharedParent = observer.parent;
+        else if (sharedParent !== observer.parent) sharedParent = null;
+      }
+
+      observers.length = writeIndex;
+      batch.processedSources.add(source);
+
+      if (writeIndex === 0) {
+        source.observers = undefined;
+        delete source.firstObserver;
+        delete source.secondObserver;
+        delete source.observerParent;
+      } else if (writeIndex <= 2) {
+        const first = observers[0];
+        const second = observers[1];
+        source.observers = undefined;
+        delete source.observerParent;
+        if (first) source.firstObserver = first;
+        else delete source.firstObserver;
+        if (second) source.secondObserver = second;
+        else delete source.secondObserver;
+      } else {
+        source.observerParent = sharedParent ?? null;
+      }
       return;
     }
 
@@ -600,6 +688,12 @@ function releaseIfUnobservedStoreSource(
   source: Source,
   deferStoreSources: boolean,
 ): void {
+  const batch = activeOwnerDisposalBatch;
+  if (batch?.processedSources.has(source)) {
+    if (batch.releasedSources.has(source)) return;
+    batch.releasedSources.add(source);
+  }
+
   if (
     source.firstObserver !== undefined ||
     source.secondObserver !== undefined ||
