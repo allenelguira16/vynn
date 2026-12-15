@@ -3,6 +3,7 @@ import {
   arrayExpression,
   arrowFunctionExpression,
   blockStatement,
+  generatedNode,
   callExpression,
   cloneNode,
   expressionStatement,
@@ -43,9 +44,9 @@ export type TemplateRuntimeHelperName =
 
 export type TemplateInsertBatchSlot = {
   element: NodeOfType<"Identifier">;
-  slotId: string;
+  slotId: string | null;
   expression: ExpressionNode;
-  identifier: NodeOfType<"Identifier">;
+  identifier?: NodeOfType<"Identifier">;
 };
 
 export type TemplateInsertBatchContext = {
@@ -98,20 +99,28 @@ export class TemplateLowerer {
   ): void {
     if (context.slots.length === 1) {
       const slot = context.slots[0]!;
-      statements.push(
-        variableDeclaration("const", [
-          variableDeclarator(
-            cloneNode(slot.identifier),
-            this.options.createInsert(slot.element, slot.expression, slot.slotId),
-          ),
-        ]),
-      );
+      if (slot.identifier && slot.slotId !== null) {
+        statements.push(
+          variableDeclaration("const", [
+            variableDeclarator(
+              cloneNode(slot.identifier),
+              this.options.createInsert(slot.element, slot.expression, slot.slotId),
+            ),
+          ]),
+        );
+      } else {
+        statements.push(
+          expressionStatement(this.options.createInsert(slot.element, slot.expression)),
+        );
+      }
     } else if (context.slots.length > 1) {
       const batchName = this.options.generateUidIdentifier("slots");
       const descriptors = context.slots.map((slot) =>
         arrayExpression([
           cloneNode(slot.element),
-          stringLiteral(slot.slotId),
+          slot.slotId === null
+            ? generatedNode({ type: "Literal", value: null, raw: "null" })
+            : stringLiteral(slot.slotId),
           arrowFunctionExpression([], slot.expression),
         ]),
       );
@@ -129,6 +138,7 @@ export class TemplateLowerer {
 
       for (let index = 0; index < context.slots.length; index++) {
         const slot = context.slots[index]!;
+        if (!slot.identifier) continue;
         statements.push(
           variableDeclaration("const", [
             variableDeclarator(
