@@ -700,7 +700,10 @@ type InsertBatchEntry = {
  * computation. Complex values fall back to ordinary $insert for that slot.
  * SSR and hydration deliberately keep the sequential insertion path.
  */
-export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
+export function $insertBatch(
+  slots: readonly InsertBatchSlot[],
+  ownerManaged = false,
+): Node[] {
   const insertIndividually = (): Node[] =>
     slots.map(([element, slotId, read]) =>
       $insert(element, read, slotId, false) as Node,
@@ -721,6 +724,99 @@ export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
     if (hasRawHTMLContent(element)) {
       throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
     }
+  }
+
+  if (ownerManaged) {
+    const anchors = slots.map(([element, slotId]) =>
+      $claimTemplateAnchor(element, slotId) as Node,
+    );
+    const rendered: Array<Text | State<JSX.Element> | undefined> =
+      new Array(slots.length);
+    let disposed = false;
+    let disposeEffect: (() => void) | undefined;
+
+    const cleanup = (): void => {
+      if (disposed) return;
+      disposed = true;
+
+      if (owner.cleanups) {
+        const index = owner.cleanups.indexOf(cleanup);
+        if (index !== -1) owner.cleanups.splice(index, 1);
+      }
+
+      if (owner.disposing !== true) {
+        disposeEffect?.();
+        for (let index = 0; index < slots.length; index++) {
+          const current = rendered[index];
+          if (current instanceof Text) {
+            removeRenderedNode(slots[index]![0], current, owner);
+          }
+        }
+      }
+    };
+
+    addOwnerCleanup(owner, cleanup, false);
+
+    const renderOwned = (): void => {
+      if (disposed) return;
+
+      for (let index = 0; index < slots.length; index++) {
+        const [element, , read] = slots[index]!;
+        const anchor = anchors[index]!;
+        let value: JSX.Element;
+
+        try {
+          value = read();
+        } catch (error) {
+          if (error instanceof NotReadyError) continue;
+          throw error;
+        }
+
+        const current = rendered[index];
+        if (current && !(current instanceof Text)) {
+          current.value = value;
+          continue;
+        }
+
+        if (!isPrimitiveChild(value)) {
+          if (current instanceof Text) {
+            removeRenderedNode(element, current, owner);
+          }
+
+          const state = createStateValue(value);
+          rendered[index] = state;
+          $insert(element, () => state.value, anchor, false);
+          continue;
+        }
+
+        const textValue =
+          typeof value === "string" || typeof value === "number"
+            ? String(value)
+            : "";
+        let text = current instanceof Text ? current : undefined;
+
+        if (!text) {
+          text = document.createTextNode(textValue);
+          rendered[index] = text;
+        } else if (text.data !== textValue) {
+          text.data = textValue;
+        }
+
+        if (text.parentNode !== element) {
+          const reference = anchor.parentNode === element ? anchor : null;
+          element.insertBefore(text, reference);
+        }
+      }
+    };
+
+    try {
+      disposeEffect = $renderEffect(renderOwned);
+    } catch (error) {
+      cleanup();
+      throw error;
+    }
+
+    return anchors;
   }
 
   let activeCount = slots.length;
