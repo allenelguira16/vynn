@@ -135,6 +135,50 @@ describe("render/$insert.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("uses one Owner cleanup for compiler-managed scalar batches", () => {
+    const container = document.createElement("div");
+    const first = $state<JSX.Element>("first");
+    const second = $state<JSX.Element>("second");
+    let element!: HTMLDivElement;
+    let cleanupCount = 0;
+    let graphChildrenAdded = 0;
+
+    const unmount = renderToDOM(() => {
+      const owner = getOwner()!;
+      const beforeChildren = owner.children?.length ?? 0;
+      const beforeCleanups = owner.cleanups?.length ?? 0;
+      element = $template("<div><!--$v0--><!--$v1--></div>")() as HTMLDivElement;
+      $insertBatch([
+        [element, "0", () => first.value],
+        [element, "1", () => second.value],
+      ], true);
+      graphChildrenAdded = (owner.children?.length ?? 0) - beforeChildren;
+      cleanupCount = (owner.cleanups?.length ?? 0) - beforeCleanups;
+      $finishTemplate(element);
+      return element;
+    }, container);
+
+    expect(graphChildrenAdded).toBe(1);
+    expect(cleanupCount).toBe(1);
+    expect(element.textContent).toBe("firstsecond");
+
+    first.value = "updated";
+    second.value = "two";
+    expect(element.textContent).toBe("updatedtwo");
+
+    const node = document.createElement("span");
+    node.textContent = "node";
+    first.value = node;
+    expect(element.firstElementChild).toBe(node);
+    expect(element.textContent).toBe("nodetwo");
+
+    first.value = "after-node";
+    expect(element.textContent).toBe("after-nodetwo");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("uses a graph node without allocating a render Owner for scalar slots", () => {
     const container = document.createElement("div");
     const value = $state("first");
