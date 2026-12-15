@@ -685,13 +685,10 @@ export type InsertBatchSlot = readonly [
   read: () => JSX.Element,
 ];
 
-type InsertBatchRead = () => JSX.Element;
-type InsertBatchArgument = Element | string | null | InsertBatchRead;
-
 type InsertBatchEntry = {
   element: Element;
   anchor: Node | null;
-  read: InsertBatchRead;
+  read: () => JSX.Element;
   active: boolean;
   text?: Text;
   fallbackState?: State<JSX.Element>;
@@ -699,41 +696,24 @@ type InsertBatchEntry = {
 };
 
 /**
- * Renders compiler-proven scalar child slots with one shared computation.
- * The compiler passes flattened element / slot-id / reader triples to avoid
- * allocating a descriptor array for every cell. SSR and hydration retain the
- * sequential insertion path.
+ * Renders adjacent compiler-proven scalar child slots with one shared
+ * computation. Complex values fall back to ordinary $insert for that slot.
+ * SSR and hydration deliberately keep the sequential insertion path.
  */
-export function $insertBatch(...args: InsertBatchArgument[]): Node[] {
-  if (args.length % 3 !== 0) {
-    throw new Error("[vynn]: Invalid scalar insertion batch.");
-  }
-
-  const slotCount = args.length / 3;
-  const getElement = (index: number): Element => args[index * 3] as Element;
-  const getSlotId = (index: number): string | null => args[index * 3 + 1] as string | null;
-  const getRead = (index: number): InsertBatchRead => args[index * 3 + 2] as InsertBatchRead;
-
-  const insertIndividually = (): Node[] => {
-    const result: Node[] = [];
-    for (let index = 0; index < slotCount; index++) {
-      const element = getElement(index);
-      const slotId = getSlotId(index);
-      const read = getRead(index);
-
+export function $insertBatch(slots: readonly InsertBatchSlot[]): Node[] {
+  const insertIndividually = (): Node[] =>
+    slots.map(([element, slotId, read]) => {
       if (slotId === null) {
         $insert(element, read, null, false);
-        result.push(element);
-      } else {
-        result.push($insert(element, read, slotId, false) as Node);
+        return element;
       }
-    }
-    return result;
-  };
+
+      return $insert(element, read, slotId, false) as Node;
+    });
 
   const owner = getOwner();
   if (
-    slotCount < 2 ||
+    slots.length < 2 ||
     !owner ||
     import.meta.env.SSR ||
     isHydrating() ||
@@ -742,21 +722,17 @@ export function $insertBatch(...args: InsertBatchArgument[]): Node[] {
     return insertIndividually();
   }
 
-  let unanchoredOnly = true;
-  for (let index = 0; index < slotCount; index++) {
-    const element = getElement(index);
+  for (const [element] of slots) {
     if (hasRawHTMLContent(element)) {
       throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
     }
-    if (getSlotId(index) !== null) unanchoredOnly = false;
   }
 
   // Compiler-generated unanchored batches are terminal child slots whose
-  // elements share the current component Owner. One Owner cleanup retires the
-  // entire group without per-cell closures or node-cleanup registry entries.
-  if (unanchoredOnly) {
-    const texts: Array<Text | undefined> = new Array(slotCount);
-    const fallbackStates: Array<State<JSX.Element> | undefined> = new Array(slotCount);
+  // elements share the current component Owner. They can use one Owner cleanup
+  // instead of a cleanup closure and node-cleanup registry entry per cell.
+  if (slots.every(([, slotId]) => slotId === null)) {
+    const rendered: Array<Text | State<JSX.Element> | undefined> = new Array(slots.length);
     let disposed = false;
     let disposeEffect: (() => void) | undefined;
 
@@ -771,9 +747,11 @@ export function $insertBatch(...args: InsertBatchArgument[]): Node[] {
 
       if (owner.disposing !== true) {
         disposeEffect?.();
-        for (let index = 0; index < slotCount; index++) {
-          const text = texts[index];
-          if (text) removeRenderedNode(getElement(index), text, owner);
+        for (let index = 0; index < slots.length; index++) {
+          const current = rendered[index];
+          if (current instanceof Text) {
+            removeRenderedNode(slots[index]![0], current, owner);
+          }
         }
       }
     };
@@ -783,32 +761,30 @@ export function $insertBatch(...args: InsertBatchArgument[]): Node[] {
     const renderUnanchored = (): void => {
       if (disposed) return;
 
-      for (let index = 0; index < slotCount; index++) {
-        const element = getElement(index);
+      for (let index = 0; index < slots.length; index++) {
+        const [element, , read] = slots[index]!;
         let value: JSX.Element;
 
         try {
-          value = getRead(index)();
+          value = read();
         } catch (error) {
           if (error instanceof NotReadyError) continue;
           throw error;
         }
 
-        const fallbackState = fallbackStates[index];
-        if (fallbackState) {
-          fallbackState.value = value;
+        const current = rendered[index];
+        if (current && !(current instanceof Text)) {
+          current.value = value;
           continue;
         }
 
         if (!isPrimitiveChild(value)) {
-          const text = texts[index];
-          if (text) {
-            removeRenderedNode(element, text, owner);
-            texts[index] = undefined;
+          if (current instanceof Text) {
+            removeRenderedNode(element, current, owner);
           }
 
           const state = createStateValue(value);
-          fallbackStates[index] = state;
+          rendered[index] = state;
           $insert(element, () => state.value, null, false);
           continue;
         }
@@ -817,11 +793,11 @@ export function $insertBatch(...args: InsertBatchArgument[]): Node[] {
           typeof value === "string" || typeof value === "number"
             ? String(value)
             : "";
-        let text = texts[index];
+        let text = current instanceof Text ? current : undefined;
 
         if (!text) {
           text = document.createTextNode(textValue);
-          texts[index] = text;
+          rendered[index] = text;
         } else if (text.data !== textValue) {
           text.data = textValue;
         }
@@ -841,21 +817,15 @@ export function $insertBatch(...args: InsertBatchArgument[]): Node[] {
     return [];
   }
 
-  let activeCount = slotCount;
+  let activeCount = slots.length;
   let disposeEffect: (() => void) | undefined;
-  const entries: InsertBatchEntry[] = [];
-
-  for (let index = 0; index < slotCount; index++) {
-    const element = getElement(index);
-    const slotId = getSlotId(index);
-    entries.push({
-      element,
-      anchor: slotId === null ? null : ($claimTemplateAnchor(element, slotId) as Node),
-      read: getRead(index),
-      active: true,
-      cleanup: () => {},
-    });
-  }
+  const entries: InsertBatchEntry[] = slots.map(([element, slotId, read]) => ({
+    element,
+    anchor: slotId === null ? null : ($claimTemplateAnchor(element, slotId) as Node),
+    read,
+    active: true,
+    cleanup: () => {},
+  }));
 
   for (const entry of entries) {
     const cleanup = (): void => {
@@ -894,6 +864,8 @@ export function $insertBatch(...args: InsertBatchArgument[]): Node[] {
       try {
         value = entry.read();
       } catch (error) {
+        // A pending read has already subscribed this shared computation.
+        // Continue so unrelated scalar slots can still update this pass.
         if (error instanceof NotReadyError) continue;
         throw error;
       }
