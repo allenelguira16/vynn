@@ -114,7 +114,9 @@ export class TemplateLowerer {
         );
       }
     } else if (context.slots.length > 1) {
-      const batchName = this.options.generateUidIdentifier("slots");
+      const batchName = context.slots.some((slot) => slot.identifier)
+        ? this.options.generateUidIdentifier("slots")
+        : undefined;
       const descriptors = context.slots.map((slot) =>
         arrayExpression([
           cloneNode(slot.element),
@@ -124,29 +126,33 @@ export class TemplateLowerer {
           arrowFunctionExpression([], slot.expression),
         ]),
       );
+      const batchCall = callExpression(this.options.getRuntimeHelper("$insertBatch"), [
+        arrayExpression(descriptors),
+      ]);
 
-      statements.push(
-        variableDeclaration("const", [
-          variableDeclarator(
-            batchName,
-            callExpression(this.options.getRuntimeHelper("$insertBatch"), [
-              arrayExpression(descriptors),
-            ]),
-          ),
-        ]),
-      );
-
-      for (let index = 0; index < context.slots.length; index++) {
-        const slot = context.slots[index]!;
-        if (!slot.identifier) continue;
+      if (batchName) {
         statements.push(
           variableDeclaration("const", [
-            variableDeclarator(
-              cloneNode(slot.identifier),
-              memberExpression(cloneNode(batchName), numericLiteral(index), true),
-            ),
+            variableDeclarator(batchName, batchCall),
           ]),
         );
+      } else {
+        statements.push(expressionStatement(batchCall));
+      }
+
+      if (batchName) {
+        for (let index = 0; index < context.slots.length; index++) {
+          const slot = context.slots[index]!;
+          if (!slot.identifier) continue;
+          statements.push(
+            variableDeclaration("const", [
+              variableDeclarator(
+                cloneNode(slot.identifier),
+                memberExpression(cloneNode(batchName), numericLiteral(index), true),
+              ),
+            ]),
+          );
+        }
       }
     }
 
