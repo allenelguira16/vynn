@@ -1,1 +1,1 @@
-export * from "@vynn/runtime/life-cycle/on-destroy";
+export { onDestroy, type DestroyFn } from "@vynn/runtime";
