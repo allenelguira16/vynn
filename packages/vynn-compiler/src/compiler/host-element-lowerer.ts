@@ -1,4 +1,5 @@
 import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
+import type { TemplateInsertBatchContext } from "./template-lowerer.ts";
 import {
   arrowFunctionExpression,
   assignmentExpression,
@@ -55,7 +56,14 @@ export type HostElementLowererOptions = {
   getJSXIdentifierName(name: Node): string;
   transformEmbeddedExpression(expression: ExpressionNode, allocator: HostElementLowererAllocator): ExpressionNode;
   createComponentCall(node: NodeOfType<"JSXElement">, allocator: HostElementLowererAllocator): ExpressionNode;
-  createElement(node: NodeOfType<"JSXElement">, allocator: HostElementLowererAllocator): ExpressionNode;
+  createElement(
+    node: NodeOfType<"JSXElement">,
+    allocator: HostElementLowererAllocator,
+    outerStatements?: Node[],
+    batchContext?: TemplateInsertBatchContext,
+  ): ExpressionNode;
+  createTemplateBatchContext(): TemplateInsertBatchContext;
+  flushTemplateBatchContext(context: TemplateInsertBatchContext, statements: Node[]): void;
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: HostElementLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
@@ -96,7 +104,10 @@ export class HostElementLowerer {
     node: NodeOfType<"JSXElement">,
     statements: Node[],
     allocator: HostElementLowererAllocator,
+    batchContext?: TemplateInsertBatchContext,
   ): NodeOfType<"Identifier"> {
+    const ownsBatchContext = batchContext === undefined;
+    const sharedBatchContext = batchContext ?? this.options.createTemplateBatchContext();
     const tagName = this.options.getJSXIdentifierName(node.openingElement.name);
     const elementId = allocator.nextElement();
 
@@ -123,7 +134,17 @@ export class HostElementLowerer {
     );
 
     this.transformAttributes(node.openingElement, elementId, statements, allocator);
-    this.transformElementChildren(node.children, elementId, statements, allocator);
+    this.transformElementChildren(
+      node.children,
+      elementId,
+      statements,
+      allocator,
+      sharedBatchContext,
+    );
+
+    if (ownsBatchContext) {
+      this.options.flushTemplateBatchContext(sharedBatchContext, statements);
+    }
 
     return elementId;
   }
@@ -133,6 +154,7 @@ export class HostElementLowerer {
     elementId: Node,
     statements: Node[],
     allocator: HostElementLowererAllocator,
+    batchContext: TemplateInsertBatchContext,
   ): void {
     for (const child of children) {
       if (isJSXText(child)) {
@@ -160,7 +182,12 @@ export class HostElementLowerer {
           // Intrinsic elements are constructed exactly once by this parent
           // render. Their own bindings already attach to the active Owner, so
           // a second render-range computation around the element is redundant.
-          const childExpression = this.options.createElement(child, allocator);
+          const childExpression = this.options.createElement(
+            child,
+            allocator,
+            statements,
+            batchContext,
+          );
           statements.push(
             expressionStatement(
               callExpression(this.options.getRuntimeHelper("$append"), [elementId, childExpression]),
