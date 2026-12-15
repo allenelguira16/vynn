@@ -156,7 +156,8 @@ export class HostElementLowerer {
     allocator: HostElementLowererAllocator,
     batchContext: TemplateInsertBatchContext,
   ): void {
-    for (const child of children) {
+    for (let childIndex = 0; childIndex < children.length; childIndex++) {
+      const child = children[childIndex]!;
       if (isJSXText(child)) {
         const text = normalizeJSXText(child.value);
         if (text)
@@ -171,7 +172,21 @@ export class HostElementLowerer {
         const childExpression = isStringLiteral(expression)
           ? stringLiteral(expression.value)
           : this.options.transformEmbeddedExpression(expression, allocator);
-        statements.push(expressionStatement(this.createInsert(elementId, childExpression)));
+
+        if (
+          !this.hasLaterRenderableChild(children, childIndex) &&
+          !isStringLiteral(expression) &&
+          !isNumericLiteral(expression) &&
+          this.isBatchableScalarExpression(expression)
+        ) {
+          batchContext.slots.push({
+            element: elementId as NodeOfType<"Identifier">,
+            slotId: null,
+            expression: childExpression,
+          });
+        } else {
+          statements.push(expressionStatement(this.createInsert(elementId, childExpression)));
+        }
         continue;
       }
       if (isJSXElement(child)) {
@@ -203,6 +218,27 @@ export class HostElementLowerer {
     }
   }
 
+
+  private hasLaterRenderableChild(children: Node[], index: number): boolean {
+    for (let siblingIndex = index + 1; siblingIndex < children.length; siblingIndex++) {
+      const sibling = children[siblingIndex]!;
+
+      if (isJSXText(sibling)) {
+        if (normalizeJSXText(sibling.value)) return true;
+        continue;
+      }
+
+      if (isJSXExpressionContainer(sibling)) {
+        const expression = sibling.expression;
+        if (!isJSXEmptyExpression(expression) && isExpression(expression)) return true;
+        continue;
+      }
+
+      if (isJSXElement(sibling) || isJSXFragment(sibling)) return true;
+    }
+
+    return false;
+  }
 
   private transformAttributes(
     opening: NodeOfType<"JSXOpeningElement">,
