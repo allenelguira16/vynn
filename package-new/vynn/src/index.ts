@@ -34,7 +34,7 @@ export type {
 export type { JSX } from "./types";
 export type { FC, PropsWithChildren, PropsWithRef } from "./types/props";
 
-export { createContext, useContext, type Context, type ContextProvider, type ContextProviderProps } from "./context";
+export { createContext, type ContextProvider, type ContextProviderProps } from "./context";
 
 export { Await, type AwaitProps } from "./await";
 

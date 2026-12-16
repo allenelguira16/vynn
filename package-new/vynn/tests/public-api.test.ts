@@ -144,68 +144,59 @@ describe("vynn public package surface", () => {
     dispose();
   });
 
-  it("scopes context values to Provider children and restores the parent context", () => {
-    const theme = vynn.createContext("default");
+  it("scopes context values to Provider children and restores the outer Provider", () => {
+    const [ThemeProvider, useTheme] = vynn.createContext<string>();
     const owner = createOwner(null);
-    let content: unknown;
+    const values: string[] = [];
 
     runWithOwner(owner, () => {
-      const provider = theme.Provider({
+      const outer = ThemeProvider({
         value: "dark",
-        children: () => vynn.useContext(theme),
-      });
-      content = typeof provider === "function" ? provider() : provider;
+        children: () => {
+          values.push(useTheme());
 
-      expect(vynn.useContext(theme)).toBe("default");
-    });
+          const inner = ThemeProvider({
+            value: "light",
+            children: () => {
+              values.push(useTheme());
+              return null;
+            },
+          });
+          if (typeof inner === "function") inner();
 
-    expect(content).toBe("dark");
-    disposeOwner(owner);
-  });
-
-  it("supports nested Providers and cleans their Owners with the render tree", () => {
-    const theme = vynn.createContext("default");
-    const owner = createOwner(null);
-    let nested: unknown;
-
-    runWithOwner(owner, () => {
-      const provider = theme.Provider({
-        value: "outer",
-        children: () => theme.Provider({
-          value: "inner",
-          children: () => vynn.useContext(theme),
-        }),
+          values.push(useTheme());
+          return null;
+        },
       });
 
-      let value: unknown = provider;
-      while (typeof value === "function") value = (value as () => unknown)();
-      nested = value;
-
-      expect(vynn.useContext(theme)).toBe("default");
+      expect(() => useTheme()).toThrow(
+        "Context used without wrapping it in its Provider",
+      );
+      if (typeof outer === "function") outer();
     });
 
-    expect(nested).toBe("inner");
+    expect(values).toEqual(["dark", "light", "dark"]);
     disposeOwner(owner);
   });
 
   it("evaluates lazy Provider children inside the provider Owner", () => {
-    const theme = vynn.createContext("default");
+    const [ThemeProvider, useTheme] = vynn.createContext<string>();
     const owner = createOwner(null);
     let childEvaluations = 0;
     let content: unknown;
 
     runWithOwner(owner, () => {
-      const provider = theme.Provider({
+      const provider = ThemeProvider({
         value: "dark",
         get children() {
           childEvaluations++;
-          return vynn.useContext(theme);
+          return useTheme();
         },
       });
 
       expect(childEvaluations).toBe(0);
       content = typeof provider === "function" ? provider() : provider;
-      expect(vynn.useContext(theme)).toBe("default");
+      expect(() => useTheme()).toThrow();
     });
 
     expect(childEvaluations).toBe(1);
@@ -213,9 +204,56 @@ describe("vynn public package surface", () => {
     disposeOwner(owner);
   });
 
-  it("returns the default context value when no Provider is active", () => {
-    const locale = vynn.createContext("en");
-    expect(vynn.useContext(locale)).toBe("en");
+  it("makes context values available to descendant Owners", () => {
+    const [ThemeProvider, useTheme] = vynn.createContext<string>();
+    const parent = createOwner(null);
+    let descendant = parent;
+    let provider: ReturnType<typeof ThemeProvider> | undefined;
+
+    runWithOwner(parent, () => {
+      provider = ThemeProvider({
+        value: "shared",
+        children: () => {
+          descendant = createOwner();
+          return null;
+        },
+      });
+    });
+
+    if (typeof provider === "function") provider();
+    expect(runWithOwner(descendant, useTheme)).toBe("shared");
+    disposeOwner(parent);
+  });
+
+  it("passes reactive context values through without unwrapping them", () => {
+    const name = vynn.$state("test");
+    const [NameProvider, useNameContext] = vynn.createContext<typeof name>();
+    const owner = createOwner(null);
+    let provided: typeof name | undefined;
+
+    runWithOwner(owner, () => {
+      const result = NameProvider({
+        value: name,
+        children: () => useNameContext(),
+      });
+      provided = typeof result === "function" ? result() : undefined;
+    });
+
+    expect(provided).toBe(name);
+    name.value = "updated";
+    expect(provided?.value).toBe("updated");
+    disposeOwner(owner);
+  });
+
+  it("throws when a context hook is called without its Provider", () => {
+    const [, useLocale] = vynn.createContext<string>();
+    const owner = createOwner(null);
+
+    expect(() => runWithOwner(owner, useLocale)).toThrow(
+      "Context used without wrapping it in its Provider",
+    );
+
+    disposeOwner(owner);
   });
 
   it("renders Await children directly when there are no pending resources", () => {

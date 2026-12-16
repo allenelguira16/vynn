@@ -1,22 +1,12 @@
-import { createContext, useContext } from "vynn-rewrite";
+import { createContext } from "vynn-rewrite";
 import { runWithOwner, type Owner } from "@vynn/reactivity";
 import { createContextKey, getOwnerContext, setOwnerContext } from "@vynn/reactivity/internal";
 
 import type { Location } from "./types";
 
-const RouterLocationContext = createContext<Location>();
+export const [LocationProvider, useRouterLocation] = createContext<Location>();
 const RoutePathContext = createContextKey<string>("vynn-router.route-path");
 const RouteSearchContext = createContextKey<Record<string, unknown>>("vynn-router.route-search");
-
-export const LocationProvider = RouterLocationContext.Provider;
-
-export function useRouterLocation(): Location {
-  const location = useContext(RouterLocationContext);
-  if (location === undefined) {
-    throw new Error("[vynn-router] useRouterLocation() must be called inside a Router.");
-  }
-  return location;
-}
 
 export function useRoutePath(): string {
   const path = getOwnerContext(RoutePathContext);
