@@ -732,7 +732,7 @@ function createAsyncStore<T extends object>(
           cause => finish(run, undefined, true, cause),
         );
       } else {
-        finish(run, result);
+        finish(run, result as T);
       }
     }
   };
