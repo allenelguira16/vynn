@@ -1,0 +1,53 @@
+name: Package-new Reactivity
+
+on:
+  push:
+    branches:
+      - feat/package-new-rewrite
+    paths:
+      - "package-new/reactivity/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+      - ".github/workflows/package-new-reactivity.yml"
+  pull_request:
+    paths:
+      - "package-new/reactivity/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-new-reactivity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @vynn/reactivity
+        run: pnpm --filter @vynn/reactivity build
+
+      - name: Type-check @vynn/reactivity
+        run: pnpm --filter @vynn/reactivity check
+
+      - name: Test @vynn/reactivity
+        run: pnpm --filter @vynn/reactivity test

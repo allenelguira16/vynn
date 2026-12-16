@@ -1,0 +1,316 @@
+// @vitest-environment jsdom
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { $state, createOwner, getOwner, onDestroy, onMount, runWithOwner } from "@vynn/reactivity";
+import { reportPendingRead } from "@vynn/reactivity/internal";
+import { getRenderHost } from "@vynn/render/internal";
+import { $attr } from "@vynn/render";
+import { $insert } from "@vynn/render";
+import { $on } from "@vynn/render";
+import { $staticTemplate, $template } from "@vynn/render";
+import { renderToDOM } from "../src/render-to-dom";
+
+afterEach(() => {
+  document.documentElement.innerHTML = "<head></head><body></body>";
+});
+
+describe("@vynn/client renderToDOM", () => {
+  it("mounts dynamic content and explicitly disposes reactive ranges", () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    const text = $state("first");
+    let root!: Element;
+
+    const unmount = renderToDOM(() => {
+      root = document.createElement("main");
+      $insert(root, () => text.value);
+      return root;
+    }, target);
+
+    expect(target.firstElementChild).toBe(root);
+    expect(root.textContent).toBe("first");
+
+    text.value = "updated";
+    expect(root.textContent).toBe("updated");
+
+    unmount();
+    expect(target.childNodes).toHaveLength(0);
+    expect(() => unmount()).toThrow(/already been unmounted/);
+  });
+
+  it("keeps async fallback visible until every discovered child resource settles", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    let finishFirst!: (value: string) => void;
+    let finishSecond!: (value: string) => void;
+    const firstPromise = new Promise<string>(resolve => {
+      finishFirst = resolve;
+    });
+    const secondPromise = new Promise<string>(resolve => {
+      finishSecond = resolve;
+    });
+
+    const unmount = renderToDOM(() => {
+      const first = $state(() => firstPromise);
+      const second = $state(() => secondPromise);
+      const host = getRenderHost();
+      if (!host.async) throw new Error("Client async-boundary support is missing.");
+
+      return host.async.createBoundary(
+        host.resolveChildren(() => "Loading"),
+        () => host.resolveChildren(() => first.value + second.value),
+        [firstPromise],
+      );
+    }, target);
+
+    expect(target.textContent).toBe("Loading");
+
+    finishFirst("first");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(target.textContent).toBe("Loading");
+
+    finishSecond("second");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(target.textContent).toBe("firstsecond");
+
+    unmount();
+    expect(target.childNodes).toHaveLength(0);
+  });
+
+  it("re-shows fallback for later pending reads when suspense is enabled", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    let boundaryOwner!: ReturnType<typeof getOwner>;
+    const unmount = renderToDOM(() => {
+      boundaryOwner = getOwner();
+      const host = getRenderHost();
+      if (!host.async) throw new Error("Client async-boundary support is missing.");
+
+      return host.async.createBoundary(
+        [document.createTextNode("Loading") as unknown as object],
+        () => [document.createTextNode("Ready") as unknown as object],
+        [],
+        undefined,
+        true,
+      );
+    }, target);
+
+    expect(target.textContent).toBe("Ready");
+
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const childOwner = createOwner(boundaryOwner);
+
+    runWithOwner(childOwner, () => {
+      expect(reportPendingRead(pending)).toBe(true);
+    });
+    expect(target.textContent).toBe("Loading");
+
+    finish();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(target.textContent).toBe("Ready");
+
+    unmount();
+    expect(target.childNodes).toHaveLength(0);
+  });
+
+  it("runs onMount only after the root DOM has been attached", () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    const mounted = vi.fn();
+    let root!: Element;
+
+    function App() {
+      root = document.createElement("main");
+      onMount(() => {
+        expect(target.contains(root)).toBe(true);
+        mounted();
+      });
+      return root;
+    }
+
+    const unmount = renderToDOM(App, target);
+    expect(mounted).toHaveBeenCalledOnce();
+    unmount();
+  });
+
+  it("runs onDestroy and event disposers when the app is unmounted", () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    const click = vi.fn();
+    const destroy = vi.fn();
+    let button!: HTMLButtonElement;
+
+    function App() {
+      button = document.createElement("button");
+      $on(button, "click", click);
+      onDestroy(destroy);
+      return button;
+    }
+
+    const unmount = renderToDOM(App, target);
+    button.click();
+    expect(click).toHaveBeenCalledOnce();
+
+    unmount();
+    expect(destroy).toHaveBeenCalledOnce();
+    button.click();
+    expect(click).toHaveBeenCalledOnce();
+  });
+
+  it("clones compiled HTML templates and resolves compiler slot anchors", () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    let root!: Element;
+
+    const unmount = renderToDOM(() => {
+      root = $template<Element>(
+        '<section><span>static</span><!--$v~slot-1--></section>',
+      )();
+      $insert(root, "dynamic", "slot-1");
+      return root;
+    }, target);
+
+    expect(root.localName).toBe("section");
+    expect(root.querySelector("span")?.textContent).toBe("static");
+    expect(root.textContent).toContain("dynamic");
+    unmount();
+  });
+
+  it("creates SVG and foreignObject descendants in the correct namespaces", () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    const unmount = renderToDOM(() => {
+      const make = $staticTemplate(
+        '<svg><circle cx="2" cy="2" r="1"></circle><foreignObject><div class="html-child"></div></foreignObject></svg>',
+      );
+      return make();
+    }, target);
+
+    const svg = target.querySelector("svg")!;
+    const circle = target.querySelector("circle")!;
+    const htmlChild = target.querySelector(".html-child")!;
+    expect(svg.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(circle.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(htmlChild.namespaceURI).toBe("http://www.w3.org/1999/xhtml");
+    unmount();
+  });
+
+  it("applies DOM properties, namespaced attributes, and raw HTML ownership", () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+    let input!: HTMLInputElement;
+    let svg!: SVGElement;
+    let raw!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      input = document.createElement("input");
+      svg = document.createElementNS("http://www.w3.org/2000/svg", "use");
+      raw = document.createElement("div");
+      $attr(input, "value", "bound");
+      $attr(input, "checked", true);
+      $attr(svg, "xlinkHref", "#shape");
+      $attr(raw, "html", "<strong>raw</strong>");
+      return [input, svg, raw];
+    }, target);
+
+    expect(input.value).toBe("bound");
+    expect(input.checked).toBe(true);
+    expect(svg.getAttributeNS("http://www.w3.org/1999/xlink", "href")).toBe("#shape");
+    expect(raw.innerHTML).toBe("<strong>raw</strong>");
+    unmount();
+  });
+
+  it("rejects Document targets and leaves the static document untouched", () => {
+    const originalRoot = document.documentElement;
+    const originalHead = document.head;
+    const originalBody = document.body;
+    originalHead.innerHTML = "<title>Static document</title><meta name='description' content='Static'>";
+    originalBody.innerHTML = "<div id='application-root'><p>Server app</p></div>";
+    const title = originalHead.querySelector("title");
+    const description = originalHead.querySelector("meta");
+    const appRoot = originalBody.firstElementChild;
+
+    expect(() => renderToDOM(
+      () => document.createElement("main"),
+      document as unknown as Element,
+    )).toThrow(/document is not an application mount target/i);
+
+    expect(document.documentElement).toBe(originalRoot);
+    expect(document.head).toBe(originalHead);
+    expect(document.body).toBe(originalBody);
+    expect(originalHead.querySelector("title")).toBe(title);
+    expect(title?.textContent).toBe("Static document");
+    expect(originalHead.querySelector("meta")).toBe(description);
+    expect(originalBody.firstElementChild).toBe(appRoot);
+    expect(appRoot?.textContent).toBe("Server app");
+  });
+
+  it("resolves selector targets using a supplied Document", () => {
+    const target = document.createElement("div");
+    target.id = "mount";
+    document.body.append(target);
+    const unmount = renderToDOM(() => document.createElement("p"), "#mount", { document });
+    expect(target.querySelector("p")).not.toBeNull();
+    unmount();
+  });
+
+  it("mounts only the application into the static document body", () => {
+    document.documentElement.innerHTML =
+      '<head><title>Static title</title>' +
+      '<meta name="description" content="Static description">' +
+      '<link rel="icon" href="/static-icon.svg">' +
+      '<script type="module" src="/client-entry.js"></script></head>' +
+      "<body></body>";
+
+    const html = document.documentElement;
+    const head = document.head;
+    const body = document.body;
+    const title = head.querySelector("title")!;
+    const titleText = title.firstChild;
+    const description = head.querySelector('meta[name="description"]')!;
+    const icon = head.querySelector('link[rel="icon"]')!;
+    const clientEntry = head.querySelector("script")!;
+
+    const unmount = renderToDOM(
+      () => $staticTemplate("<main>Client application</main>")(),
+      body,
+    );
+
+    const app = body.querySelector("main")!;
+    expect(document.documentElement).toBe(html);
+    expect(document.head).toBe(head);
+    expect(document.body).toBe(body);
+    expect(head.querySelector("title")).toBe(title);
+    expect(title.firstChild).toBe(titleText);
+    expect(title.textContent).toBe("Static title");
+    expect(head.querySelector('meta[name="description"]')).toBe(description);
+    expect(head.querySelector('link[rel="icon"]')).toBe(icon);
+    expect(head.querySelector("script")).toBe(clientEntry);
+    expect(app.textContent).toBe("Client application");
+
+    unmount();
+
+    expect(document.documentElement).toBe(html);
+    expect(document.head).toBe(head);
+    expect(document.body).toBe(body);
+    expect(head.querySelector("title")).toBe(title);
+    expect(head.querySelector('meta[name="description"]')).toBe(description);
+    expect(head.querySelector('link[rel="icon"]')).toBe(icon);
+    expect(head.querySelector("script")).toBe(clientEntry);
+    expect(body.childNodes).toHaveLength(0);
+  });
+
+});

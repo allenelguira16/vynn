@@ -1,0 +1,130 @@
+import { getOwner } from "@vynn/reactivity";
+import { NotReadyError } from "@vynn/reactivity/internal";
+import type { Renderable } from "@vynn/render";
+import { getRenderHost, getRenderInvocationID } from "@vynn/render/internal";
+
+type AnyComponent = (props: never) => Renderable;
+
+export type ComponentExport<
+  Module extends Record<string, unknown>,
+  Name extends keyof Module,
+> = Module[Name] extends AnyComponent ? Module[Name] : never;
+
+/**
+ * Lazily loads a component module. The module promise is shared by every
+ * instance created from this lazy declaration. Each rendered instance receives
+ * a stable structural SSR range so its client hydration claims stay isolated.
+ */
+export function lazy<Module extends Record<string, unknown>, Name extends keyof Module>(
+  loader: () => Promise<Module>,
+  namedExport: Name,
+  moduleId?: string,
+): ComponentExport<Module, Name>;
+
+export function lazy<
+  Module extends Record<string, unknown> & { default: AnyComponent },
+>(
+  loader: () => Promise<Module>,
+  namedExport?: undefined,
+  moduleId?: string,
+): Module["default"];
+
+export function lazy<
+  Module extends Record<string, unknown>,
+  Name extends keyof Module = "default" & keyof Module,
+>(
+  loader: () => Promise<Module>,
+  namedExport = "default" as Name,
+  moduleId?: string,
+): ComponentExport<Module, Name> {
+  type Component = ComponentExport<Module, Name>;
+  type ComponentProps = Component extends (props: infer Props) => unknown
+    ? Props
+    : never;
+
+  const invocationToken = {};
+  let resolvedComponent: Component | undefined;
+  let componentPromise: Promise<Component> | undefined;
+  let loadError: unknown;
+  let hasLoadError = false;
+
+  const loadComponent = (): Promise<Component> => {
+    if (resolvedComponent) return Promise.resolve(resolvedComponent);
+    if (hasLoadError) return Promise.reject(loadError);
+
+    if (!componentPromise) {
+      let modulePromise: Promise<Module>;
+      try {
+        // Match the established Vynn contract: begin loading on the first
+        // render, rather than deferring the loader invocation to a microtask.
+        modulePromise = loader();
+      } catch (cause) {
+        modulePromise = Promise.reject(cause);
+      }
+
+      componentPromise = Promise.resolve(modulePromise).then(module => {
+          const component = module[namedExport] as Component | undefined;
+          if (typeof component !== "function") {
+            throw new Error(
+              `[vynn]: lazy() export "${String(namedExport)}" is not a component.`,
+            );
+          }
+          resolvedComponent = component;
+          return component;
+        })
+        .catch((error: unknown) => {
+          hasLoadError = true;
+          loadError = error;
+          componentPromise = undefined;
+          throw error;
+        });
+
+      // Await consumes the promise through NotReadyError. This side handler
+      // also prevents an unhandled rejection when lazy is rendered without an
+      // enclosing Await boundary.
+      void componentPromise.catch(() => undefined);
+    }
+
+    return componentPromise;
+  };
+
+  const LazyComponent = (props: ComponentProps): Renderable => {
+    const owner = getOwner();
+    if (!owner) {
+      throw new Error("[vynn]: lazy() requires an active render Owner.");
+    }
+
+    const host = getRenderHost();
+    const lazyID = getRenderInvocationID(invocationToken);
+
+    if (moduleId && host.platform === "server") {
+      host.server?.registerModule(moduleId);
+    }
+
+    if (hasLoadError) throw loadError;
+    if (!resolvedComponent) throw new NotReadyError(loadComponent());
+
+    if (host.platform === "server") {
+      const content = host.resolveChildren(() => resolvedComponent!(props as never));
+      return [
+        host.nodes.createComment("vynn:lazy:start:" + lazyID),
+        ...content,
+        host.nodes.createComment("vynn:lazy:end:" + lazyID),
+      ];
+    }
+
+    if (host.hydration) {
+      return host.hydration.withLazyRange(lazyID, () =>
+        host.resolveChildren(() => resolvedComponent!(props as never)),
+      );
+    }
+
+    return resolvedComponent(props as never);
+  };
+
+  Object.defineProperty(LazyComponent, "preload", {
+    value: loadComponent,
+  });
+
+  return LazyComponent as ComponentExport<Module, Name>;
+}

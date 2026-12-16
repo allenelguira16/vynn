@@ -1,0 +1,701 @@
+// @vitest-environment jsdom
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { $state, onDestroy, onMount } from "@vynn/reactivity";
+import {
+  serializeResourceSnapshotValue,
+  registerResourceCodec,
+} from "@vynn/reactivity/internal";
+import { $attr, $insert, $staticTemplate, $template, $text } from "@vynn/render";
+import { createDOMRenderHost } from "../src/dom-host";
+import { withRenderHost } from "@vynn/render/internal";
+import { createOwner, disposeOwner } from "@vynn/reactivity";
+import { hydrateToDOM } from "../src/hydrate-to-dom";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete (document.defaultView as (Window & { $AD?: Record<string, unknown> }) | null)?.$AD;
+  document.documentElement.innerHTML = "<head></head><body></body>";
+});
+
+describe("@vynn/client hydrateToDOM", () => {
+  it("decodes tagged server resource values before hydration seeds state", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<main>SSR</main>";
+    const serverValue: {
+      createdAt: Date;
+      selected: Set<string>;
+      lookup: Map<string, number>;
+      revision: bigint;
+      missing: string | undefined;
+    } = {
+      createdAt: new Date("2026-11-29T00:00:00.000Z"),
+      selected: new Set(["one", "two"]),
+      lookup: new Map([["answer", 42]]),
+      revision: 12n,
+      missing: undefined,
+    };
+    const encoded = serializeResourceSnapshotValue(serverValue);
+    expect(encoded.ok).toBe(true);
+    if (!encoded.ok) throw new Error("Expected test resource value to be serializable.");
+    (document.defaultView as (Window & { $AD?: Record<string, unknown> })).$AD = {
+      "0.0.0": encoded.value,
+    };
+
+    let initializerRuns = 0;
+    let state!: ReturnType<typeof $state<typeof serverValue>>;
+    const unmount = hydrateToDOM(() => {
+      state = $state(() => {
+        initializerRuns++;
+        return Promise.resolve({
+          createdAt: new Date("client"),
+          selected: new Set<string>(),
+          lookup: new Map<string, number>(),
+          revision: 0n,
+          missing: "client fallback",
+        });
+      });
+      return $staticTemplate("<main>SSR</main>")();
+    }, root);
+
+    expect(initializerRuns).toBe(0);
+    expect(state.value.createdAt).toEqual(serverValue.createdAt);
+    expect(state.value.selected).toEqual(serverValue.selected);
+    expect(state.value.lookup).toEqual(serverValue.lookup);
+    expect(state.value.revision).toBe(12n);
+    expect(state.value.missing).toBeUndefined();
+
+    unmount();
+  });
+
+
+  it("hydrates application-defined resource values through a registered codec", () => {
+    class UserID {
+      constructor(readonly value: string) {}
+    }
+    const unregister = registerResourceCodec<UserID>({
+      tag: "client-user-id",
+      test: (value): value is UserID => value instanceof UserID,
+      serialize: value => value.value,
+      deserialize: value => new UserID(String(value)),
+    });
+
+    try {
+      const root = document.createElement("div");
+      root.innerHTML = "<main>SSR</main>";
+      const encoded = serializeResourceSnapshotValue({ primary: new UserID("user-42") });
+      expect(encoded.ok).toBe(true);
+      if (!encoded.ok) throw new Error("Expected custom resource value to serialize.");
+      (document.defaultView as (Window & { $AD?: Record<string, unknown> })).$AD = {
+        "0.0.0": encoded.value,
+      };
+
+      let state!: ReturnType<typeof $state<{ primary: UserID }>>;
+      const unmount = hydrateToDOM(() => {
+        state = $state(() => Promise.resolve({
+          primary: new UserID("client-fallback"),
+        }));
+        return $staticTemplate("<main>SSR</main>")();
+      }, root);
+
+      expect(state.value.primary).toBeInstanceOf(UserID);
+      expect(state.value.primary.value).toBe("user-42");
+      unmount();
+    } finally {
+      unregister();
+    }
+  });
+
+  it("hydrates async state from the server resource snapshot", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<main>SSR</main>";
+    (document.defaultView as (Window & { $AD?: Record<string, unknown> })).$AD = {
+      "0.0.0": "server value",
+    };
+
+    let initializerRuns = 0;
+    let state!: ReturnType<typeof $state<string>>;
+    const unmount = hydrateToDOM(() => {
+      state = $state(() => {
+        initializerRuns++;
+        return Promise.resolve("client value");
+      });
+      return $staticTemplate("<main>SSR</main>")();
+    }, root);
+
+    expect(state.value).toBe("server value");
+    expect(initializerRuns).toBe(0);
+    expect(Object.keys(
+      (document.defaultView as (Window & { $AD?: Record<string, unknown> }) | null)?.$AD ?? {},
+    )).toHaveLength(0);
+
+    unmount();
+  });
+  it("reuses and synchronizes a server-rendered text node", () => {
+    const root = document.createElement("div");
+    const serverText = document.createTextNode("server text");
+    root.append(serverText);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const unmount = hydrateToDOM(() => $text("client text"), root);
+
+    expect(root.firstChild).toBe(serverText);
+    expect(serverText.data).toBe("client text");
+    expect(warn).toHaveBeenCalledOnce();
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("reuses the server element tree and synchronizes nested static text", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<main><span>server text</span></main>";
+    const serverMain = root.firstElementChild!;
+    const serverSpan = serverMain.firstElementChild!;
+    const serverText = serverSpan.firstChild;
+
+    const unmount = hydrateToDOM(() =>
+      $staticTemplate('<main><span>client text</span></main>')(),
+    root);
+
+    expect(root.firstElementChild).toBe(serverMain);
+    expect(serverMain.firstElementChild).toBe(serverSpan);
+    expect(serverSpan.firstChild).toBe(serverText);
+    expect(serverSpan.textContent).toBe("client text");
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("synchronizes static template attributes on reused server elements", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<main class="server" title="old"><span>Content</span></main>';
+    const serverMain = root.firstElementChild!;
+
+    const unmount = hydrateToDOM(() =>
+      $staticTemplate('<main class="client" title="new"><span>Content</span></main>')(),
+    root);
+
+    expect(root.firstElementChild).toBe(serverMain);
+    expect(serverMain.getAttribute("class")).toBe("client");
+    expect(serverMain.getAttribute("title")).toBe("new");
+
+    unmount();
+  });
+
+  it("claims dynamic slot text and keeps it reactive", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<button>Save<!--$vlabel--></button>";
+    const serverButton = root.firstElementChild!;
+    const serverText = serverButton.firstChild;
+    const label = $state("Save");
+    let button!: Element;
+
+    const unmount = hydrateToDOM(() => {
+      button = $template<Element>("<button><!--$vlabel--></button>")();
+      $insert(button, () => label.value, "label");
+      return button;
+    }, root);
+
+    expect(root.firstElementChild).toBe(serverButton);
+    expect(button).toBe(serverButton);
+    expect(button.childNodes[1]).toBe(serverText);
+    expect(button.textContent).toBe("Save");
+
+    label.value = "Saving";
+    expect(button.textContent).toBe("Saving");
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("claims nested template elements rendered inside a dynamic slot", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<button><strong>Server label</strong><!--$v~slot--></button>";
+    const serverButton = root.firstElementChild!;
+    const serverStrong = serverButton.firstElementChild!;
+    const serverText = serverStrong.firstChild;
+    let button!: Element;
+
+    const unmount = hydrateToDOM(() => {
+      button = $template<Element>("<button><!--$v~slot--></button>")();
+      $insert(
+        button,
+        () => $template<Element>("<strong>Client label</strong>")(),
+        "slot",
+      );
+      return button;
+    }, root);
+
+    expect(button).toBe(serverButton);
+    expect(button.firstElementChild).toBe(serverStrong);
+    expect(serverStrong.firstChild).toBe(serverText);
+    expect(serverStrong.textContent).toBe("Client label");
+
+    unmount();
+  });
+
+  it("schedules onMount after the initial hydration pass", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<main>SSR</main>";
+    const main = root.firstElementChild!;
+    const mounted = vi.fn();
+    const frames: FrameRequestCallback[] = [];
+
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+
+    function App() {
+      onMount(() => {
+        expect(root.contains(main)).toBe(true);
+        mounted();
+      });
+      return $template<Element>("<main>SSR</main>")();
+    }
+
+    const unmount = hydrateToDOM(App, root);
+    expect(mounted).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(1);
+
+    frames.shift()!(0);
+    expect(mounted).toHaveBeenCalledOnce();
+
+    unmount();
+  });
+
+
+
+  it("restores the hydration cursor when a render attempt is rolled back", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<span>SSR</span><strong>Next</strong>";
+    const serverSpan = root.firstElementChild!;
+    const serverStrong = root.lastElementChild!;
+
+    const session = createDOMRenderHost({ document });
+    session.beginHydration(root);
+
+    const spanTemplate = session.host.templates.createDynamic(
+      "<span>SSR</span>",
+      session.host.namespace.current(),
+    );
+    const strongTemplate = session.host.templates.createDynamic(
+      "<strong>Next</strong>",
+      session.host.namespace.current(),
+    );
+
+    const rollback = session.host.hydration!.beginAttempt();
+    expect(spanTemplate()).toBe(serverSpan);
+    rollback();
+
+    // Retrying the same render attempt must claim the same SSR element rather
+    // than skipping forward to its next sibling.
+    expect(spanTemplate()).toBe(serverSpan);
+    expect(strongTemplate()).toBe(serverStrong);
+
+    session.finishHydration();
+    session.dispose();
+  });
+
+  it("coordinates root, local lazy, and global hydration completion barriers", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<!--vynn:lazy:start:local--><button>Local</button><!--vynn:lazy:end:local-->" +
+      "<!--vynn:lazy:start:other--><i>Other</i><!--vynn:lazy:end:other-->";
+
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+
+    const session = createDOMRenderHost({ document });
+    const owner = createOwner(null);
+    let rootReady = 0;
+    let localReady = 0;
+    let allReady = 0;
+
+    session.beginHydration(root);
+    withRenderHost(owner, session.host, () => {
+      session.host.lifecycle.afterHydration(() => rootReady++, "current");
+      session.host.lifecycle.afterHydration(() => allReady++, "after");
+      session.host.hydration!.withLazyRange("local", () => {
+        session.host.lifecycle.afterHydration(() => localReady++, "current");
+      });
+    });
+
+    // The unresolved sibling lazy range must survive root reconciliation.
+    session.finishHydration();
+    expect(root.innerHTML).toContain("vynn:lazy:start:other");
+    expect(frames).toHaveLength(1);
+
+    frames.shift()!(0);
+    expect(rootReady).toBe(1);
+    expect(localReady).toBe(1);
+    expect(allReady).toBe(0);
+
+    withRenderHost(owner, session.host, () => {
+      session.host.hydration!.withLazyRange("other", () => {});
+    });
+    expect(frames).toHaveLength(1);
+
+    frames.shift()!(0);
+    expect(allReady).toBe(1);
+
+    disposeOwner(owner);
+    session.dispose();
+  });
+
+  it("drops queued hydration callbacks when their Owner is disposed", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<main>SSR</main>";
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+
+    const session = createDOMRenderHost({ document });
+    const owner = createOwner(null);
+    const mounted = vi.fn();
+
+    session.beginHydration(root);
+    withRenderHost(owner, session.host, () => {
+      session.host.lifecycle.afterHydration(mounted, "current");
+    });
+    session.finishHydration();
+
+    disposeOwner(owner);
+    frames.shift()!(0);
+
+    expect(mounted).not.toHaveBeenCalled();
+    session.dispose();
+  });
+
+  it("disposes a partially initialized Owner without deleting server DOM on failure", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<span>Server-rendered content</span>";
+    const originalHTML = root.innerHTML;
+    const cleanup = vi.fn();
+    const failure = new Error("component initialization failed");
+
+    expect(() => hydrateToDOM(() => {
+      onDestroy(cleanup);
+      throw failure;
+    }, root)).toThrow(failure);
+
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(root.innerHTML).toBe(originalHTML);
+  });
+
+  it("hydrates SVG roots while preserving SVG and foreignObject namespaces", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<svg><circle cx="2"></circle><foreignObject><div class="html-child"></div><svg><circle r="1"></circle></svg></foreignObject></svg>';
+    const serverSVG = root.firstElementChild!;
+    const unmount = hydrateToDOM(() => $template<Element>(
+      '<svg><circle cx="3"></circle><foreignObject><div class="html-child"></div><svg><circle r="1"></circle></svg></foreignObject></svg>',
+    )(), root);
+
+    const svg = root.querySelector("svg")!;
+    const circle = svg.querySelector("circle")!;
+    const foreignObject = svg.querySelector("foreignObject")!;
+    const htmlChild = foreignObject.querySelector(".html-child")!;
+    const nestedSVG = foreignObject.querySelector("svg")!;
+
+    expect(svg).toBe(serverSVG);
+    expect(svg.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(circle.getAttribute("cx")).toBe("3");
+    expect(foreignObject.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(htmlChild.namespaceURI).toBe("http://www.w3.org/1999/xhtml");
+    expect(nestedSVG.namespaceURI).toBe("http://www.w3.org/2000/svg");
+
+    unmount();
+  });
+  it("hydrates falsy async resource snapshots without rerunning initializers", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<main>SSR</main>";
+    (document.defaultView as (Window & { $AD?: Record<string, unknown> })).$AD = {
+      "0.0.0": false,
+      "0.0.1": 0,
+      "0.0.2": "",
+      "0.0.3": null,
+    };
+
+    let initializerRuns = 0;
+    let values!: Array<{ value: unknown }>;
+    const unmount = hydrateToDOM(() => {
+      values = [
+        $state(() => { initializerRuns++; return Promise.resolve(true); }),
+        $state(() => { initializerRuns++; return Promise.resolve(1); }),
+        $state(() => { initializerRuns++; return Promise.resolve("client"); }),
+        $state(() => { initializerRuns++; return Promise.resolve("client"); }),
+      ];
+      return $staticTemplate("<main>SSR</main>")();
+    }, root);
+
+    expect(values.map(value => value.value)).toEqual([false, 0, "", null]);
+    expect(initializerRuns).toBe(0);
+    expect(Object.keys(
+      (document.defaultView as (Window & { $AD?: Record<string, unknown> }) | null)?.$AD ?? {},
+    )).toHaveLength(0);
+
+    unmount();
+  });
+
+  it("removes stale static attributes and children while reusing compatible nodes", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<main data-server-only="true"><span>Server label</span><aside>Stale child</aside></main>';
+    const serverMain = root.firstElementChild!;
+    const serverSpan = serverMain.firstElementChild!;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const unmount = hydrateToDOM(() =>
+      $staticTemplate("<main><span>Client label</span></main>")(),
+    root);
+
+    expect(root.firstElementChild).toBe(serverMain);
+    expect(serverMain.firstElementChild).toBe(serverSpan);
+    expect(serverMain.hasAttribute("data-server-only")).toBe(false);
+    expect(serverMain.querySelector("aside")).toBeNull();
+    expect(serverSpan.textContent).toBe("Client label");
+    expect(warn).toHaveBeenCalled();
+
+    unmount();
+  });
+
+  it("replaces incompatible nested server elements without retaining stale siblings", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<main><article>Server node</article></main>";
+    const serverMain = root.firstElementChild!;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const unmount = hydrateToDOM(() =>
+      $staticTemplate("<main><section>Client node</section></main>")(),
+    root);
+
+    expect(root.firstElementChild).toBe(serverMain);
+    expect(serverMain.firstElementChild?.localName).toBe("section");
+    expect(serverMain.textContent).toBe("Client node");
+    expect(serverMain.querySelector("article")).toBeNull();
+    expect(warn).toHaveBeenCalled();
+    const diagnostics = warn.mock.calls.map(call => String(call[0])).join("\n");
+    expect(diagnostics).toContain("<section>");
+    expect(diagnostics).toContain("<article>");
+    expect(diagnostics).toContain("nth-of-type");
+
+    unmount();
+  });
+
+  it("recognizes raw HTML SSR markers and preserves matching inner HTML nodes", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<main data-vynn-raw-html=""><strong>Server HTML</strong></main>';
+    const serverMain = root.firstElementChild!;
+    const serverStrong = serverMain.firstElementChild!;
+    let main!: Element;
+
+    const unmount = hydrateToDOM(() => {
+      main = $template<Element>("<main></main>")();
+      $attr(main, "html", "<strong>Server HTML</strong>");
+      return main;
+    }, root);
+
+    expect(main).toBe(serverMain);
+    expect(main.firstElementChild).toBe(serverStrong);
+    expect(main.hasAttribute("data-vynn-raw-html")).toBe(false);
+
+    unmount();
+  });
+
+  it("converts the empty-text SSR marker into a reusable Text node", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<!--$0-->";
+
+    const unmount = hydrateToDOM(() => $text(""), root);
+
+    expect(root.childNodes).toHaveLength(1);
+    expect(root.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+    expect(root.firstChild?.nodeValue).toBe("");
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("hydrates only the DOM inside a lazy marker range", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<!--vynn:lazy:start:route.0--><strong>Server label</strong>" +
+      "<!--vynn:lazy:end:route.0--><footer>Root sibling</footer>";
+    const serverStrong = root.querySelector("strong")!;
+    const serverText = serverStrong.firstChild;
+    const serverFooter = root.querySelector("footer")!;
+    const session = createDOMRenderHost({ document });
+    const owner = createOwner(null);
+
+    session.beginHydration(root);
+    const rendered = withRenderHost(owner, session.host, () =>
+      session.host.hydration!.withLazyRange("route.0", () =>
+        session.host.resolveChildren(() =>
+          $template<Element>("<strong>Client label</strong>")(),
+        ),
+      ),
+    );
+
+    expect(rendered).toEqual([serverStrong]);
+    expect(root.querySelector("strong")).toBe(serverStrong);
+    expect(serverStrong.firstChild).toBe(serverText);
+    expect(serverStrong.textContent).toBe("Client label");
+    expect(root.querySelector("footer")).toBe(serverFooter);
+    expect(root.firstElementChild).toBe(serverStrong);
+    expect(Array.from(root.children)).toEqual([serverStrong, serverFooter]);
+    expect(root.innerHTML).not.toContain("vynn:lazy:");
+
+    disposeOwner(owner);
+    session.dispose();
+  });
+
+  it("preserves unresolved nested lazy ranges while hydrating their parent", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<!--vynn:lazy:start:outer--><p>Server outer</p>" +
+      "<!--vynn:lazy:start:inner--><button>Server inner</button><!--vynn:lazy:end:inner-->" +
+      "<footer>Outer after</footer><!--vynn:lazy:end:outer-->" +
+      "<h1>Root sibling</h1>";
+    const serverOuter = root.querySelector("p")!;
+    const serverInner = root.querySelector("button")!;
+    const rootSibling = root.querySelector("h1")!;
+    const session = createDOMRenderHost({ document });
+    const owner = createOwner(null);
+
+    session.beginHydration(root);
+    const outer = withRenderHost(owner, session.host, () =>
+      session.host.hydration!.withLazyRange("outer", () =>
+        session.host.resolveChildren(() =>
+          $template<Element>("<p>Client outer</p>")(),
+        ),
+      ),
+    );
+
+    expect(outer).toEqual([serverOuter]);
+    expect(serverOuter.textContent).toBe("Client outer");
+    expect(root.querySelector("button")).toBe(serverInner);
+    expect(root.querySelector("h1")).toBe(rootSibling);
+
+    const inner = withRenderHost(owner, session.host, () =>
+      session.host.hydration!.withLazyRange("inner", () =>
+        session.host.resolveChildren(() =>
+          $template<Element>("<button>Client inner</button>")(),
+        ),
+      ),
+    );
+
+    expect(inner).toEqual([serverInner]);
+    expect(serverInner.textContent).toBe("Client inner");
+    expect(Array.from(root.children)).toEqual([serverOuter, serverInner, rootSibling]);
+    expect(root.innerHTML).not.toContain("vynn:lazy:");
+
+    disposeOwner(owner);
+    session.dispose();
+  });
+
+  it("hydrates an application root and leaves the static document shell untouched", () => {
+    const documentRef = document.implementation.createHTMLDocument("SSR");
+    documentRef.documentElement.innerHTML =
+      '<head><title>Static title</title>' +
+      '<meta name="description" content="Static description">' +
+      '<link rel="icon" href="/static-icon.svg"></head>' +
+      '<body><div id="application-root"><main>Server app</main></div></body>';
+
+    const html = documentRef.documentElement;
+    const head = documentRef.head;
+    const body = documentRef.body;
+    const title = head.querySelector("title")!;
+    const titleNode = title.firstChild;
+    const description = head.querySelector('meta[name="description"]')!;
+    const icon = head.querySelector('link[rel="icon"]')!;
+    const appRoot = body.querySelector("#application-root")!;
+
+    const unmount = hydrateToDOM(
+      () => $staticTemplate("<main>Client app</main>")(),
+      appRoot,
+      { document: documentRef },
+    );
+
+    expect(documentRef.documentElement).toBe(html);
+    expect(documentRef.head).toBe(head);
+    expect(documentRef.body).toBe(body);
+    expect(head.querySelector("title")).toBe(title);
+    expect(title.firstChild).toBe(titleNode);
+    expect(title.textContent).toBe("Static title");
+    expect(head.querySelector('meta[name="description"]')).toBe(description);
+    expect(description.getAttribute("content")).toBe("Static description");
+    expect(head.querySelector('link[rel="icon"]')).toBe(icon);
+    expect(icon.getAttribute("href")).toBe("/static-icon.svg");
+    expect(body.querySelector("#application-root")).toBe(appRoot);
+    expect(appRoot.textContent).toBe("Client app");
+
+    unmount();
+
+    expect(documentRef.documentElement).toBe(html);
+    expect(documentRef.head).toBe(head);
+    expect(documentRef.body).toBe(body);
+    expect(head.querySelector("title")).toBe(title);
+    expect(title.textContent).toBe("Static title");
+    expect(head.querySelector('meta[name="description"]')).toBe(description);
+    expect(head.querySelector('link[rel="icon"]')).toBe(icon);
+    expect(body.querySelector("#application-root")).toBe(appRoot);
+    expect(appRoot.childNodes).toHaveLength(0);
+  });
+
+
+  it("hydrates the application directly inside body without reconciling the static head", () => {
+    const documentRef = document.implementation.createHTMLDocument("SSR");
+    documentRef.documentElement.innerHTML =
+      '<head><title>Static title</title>' +
+      '<meta name="description" content="Static description">' +
+      '<link rel="icon" href="/static-icon.svg">' +
+      '<script type="module" src="/client-entry.js"></script></head>' +
+      "<body><main>Server application</main></body>";
+
+    const html = documentRef.documentElement;
+    const head = documentRef.head;
+    const body = documentRef.body;
+    const title = head.querySelector("title")!;
+    const titleText = title.firstChild;
+    const description = head.querySelector('meta[name="description"]')!;
+    const icon = head.querySelector('link[rel="icon"]')!;
+    const clientEntry = head.querySelector("script")!;
+    const serverApp = body.querySelector("main")!;
+    const serverText = serverApp.firstChild;
+
+    const unmount = hydrateToDOM(
+      () => $staticTemplate("<main>Client application</main>")(),
+      body,
+      { document: documentRef },
+    );
+
+    expect(documentRef.documentElement).toBe(html);
+    expect(documentRef.head).toBe(head);
+    expect(documentRef.body).toBe(body);
+    expect(head.querySelector("title")).toBe(title);
+    expect(title.firstChild).toBe(titleText);
+    expect(title.textContent).toBe("Static title");
+    expect(head.querySelector('meta[name="description"]')).toBe(description);
+    expect(head.querySelector('link[rel="icon"]')).toBe(icon);
+    expect(head.querySelector("script")).toBe(clientEntry);
+    expect(body.querySelector("main")).toBe(serverApp);
+    expect(serverApp.firstChild).toBe(serverText);
+    expect(serverApp.textContent).toBe("Client application");
+
+    unmount();
+
+    expect(documentRef.documentElement).toBe(html);
+    expect(documentRef.head).toBe(head);
+    expect(documentRef.body).toBe(body);
+    expect(head.querySelector("title")).toBe(title);
+    expect(head.querySelector('meta[name="description"]')).toBe(description);
+    expect(head.querySelector('link[rel="icon"]')).toBe(icon);
+    expect(head.querySelector("script")).toBe(clientEntry);
+    expect(body.childNodes).toHaveLength(0);
+  });
+
+});

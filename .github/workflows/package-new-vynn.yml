@@ -1,0 +1,47 @@
+name: Package New Vynn
+
+on:
+  push:
+    paths:
+      - ".github/workflows/package-new-vynn.yml"
+      - "package-new/vynn/**"
+      - "package-new/reactivity/**"
+      - "package-new/render/**"
+      - "package-new/client/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+  pull_request:
+    paths:
+      - ".github/workflows/package-new-vynn.yml"
+      - "package-new/vynn/**"
+      - "package-new/reactivity/**"
+      - "package-new/render/**"
+      - "package-new/client/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+
+jobs:
+  vynn:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.29.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @vynn/reactivity build
+      - run: pnpm --filter @vynn/reactivity check
+      - run: pnpm --filter @vynn/reactivity test
+      - run: pnpm --filter @vynn/render build
+      - run: pnpm --filter @vynn/render check
+      - run: pnpm --filter @vynn/render test
+      - run: pnpm --filter @vynn/client build
+      - run: pnpm --filter @vynn/client check
+      - run: pnpm --filter @vynn/client test
+      - run: pnpm --filter vynn-rewrite build
+      - run: pnpm --filter vynn-rewrite check
+      - run: pnpm --filter vynn-rewrite test
