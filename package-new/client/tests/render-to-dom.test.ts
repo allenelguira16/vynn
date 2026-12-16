@@ -442,6 +442,7 @@ describe("@vynn/client renderToDOM", () => {
       title.textContent = props.title;
       const content = document.createElement("main");
       root.append(title, content);
+      content.append(document.createComment("$vtemplate-children"));
       $insert(content, props.children, "template-children", false);
       return root;
     });
@@ -451,8 +452,11 @@ describe("@vynn/client renderToDOM", () => {
       const idCell = document.createElement("td");
       const nameCell = document.createElement("td");
       const urlCell = document.createElement("td");
+      idCell.append(document.createComment("$vrow-id"));
       $insert(idCell, () => props.index + 1, "row-id", false);
+      nameCell.append(document.createComment("$vrow-name"));
       $insert(nameCell, () => props.name, "row-name", false);
+      urlCell.append(document.createComment("$vrow-url"));
       $insert(urlCell, () => props.url, "row-url", false);
       $on(urlCell, "click", () => window.alert(props.url));
       $insert(tr, [idCell, nameCell, urlCell]);
@@ -467,6 +471,7 @@ describe("@vynn/client renderToDOM", () => {
         const table = document.createElement("table");
         const tbody = document.createElement("tbody");
         table.append(tbody);
+        tbody.append(document.createComment("$vawait-slot"));
         $insert(tbody, () => Await({
           get fallback() {
             const rows = $for(
@@ -476,6 +481,7 @@ describe("@vynn/client renderToDOM", () => {
                 const td = document.createElement("td");
                 $attr(td, "colspan", 3);
                 $attr(td, "class", "h-6 text-center");
+                td.append(document.createComment("$v~skeleton-text"));
                 $insert(td, () => number.value === 10 ? "loading..." : "\u00a0", "skeleton-text", false);
                 $insert(tr, td);
                 return tr;
