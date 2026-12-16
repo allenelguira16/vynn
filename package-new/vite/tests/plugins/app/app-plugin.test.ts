@@ -257,7 +257,11 @@ describe("Vynn app configuration", () => {
       isPreview: false,
     });
 
-    expect(devConfig?.build?.outDir).toBe("dist/client");
+    expect(devConfig?.appType).toBe("custom");
+    expect(devConfig?.environments?.client?.build?.outDir).toBe("dist/client");
+    expect(devConfig?.environments?.client?.build?.manifest).toBe(true);
+    expect(devConfig?.environments?.ssr?.build?.outDir).toBe("dist/.vynn-document");
+    expect(devConfig?.environments?.ssr?.build?.rolldownOptions?.input).toEqual({ index: SSR_HANDLER_ID });
     expect(devConfig?.optimizeDeps?.entries).toEqual(["src/App.tsx", "src/_document.tsx"]);
 
     const buildConfig = runConfig(plugin, root, {
@@ -266,7 +270,9 @@ describe("Vynn app configuration", () => {
       isPreview: false,
     });
 
-    expect(buildConfig?.build?.manifest).toBe(true);
+    expect(buildConfig?.environments?.client?.build?.manifest).toBe(true);
+    expect(buildConfig?.environments?.ssr?.build?.outDir).toBe("dist/.vynn-document");
+    expect(buildConfig?.builder).toEqual({});
     expect(buildConfig?.optimizeDeps).toBeUndefined();
   });
 
@@ -446,7 +452,9 @@ describe("Vynn app virtual entries", () => {
     });
     resolvePluginConfig(clientOnly, createResolvedConfig(root));
 
-    await expect(getLoad(clientOnly).call({}, RESOLVED_SERVER_ENTRY_ID)).resolves.toBeNull();
+    const documentOnly = await getLoad(clientOnly).call({}, RESOLVED_SERVER_ENTRY_ID);
+    expect(documentOnly).toContain('renderToServer(() => Document({ children: null }), "stream", request)');
+    expect(documentOnly).not.toContain("App({ url })");
   });
 
   it("loads the SSR handler with development options and validates SSR mode", async () => {
@@ -476,13 +484,12 @@ describe("Vynn app virtual entries", () => {
     expect(code).toContain(`import middleware from "${root.replaceAll("\\", "/")}/src/middleware.ts"`);
 
     const clientOnly = vynnAppPlugin({ ssr: false, ssrMode: "stream" });
-    const error = vi.fn((message: string): never => {
-      throw new Error(message);
-    });
-
-    await expect(
-      getLoad(clientOnly).call({ error }, RESOLVED_SSR_HANDLER_ID),
-    ).rejects.toThrow("only available when vynn({ ssr: true }) is enabled");
+    const clientHandler = await getLoad(clientOnly).call(
+      { environment: { config: { consumer: "server" } } },
+      RESOLVED_SSR_HANDLER_ID,
+    );
+    expect(clientHandler).toContain('import { render } from "virtual:vynn/server-entry"');
+    expect(clientHandler).not.toContain('from "virtual:vynn/server-functions"');
   });
 });
 
@@ -541,20 +548,28 @@ describe("Vynn app HMR and client output", () => {
     ).toBeUndefined();
   });
 
-  it("writes a built client shell from the Vite manifest", async () => {
+  it("renders the custom document bundle into the built CSR index.html", async () => {
     const root = createProject();
     const output = join(root, "dist", "client");
+    const documentOutput = join(root, "dist", ".vynn-document");
     mkdirSync(join(output, ".vite"), { recursive: true });
+    mkdirSync(documentOutput, { recursive: true });
     writeFileSync(
       join(output, ".vite", "manifest.json"),
       JSON.stringify({
-        "src/App.tsx": {
+        "virtual:vynn/client-entry": {
           file: "assets/app.js",
           name: "client",
           isEntry: true,
           css: ["assets/app.css"],
         },
       }),
+      "utf8",
+    );
+    writeFileSync(join(documentOutput, "package.json"), '{"type":"module"}', "utf8");
+    writeFileSync(
+      join(documentOutput, "index.js"),
+      'export async function handleRequest() { return new Response("<!doctype html><html><head><title>Custom shell</title><link rel="stylesheet" href="/app/assets/app.css"></head><body><!--$vapp--><script type="module" src="/app/assets/app.js"></script></body></html>", { headers: { "content-type": "text/html" } }); }',
       "utf8",
     );
 
@@ -564,7 +579,10 @@ describe("Vynn app HMR and client output", () => {
       createResolvedConfig(root, {
         command: "build",
         base: "/app/",
-        environments: { client: { build: { outDir: "dist/client" } } },
+        environments: {
+          client: { build: { outDir: "dist/client" } },
+          ssr: { build: { outDir: "dist/.vynn-document" } },
+        },
       }),
     );
 
@@ -574,15 +592,16 @@ describe("Vynn app HMR and client output", () => {
     ) => Promise<void>;
 
     await writeBundle.call(
-      { environment: { config: { consumer: "client", build: { ssr: false } } } },
-      { dir: output },
+      { environment: { config: { consumer: "server", build: { ssr: true } } } },
+      { dir: documentOutput },
     );
 
     const html = readFileSync(join(output, "index.html"), "utf8");
+    expect(html).toContain("<title>Custom shell</title>");
     expect(html).toContain('src="/app/assets/app.js"');
     expect(html).toContain('href="/app/assets/app.css"');
+    expect(existsSync(documentOutput)).toBe(false);
   });
-
   it("does not write a client shell for SSR, server, or SSR sub-builds", async () => {
     const root = createProject();
     const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
@@ -614,6 +633,17 @@ describe("Vynn app HMR and client output", () => {
     );
 
     expect(existsSync(join(root, "dist", "client", "index.html"))).toBe(false);
+
+    // A standalone server-functions build can also write a server consumer
+    // bundle. It must not be mistaken for the temporary document-only build.
+    const standaloneServer = join(root, "dist", "server");
+    mkdirSync(standaloneServer, { recursive: true });
+    writeFileSync(join(standaloneServer, "index.js"), "export {};","utf8");
+    await clientWriteBundle.call(
+      { environment: { config: { consumer: "server", build: { ssr: true } } } },
+      { dir: standaloneServer },
+    );
+    expect(existsSync(join(standaloneServer, "index.js"))).toBe(true);
   });
 });
 
@@ -632,7 +662,19 @@ describe("Vynn app development request handling", () => {
           middleware = callback;
         },
       },
-      environments: { ssr: {} },
+      environments: {
+        ssr: {
+          runner: {
+            import: async () => ({
+              handleRequest: async () => new Response(
+                '<!doctype html><html><head><script type="module" src="/@vite/client"></script></head>' +
+                '<body><!--$vapp--><script type="module" src="/@id/virtual:vynn/client-entry"></script></body></html>',
+                { headers: { "content-type": "text/html" } },
+              ),
+            }),
+          },
+        },
+      },
     } as unknown as ViteDevServer;
 
     const hook = plugin.configureServer as (

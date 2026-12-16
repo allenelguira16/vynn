@@ -90,10 +90,19 @@ export default function Document(props: { children: JSX.Element }) {
 }
 ```
 
-The generated client entry renders the application inside the document component. With SSR enabled,
-Vynn hydrates the existing `<html>` tree instead of mounting into a generated container. In
-client-only mode, the initial shell is replaced by the document returned from the document
-component while preserving plugin and Vite resources.
+Rendering keeps the static document shell separate from the application.
+
+- With the default `ssr: false`, Vynn executes `src/_document.tsx` on the server with
+  `children: null`. Development requests use the document-only SSR environment, and production
+  builds prerender the same component into `dist/client/index.html`. The browser entry does not
+  execute the Document component; it mounts only `App` into the server-rendered
+  `document.body` with `renderToDom()`. The application is client-rendered, not hydrated.
+- With `ssr: true`, the server renders `Document({ children: () => App({ url }) })` as a
+  complete HTML document. The browser imports both components and calls `hydrateToDom()` against
+  `document`, claiming the existing document tree rather than mounting a second copy.
+
+The client mount API intentionally accepts application Elements and DocumentFragments, not a
+`Document`. Full-document hydration is a separate operation and explicitly accepts `document`.
 
 During development with SSR enabled, changing either `src/app.tsx` or `src/_document.tsx`
 restarts the Vite dev server. This recreates the client and SSR module environments so the next

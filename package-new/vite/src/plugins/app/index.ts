@@ -2,7 +2,7 @@ import type { Plugin, PreviewServer, ResolvedConfig, UserConfig, ViteDevServer }
 import type { RenderMode } from "../../types";
 
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -18,7 +18,7 @@ import { DEFAULT_ENDPOINT } from "../server-functions/shared.ts";
 import {
   createAuthoredServerEntry,
   createClientEntry,
-  createClientShell,
+  createDocumentServerEntry,
   createServerEntry,
   createSsrHandlerCode,
   readClientAssets,
@@ -78,8 +78,8 @@ type PluginOptions = {
  *
  * - `ssr: true`: Vynn configures the standard client and server environments
  *   and emits a Fetch-compatible SSR service for deployment plugins to consume.
- * - `ssr: false`: Vite serves a client-rendered shell in dev and emits a static
- *   index.html from `vite build`.
+ * - `ssr: false`: Vynn server-renders the static document shell, then mounts
+ *   the application into the existing body on the client.
  *
  * Vite can serve runnable SSR environments itself. When a deployment plugin
  * supplies a non-runnable SSR environment, Vynn automatically leaves request
@@ -95,6 +95,7 @@ export function vynnAppPlugin({
   let entries = {} as ResolvedEntries;
   let clientOutDir = resolve(process.cwd(), "dist/client");
   let serverOutDir = resolve(process.cwd(), "dist/server");
+  let documentOutDir = resolve(process.cwd(), "dist/.vynn-document");
   let base = "/";
   let isBuild = false;
   let serverFunctionEndpoint = DEFAULT_ENDPOINT;
@@ -218,15 +219,56 @@ export function vynnAppPlugin({
         return ssrConfig;
       }
 
-      // Client-only app configuration.
+      // Client-only rendering still server-renders the static document shell.
+      // The temporary SSR environment emits a document-only renderer which
+      // generates index.html at build time and serves the shell in development.
+      const configuredSsrConditions = userConfig.ssr?.resolve?.conditions ?? [];
       const clientConfig: Omit<UserConfig, "plugins"> = {
         appType: "custom",
-        build: {
-          outDir: "dist/client",
-          manifest: true,
-          rolldownOptions: {
-            input: {
-              client: entries.clientInput,
+        ssr: {
+          ...userConfig.ssr,
+          resolve: {
+            ...userConfig.ssr?.resolve,
+            conditions: [
+              "node",
+              "module",
+              "development|production",
+              ...configuredSsrConditions.filter((condition) =>
+                condition !== "node" &&
+                condition !== "browser" &&
+                condition !== "module" &&
+                condition !== "development|production",
+              ),
+            ],
+          },
+        },
+        environments: {
+          client: {
+            build: {
+              outDir: "dist/client",
+              manifest: true,
+              rolldownOptions: {
+                input: {
+                  client: entries.clientInput,
+                },
+              },
+            },
+          },
+          ssr: {
+            consumer: "server",
+            build: {
+              outDir: "dist/.vynn-document",
+              ssrManifest: false,
+              copyPublicDir: false,
+              minify: "oxc",
+              rolldownOptions: {
+                input: {
+                  index: SSR_HANDLER_ID,
+                },
+                output: {
+                  entryFileNames: "index.js",
+                },
+              },
             },
           },
         },
@@ -238,11 +280,15 @@ export function vynnAppPlugin({
         };
       }
 
+      if (env.command === "build" && !env.isSsrBuild) {
+        clientConfig.builder = {};
+      }
+
       return clientConfig;
     },
 
     configEnvironment(name, environmentConfig) {
-      if (name !== "ssr" || !ssr) return;
+      if (name !== "ssr") return;
 
       environmentConfig.consumer = "server";
       environmentConfig.resolve ??= {};
@@ -291,6 +337,9 @@ export function vynnAppPlugin({
         clientBuild?.outDir ?? config.build.outDir ?? "dist/client",
       );
       serverOutDir = resolve(config.root, serverBuild?.outDir ?? "dist/server");
+      // Never infer this from the generic SSR output directory: a separate
+      // server-functions build may also use dist/server.
+      documentOutDir = resolve(config.root, "dist/.vynn-document");
     },
 
     resolveId(id) {
@@ -313,7 +362,10 @@ export function vynnAppPlugin({
       }
 
       if (id === RESOLVED_SERVER_ENTRY_ID) {
-        if (!ssr) return null;
+        if (!ssr) {
+          if (!entries.documentSpecifier) return null;
+          return createDocumentServerEntry(entries.documentSpecifier, ssrMode);
+        }
         if (entries.serverIsGenerated && entries.appSpecifier) {
           return createServerEntry(entries.appSpecifier, entries.documentSpecifier!, ssrMode);
         }
@@ -324,10 +376,6 @@ export function vynnAppPlugin({
       }
 
       if (id === RESOLVED_SSR_HANDLER_ID) {
-        if (!ssr) {
-          this.error(`${SSR_HANDLER_ID} is only available when vynn({ ssr: true }) is enabled.`);
-        }
-
         const consumer = (
           this as unknown as {
             environment?: { config?: { consumer?: string } };
@@ -338,7 +386,7 @@ export function vynnAppPlugin({
         let ssrManifest: Record<string, string[]> | null = null;
         if (isBuild && consumer === "server") {
           assets = await readClientAssets(clientOutDir);
-          ssrManifest = await readSsrManifest(clientOutDir);
+          if (ssr) ssrManifest = await readSsrManifest(clientOutDir);
         }
 
         const clientEntryUrl = assets
@@ -355,7 +403,7 @@ export function vynnAppPlugin({
           css: assets?.css ?? [],
           base,
           dev: !isBuild,
-          serverFunctions: serverFunctions !== undefined && serverFunctions.enabled !== false,
+          serverFunctions: ssr && serverFunctions !== undefined && serverFunctions.enabled !== false,
           ssrManifest,
           devCssLinks,
           middlewareSpecifier: entries.middlewareFile
@@ -417,7 +465,12 @@ export function vynnAppPlugin({
 
       // Deployment plugins that install a non-runnable SSR environment own
       // request dispatch. Keep CSS graph registration above for their handler.
-      if (ssr && !isRunnableViteEnvironment(server.environments.ssr)) return;
+      if (!isRunnableViteEnvironment(server.environments.ssr)) {
+        if (ssr) return;
+        throw new Error(
+          "[Vynn App] Client-only mode requires a runnable SSR environment to render src/_document.tsx.",
+        );
+      }
 
       // Register the document middleware after Vite's own middlewares so real
       // assets, HMR, and module URLs are given first refusal.
@@ -425,26 +478,6 @@ export function vynnAppPlugin({
         server.middlewares.use((req, res, next) => {
           if (!isHtmlNavigation(req) || isFrameworkRequest(req.url ?? "/")) {
             next();
-            return;
-          }
-
-          if (!ssr) {
-            writeResponse(
-              res,
-              new Response(
-                createClientShell({
-                  base,
-                  clientEntryUrl: getClientEntryDevUrl(entries, root(), base),
-                  dev: true,
-                }),
-                {
-                  headers: { "content-type": "text/html; charset=utf-8" },
-                },
-              ),
-              {
-                headers: server.config.server.headers,
-              },
-            ).catch(next);
             return;
           }
 
@@ -535,23 +568,35 @@ export function vynnAppPlugin({
     },
 
     async writeBundle(outputOptions) {
-      // In client mode, `vite build` produces a static shell without a server
-      // bundle. Emit index.html after Vite has written the client manifest.
+      // Client-only builds use a temporary SSR bundle to execute _document.tsx
+      // with empty children. Only the resulting document HTML ships.
       const consumer = this.environment?.config.consumer;
       const isSsrBuild = this.environment?.config.build.ssr;
 
-      if (ssr || consumer !== "client" || isSsrBuild) return;
+      if (ssr || consumer !== "server" || !isSsrBuild || !outputOptions.dir) return;
 
-      const outDir = outputOptions.dir ? resolve(outputOptions.dir) : clientOutDir;
-      const assets = await readClientAssets(outDir);
-      const shell = createClientShell({
-        base,
-        clientEntryUrl: joinAssetBase(base, `/${assets.file}`),
-        css: assets.css,
-        dev: false,
-      });
-      await mkdir(outDir, { recursive: true });
-      await writeFile(resolve(outDir, "index.html"), shell, "utf8");
+      const outDir = resolve(outputOptions.dir);
+      if (outDir !== documentOutDir) return;
+
+      const handlerPath = resolve(outDir, "index.js");
+      const handler = await import(pathToFileURL(handlerPath).href) as {
+        handleRequest?: (request: Request) => Promise<Response>;
+      };
+      if (typeof handler.handleRequest !== "function") {
+        throw new TypeError("[Vynn App] The document renderer bundle must export handleRequest().");
+      }
+
+      const response = await handler.handleRequest(new Request("http://vynn.local/"));
+      if (!response.ok) {
+        throw new Error(
+          `[Vynn App] Rendering src/_document.tsx failed with HTTP ${response.status}.`,
+        );
+      }
+
+      const html = await response.text();
+      await mkdir(clientOutDir, { recursive: true });
+      await writeFile(resolve(clientOutDir, "index.html"), html, "utf8");
+      await rm(outDir, { recursive: true, force: true });
     },
   };
 }

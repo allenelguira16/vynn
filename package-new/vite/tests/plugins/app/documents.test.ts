@@ -5,10 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createAuthoredServerEntry,
   createClientEntry,
-  createClientShell,
+  createDocumentServerEntry,
   createServerEntry,
   createSsrHandlerCode,
-  escapeHtml,
   readClientAssets,
   readSsrManifest,
 } from "../../../src/plugins/app/documents.ts";
@@ -45,11 +44,24 @@ describe("generated Vynn entries", () => {
     expect(code).toContain("window.location.pathname + window.location.search + window.location.hash");
   });
 
-  it("uses renderToDom for a client-only entry", () => {
+  it("mounts only App into the server-rendered body for a client-only entry", () => {
     const code = createClientEntry("/project/src/App.tsx", "/project/src/_document.tsx", false);
 
     expect(code).toContain('import { renderToDom } from "@vynn/client"');
+    expect(code).toContain('import * as documentModule from "/project/src/_document.tsx"');
+    expect(code).toContain("void documentModule;");
+    expect(code).toContain("renderToDom(() => App(");
+    expect(code).toContain("document.body");
+    expect(code).not.toContain("Document({ children:");
     expect(code).not.toContain("hydrateToDom");
+  });
+
+  it("renders only the document shell for a client-only server entry", () => {
+    const code = createDocumentServerEntry("/project/src/_document.tsx", "string");
+
+    expect(code).toContain('import { renderToServer } from "@vynn/server"');
+    expect(code).toContain('renderToServer(() => Document({ children: null }), "string", request)');
+    expect(code).not.toContain("appModule");
   });
 
   it("forwards the requested render mode through generated server entries", () => {
@@ -168,37 +180,6 @@ describe("Vite build manifests", () => {
 
     writeOutput(".vite/manifest.json", JSON.stringify({ "src/other.ts": { file: "other.js" } }));
     await expect(readClientAssets(output)).rejects.toThrow("No client entry was found");
-  });
-});
-
-describe("client document shell", () => {
-  it("includes the Vite client in development", () => {
-    const html = createClientShell({
-      base: "/base/",
-      clientEntryUrl: "/base/@id/entry",
-      dev: true,
-    });
-
-    expect(html).toContain('src="/base/@vite/client"');
-    expect(html).toContain('src="/base/@id/entry"');
-    expect(html).not.toContain("stylesheet");
-  });
-
-  it("adds built stylesheet links and escapes their values", () => {
-    const html = createClientShell({
-      base: "https://cdn.example.com/assets/",
-      clientEntryUrl: 'entry"&.js',
-      css: ["styles/main.css"],
-      dev: false,
-    });
-
-    expect(html).toContain('href="https://cdn.example.com/assets/styles/main.css"');
-    expect(html).toContain('src="entry&quot;&amp;.js"');
-    expect(html).not.toContain("@vite/client");
-  });
-
-  it("escapes HTML attribute characters", () => {
-    expect(escapeHtml(`&<>"'`)).toBe("&amp;&lt;&gt;&quot;&#39;");
   });
 });
 

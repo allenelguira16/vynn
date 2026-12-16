@@ -6,7 +6,6 @@ import { relative, resolve } from "node:path";
 import type { VynnSsrCssLink } from "../ssr-css.ts";
 import type { ViteSsrManifest } from "../ssr-preload.ts";
 
-import { joinAssetBase } from "./http.ts";
 import { type ClientAssets, SERVER_ENTRY_ID } from "./shared.ts";
 
 type ManifestEntry = {
@@ -19,21 +18,50 @@ type ManifestEntry = {
 export function createClientEntry(appSpecifier: string, documentSpecifier: string, ssr: boolean): string {
   const selected = (moduleName: string, namedExport: string) =>
     `Reflect.get(${moduleName}, "default") ?? Reflect.get(${moduleName}, ${JSON.stringify(namedExport)})`;
-  const renderer = ssr ? "hydrateToDom" : "renderToDom";
+
+  if (!ssr) {
+    // The server owns the static document shell in client-only mode. Import
+    // its module for side effects such as stylesheets, but never execute it.
+    return [
+      `import * as appModule from ${JSON.stringify(appSpecifier)};`,
+      `import * as documentModule from ${JSON.stringify(documentSpecifier)};`,
+      `import { renderToDom } from "@vynn/client";`,
+      `const App = ${selected("appModule", "App")};`,
+      `void documentModule;`,
+      `if (typeof App !== "function") throw new Error("[Vynn App] The app module must export a component as default or App.");`,
+      `renderToDom(() => App({ url: window.location.pathname + window.location.search + window.location.hash }), document.body);`,
+      "",
+    ].join("\n");
+  }
 
   return [
     `import * as appModule from ${JSON.stringify(appSpecifier)};`,
     `import * as documentModule from ${JSON.stringify(documentSpecifier)};`,
-    `import { ${renderer} } from "@vynn/client";`,
+    `import { hydrateToDom } from "@vynn/client";`,
     `const App = ${selected("appModule", "App")};`,
     `const Document = ${selected("documentModule", "Document")};`,
     `if (typeof App !== "function") throw new Error("[Vynn App] The app module must export a component as default or App.");`,
     `if (typeof Document !== "function") throw new Error("[Vynn App] src/_document.tsx must export a document component as default or Document.");`,
-    `${renderer}(() => Document({ children: () => App({ url: window.location.pathname + window.location.search + window.location.hash }) }), document);`,
+    `hydrateToDom(() => Document({ children: () => App({ url: window.location.pathname + window.location.search + window.location.hash }) }), document);`,
     "",
   ].join("\n");
 }
 
+export function createDocumentServerEntry(documentSpecifier: string, ssrMode: RenderMode = "stream"): string {
+  const selected = (moduleName: string, namedExport: string) =>
+    `Reflect.get(${moduleName}, "default") ?? Reflect.get(${moduleName}, ${JSON.stringify(namedExport)})`;
+
+  return [
+    `import * as documentModule from ${JSON.stringify(documentSpecifier)};`,
+    `import { renderToServer } from "@vynn/server";`,
+    `const Document = ${selected("documentModule", "Document")};`,
+    `if (typeof Document !== "function") throw new Error("[Vynn App] src/_document.tsx must export a document component as default or Document.");`,
+    `export function render(url, request) {`,
+    `  return renderToServer(() => Document({ children: null }), ${JSON.stringify(ssrMode)}, request);`,
+    `}`,
+    "",
+  ].join("\n");
+}
 export function createAuthoredServerEntry(serverSpecifier: string, ssrMode: RenderMode = "stream"): string {
   return [
     `import * as serverModule from ${JSON.stringify(serverSpecifier)};`,
@@ -378,44 +406,3 @@ export function createSsrHandlerCode(options: {
   ].join("\n");
 }
 
-export function createClientShell(options: {
-  base: string;
-  clientEntryUrl: string;
-  css?: string[];
-  dev: boolean;
-}): string {
-  const css = options.dev
-    ? ""
-    : (options.css ?? [])
-        .map(
-          (file) =>
-            `<link rel="stylesheet" href="${escapeHtml(joinAssetBase(options.base, `/${file}`))}">`,
-        )
-        .join("");
-  const viteClient = options.dev
-    ? `<script type="module" src="${escapeHtml(joinAssetBase(options.base, "/@vite/client"))}"></script>`
-    : "";
-
-  return [
-    "<!doctype html>",
-    "<html>",
-    "<head>",
-    '<meta charset="UTF-8">',
-    css,
-    viteClient,
-    "</head>",
-    "<body>",
-    `<script type="module" src="${escapeHtml(options.clientEntryUrl)}"></script>`,
-    "</body>",
-    "</html>",
-  ].join("");
-}
-
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}

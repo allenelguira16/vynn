@@ -63,16 +63,27 @@ describe("resolveEntries", () => {
     });
   });
 
-  it("does not require an app component when client-only authored entries are available", () => {
+  it("keeps the document requirement when a client-only entry is authored", () => {
     const project = createProject();
     const client = writeProjectFile("src/entry-client.jsx");
+    const document = writeProjectFile("src/_document.tsx");
 
     const entries = resolveEntries(project, false);
 
     expect(entries.appSpecifier).toBeNull();
+    expect(entries.documentSpecifier).toBe(document.replace(/\\/g, "/"));
     expect(entries.clientFile).toBe(client);
     expect(entries.clientInput).toBe(client);
     expect(entries.clientIsGenerated).toBe(false);
+  });
+
+  it("requires the server-rendered document when a client-only entry is authored", () => {
+    const project = createProject();
+    writeProjectFile("src/entry-client.jsx");
+
+    expect(() => resolveEntries(project, false)).toThrow(
+      "Could not find the document component. Add src/_document.tsx",
+    );
   });
 
   it("generates the server entry when SSR has an app but no authored server entry", () => {
