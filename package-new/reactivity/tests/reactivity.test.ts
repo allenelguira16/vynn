@@ -12,7 +12,6 @@ import {
   runOwnerMountCallbacks,
 } from "../src/lifecycle";
 import { PendingReadError } from "../src/async";
-import { withResourceRuntime } from "../src/resource-runtime";
 
 describe("@vynn/reactivity", () => {
   it("tracks state and computed values", () => {
@@ -651,47 +650,6 @@ describe("@vynn/reactivity", () => {
     resolvers[2]!();
     await Promise.resolve();
     expect(result.value).toBe(3);
-  });
-
-
-  it("retains a hydrated async state value while tracking client dependencies", async () => {
-    const input = $state("first");
-    const requests: Array<{ key: string; signal: AbortSignal; resolve: () => void }> = [];
-    const runtime = {
-      mode: "client" as const,
-      read: () => ({ found: true, value: "server snapshot" }),
-    };
-
-    const result = withResourceRuntime(runtime, () =>
-      $state((signal: AbortSignal) => {
-        const key = input.value;
-        return new Promise<string>(resolveValue => {
-          requests.push({
-            key,
-            signal,
-            resolve: () => resolveValue(key),
-          });
-        });
-      }),
-    );
-
-    expect(result.value).toBe("server snapshot");
-    expect(isPending(result)).toBe(false);
-    expect(requests.map(request => request.key)).toEqual(["first"]);
-
-    input.value = "second";
-    expect(requests).toHaveLength(2);
-    expect(requests[0]!.signal.aborted).toBe(true);
-    expect(result.value).toBe("server snapshot");
-
-    requests[0]!.resolve();
-    await Promise.resolve();
-    expect(result.value).toBe("server snapshot");
-
-    requests[1]!.resolve();
-    await Promise.resolve();
-    expect(result.value).toBe("second");
-    expect(isPending(result)).toBe(false);
   });
 
 });

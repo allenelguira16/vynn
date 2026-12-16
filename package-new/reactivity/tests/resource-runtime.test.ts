@@ -171,7 +171,7 @@ describe("@vynn/reactivity async resource transport", () => {
     expect(values.get("root.2")).toEqual({ label: "store value" });
   });
 
-  it("revalidates hydrated async state while preserving its snapshot and keeps stores lazy", async () => {
+  it("hydrates async state and stores without rerunning their initializers", () => {
     const values = new Map<string, unknown>([
       ["root.0", "server state"],
       ["root.1", { label: "server store" }],
@@ -187,9 +187,8 @@ describe("@vynn/reactivity async resource transport", () => {
       },
     };
 
-    let state!: ReturnType<typeof $state<string>>;
     withResourceRuntime(client, () => {
-      state = $state(() => {
+      const state = $state(() => {
         stateRuns++;
         return Promise.resolve("client state");
       });
@@ -198,19 +197,14 @@ describe("@vynn/reactivity async resource transport", () => {
         return Promise.resolve({ label: "client store" });
       });
 
-      // The server value remains visible during the first client revalidation.
       expect(state.value).toBe("server state");
       expect(store.label).toBe("server store");
       expect(isPending(state)).toBe(false);
       expect(isPending(store)).toBe(false);
     });
 
-    expect(stateRuns).toBe(1);
+    expect(stateRuns).toBe(0);
     expect(storeRuns).toBe(0);
-
-    await Promise.resolve();
-    expect(state.value).toBe("client state");
-    expect(isPending(state)).toBe(false);
   });
 
   it("keeps a hydrated computed snapshot readable while its client getter refreshes", async () => {
