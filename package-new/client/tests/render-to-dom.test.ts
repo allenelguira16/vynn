@@ -438,7 +438,7 @@ describe("@vynn/client renderToDOM", () => {
       const table = document.createElement("table");
       const tbody = document.createElement("tbody");
       table.append(tbody);
-      $insert(tbody, () => Await({
+      $insert(tbody, Await({
         fallback: () => {
           const rows = $for(
             () => Array.from({ length: 20 }, (_, index) => index + 1),
