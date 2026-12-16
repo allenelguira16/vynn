@@ -10,7 +10,7 @@ import { $on } from "@vynn/render";
 import { $staticTemplate, $template } from "@vynn/render";
 import { $if } from "@vynn/render";
 import { $for } from "@vynn/render";
-import { $for } from "@vynn/render";
+
 import { renderToDOM } from "../src/render-to-dom";
 import { Await } from "../../vynn/src/await";
 
@@ -436,7 +436,6 @@ describe("@vynn/client renderToDOM", () => {
 
     const unmount = renderToDOM(() => Await({
       fallback: () => {
-        const host = getRenderHost();
         const rows = $for(
           () => Array.from({ length: 20 }, (_, index) => index + 1),
           number => {
