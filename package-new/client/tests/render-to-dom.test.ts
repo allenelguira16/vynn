@@ -10,6 +10,7 @@ import { $on } from "@vynn/render";
 import { $staticTemplate, $template } from "@vynn/render";
 import { $if } from "@vynn/render";
 import { $for } from "@vynn/render";
+import { $for } from "@vynn/render";
 import { renderToDOM } from "../src/render-to-dom";
 import { Await } from "../../vynn/src/await";
 
@@ -416,6 +417,95 @@ describe("@vynn/client renderToDOM", () => {
     await Promise.resolve();
 
     expect(target.textContent).toBe("bulbasaurivysaur");
+
+    unmount();
+    expect(target.childNodes).toHaveLength(0);
+  });
+
+  it("disposes a JSX-shaped Await fallback with mapped rows, dynamic slots, and handlers", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    type Page = { results: Array<{ name: string; url: string }> };
+    const url = $state("/pokemon?page=1");
+    const requests: Array<{ url: string; resolve: (page: Page) => void }> = [];
+    const pokeDex = $store(() => {
+      const requestedUrl = url.value;
+      return new Promise<Page>(resolve => requests.push({ url: requestedUrl, resolve }));
+    });
+
+    const unmount = renderToDOM(() => Await({
+      fallback: () => {
+        const host = getRenderHost();
+        const rows = $for(
+          () => Array.from({ length: 20 }, (_, index) => index + 1),
+          number => {
+            const tr = document.createElement("tr");
+            const td = document.createElement("td");
+            $attr(td, "colspan", 3);
+            $attr(td, "class", "h-6 text-center");
+            $insert(td, () => number.value === 10 ? "loading..." : "\u00a0");
+            $insert(tr, td);
+            return tr;
+          },
+          number => number,
+        );
+
+        const pagination = document.createElement("tr");
+        const cell = document.createElement("td");
+        $attr(cell, "colspan", 3);
+        const controls = document.createElement("div");
+        $attr(controls, "class", "flex gap-4 justify-center");
+        const previous = document.createElement("button");
+        previous.textContent = "Previous";
+        $attr(previous, "class", "btn");
+        $attr(previous, "disabled", true);
+        const next = document.createElement("button");
+        next.textContent = "Next";
+        $attr(next, "class", "btn");
+        $attr(next, "disabled", true);
+        $on(previous, "click", () => {});
+        $on(next, "click", () => {});
+        $insert(controls, previous);
+        $insert(controls, next);
+        $insert(cell, controls);
+        $insert(pagination, cell);
+
+        return [rows, pagination];
+      },
+      children: () => $for(
+        () => pokeDex.results,
+        pokemon => {
+          const tr = document.createElement("tr");
+          const nameCell = document.createElement("td");
+          const urlCell = document.createElement("td");
+          $insert(nameCell, () => pokemon.value.name);
+          $insert(urlCell, () => pokemon.value.url);
+          $insert(tr, [nameCell, urlCell]);
+          return tr;
+        },
+        pokemon => pokemon.name,
+      ),
+    }), target);
+
+    expect(requests.map(request => request.url)).toEqual(["/pokemon?page=1"]);
+    expect(target.textContent).toContain("loading...");
+    expect(target.querySelectorAll("tbody tr")).toHaveLength(21);
+
+    requests[0]!.resolve({
+      results: [
+        { name: "bulbasaur", url: "/pokemon/1" },
+        { name: "ivysaur", url: "/pokemon/2" },
+      ],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(target.textContent).toBe("bulbasaur/pokemon/1ivysaur/pokemon/2");
+    expect(target.querySelectorAll("tbody tr")).toHaveLength(2);
 
     unmount();
     expect(target.childNodes).toHaveLength(0);
