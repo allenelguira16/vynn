@@ -403,7 +403,9 @@ describe("@vynn/client renderToDOM", () => {
           return row;
         },
       ),
-    }), target);
+    }));
+      return table;
+    }, target);
 
     expect(requests.map(request => request.url)).toEqual(["/pokemon?page=1"]);
     expect(target.textContent).toBe("loading...");
@@ -434,7 +436,11 @@ describe("@vynn/client renderToDOM", () => {
       return new Promise<Page>(resolve => requests.push({ url: requestedUrl, resolve }));
     });
 
-    const unmount = renderToDOM(() => Await({
+    const unmount = renderToDOM(() => {
+      const table = document.createElement("table");
+      const tbody = document.createElement("tbody");
+      table.append(tbody);
+      $insert(tbody, () => Await({
       fallback: () => {
         const rows = $for(
           () => Array.from({ length: 20 }, (_, index) => index + 1),
