@@ -1,6 +1,7 @@
 import {
   createOwner,
   getOwner,
+  $state,
   runWithOwner,
   $renderEffect,
   type Owner,
@@ -98,6 +99,9 @@ export function $nodes(
   const end = existingRange?.end ?? host.nodes.createComment("vynn:nodes:end");
   let nodes = existingRange?.nodes.slice() ?? [];
   let disposed = false;
+  let pendingPromise: Promise<unknown> | undefined;
+  let pendingGeneration = 0;
+  const retry = $state(0);
 
   registerRenderRange(start, end, owner);
 
@@ -122,6 +126,10 @@ export function $nodes(
     getOwnerCleanups(owner).push(dispose);
 
     stopEffect = $renderEffect(() => {
+      // Pending reads such as lazy() have no reactive value to subscribe to.
+      // This retry source resumes the range when the suspended promise settles.
+      void retry.value;
+
       let nextNodes: RenderNode[];
       const rollbackHydration = host.hydration?.beginAttempt();
       try {
@@ -131,10 +139,30 @@ export function $nodes(
         // next attempt starts at the same claim cursor and keeps the last
         // committed DOM range intact.
         rollbackHydration?.();
-        if (cause instanceof NotReadyError) return;
+        if (cause instanceof NotReadyError) {
+          if (pendingPromise !== cause.promise) {
+            pendingPromise = cause.promise;
+            const generation = ++pendingGeneration;
+            void Promise.resolve(cause.promise).then(
+              () => {
+                if (disposed || generation !== pendingGeneration) return;
+                pendingPromise = undefined;
+                retry.value++;
+              },
+              () => {
+                if (disposed || generation !== pendingGeneration) return;
+                pendingPromise = undefined;
+                retry.value++;
+              },
+            );
+          }
+          return;
+        }
         throw cause;
       }
 
+      pendingPromise = undefined;
+      pendingGeneration++;
       reconcileRange(start, end, nodes, nextNodes, owner);
       nodes = nextNodes;
     });

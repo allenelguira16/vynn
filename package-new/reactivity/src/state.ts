@@ -1,5 +1,5 @@
-import { getOwner, getOwnerCleanups, runWithOwner } from "./owner";
-import { assertNotInComputedGetter, batch, notify, track, type Source } from "./graph";
+import { getOwner, runWithOwner } from "./owner";
+import { assertNotInComputedGetter, batch, createComputation, notify, runWithComputation, track, type Computation, type Source } from "./graph";
 import {
   isPromiseLike,
   isReactiveGenerator,
@@ -56,8 +56,9 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
   let resourceID: string | undefined;
   let runInResourceScope: <Value>(callback: () => Value) => Value = callback => callback();
   let shouldWriteResource = false;
+  let computation: Computation | undefined;
 
-  const abort = () => {
+  const cancelActiveRun = (): void => {
     version++;
     controller?.abort();
     controller = undefined;
@@ -66,7 +67,7 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
     promise = undefined;
   };
 
-  const setPending = (next: Promise<unknown>) => {
+  const setPending = (next: Promise<unknown>): void => {
     const changed = !pending || promise !== next;
     pending = true;
     promise = next;
@@ -78,12 +79,21 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
     }
   };
 
-  const settle = (run: number, value: T, failed = false, cause?: unknown) => {
-    if (run !== version || owner?.disposed || owner?.disposing) return;
-    const changed = pending || hasError || !hasValue || (!failed && !Object.is(current, value));
+  const settle = (run: number, value: T, failed = false, cause?: unknown): void => {
+    if (
+      run !== version ||
+      owner?.disposed ||
+      owner?.disposing ||
+      computation?.disposed ||
+      computation?.disposing
+    ) return;
+
+    const changed = pending || hasError || !hasValue ||
+      (!failed && !Object.is(current, value));
     pending = false;
     promise = undefined;
     controller = undefined;
+
     if (failed) {
       error = cause;
       hasError = true;
@@ -96,10 +106,13 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
         runInResourceScope(() => writeResourceValue(resourceID, value));
       }
     }
-    if (changed) batch(() => {
-      notify(valueSource);
-      notify(pendingSource);
-    });
+
+    if (changed) {
+      batch(() => {
+        notify(valueSource);
+        notify(pendingSource);
+      });
+    }
   };
 
   const state = markRef({
@@ -114,7 +127,9 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
       return current as T;
     },
     set value(next: T) {
-      abort();
+      // A direct write wins over the in-flight request, while preserving the
+      // initializer's dependencies for future source changes.
+      cancelActiveRun();
       const changed = pending || hasError || !hasValue || !Object.is(current, next);
       current = next;
       hasValue = true;
@@ -125,10 +140,12 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
         shouldWriteResource = true;
         runInResourceScope(() => writeResourceValue(resourceID, next));
       }
-      if (changed) batch(() => {
-        notify(valueSource);
-        notify(pendingSource);
-      });
+      if (changed) {
+        batch(() => {
+          notify(valueSource);
+          notify(pendingSource);
+        });
+      }
     },
   }, true) as State<T>;
 
@@ -142,36 +159,61 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
     return state;
   }
 
-  if (owner) {
-    getOwnerCleanups(owner).push(abort);
-  }
+  const runInitializer = (): void => {
+    controller?.abort();
+    controller = undefined;
+    cancelGenerator?.();
+    cancelGenerator = undefined;
+    promise = undefined;
 
-  let result: T | PromiseLike<T> | Generator<unknown, T, unknown>;
-  try {
     const run = ++version;
-    if (initializer.length > 0) {
-      controller = new AbortController();
-      result = runInResourceScope(() =>
-        owner
-          ? runWithOwner(owner, () => initializer(controller!.signal))
-          : initializer(controller!.signal),
-      );
-    } else {
-      result = runInResourceScope(() =>
-        owner
-          ? runWithOwner(owner, () => initializer(undefined as never))
-          : initializer(undefined as never),
-      );
+    let result: T | PromiseLike<T> | Generator<unknown, T, unknown>;
+
+    try {
+      if (initializer.length > 0) {
+        controller = new AbortController();
+        result = runInResourceScope(() =>
+          owner
+            ? runWithOwner(owner, () => initializer(controller!.signal))
+            : initializer(controller!.signal),
+        );
+      } else {
+        result = runInResourceScope(() =>
+          owner
+            ? runWithOwner(owner, () => initializer(undefined as never))
+            : initializer(undefined as never),
+        );
+      }
+    } catch (cause) {
+      // A pending read from another async state is a dependency, not a failure.
+      if (cause instanceof PendingReadError) setPending(cause.promise);
+      else settle(run, undefined as T, true, cause);
+      return;
     }
 
     if (isReactiveGenerator<T>(result)) {
-      const runner: ReactiveGeneratorRun<T> = runReactiveGenerator(
-        result,
-        callback => runInResourceScope(() =>
-          owner ? runWithOwner(owner, callback) : callback(),
-        ),
-        () => run === version && !owner?.disposed && !owner?.disposing,
-      );
+      let runner: ReactiveGeneratorRun<T>;
+      try {
+        runner = runReactiveGenerator(
+          result,
+          (callback, shouldTrack) => runInResourceScope(() => {
+            const invoke = () => owner ? runWithOwner(owner, callback) : callback();
+            return computation
+              ? runWithComputation(computation, invoke, shouldTrack)
+              : invoke();
+          }),
+          () =>
+            run === version &&
+            !owner?.disposed &&
+            !owner?.disposing &&
+            !computation?.disposed &&
+            !computation?.disposing,
+        );
+      } catch (cause) {
+        settle(run, undefined as T, true, cause);
+        return;
+      }
+
       cancelGenerator = runner.pending ? runner.cancel : undefined;
       if (!runner.pending) {
         settle(run, runner.value as T);
@@ -189,24 +231,38 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
           },
         );
       }
-    } else if (isPromiseLike<T>(result)) {
-      const currentPromise = Promise.resolve(result);
-      shouldWriteResource = true;
-      setPending(currentPromise);
-      void currentPromise.then(
-        value => settle(run, value),
-        cause => settle(run, undefined as T, true, cause),
-      );
     } else {
-      settle(run, result);
+      let promiseLike: boolean;
+      try {
+        promiseLike = isPromiseLike<T>(result);
+      } catch (cause) {
+        settle(run, undefined as T, true, cause);
+        return;
+      }
+
+      if (promiseLike) {
+        const currentPromise = Promise.resolve(result);
+        shouldWriteResource = true;
+        setPending(currentPromise);
+        void currentPromise.then(
+          value => settle(run, value),
+          cause => settle(run, undefined as T, true, cause),
+        );
+      } else {
+        settle(run, result as T);
+      }
     }
-  } catch (cause) {
-    settle(version, undefined as T, true, cause);
-  }
+  };
+
+  computation = createComputation(runInitializer, 0, { parent: owner });
+  const dispose = computation.onDispose;
+  computation.onDispose = () => {
+    dispose?.();
+    cancelActiveRun();
+  };
 
   return state;
 }
-
 export function $state<T>(initializer: StateInitializer<T>): State<T>;
 export function $state<T>(initializer: () => T | PromiseLike<T>): State<T>;
 export function $state<T>(initial?: T): State<T>;

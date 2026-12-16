@@ -1,4 +1,5 @@
 import { createOwner, disposeOwner } from "@vynn/reactivity";
+import { NotReadyError, PendingReadError } from "@vynn/reactivity/internal";
 import { $cmpnt, type Renderable } from "@vynn/render";
 import { withRenderHost } from "@vynn/render/internal";
 import { createDOMRenderHost } from "./dom-host";
@@ -49,62 +50,95 @@ export function renderToDOM(
   const session = createDOMRenderHost({ document: documentRef });
   const owner = createOwner(null);
   let mountedNodes: Node[] = [];
-  let cleanup: (() => void) | undefined;
+  let disposed = false;
+  let retryGeneration = 0;
 
-  try {
+  const mount = (): void => {
     withRenderHost(owner, session.host, () => {
       const namespace = isElement(mountTarget)
         ? session.host.namespace.child(mountTarget.namespaceURI, mountTarget.localName)
         : HTML_NAMESPACE;
 
-      mountedNodes = session.host.namespace.with(namespace, () =>
+      const nodes = session.host.namespace.with(namespace, () =>
         session.host.resolveChildren(() => $cmpnt(App)({})),
       ) as Node[];
 
-      mountTarget.append(...mountedNodes);
+      mountTarget.append(...nodes);
+      mountedNodes = nodes;
     });
-
     session.commit();
-    cleanup = () => {
+  };
+
+  const waitForLazyRead = (promise: Promise<unknown>): void => {
+    const generation = ++retryGeneration;
+    const retry = (): void => {
+      if (disposed || generation !== retryGeneration) return;
       try {
-        disposeOwner(owner);
-      } finally {
-        session.dispose();
-        for (const node of mountedNodes) node.parentNode?.removeChild(node);
+        mount();
+      } catch (cause) {
+        if (cause instanceof NotReadyError && !(cause instanceof PendingReadError)) {
+          waitForLazyRead(cause.promise);
+          return;
+        }
+        // A lazy component may fail after renderToDOM has returned. Surface
+        // that error rather than leaving an unobserved rejected promise chain.
+        queueMicrotask(() => { throw cause; });
       }
     };
+
+    void Promise.resolve(promise).then(retry, retry);
+  };
+
+  try {
+    mount();
   } catch (cause) {
-    const cleanupErrors: unknown[] = [];
-    try {
-      disposeOwner(owner);
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-    session.dispose();
-
-    try {
-      for (const node of mountedNodes) {
-        if (node.parentNode === mountTarget) mountTarget.removeChild(node);
+    if (cause instanceof NotReadyError && !(cause instanceof PendingReadError)) {
+      // A root-level lazy component suspends the initial mount without an
+      // explicit Await boundary. Keep the root alive until its module settles.
+      waitForLazyRead(cause.promise);
+    } else {
+      const cleanupErrors: unknown[] = [];
+      try {
+        disposeOwner(owner);
+      } catch (error) {
+        cleanupErrors.push(error);
       }
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
+      session.dispose();
 
-    if (cleanupErrors.length > 0) {
-      throw new AggregateError(
-        [cause, ...cleanupErrors],
-        "[vynn/client]: Initial DOM rendering failed and rollback also failed.",
-      );
+      try {
+        for (const node of mountedNodes) {
+          if (node.parentNode === mountTarget) mountTarget.removeChild(node);
+        }
+      } catch (error) {
+        cleanupErrors.push(error);
+      }
+
+      if (cleanupErrors.length > 0) {
+        throw new AggregateError(
+          [cause, ...cleanupErrors],
+          "[vynn/client]: Initial DOM rendering failed and rollback also failed.",
+        );
+      }
+      throw cause;
     }
-    throw cause;
   }
 
+  const cleanup = (): void => {
+    disposed = true;
+    retryGeneration++;
+    try {
+      disposeOwner(owner);
+    } finally {
+      session.dispose();
+      for (const node of mountedNodes) node.parentNode?.removeChild(node);
+    }
+  };
+  let unmounted = false;
   return () => {
-    if (!cleanup) {
+    if (unmounted) {
       throw new Error("[vynn/client]: The application has already been unmounted.");
     }
-    const dispose = cleanup;
-    cleanup = undefined;
-    dispose();
+    unmounted = true;
+    cleanup();
   };
 }

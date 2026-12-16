@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { $state, createOwner, getOwner, onDestroy, onMount, runWithOwner } from "@vynn/reactivity";
-import { reportPendingRead } from "@vynn/reactivity/internal";
+import { $state, createOwner, getOwner, isPending, onDestroy, onMount, runWithOwner } from "@vynn/reactivity";
+import { NotReadyError, reportPendingRead } from "@vynn/reactivity/internal";
 import { getRenderHost } from "@vynn/render/internal";
 import { $attr } from "@vynn/render";
 import { $insert } from "@vynn/render";
 import { $on } from "@vynn/render";
 import { $staticTemplate, $template } from "@vynn/render";
+import { $if } from "@vynn/render";
 import { renderToDOM } from "../src/render-to-dom";
 
 afterEach(() => {
@@ -311,6 +312,88 @@ describe("@vynn/client renderToDOM", () => {
     expect(head.querySelector('link[rel="icon"]')).toBe(icon);
     expect(head.querySelector("script")).toBe(clientEntry);
     expect(body.childNodes).toHaveLength(0);
+  });
+
+
+  it("holds a root-level lazy read and retries the initial mount after it settles", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    let ready = false;
+    const unmount = renderToDOM(() => {
+      if (!ready) throw new NotReadyError(pending);
+      return document.createTextNode("root ready");
+    }, target);
+
+    expect(target.textContent).toBe("");
+    ready = true;
+    finish();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(target.textContent).toBe("root ready");
+    unmount();
+    expect(target.childNodes).toHaveLength(0);
+  });
+
+  it("retries a suspended child range without an Await boundary", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    let ready = false;
+    const unmount = renderToDOM(() =>
+      $if(
+        () => true,
+        () => () => {
+          if (!ready) throw new NotReadyError(pending);
+          return document.createTextNode("child ready");
+        },
+      ), target);
+
+    expect(target.textContent).toBe("");
+    ready = true;
+    finish();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(target.textContent).toBe("child ready");
+    unmount();
+    expect(target.childNodes).toHaveLength(0);
+  });
+
+  it("disposes an async conditional branch cleanly when its resource settles", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    let finish!: (value: string) => void;
+    const resource = $state(() => new Promise<string>(resolveValue => {
+      finish = resolveValue;
+    }));
+    const destroyed = vi.fn();
+
+    function Loading() {
+      onDestroy(destroyed);
+      return document.createTextNode("loading");
+    }
+
+    const unmount = renderToDOM(() =>
+      $if(() => isPending(resource), () => Loading(), () => resource.value),
+    target);
+
+    expect(target.textContent).toBe("loading");
+    finish("ready");
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(target.textContent).toBe("ready");
+    expect(destroyed).toHaveBeenCalledOnce();
+    unmount();
   });
 
 });

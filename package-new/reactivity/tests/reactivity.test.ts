@@ -612,4 +612,44 @@ describe("@vynn/reactivity", () => {
     state.rows[0] = "b";
     expect(item.value).toBe("b");
   });
+
+  it("tracks async state initializer dependencies and ignores stale requests", async () => {
+    const input = $state(1);
+    const resolvers: Array<() => void> = [];
+    const signals: AbortSignal[] = [];
+    const result = $state((signal: AbortSignal) => {
+      signals.push(signal);
+      const current = input.value;
+      return new Promise<number>(resolveValue => {
+        resolvers.push(() => resolveValue(current));
+      });
+    });
+
+    expect(isPending(result)).toBe(true);
+    input.value = 2;
+    expect(signals).toHaveLength(2);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(isPending(result)).toBe(true);
+
+    resolvers[0]!();
+    await Promise.resolve();
+    expect(isPending(result)).toBe(true);
+
+    resolvers[1]!();
+    await Promise.resolve();
+    expect(result.value).toBe(2);
+    expect(isPending(result)).toBe(false);
+
+    // A direct write is an override, not a permanent disconnection from
+    // the initializer's dependencies.
+    result.value = 21;
+    expect(result.value).toBe(21);
+    input.value = 3;
+    expect(signals).toHaveLength(3);
+    expect(isPending(result)).toBe(true);
+    resolvers[2]!();
+    await Promise.resolve();
+    expect(result.value).toBe(3);
+  });
+
 });
