@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { $state, createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
+import { $state, $store, createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
 import { withRenderHost, type RenderHost, type RenderNode } from "../src/host";
 import { $for, $forItemProps } from "../src/$for";
 import { $if } from "../src/$if";
@@ -154,6 +154,63 @@ describe("@vynn/render compiler control flow", () => {
     expect(flattenText(container)).toEqual(["TWO", "ONE"]);
     expect(renderCounts.get(1)).toBe(1);
     expect(renderCounts.get(2)).toBe(1);
+    disposeOwner(owner);
+    expect(container.children).toHaveLength(0);
+  });
+
+  it("keeps mounted $for rows while an async store refresh is pending", async () => {
+    type Page = { results: Array<{ name: string }> };
+    const owner = createOwner(null);
+    const host = makeHost();
+    const container = node("element", "main");
+    const url = $state("/pokemon?page=1");
+    const requests: Array<{
+      url: string;
+      resolve: (page: Page) => void;
+    }> = [];
+    let range: RenderNode[] = [];
+
+    withRenderHost(owner, host, () => runWithOwner(owner, () => {
+      const pokeDex = $store(() => {
+        const requestedUrl = url.value;
+        return new Promise<Page>(resolve => {
+          requests.push({ url: requestedUrl, resolve });
+        });
+      });
+
+      range = $for(
+        () => pokeDex.results,
+        item => () => item.value.name,
+      );
+    }));
+
+    range.forEach(item => host.nodes.insertBefore(container, item, null));
+    expect(requests.map(request => request.url)).toEqual(["/pokemon?page=1"]);
+    expect(flattenText(container)).toEqual([]);
+
+    requests[0]!.resolve({
+      results: [{ name: "bulbasaur" }, { name: "ivysaur" }],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(flattenText(container)).toEqual(["bulbasaur", "ivysaur"]);
+
+    // Starting the next request makes the async store temporarily unreadable.
+    // $for must keep its committed rows until the replacement value is ready.
+    url.value = "/pokemon?page=2";
+    expect(requests.map(request => request.url)).toEqual([
+      "/pokemon?page=1",
+      "/pokemon?page=2",
+    ]);
+    expect(flattenText(container)).toEqual(["bulbasaur", "ivysaur"]);
+
+    requests[1]!.resolve({
+      results: [{ name: "charmander" }, { name: "charmeleon" }],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(flattenText(container)).toEqual(["charmander", "charmeleon"]);
+
     disposeOwner(owner);
     expect(container.children).toHaveLength(0);
   });

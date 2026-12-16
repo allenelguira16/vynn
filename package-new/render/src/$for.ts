@@ -8,7 +8,7 @@ import {
   type Owner,
   type State,
 } from "@vynn/reactivity";
-import { getOwnerCleanups } from "@vynn/reactivity/internal";
+import { getOwnerCleanups, PendingReadError } from "@vynn/reactivity/internal";
 import {
   getRenderHost,
   type RenderNode,
@@ -259,7 +259,16 @@ export function $for<T>(
     getOwnerCleanups(owner).push(cleanup);
 
     $renderEffect(() => {
-      const source = items() ?? [];
+      let source: readonly T[];
+      try {
+        source = items() ?? [];
+      } catch (cause) {
+        // Async collections suspend while their root is refreshing. The read
+        // subscribed this effect before throwing, so settlement reruns it.
+        if (cause instanceof PendingReadError) return;
+        throw cause;
+      }
+
       const nextRows: RowRecord<T>[] = [];
       const buckets = new Map<unknown, RowRecord<T>[]>();
       const seen = new Set<unknown>();
