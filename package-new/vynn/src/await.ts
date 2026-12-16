@@ -37,6 +37,7 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
   }
 
   let pendingReads = new Set<Promise<unknown>>();
+  let clientFallbackContentOwner: Owner | undefined;
   let serverContentOwner: Owner | undefined;
 
   const renderContent = (): RenderNode[] => {
@@ -44,7 +45,9 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
     // Owner is important: a suspended attempt must never leak reactive ranges
     // into the Owner used by a later retry. SSR keeps its established
     // request-scoped content Owner.
-    const renderOwner = host.platform === "client" ? getOwner() : serverContentOwner;
+    const renderOwner = host.platform === "client"
+      ? getOwner() ?? clientFallbackContentOwner
+      : serverContentOwner;
     if (!renderOwner) {
       throw new Error("[vynn]: Await() child rendering requires an active Owner.");
     }
@@ -84,6 +87,7 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
   if (host.platform === "client" && props.suspense) {
     const boundaryOwner = createOwner(parent);
     const fallbackOwner = createOwner(boundaryOwner);
+    clientFallbackContentOwner = createOwner(boundaryOwner);
     try {
       const fallback = runWithOwner(fallbackOwner, () =>
         host.resolveChildren(() => props.fallback),
@@ -127,6 +131,7 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
 
     const boundaryOwner = createOwner(parent);
     const fallbackOwner = createOwner(boundaryOwner);
+    clientFallbackContentOwner = createOwner(boundaryOwner);
     try {
       const fallback = runWithOwner(fallbackOwner, () =>
         host.resolveChildren(() => props.fallback),
