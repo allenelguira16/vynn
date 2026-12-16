@@ -56,6 +56,7 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
   let resourceID: string | undefined;
   let runInResourceScope: <Value>(callback: () => Value) => Value = callback => callback();
   let shouldWriteResource = false;
+  let hasHydratedValue = false;
   let computation: Computation | undefined;
 
   const cancelActiveRun = (): void => {
@@ -97,11 +98,13 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
     if (failed) {
       error = cause;
       hasError = true;
+      hasHydratedValue = false;
     } else {
       current = value;
       hasValue = true;
       error = undefined;
       hasError = false;
+      hasHydratedValue = false;
       if (shouldWriteResource && resourceID !== undefined) {
         runInResourceScope(() => writeResourceValue(resourceID, value));
       }
@@ -118,7 +121,7 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
   const state = markRef({
     get value(): T {
       track(valueSource);
-      if (pending && promise) {
+      if (pending && promise && !hasHydratedValue) {
         reportPendingRead(promise);
         throw new PendingReadError(promise, valueSource);
       }
@@ -136,6 +139,7 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
       pending = false;
       error = undefined;
       hasError = false;
+      hasHydratedValue = false;
       if (resourceID !== undefined) {
         shouldWriteResource = true;
         runInResourceScope(() => writeResourceValue(resourceID, next));
@@ -149,14 +153,17 @@ function createAsyncState<T>(initializer: StateInitializer<T>): State<T> {
     },
   }, true) as State<T>;
 
-  registerPending(state, pendingSource, () => pending, () => promise);
+  registerPending(state, pendingSource, () => pending && !hasHydratedValue, () => promise);
   resourceID = allocateResourceID(state);
   runInResourceScope = createResourceScopeRunner(resourceID);
   const hydrated = runInResourceScope(() => readResourceValue<T>(resourceID));
   if (hydrated.found) {
     current = hydrated.value;
     hasValue = true;
-    return state;
+    hasHydratedValue = true;
+    // Continue through computation creation so client-side reads made by the
+    // initializer become dependencies. The hydrated value remains readable
+    // until this first client revalidation settles.
   }
 
   const runInitializer = (): void => {
