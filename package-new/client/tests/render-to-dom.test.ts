@@ -467,8 +467,8 @@ describe("@vynn/client renderToDOM", () => {
         const table = document.createElement("table");
         const tbody = document.createElement("tbody");
         table.append(tbody);
-        $insert(tbody, Await({
-          fallback: () => {
+        $insert(tbody, () => Await({
+          get fallback() {
             const rows = $for(
               () => Array.from({ length: 20 }, (_, index) => index + 1),
               number => {
@@ -509,7 +509,8 @@ describe("@vynn/client renderToDOM", () => {
 
             return [rows, pagination];
           },
-          children: () => $for(
+          get children() {
+            return $for(
             () => pokeDex.results,
             (pokemon, index) => Row({
               get name() { return pokemon.value.name; },
@@ -521,8 +522,9 @@ describe("@vynn/client renderToDOM", () => {
             true,
             true,
             true,
-          ),
-        }));
+          );
+          },
+        }), "await-slot", true);
         return table;
       },
     }), target);
