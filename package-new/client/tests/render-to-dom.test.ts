@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { $state, createOwner, getOwner, isPending, onDestroy, onMount, runWithOwner } from "@vynn/reactivity";
+import { $state, $store, createOwner, getOwner, isPending, onDestroy, onMount, runWithOwner } from "@vynn/reactivity";
 import { NotReadyError, reportPendingRead } from "@vynn/reactivity/internal";
 import { getRenderHost } from "@vynn/render/internal";
 import { $attr } from "@vynn/render";
@@ -9,7 +9,9 @@ import { $insert } from "@vynn/render";
 import { $on } from "@vynn/render";
 import { $staticTemplate, $template } from "@vynn/render";
 import { $if } from "@vynn/render";
+import { $for } from "@vynn/render";
 import { renderToDOM } from "../src/render-to-dom";
+import { Await } from "../../vynn/src/await";
 
 afterEach(() => {
   document.documentElement.innerHTML = "<head></head><body></body>";
@@ -362,6 +364,59 @@ describe("@vynn/client renderToDOM", () => {
     await Promise.resolve();
 
     expect(target.textContent).toBe("child ready");
+    unmount();
+    expect(target.childNodes).toHaveLength(0);
+  });
+
+  it("retries Await children under fresh Owners after an async store read", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    type Page = { results: Array<{ name: string }> };
+    const url = $state("/pokemon?page=1");
+    const requests: Array<{
+      url: string;
+      resolve: (page: Page) => void;
+    }> = [];
+    const pokeDex = $store(() => {
+      const requestedUrl = url.value;
+      return new Promise<Page>(resolve => {
+        requests.push({ url: requestedUrl, resolve });
+      });
+    });
+
+    const unmount = renderToDOM(() => Await({
+      fallback: () => $for(
+        () => [1, 2, 3],
+        number => {
+          const row = document.createElement("p");
+          row.textContent = number.value === 2 ? "loading..." : "";
+          return row;
+        },
+      ),
+      children: () => $for(
+        () => pokeDex.results,
+        pokemon => {
+          const row = document.createElement("p");
+          row.textContent = pokemon.value.name;
+          return row;
+        },
+      ),
+    }), target);
+
+    expect(requests.map(request => request.url)).toEqual(["/pokemon?page=1"]);
+    expect(target.textContent).toBe("loading...");
+
+    requests[0]!.resolve({
+      results: [{ name: "bulbasaur" }, { name: "ivysaur" }],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(target.textContent).toBe("bulbasaurivysaur");
+
     unmount();
     expect(target.childNodes).toHaveLength(0);
   });

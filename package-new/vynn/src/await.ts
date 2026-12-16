@@ -5,6 +5,7 @@ import {
   runWithOwner,
 } from "@vynn/reactivity";
 import { enterAsyncBoundary, NotReadyError } from "@vynn/reactivity/internal";
+import type { Owner } from "@vynn/reactivity";
 import type { Renderable, RenderNode } from "@vynn/render";
 import { getRenderHost, withRenderAttempt } from "@vynn/render/internal";
 import { getRenderErrorBoundary } from "./error-boundary";
@@ -35,15 +36,23 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
     throw new Error("[vynn]: Await() requires an async-capable render host.");
   }
 
-  const boundaryOwner = createOwner(parent);
-  const contentOwner = createOwner(boundaryOwner);
   let pendingReads = new Set<Promise<unknown>>();
+  let serverContentOwner: Owner | undefined;
 
   const renderContent = (): RenderNode[] => {
+    // The client host supplies a fresh Owner for every attempt. Using that
+    // Owner is important: a suspended attempt must never leak reactive ranges
+    // into the Owner used by a later retry. SSR keeps its established
+    // request-scoped content Owner.
+    const renderOwner = host.platform === "client" ? getOwner() : serverContentOwner;
+    if (!renderOwner) {
+      throw new Error("[vynn]: Await() child rendering requires an active Owner.");
+    }
+
     pendingReads = new Set();
     let nodes: RenderNode[] = [];
 
-    withRenderAttempt(contentOwner, () => runWithOwner(contentOwner, () => {
+    withRenderAttempt(renderOwner, () => {
       const restore = enterAsyncBoundary(promise => pendingReads.add(promise));
       try {
         nodes = host.resolveChildren(() => props.children);
@@ -56,7 +65,7 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
       } finally {
         restore();
       }
-    }));
+    });
 
     // The client host retries this callback after each discovered pending
     // promise. Throwing the aggregate makes later reads discoverable as well.
@@ -73,6 +82,7 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
   // The client host renders synchronously before returning the boundary range,
   // so a ready child never flashes the fallback.
   if (host.platform === "client" && props.suspense) {
+    const boundaryOwner = createOwner(parent);
     const fallbackOwner = createOwner(boundaryOwner);
     try {
       const fallback = runWithOwner(fallbackOwner, () =>
@@ -94,18 +104,67 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
     }
   }
 
-  let content: RenderNode[];
-  try {
-    content = renderContent();
-  } catch (cause) {
-    if (!(cause instanceof NotReadyError)) {
+  // On the client, the initial read is only a probe. If it suspends, dispose
+  // every range created by that attempt and let the host own all retry Owners.
+  // This prevents stale $for/$nodes Owners from surviving between retries.
+  if (host.platform === "client") {
+    const initialContentOwner = createOwner(parent);
+    let content: RenderNode[] | undefined;
+    try {
+      content = runWithOwner(initialContentOwner, renderContent);
+    } catch (cause) {
+      if (!(cause instanceof NotReadyError)) {
+        disposeOwner(initialContentOwner);
+        throw cause;
+      }
+      pendingReads.add(cause.promise);
+    }
+
+    const promises = new Set(pendingReads);
+    if (promises.size === 0) return content!;
+
+    disposeOwner(initialContentOwner);
+
+    const boundaryOwner = createOwner(parent);
+    const fallbackOwner = createOwner(boundaryOwner);
+    try {
+      const fallback = runWithOwner(fallbackOwner, () =>
+        host.resolveChildren(() => props.fallback),
+      );
+      return runWithOwner(boundaryOwner, () =>
+        host.async!.createBoundary(
+          fallback,
+          renderContent,
+          [...promises],
+          fallbackOwner,
+          false,
+          renderErrorFallback,
+        ),
+      );
+    } catch (cause) {
       disposeOwner(boundaryOwner);
       throw cause;
     }
   }
 
+  // SSR keeps one request-scoped Owner for the child tree so deferred output
+  // and resource snapshots remain attached to the request's render lifetime.
+  const boundaryOwner = createOwner(parent);
+  serverContentOwner = createOwner(boundaryOwner);
+  let content: RenderNode[];
+  try {
+    content = runWithOwner(serverContentOwner, renderContent);
+  } catch (cause) {
+    if (!(cause instanceof NotReadyError)) {
+      disposeOwner(boundaryOwner);
+      throw cause;
+    }
+    pendingReads.add(cause.promise);
+    content = [];
+  }
+
   const promises = new Set(pendingReads);
-  if (promises.size === 0) return content!;
+  if (promises.size === 0) return content;
 
   const fallbackOwner = createOwner(boundaryOwner);
   try {
