@@ -489,7 +489,7 @@ describe("@vynn/client renderToDOM", () => {
 
     expect(requests.map(request => request.url)).toEqual(["/pokemon?page=1"]);
     expect(target.textContent).toContain("loading...");
-    expect(target.querySelectorAll("tbody tr")).toHaveLength(21);
+    expect(target.querySelectorAll("tr")).toHaveLength(21);
 
     requests[0]!.resolve({
       results: [
@@ -504,7 +504,7 @@ describe("@vynn/client renderToDOM", () => {
     await Promise.resolve();
 
     expect(target.textContent).toBe("bulbasaur/pokemon/1ivysaur/pokemon/2");
-    expect(target.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(target.querySelectorAll("tr")).toHaveLength(2);
 
     unmount();
     expect(target.childNodes).toHaveLength(0);
