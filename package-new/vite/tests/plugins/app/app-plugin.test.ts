@@ -567,11 +567,15 @@ describe("Vynn app HMR and client output", () => {
       "utf8",
     );
     writeFileSync(join(documentOutput, "package.json"), '{"type":"module"}', "utf8");
-    writeFileSync(
-      join(documentOutput, "index.js"),
-      'export async function handleRequest() { return new Response("<!doctype html><html><head><title>Custom shell</title><link rel="stylesheet" href="/app/assets/app.css"></head><body><!--$vapp--><script type="module" src="/app/assets/app.js"></script></body></html>", { headers: { "content-type": "text/html" } }); }',
-      "utf8",
-    );
+    const documentHtml =
+      '<!doctype html><html><head><title>Custom shell</title><link rel="stylesheet" href="/app/assets/app.css"></head>' +
+      '<body><!--$vapp--><script type="module" src="/app/assets/app.js"></script></body></html>';
+    const source = `export async function handleRequest() {
+      return new Response(${JSON.stringify(documentHtml)}, {
+        headers: { "content-type": "text/html" },
+      });
+    }`;
+    writeFileSync(join(documentOutput, "index.js"), source, "utf8");
 
     const plugin = vynnAppPlugin({ ssr: false, ssrMode: "stream" });
     resolvePluginConfig(

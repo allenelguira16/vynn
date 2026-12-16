@@ -1,0 +1,71 @@
+name: Package New Vite
+
+on:
+  push:
+    paths:
+      - ".github/workflows/package-new-vite.yml"
+      - "package-new/vite/**"
+      - "package-new/compiler/**"
+      - "package-new/router/**"
+      - "package-new/vynn/**"
+      - "package-new/client/**"
+      - "package-new/server/**"
+      - "package-new/render/**"
+      - "package-new/reactivity/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+  pull_request:
+    paths:
+      - ".github/workflows/package-new-vite.yml"
+      - "package-new/vite/**"
+      - "package-new/compiler/**"
+      - "package-new/router/**"
+      - "package-new/vynn/**"
+      - "package-new/client/**"
+      - "package-new/server/**"
+      - "package-new/render/**"
+      - "package-new/reactivity/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+
+jobs:
+  vite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 30
+      - name: Build reactivity
+        run: pnpm --filter @vynn/reactivity build
+      - name: Build renderer
+        run: pnpm --filter @vynn/render build
+      - name: Build client
+        run: pnpm --filter @vynn/client build
+      - name: Build server
+        run: pnpm --filter @vynn/server build
+      - name: Build framework
+        run: pnpm --filter vynn-rewrite build
+      - name: Build compiler
+        run: pnpm --filter @vynn/compiler build
+      - name: Build router
+        run: pnpm --filter @vynn/router build
+      - name: Build Vite plugin
+        run: pnpm --filter @vynn/vite build
+      - name: Check compiler
+        run: pnpm --filter @vynn/compiler check
+      - name: Test compiler
+        run: pnpm --filter @vynn/compiler test
+      - name: Check Vite plugin
+        run: pnpm --filter @vynn/vite check
+      - name: Test Vite plugin and production CSR/SSR fixtures
+        run: pnpm --filter @vynn/vite test
+        timeout-minutes: 10
