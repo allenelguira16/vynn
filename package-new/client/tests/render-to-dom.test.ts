@@ -403,9 +403,7 @@ describe("@vynn/client renderToDOM", () => {
           return row;
         },
       ),
-    }));
-      return table;
-    }, target);
+    }), target);
 
     expect(requests.map(request => request.url)).toEqual(["/pokemon?page=1"]);
     expect(target.textContent).toBe("loading...");
@@ -441,57 +439,59 @@ describe("@vynn/client renderToDOM", () => {
       const tbody = document.createElement("tbody");
       table.append(tbody);
       $insert(tbody, () => Await({
-      fallback: () => {
-        const rows = $for(
-          () => Array.from({ length: 20 }, (_, index) => index + 1),
-          number => {
+        fallback: () => {
+          const rows = $for(
+            () => Array.from({ length: 20 }, (_, index) => index + 1),
+            number => {
+              const tr = document.createElement("tr");
+              const td = document.createElement("td");
+              $attr(td, "colspan", 3);
+              $attr(td, "class", "h-6 text-center");
+              $insert(td, () => number.value === 10 ? "loading..." : "\u00a0");
+              $insert(tr, td);
+              return tr;
+            },
+            number => number,
+          );
+
+          const pagination = document.createElement("tr");
+          const cell = document.createElement("td");
+          $attr(cell, "colspan", 3);
+          const controls = document.createElement("div");
+          $attr(controls, "class", "flex gap-4 justify-center");
+          const previous = document.createElement("button");
+          previous.textContent = "Previous";
+          $attr(previous, "class", "btn");
+          $attr(previous, "disabled", true);
+          const next = document.createElement("button");
+          next.textContent = "Next";
+          $attr(next, "class", "btn");
+          $attr(next, "disabled", true);
+          $on(previous, "click", () => {});
+          $on(next, "click", () => {});
+          $insert(controls, previous);
+          $insert(controls, next);
+          $insert(cell, controls);
+          $insert(pagination, cell);
+
+          return [rows, pagination];
+        },
+        children: () => $for(
+          () => pokeDex.results,
+          pokemon => {
             const tr = document.createElement("tr");
-            const td = document.createElement("td");
-            $attr(td, "colspan", 3);
-            $attr(td, "class", "h-6 text-center");
-            $insert(td, () => number.value === 10 ? "loading..." : "\u00a0");
-            $insert(tr, td);
+            const nameCell = document.createElement("td");
+            const urlCell = document.createElement("td");
+            $insert(nameCell, () => pokemon.value.name);
+            $insert(urlCell, () => pokemon.value.url);
+            $insert(tr, [nameCell, urlCell]);
             return tr;
           },
-          number => number,
-        );
-
-        const pagination = document.createElement("tr");
-        const cell = document.createElement("td");
-        $attr(cell, "colspan", 3);
-        const controls = document.createElement("div");
-        $attr(controls, "class", "flex gap-4 justify-center");
-        const previous = document.createElement("button");
-        previous.textContent = "Previous";
-        $attr(previous, "class", "btn");
-        $attr(previous, "disabled", true);
-        const next = document.createElement("button");
-        next.textContent = "Next";
-        $attr(next, "class", "btn");
-        $attr(next, "disabled", true);
-        $on(previous, "click", () => {});
-        $on(next, "click", () => {});
-        $insert(controls, previous);
-        $insert(controls, next);
-        $insert(cell, controls);
-        $insert(pagination, cell);
-
-        return [rows, pagination];
-      },
-      children: () => $for(
-        () => pokeDex.results,
-        pokemon => {
-          const tr = document.createElement("tr");
-          const nameCell = document.createElement("td");
-          const urlCell = document.createElement("td");
-          $insert(nameCell, () => pokemon.value.name);
-          $insert(urlCell, () => pokemon.value.url);
-          $insert(tr, [nameCell, urlCell]);
-          return tr;
-        },
-        pokemon => pokemon.name,
-      ),
-    }), target);
+          pokemon => pokemon.name,
+        ),
+      }));
+      return table;
+    }, target);
 
     expect(requests.map(request => request.url)).toEqual(["/pokemon?page=1"]);
     expect(target.textContent).toContain("loading...");
