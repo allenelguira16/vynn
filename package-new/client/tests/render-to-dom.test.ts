@@ -452,6 +452,10 @@ describe("@vynn/client renderToDOM", () => {
               return tr;
             },
             number => number,
+            true,
+            false,
+            true,
+            true,
           );
 
           const pagination = document.createElement("tr");
@@ -488,6 +492,10 @@ describe("@vynn/client renderToDOM", () => {
             return tr;
           },
           pokemon => pokemon.name,
+          true,
+          true,
+          true,
+          true,
         ),
       }));
       return table;
