@@ -442,7 +442,7 @@ describe("@vynn/client renderToDOM", () => {
       title.textContent = props.title;
       const content = document.createElement("main");
       root.append(title, content);
-      $insert(content, props.children);
+      $insert(content, props.children, "template-children", false);
       return root;
     });
 
@@ -451,9 +451,9 @@ describe("@vynn/client renderToDOM", () => {
       const idCell = document.createElement("td");
       const nameCell = document.createElement("td");
       const urlCell = document.createElement("td");
-      $insert(idCell, () => props.index + 1);
-      $insert(nameCell, () => props.name);
-      $insert(urlCell, () => props.url);
+      $insert(idCell, () => props.index + 1, "row-id", false);
+      $insert(nameCell, () => props.name, "row-name", false);
+      $insert(urlCell, () => props.url, "row-url", false);
       $on(urlCell, "click", () => window.alert(props.url));
       $insert(tr, [idCell, nameCell, urlCell]);
       return tr;
@@ -476,7 +476,7 @@ describe("@vynn/client renderToDOM", () => {
                 const td = document.createElement("td");
                 $attr(td, "colspan", 3);
                 $attr(td, "class", "h-6 text-center");
-                $insert(td, () => number.value === 10 ? "loading..." : "\u00a0");
+                $insert(td, () => number.value === 10 ? "loading..." : "\u00a0", "skeleton-text", false);
                 $insert(tr, td);
                 return tr;
               },
@@ -500,8 +500,6 @@ describe("@vynn/client renderToDOM", () => {
             next.textContent = "Next";
             $attr(next, "class", "btn");
             $attr(next, "disabled", true);
-            $on(previous, "click", () => {});
-            $on(next, "click", () => {});
             $insert(controls, previous);
             $insert(controls, next);
             $insert(cell, controls);
