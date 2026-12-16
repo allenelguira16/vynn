@@ -652,4 +652,70 @@ describe("@vynn/reactivity", () => {
     expect(result.value).toBe(3);
   });
 
+
+  it("tracks dependencies in async store initializers and ignores stale requests", async () => {
+    const url = $state("/pokemon?page=1");
+    const requests: Array<{
+      url: string;
+      signal: AbortSignal;
+      resolve: () => void;
+    }> = [];
+
+    const pokeDex = $store((signal: AbortSignal) => {
+      const currentUrl = url.value;
+      return new Promise<{ requestedUrl: string }>(resolveValue => {
+        requests.push({
+          url: currentUrl,
+          signal,
+          resolve: () => resolveValue({ requestedUrl: currentUrl }),
+        });
+      });
+    });
+
+    expect(requests.map(request => request.url)).toEqual(["/pokemon?page=1"]);
+    expect(isPending(pokeDex)).toBe(true);
+
+    url.value = "/pokemon?page=2";
+    expect(requests.map(request => request.url)).toEqual([
+      "/pokemon?page=1",
+      "/pokemon?page=2",
+    ]);
+    expect(requests[0]!.signal.aborted).toBe(true);
+    expect(isPending(pokeDex)).toBe(true);
+
+    requests[0]!.resolve();
+    await Promise.resolve();
+    expect(isPending(pokeDex)).toBe(true);
+
+    requests[1]!.resolve();
+    await Promise.resolve();
+    expect(pokeDex.requestedUrl).toBe("/pokemon?page=2");
+    expect(isPending(pokeDex)).toBe(false);
+  });
+
+  it("tracks async store generator dependencies read after a yield", async () => {
+    const url = $state("/pokemon?page=1");
+    const requests: string[] = [];
+
+    const pokeDex = $store(function* () {
+      yield Promise.resolve();
+      const currentUrl = url.value;
+      requests.push(currentUrl);
+      return { requestedUrl: currentUrl };
+    });
+
+    expect(isPending(pokeDex)).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(pokeDex.requestedUrl).toBe("/pokemon?page=1");
+    url.value = "/pokemon?page=2";
+    expect(isPending(pokeDex)).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(pokeDex.requestedUrl).toBe("/pokemon?page=2");
+    expect(requests).toEqual(["/pokemon?page=1", "/pokemon?page=2"]);
+  });
+
 });

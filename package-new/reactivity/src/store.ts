@@ -1,11 +1,14 @@
 import {
   assertNotInComputedGetter,
   batch,
+  createComputation,
   notify,
+  runWithComputation,
   track,
+  type Computation,
   type Source,
 } from "./graph";
-import { getOwner, getOwnerCleanups, runWithOwner } from "./owner";
+import { getOwner, runWithOwner } from "./owner";
 import {
   isPromiseLike,
   isReactiveGenerator,
@@ -510,6 +513,7 @@ function createAsyncStore<T extends object>(
   let resourceID: string | undefined;
   let runInResourceScope: <Value>(callback: () => Value) => Value = callback => callback();
   let shouldWriteResource = false;
+  let computation: Computation | undefined;
 
   const readRoot = (shouldTrack = true): Store<T> => {
     if (shouldTrack) track(valueSource);
@@ -522,7 +526,7 @@ function createAsyncStore<T extends object>(
     return current;
   };
 
-  const setPending = (next: Promise<unknown>) => {
+  const setPending = (next: Promise<unknown>): void => {
     const changed = !pending || promise !== next;
     pending = true;
     promise = next;
@@ -532,8 +536,14 @@ function createAsyncStore<T extends object>(
     });
   };
 
-  const finish = (run: number, value: T | undefined, failed = false, cause?: unknown) => {
-    if (run !== version || owner?.disposed || owner?.disposing) return;
+  const finish = (run: number, value: T | undefined, failed = false, cause?: unknown): void => {
+    if (
+      run !== version ||
+      owner?.disposed ||
+      owner?.disposing ||
+      computation?.disposed ||
+      computation?.disposing
+    ) return;
 
     let nextStore: Store<T> | undefined;
     if (!failed) {
@@ -575,19 +585,13 @@ function createAsyncStore<T extends object>(
     });
   };
 
-  const abort = () => {
+  const cancelActiveRun = (): void => {
     version++;
     controller?.abort();
     controller = undefined;
     cancelGenerator?.();
     cancelGenerator = undefined;
-    const wasPending = pending;
-    pending = false;
     promise = undefined;
-    if (wasPending) batch(() => {
-      notify(valueSource);
-      notify(pendingSource);
-    });
   };
 
   const target = {};
@@ -633,37 +637,66 @@ function createAsyncStore<T extends object>(
       throw new TypeError("[vynn/reactivity]: A hydrated async $store() value must be a plain object.");
     }
     current = wrap(normalized) as Store<T>;
+    // Hydrated stores intentionally retain their existing no-rerun behavior.
     return store;
   }
 
-  if (owner) getOwnerCleanups(owner).push(abort);
+  const runInitializer = (): void => {
+    controller?.abort();
+    controller = undefined;
+    cancelGenerator?.();
+    cancelGenerator = undefined;
+    promise = undefined;
 
-  try {
     const run = ++version;
     let result: T | PromiseLike<T> | Generator<unknown, T, unknown>;
-    if (initializer.length > 0) {
-      controller = new AbortController();
-      result = runInResourceScope(() =>
-        owner
-          ? runWithOwner(owner, () => initializer(controller!.signal))
-          : initializer(controller!.signal),
-      );
-    } else {
-      result = runInResourceScope(() =>
-        owner
-          ? runWithOwner(owner, () => initializer(undefined as never))
-          : initializer(undefined as never),
-      );
+
+    try {
+      if (initializer.length > 0) {
+        controller = new AbortController();
+        result = runInResourceScope(() =>
+          owner
+            ? runWithOwner(owner, () => initializer(controller!.signal))
+            : initializer(controller!.signal),
+        );
+      } else {
+        result = runInResourceScope(() =>
+          owner
+            ? runWithOwner(owner, () => initializer(undefined as never))
+            : initializer(undefined as never),
+        );
+      }
+    } catch (cause) {
+      // Async store initializers can depend on another pending resource.
+      // The read itself is tracked, so that resource's settlement reruns us.
+      if (cause instanceof PendingReadError) setPending(cause.promise);
+      else finish(run, undefined, true, cause);
+      return;
     }
 
     if (isReactiveGenerator<T>(result)) {
-      const runner: ReactiveGeneratorRun<T> = runReactiveGenerator(
-        result,
-        callback => runInResourceScope(() =>
-          owner ? runWithOwner(owner, callback) : callback(),
-        ),
-        () => run === version && !owner?.disposed && !owner?.disposing,
-      );
+      let runner: ReactiveGeneratorRun<T>;
+      try {
+        runner = runReactiveGenerator(
+          result,
+          (callback, shouldTrack) => runInResourceScope(() => {
+            const invoke = () => owner ? runWithOwner(owner, callback) : callback();
+            return computation
+              ? runWithComputation(computation, invoke, shouldTrack)
+              : invoke();
+          }),
+          () =>
+            run === version &&
+            !owner?.disposed &&
+            !owner?.disposing &&
+            !computation?.disposed &&
+            !computation?.disposing,
+        );
+      } catch (cause) {
+        finish(run, undefined, true, cause);
+        return;
+      }
+
       cancelGenerator = runner.pending ? runner.cancel : undefined;
       if (runner.pending) {
         shouldWriteResource = true;
@@ -681,24 +714,38 @@ function createAsyncStore<T extends object>(
       } else {
         finish(run, runner.value);
       }
-    } else if (isPromiseLike<T>(result)) {
-      const currentPromise = Promise.resolve(result);
-      shouldWriteResource = true;
-      setPending(currentPromise);
-      void currentPromise.then(
-        value => finish(run, value),
-        cause => finish(run, undefined, true, cause),
-      );
     } else {
-      finish(run, result);
+      let promiseLike: boolean;
+      try {
+        promiseLike = isPromiseLike<T>(result);
+      } catch (cause) {
+        finish(run, undefined, true, cause);
+        return;
+      }
+
+      if (promiseLike) {
+        const currentPromise = Promise.resolve(result);
+        shouldWriteResource = true;
+        setPending(currentPromise);
+        void currentPromise.then(
+          value => finish(run, value),
+          cause => finish(run, undefined, true, cause),
+        );
+      } else {
+        finish(run, result);
+      }
     }
-  } catch (cause) {
-    finish(version, undefined, true, cause);
-  }
+  };
+
+  computation = createComputation(runInitializer, 0, { parent: owner });
+  const dispose = computation.onDispose;
+  computation.onDispose = () => {
+    dispose?.();
+    cancelActiveRun();
+  };
 
   return store;
 }
-
 export function $store<T extends object>(initializer: StoreInitializer<T>): Store<T>;
 export function $store<T extends object>(initial: T): Store<T>;
 export function $store<T extends object>(
