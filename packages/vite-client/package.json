@@ -29,6 +29,14 @@
       },
       "browser": "./dist/client/index.js",
       "import": "./dist/client/index.js"
+    },
+    "./internal/hydration": {
+      "types": "./dist/types/client/hydration.d.ts",
+      "development": {
+        "browser": "./dist/dev/client/client/hydration.js"
+      },
+      "browser": "./dist/client/client/hydration.js",
+      "import": "./dist/client/client/hydration.js"
     }
   },
   "scripts": {
