@@ -8,10 +8,10 @@ export default defineConfig({
   root: rootDir,
   resolve: {
     alias: [
-      { find: /^@vynn\\/reactivity\\/internal$/, replacement: fileURLToPath(new URL("../../packages/reactivity/src/internal.ts", import.meta.url)) },
-      { find: /^@vynn\\/reactivity$/, replacement: fileURLToPath(new URL("../../packages/reactivity/src/index.ts", import.meta.url)) },
-      { find: /^@vynn\\/render\\/internal$/, replacement: fileURLToPath(new URL("../../packages/render/src/internal.ts", import.meta.url)) },
-      { find: /^@vynn\\/render$/, replacement: fileURLToPath(new URL("../../packages/render/src/index.ts", import.meta.url)) },
+      { find: /^@vynn\/reactivity\/internal$/, replacement: fileURLToPath(new URL("../../packages/reactivity/src/internal.ts", import.meta.url)) },
+      { find: /^@vynn\/reactivity$/, replacement: fileURLToPath(new URL("../../packages/reactivity/src/index.ts", import.meta.url)) },
+      { find: /^@vynn\/render\/internal$/, replacement: fileURLToPath(new URL("../../packages/render/src/internal.ts", import.meta.url)) },
+      { find: /^@vynn\/render$/, replacement: fileURLToPath(new URL("../../packages/render/src/index.ts", import.meta.url)) },
     ],
   },
   build: {
