@@ -1,4 +1,4 @@
-import { $effect, $state, $store, onDestroy, onMount } from "vynn";
+import { $state, $store, onDestroy, onMount } from "vynn";
 import { Template } from "./template";
 
 type Pokemon = {
@@ -21,8 +21,6 @@ const name = $store({
 });
 
 async function getPokedex(_url: string): Promise<PokeDexData> {
-  "use server";
-
   return {
     next: null,
     previous: null,
@@ -65,9 +63,6 @@ export default function TablePokedex() {
     (window as Window & { __tablePokedexDestroyed?: boolean }).__tablePokedexDestroyed = true;
   });
 
-  $effect(() => {
-    void pokeDex.results.length;
-  });
 
   return (
     <Template title="PokeDex List">
