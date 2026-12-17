@@ -1,13 +1,13 @@
 # Building Vynn packages
 
-Each package owns its complete Rolldown configuration, dependency
-externalization, JavaScript output layout, and declaration entry points. There
-is no shared build configuration directory or separate declaration-build
-tsconfig.
+Each package owns its Rolldown configuration, dependency externalization,
+JavaScript output layout, and declaration entry points. The package workspace
+contains the reactivity, renderer, client/server, framework, router, compiler,
+and Vite integration packages.
 
 ## Build commands
 
-Build all workspace packages in dependency order:
+Build all framework packages in dependency order:
 
 ```sh
 pnpm build
@@ -16,76 +16,76 @@ pnpm build
 Build one package:
 
 ```sh
+pnpm --filter @vynn/reactivity build
+pnpm --filter @vynn/render build
+pnpm --filter @vynn/client build
+pnpm --filter @vynn/server build
 pnpm --filter vynn build
-pnpm --filter vynn-router build
-pnpm --filter vynn-compiler build
-pnpm --filter vite-plugin-vynn build
+pnpm --filter @vynn/router build
+pnpm --filter @vynn/compiler build
+pnpm --filter @vynn/vite build
 ```
 
-Each build runs the package-local `rolldown.config.ts`. The same config
-produces JavaScript with Rolldown and declaration bundles with
-`rolldown-plugin-dts`. The declaration build uses TypeScript 7.1 beta's
-TypeScript Go API (`generator: "tsgo"`) and the package's regular
-`tsconfig.json`. TypeScript checking remains a separate `pnpm check` step.
+Each package runs its local `rolldown.config.ts`. The JavaScript build and
+declaration build are owned by the package manifest and configuration. Type
+checking remains a separate `pnpm check` step.
 
-`rolldown-plugin-dts` requires Node.js `^22.18.0 || ^24.11.0 || >=26.0.0`;
-the repository CI uses Node 26. Rolldown and `rolldown-plugin-dts` are
-development dependencies of each package that owns a build config.
+## Package responsibilities
 
-## Output layout
+| Package | Responsibility |
+| --- | --- |
+| `@vynn/reactivity` | Reactive graph, Owner system, state/store/computed/effect primitives, lifecycle, and cleanup. |
+| `@vynn/render` | Renderer-neutral DOM-independent operations, templates, insertions, dynamic ranges, and keyed/positional list reconciliation. |
+| `@vynn/client` | Browser DOM host, client rendering, hydration, and browser events. |
+| `@vynn/server` | Server render host, string/streaming SSR, request context, and serialization. |
+| `vynn` | Consumer-facing framework APIs, context, components, JSX integration, and public types. |
+| `@vynn/router` | Router runtime and file-route integration. |
+| `@vynn/compiler` | Oxc-powered JSX and source transformation. |
+| `@vynn/vite` | Vite integration and application/build orchestration. |
 
-| Package | JavaScript entry points | Declaration entry points |
-| --- | --- | --- |
-| `vynn` | Client and server entries under `dist/client/` and `dist/server/` | `dist/types/` mirrors the public type subpaths |
-| `vynn-router` | `dist/index.js` | `dist/types/index.d.ts` |
-| `vynn-compiler` | `dist/index.js`, `dist/server-functions/index.js` | `dist/types/index.d.ts`, `dist/types/server-functions/index.d.ts` |
-| `vite-plugin-vynn` | `dist/index.js` | `dist/types/index.d.ts` |
+## Dependency direction
 
-The existing package `exports` maps remain the source of truth for public
-entry points, including the browser/server split in `vynn`. Internal type
-imports are bundled into the declaration entry that exposes them; declaration
-generation does not publish every source file as a package subpath.
+```text
+                  @vynn/reactivity
+                         |
+                         v
+                    @vynn/render
+                     /       \
+                    v         v
+              @vynn/client  @vynn/server
+                    \         /
+                     v       v
+                        vynn
+                       /    \
+                      v      v
+              @vynn/router  @vynn/vite
+                                  |
+                                  v
+                             @vynn/compiler
+```
 
-## Core module layout
-
-The core runtime has separate client and server JavaScript configurations.
-They share the `dist/` directory but use `client/` and `server/` filename
-prefixes. The client config cleans `dist/` first, and the server config leaves
-`cleanDir` off so it cannot delete the client output.
-
-The declaration config writes to `dist/types/` after the client config has
-cleaned the parent `dist/` directory. It therefore leaves `cleanDir` disabled
-and does not repeat that cleanup. It declares every public type entry
-explicitly, including the `render`, `client`, `server`, `server/node`, and
-server-function subpaths. Declaration output cannot remove either JavaScript
-tree.
-
-The core JavaScript builds use `output.preserveModules` with
-`output.preserveModulesRoot: "src"`. This preserves source-relative module
-paths without allowing client/server output collisions. Rolldown still
-tree-shakes unused modules and exports in `preserveModules` mode. Consumers
-should use the declared `exports` map, and the core package keeps
-`sideEffects: false`.
+The framework package `vynn` is the consumer-facing API. Compiler-generated
+rendering imports use `@vynn/render`; consumers import browser and server
+rendering from `@vynn/client` and `@vynn/server` respectively. The client and
+server packages must not import `vynn`, and all packages must resolve to one
+shared `@vynn/reactivity` runtime instance.
 
 ## Client and server compilation
 
-Vynn's runtime uses `import.meta.env.SSR` to select browser and server
-behavior. The core package explicitly replaces this value:
+The browser and server renderers are separate packages. Keep platform-specific
+globals and node representations out of `@vynn/render`; it owns only the
+shared rendering contract and algorithms. The Vite integration selects the
+appropriate client/server build and SSR behavior.
 
-- Client output replaces `import.meta.env.SSR` with `false`.
-- Server output replaces `import.meta.env.SSR` with `true`.
-- Distribution builds replace `import.meta.env.DEV` with `false`.
+## Workspace layout
 
-The router build reuses the existing build-tool-independent Vynn Oxc JSX
-transform through the Vite plugin adapter. The router declares
-`vynn-compiler` as a development dependency because the compiler is needed
-while evaluating its build configuration, not as a runtime dependency of the
-published router package.
+Package source and build configuration live together:
 
-## Package-local configuration
-
-Each `rolldown.config.ts` owns its entry points, external dependencies,
-target, output paths, JavaScript plugins, and declaration entries. Package
-runtime dependencies remain external so consumers resolve their own compatible
-copies. JavaScript output is ESM targeting ES2022 with source maps and stable
-entry filenames.
+- `packages/reactivity`
+- `packages/render`
+- `packages/client`
+- `packages/server`
+- `packages/vynn`
+- `packages/router`
+- `packages/compiler`
+- `packages/vite`

@@ -19,7 +19,7 @@ const RenderingPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { defineConfig } from "vite";\nimport vynn from "vite-plugin-vynn";\n\nexport default defineConfig({\n  plugins: [vynn()],\n});'
+        'import { defineConfig } from "vite";\nimport vynn from "@vynn/vite";\n\nexport default defineConfig({\n  plugins: [vynn()],\n});'
       }
     />
     <p>
@@ -54,7 +54,7 @@ const RenderingPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { defineConfig } from "vite";\nimport vynn from "vite-plugin-vynn";\n\nexport default defineConfig({\n  plugins: [\n    vynn({\n      ssr: true,\n      ssrMode: "stream",\n    }),\n  ],\n});'
+        'import { defineConfig } from "vite";\nimport vynn from "@vynn/vite";\n\nexport default defineConfig({\n  plugins: [\n    vynn({\n      ssr: true,\n      ssrMode: "stream",\n    }),\n  ],\n});'
       }
     />
     <p>
@@ -135,7 +135,7 @@ const RenderingPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { renderToServer } from "vynn/server";\n\nconst result = await renderToServer(\n  () => Document({ children: App({ url: request.url }) }),\n  "string",\n  request,\n);\n\nconst html = result.body;\nconst usedModules = result.modules;'
+        'import { renderToServer } from "@vynn/server";\n\nconst result = await renderToServer(\n  () => Document({ children: App({ url: request.url }) }),\n  "string",\n  request,\n);\n\nconst html = result.body;\nconst usedModules = result.modules;'
       }
     />
     <p>
@@ -154,7 +154,7 @@ const RenderingPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { renderToDOM } from "vynn/client";\nimport { App } from "./app";\n\n// Mount into an existing container that does not contain server-rendered app markup.\nconst unmount = renderToDOM(App, "#app");\n\n// When this app is no longer needed:\nunmount();'
+        'import { renderToDOM } from "@vynn/client";\nimport { App } from "./app";\n\n// Mount into an existing container that does not contain server-rendered app markup.\nconst unmount = renderToDOM(App, "#app");\n\n// When this app is no longer needed:\nunmount();'
       }
     />
     <p>
@@ -165,7 +165,7 @@ const RenderingPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { hydrateToDOM } from "vynn/client";\nimport { App } from "./app";\n\nconst unmount = hydrateToDOM(App, document);\n\n// When this application is no longer needed:\nunmount();'
+        'import { hydrateToDOM } from "@vynn/client";\nimport { App } from "./app";\n\nconst unmount = hydrateToDOM(App, document);\n\n// When this application is no longer needed:\nunmount();'
       }
     />
     <p>

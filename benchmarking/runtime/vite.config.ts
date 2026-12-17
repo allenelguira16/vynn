@@ -1,23 +1,24 @@
 import { fileURLToPath } from "node:url";
 
-import { transformVynnOxcWithMap } from "../../packages/vynn-compiler/src/index.ts";
+import { transformVynnOxcWithMap } from "../../packages/compiler/src/index.ts";
 import type { Plugin, Rolldown } from "vite";
 import { defineConfig } from "vite";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
-const vynnCoreSource = new URL("../../packages/vynn-core/src/", import.meta.url);
+const packagesSource = new URL("../../packages/", import.meta.url);
+const source = (path: string): string => fileURLToPath(new URL(path, packagesSource));
 
 function vynnMemoryProfilerJsxPlugin(): Plugin {
   return {
     name: "vynn-memory-profiler-jsx",
     enforce: "pre",
-    transform(source, id) {
+    transform(sourceCode, id) {
       if (id.includes("node_modules") || id.startsWith("\0")) return null;
 
       const cleanId = id.split("?", 1)[0];
-      if (!/\.(?:[cm]?[jt]sx?)$/i.test(cleanId) || !source.includes("<")) return null;
+      if (!/\.(?:[cm]?[jt]sx?)$/i.test(cleanId) || !sourceCode.includes("<")) return null;
 
-      const result = transformVynnOxcWithMap(source, cleanId);
+      const result = transformVynnOxcWithMap(sourceCode, cleanId);
       return {
         code: result.code,
         map: result.map as Rolldown.SourceMapInput | null,
@@ -31,14 +32,13 @@ export default defineConfig({
   plugins: [vynnMemoryProfilerJsxPlugin()],
   resolve: {
     alias: [
-      {
-        find: /^vynn\/render$/,
-        replacement: fileURLToPath(new URL("render/index.ts", vynnCoreSource)),
-      },
-      {
-        find: /^vynn$/,
-        replacement: fileURLToPath(new URL("index.ts", vynnCoreSource)),
-      },
+      { find: /^@vynn\/reactivity\/internal$/, replacement: source("reactivity/src/internal.ts") },
+      { find: /^@vynn\/reactivity$/, replacement: source("reactivity/src/index.ts") },
+      { find: /^@vynn\/render\/internal$/, replacement: source("render/src/internal.ts") },
+      { find: /^@vynn\/render$/, replacement: source("render/src/index.ts") },
+      { find: /^@vynn\/client$/, replacement: source("client/src/index.ts") },
+      { find: /^vynn\/jsx-runtime$/, replacement: source("vynn/src/jsx-runtime.ts") },
+      { find: /^vynn$/, replacement: source("vynn/src/index.ts") },
     ],
   },
   define: {

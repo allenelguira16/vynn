@@ -35,7 +35,7 @@ const QuickStartPage = () => (
       lang="ts"
       code={`
 import { defineConfig } from "vite";
-import vynn from "vite-plugin-vynn";
+import vynn from "@vynn/vite";
 
 export default defineConfig({
   plugins: [vynn()],

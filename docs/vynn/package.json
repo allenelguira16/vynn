@@ -24,9 +24,9 @@
     "tailwindcss": "^4.3.5",
     "vite-bundle-visualizer": "^1.2.1",
     "vite-plugin-compression2": "^2.5.4",
-    "vite-plugin-vynn": "workspace:^",
+    "@vynn/vite": "workspace:^",
     "vynn": "workspace:^",
-    "vynn-router": "workspace:^"
+    "@vynn/router": "workspace:^"
   },
   "devDependencies": {
     "@tailwindcss/typography": "^0.5.20",

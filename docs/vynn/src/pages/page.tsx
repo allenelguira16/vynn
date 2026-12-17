@@ -1,4 +1,4 @@
-import { Link } from "vynn-router";
+import { Link } from "@vynn/router";
 
 import { CodeBlock } from "../components/code-block";
 

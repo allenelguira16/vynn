@@ -8,9 +8,8 @@ operations that must be completed before publishing.
 
 The readiness branch now includes:
 
-- [x] ESM distribution builds for `vynn`, `vynn-router`,
-  `vynn-compiler`, and `vite-plugin-vynn`.
-- [x] TypeScript declaration builds for all four packages.
+- [x] The package set has package-local ESM distribution builds.
+- [x] TypeScript declaration builds for the package set.
 - [x] Package export maps that point to built JavaScript and declarations.
 - [x] Separate client and Node SSR runtime artifacts for the core package.
 - [x] Package metadata, repository links, keywords, and packed-file allowlists.
@@ -21,7 +20,7 @@ The readiness branch now includes:
 - [x] CI runs the root `pnpm check`, `pnpm lint`, and `pnpm test` commands.
 - [x] CI exercises the Vite plugin's production deployment fixture, including SSR output, generated assets, and the Node adapter.
 - [x] Example build and SSR smoke scripts remain available for local verification without being required CI gates.
-- [x] CI runs core, router, compiler, and Vite plugin tests.
+- [x] Package-scoped CI workflows cover reactivity, render, client, server, router, compiler, Vite, and the consumer framework.
 - [x] Runtime, SSR, and compiler benchmark commands are available for manual runs and are not required CI gates.
 - [x] Package-owned `check` scripts type-check framework and benchmark packages; `pnpm check` also builds the documentation site.
 - [x] An unreleased changelog is maintained in the repository root.
@@ -36,7 +35,7 @@ npm registry.
 
 ### Package identity and ownership
 
-- [ ] Confirm the four package names are available and controlled by the intended npm publisher.
+- [ ] Confirm all eight package names are available and controlled by the intended npm publisher.
 - [ ] Confirm maintainer and contributor attribution for the packages and repository.
 - [ ] Choose the coordinated package versions and the initial release versioning policy.
 - [ ] Confirm the intended license. The manifests currently declare ISC, but no root `LICENSE` file exists.
@@ -75,8 +74,7 @@ has not yet been established by a real-browser matrix.
 
 ## Validation boundaries
 
-The current package smoke test installs locally packed tarballs in a temporary
-project. It does not verify registry publication, registry permissions, or
+The current package checks cover the workspace package boundaries and consumer imports. They do not verify registry publication, registry permissions, or npm provenance. It does not verify registry publication, registry permissions, or
 npm provenance.
 
 The router and core suites include DOM tests in jsdom. The repository does not

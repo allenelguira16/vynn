@@ -1,5 +1,5 @@
 import { $computed } from "vynn";
-import { $search, Link } from "vynn-router";
+import { $search, Link } from "@vynn/router";
 
 import { useNotes } from "../state/notes";
 

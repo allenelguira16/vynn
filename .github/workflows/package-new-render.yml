@@ -5,8 +5,8 @@ on:
     branches:
       - feat/package-new-rewrite
     paths:
-      - "package-new/reactivity/**"
-      - "package-new/render/**"
+      - "packages/reactivity/**"
+      - "packages/render/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "tsconfig.base.json"
@@ -14,8 +14,8 @@ on:
       - ".github/workflows/package-new-render.yml"
   pull_request:
     paths:
-      - "package-new/reactivity/**"
-      - "package-new/render/**"
+      - "packages/reactivity/**"
+      - "packages/render/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "tsconfig.base.json"

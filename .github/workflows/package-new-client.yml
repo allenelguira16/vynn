@@ -4,17 +4,17 @@ on:
   push:
     paths:
       - ".github/workflows/package-new-client.yml"
-      - "package-new/client/**"
-      - "package-new/render/**"
-      - "package-new/reactivity/**"
+      - "packages/client/**"
+      - "packages/render/**"
+      - "packages/reactivity/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
   pull_request:
     paths:
       - ".github/workflows/package-new-client.yml"
-      - "package-new/client/**"
-      - "package-new/render/**"
-      - "package-new/reactivity/**"
+      - "packages/client/**"
+      - "packages/render/**"
+      - "packages/reactivity/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
 

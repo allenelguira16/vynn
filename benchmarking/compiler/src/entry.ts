@@ -1,4 +1,4 @@
 export {
   transformVynnOxc,
   transformVynnOxcWithMap,
-} from "../../../packages/vynn-compiler/src/index";
+} from "../../../packages/compiler/src/index";

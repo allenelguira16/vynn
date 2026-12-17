@@ -5,14 +5,14 @@ on:
     branches:
       - feat/package-new-rewrite
     paths:
-      - "package-new/reactivity/**"
+      - "packages/reactivity/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "tsconfig.base.json"
       - ".github/workflows/package-new-reactivity.yml"
   pull_request:
     paths:
-      - "package-new/reactivity/**"
+      - "packages/reactivity/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "tsconfig.base.json"

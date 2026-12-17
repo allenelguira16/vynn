@@ -16,7 +16,7 @@ const GuardsAndRedirectsPage = () => (
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { redirect, type Route } from "vynn-router";
+      code={`import { redirect, type Route } from "@vynn/router";
 
 type AppContext = {
   user?: { id: string };
@@ -43,7 +43,7 @@ const routes: Route<AppContext>[] = [
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { createRouter } from "vynn-router";
+      code={`import { createRouter } from "@vynn/router";
 
 const router = createRouter({
   routes,
@@ -61,7 +61,7 @@ const router = createRouter({
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { redirect } from "vynn-router";
+      code={`import { redirect } from "@vynn/router";
 
 beforeLoad: ({ context }) => {
   if (!context.user) {

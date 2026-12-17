@@ -26,7 +26,7 @@ const DynamicRoutesPage = () => (
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { $params } from "vynn-router";
+      code={`import { $params } from "@vynn/router";
 
 export default function UserPage() {
   return <h1>User {$params.id}</h1>;
@@ -40,7 +40,7 @@ export default function UserPage() {
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { $params, type Route } from "vynn-router";
+      code={`import { $params, type Route } from "@vynn/router";
 
 const routes: Route[] = [
   {
@@ -85,7 +85,7 @@ const routes: Route[] = [
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { $params } from "vynn-router";
+      code={`import { $params } from "@vynn/router";
 
 export default function DocsPage() {
   return <p>Requested document: {$params["*"]}</p>;
@@ -99,7 +99,7 @@ export default function DocsPage() {
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { $search } from "vynn-router";
+      code={`import { $search } from "@vynn/router";
 
 export default function SearchPage() {
   return (

@@ -4,19 +4,19 @@ on:
   push:
     paths:
       - ".github/workflows/package-new-vynn.yml"
-      - "package-new/vynn/**"
-      - "package-new/reactivity/**"
-      - "package-new/render/**"
-      - "package-new/client/**"
+      - "packages/vynn/**"
+      - "packages/reactivity/**"
+      - "packages/render/**"
+      - "packages/client/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
   pull_request:
     paths:
       - ".github/workflows/package-new-vynn.yml"
-      - "package-new/vynn/**"
-      - "package-new/reactivity/**"
-      - "package-new/render/**"
-      - "package-new/client/**"
+      - "packages/vynn/**"
+      - "packages/reactivity/**"
+      - "packages/render/**"
+      - "packages/client/**"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
 

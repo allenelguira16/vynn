@@ -12,17 +12,6 @@ import * as solidRuntime from "solid-js";
 import { describe, it } from "vitest";
 
 import * as vynnRuntime from "../.cache/vynn-runtime-bench/runtime.js";
-import {
-  getActiveOwner,
-  runWithComputedOwnerExecution,
-  runWithOwnerExecution,
-} from "../../../packages/vynn-core/src/life-cycle/owner-execution";
-import type { Owner } from "../../../packages/vynn-core/src/life-cycle/owner";
-import {
-  createComputedComputation,
-  executeInitialComputation,
-  getActiveComputedOwnerScope,
-} from "../../../packages/vynn-core/src/reactivity/graph";
 
 type Root<T> = {
   value: T;
@@ -93,16 +82,6 @@ const vynn = vynnRuntime as typeof vynnRuntime & {
   createOwner(parent: null): unknown;
   disposeOwner(owner: unknown): void;
   runWithOwner<T>(owner: unknown, callback: () => T): T;
-  createComputedComputation(
-    callback: () => void,
-    owner: unknown | null,
-    ownerValidated?: boolean,
-  ): unknown;
-  createComputedComputationObjectLiteralForBenchmark(
-    callback: () => void,
-    owner: unknown | null,
-    ownerValidated?: boolean,
-  ): unknown;
 };
 
 const solidRuntimeAPI = solidRuntime as unknown as {
@@ -1371,193 +1350,12 @@ function runSample(
   return elapsed;
 }
 
-function profileComputedOwnerScopeSwitch(): {
-  count: number;
-  warmupSamples: number;
-  measuredSamples: number;
-  legacyMedianNsPerRun: number;
-  sentinelMedianNsPerRun: number;
-  sentinelToLegacyRatio: number;
-} {
-  const count = 100_000;
-  const warmupSamples = 5;
-  const measuredSamples = 15;
-  const owner = { parent: null } as Owner;
-  const receiver = { total: 0 };
-  const callback = function (this: typeof receiver) {
-    this.total++;
-  };
-  const legacySamples: number[] = [];
-  const sentinelSamples: number[] = [];
-
-  for (let sample = 0; sample < warmupSamples + measuredSamples; sample++) {
-    const measureLegacy = (): number => runWithOwnerExecution(owner, () => {
-      const start = performance.now();
-      for (let index = 0; index < count; index++) {
-        // Match the previous runInNullOwnerContext implementation exactly:
-        // getOwner() check followed by a null Owner transition.
-        if (getActiveOwner() === null) callback.call(receiver);
-        else runWithOwnerExecution(null, callback, receiver);
-      }
-      return performance.now() - start;
-    });
-
-    const measureSentinel = (): number => runWithOwnerExecution(owner, () => {
-      const start = performance.now();
-      for (let index = 0; index < count; index++) {
-        runWithComputedOwnerExecution(callback, receiver);
-      }
-      return performance.now() - start;
-    });
-
-    const legacyFirst = sample % 2 === 0;
-    const legacyElapsed = legacyFirst ? measureLegacy() : measureSentinel();
-    const sentinelElapsed = legacyFirst ? measureSentinel() : measureLegacy();
-
-    if (sample >= warmupSamples) {
-      legacySamples.push(legacyFirst ? legacyElapsed : sentinelElapsed);
-      sentinelSamples.push(legacyFirst ? sentinelElapsed : legacyElapsed);
-    }
-  }
-
-  const legacyMedian = median(legacySamples);
-  const sentinelMedian = median(sentinelSamples);
-
-  return {
-    count,
-    warmupSamples,
-    measuredSamples,
-    legacyMedianNsPerRun: round(legacyMedian * 1_000_000 / count, 2),
-    sentinelMedianNsPerRun: round(sentinelMedian * 1_000_000 / count, 2),
-    sentinelToLegacyRatio: round(sentinelMedian / legacyMedian, 3),
-  };
-}
-
-function profileComputedScopeDispatch(): {
-  count: number;
-  warmupSamples: number;
-  measuredSamples: number;
-  resolverMedianNsPerCheck: number;
-  runningFlagMedianNsPerCheck: number;
-  runningFlagToResolverRatio: number;
-} {
-  const count = 100_000;
-  const warmupSamples = 5;
-  const measuredSamples = 15;
-  const samples = {
-    resolver: [] as number[],
-    runningFlag: [] as number[],
-  };
-
-  const measure = (mode: "resolver" | "runningFlag"): number => {
-    const owner = { parent: null, children: [] } as Owner;
-    const computation = createComputedComputation(() => {}, owner, true);
-    let elapsed = 0;
-    let checksum = 0;
-
-    executeInitialComputation(computation, () => {
-      const start = performance.now();
-      for (let index = 0; index < count; index++) {
-        const matches = mode === "resolver"
-          ? getActiveComputedOwnerScope() === owner
-          : computation.running === true;
-        if (matches) checksum++;
-      }
-      elapsed = performance.now() - start;
-    });
-
-    if (checksum !== count) {
-      computation.dispose();
-      throw new Error("Computed scope dispatch benchmark lost the active Owner.");
-    }
-
-    computation.dispose();
-    return elapsed;
-  };
-
-  for (let sample = 0; sample < warmupSamples + measuredSamples; sample++) {
-    const resolverFirst = sample % 2 === 0;
-    const first = measure(resolverFirst ? "resolver" : "runningFlag");
-    const second = measure(resolverFirst ? "runningFlag" : "resolver");
-
-    if (sample >= warmupSamples) {
-      samples.resolver.push((resolverFirst ? first : second) * 1_000_000 / count);
-      samples.runningFlag.push((resolverFirst ? second : first) * 1_000_000 / count);
-    }
-  }
-
-  const resolverMedian = median(samples.resolver);
-  const runningFlagMedian = median(samples.runningFlag);
-
-  return {
-    count,
-    warmupSamples,
-    measuredSamples,
-    resolverMedianNsPerCheck: round(resolverMedian, 2),
-    runningFlagMedianNsPerCheck: round(runningFlagMedian, 2),
-    runningFlagToResolverRatio: round(runningFlagMedian / resolverMedian, 3),
-  };
-}
-
-function profileVynnRawComputedConstruction(): {
-  count: number;
-  warmupSamples: number;
-  measuredSamples: number;
-  ownerlessNsPerNode: number;
-  ownerAttachedNsPerNode: number;
-  incrementalOwnerAttachNsPerNode: number;
-} {
-  const count = 25_000;
-  const warmupSamples = 2;
-  const measuredSamples = 7;
-  const callback = () => {};
-  const samples = {
-    ownerless: [] as number[],
-    attached: [] as number[],
-  };
-
-  for (let sample = 0; sample < warmupSamples + measuredSamples; sample++) {
-    for (const mode of ["ownerless", "attached"] as const) {
-      const owner = mode === "attached" ? vynn.createOwner(null) : null;
-      const nodes = new Array<unknown>(count);
-      const start = performance.now();
-
-      for (let index = 0; index < count; index++) {
-        nodes[index] = vynn.createComputedComputation(callback, owner, true);
-      }
-
-      const elapsed = performance.now() - start;
-      if (sample >= warmupSamples) {
-        samples[mode].push(elapsed * 1_000_000 / count);
-      }
-
-      if (owner) vynn.disposeOwner(owner);
-      nodes.length = 0;
-    }
-  }
-
-  const ownerlessNsPerNode = median(samples.ownerless);
-  const ownerAttachedNsPerNode = median(samples.attached);
-
-  return {
-    count,
-    warmupSamples,
-    measuredSamples,
-    ownerlessNsPerNode: round(ownerlessNsPerNode, 1),
-    ownerAttachedNsPerNode: round(ownerAttachedNsPerNode, 1),
-    incrementalOwnerAttachNsPerNode: round(ownerAttachedNsPerNode - ownerlessNsPerNode, 1),
-  };
-}
-
 describe("Vynn reactivity compared with Solid 2.0.5", () => {
   it(
     "measures signals, dependency graphs, effects, batching, and disposal without DOM work",
     () => {
       const scenarios = createScenarios();
       const measurements: Measurement[] = [];
-      let rawComputedConstruction: ReturnType<typeof profileVynnRawComputedConstruction>;
-      let computedScopeDispatch: ReturnType<typeof profileComputedScopeDispatch>;
-      const computedOwnerScopeSwitch = profileComputedOwnerScopeSwitch();
 
       for (const scenario of scenarios) {
         const samples = {
@@ -1628,10 +1426,6 @@ describe("Vynn reactivity compared with Solid 2.0.5", () => {
         });
       }
 
-      // Run focused graph/context probes after comparative scenarios so their
-      // allocation/GC workload cannot skew the paired runtime measurements.
-      computedScopeDispatch = profileComputedScopeDispatch();
-      rawComputedConstruction = profileVynnRawComputedConstruction();
 
       const outputPath = resolve(
         process.cwd(),
@@ -1649,9 +1443,6 @@ describe("Vynn reactivity compared with Solid 2.0.5", () => {
             warmupSamples: WARMUP_COUNT,
             measuredSamples: SAMPLE_COUNT,
             measurements,
-            computedOwnerScopeSwitch,
-            computedScopeDispatch,
-            rawComputedConstruction,
           },
           null,
           2,
@@ -1670,12 +1461,6 @@ describe("Vynn reactivity compared with Solid 2.0.5", () => {
           "Vynn / Solid": measurement.vynnToSolidRatio,
         })),
       );
-      console.log("\nComputed Owner scope execution (same-process paired microbenchmark)");
-      console.table([computedOwnerScopeSwitch]);
-      console.log("\nComputed scope dispatch (same-process paired microbenchmark)");
-      console.table([computedScopeDispatch]);
-      console.log("\nVynn raw computed construction (no getter execution)");
-      console.table([rawComputedConstruction]);
       console.log("\nDetailed results written to " + outputPath);
       console.log(
         "Vynn $renderEffect is compared with Solid createRenderEffect. " +

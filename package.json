@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm -r --filter=\"./packages/**\" --filter=\"./package-new/**\" build",
+    "build": "pnpm -r --filter=\"./packages/**\" build",
     "check": "pnpm build && pnpm -r --if-present check && pnpm --filter=\"./docs/vynn\" build",
     "lint": "oxlint",
     "format": "oxfmt",

@@ -1,5 +1,5 @@
 import { $computed } from "vynn";
-import { $location, $search, replace } from "vynn-router";
+import { $location, $search, replace } from "@vynn/router";
 
 import { NotesIcon, PinIcon, SearchIcon, TrashIcon } from "./icons";
 

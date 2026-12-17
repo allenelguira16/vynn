@@ -3,7 +3,7 @@ import { test } from "vitest";
 
 import * as ssr from "../.cache/vynn-ssr-bench/ssr.js";
 
-const { createSSRNode, createSSRText, createSSRAsync, renderToServer } = ssr;
+const { createSSRNode, createSSRText, appendSSRNode, setSSRAttribute, renderToServer } = ssr;
 
 let benchmarkSink: unknown;
 
@@ -44,19 +44,20 @@ test("server rendering and serialization", async ({ bench }) => {
 
       for (let index = 0; index < 1_000; index++) {
         const article = createSSRNode("article");
-        article.attributes["data-id"] = String(index);
+        setSSRAttribute(article, "data-id", String(index));
 
         const heading = createSSRNode("h2");
-        heading.appendChild(createSSRText(`Item ${index}`));
+        appendSSRNode(heading, createSSRText(`Item ${index}`));
 
         const description = createSSRNode("p");
-        description.appendChild(
+        appendSSRNode(
+          description,
           createSSRText(`A representative row with item number ${index}.`),
         );
 
-        article.appendChild(heading);
-        article.appendChild(description);
-        main.appendChild(article);
+        appendSSRNode(article, heading);
+        appendSSRNode(article, description);
+        appendSSRNode(main, article);
       }
 
       return [main] as never;
@@ -66,19 +67,5 @@ test("server rendering and serialization", async ({ bench }) => {
   });
   assertBenchmarkSink();
 
-  await run("string SSR resolving 32 promises", "string-32-promises", async () => {
-    const result = await renderToServer(
-      () => [
-        createSSRAsync(
-          () => [createSSRText("Loading")],
-          () => [createSSRText("Resolved content")],
-          Array.from({ length: 32 }, () => Promise.resolve()),
-        ),
-      ] as never,
-      "string",
-    );
 
-    benchmarkSink = result.body.length;
-  });
-  assertBenchmarkSink();
 });
