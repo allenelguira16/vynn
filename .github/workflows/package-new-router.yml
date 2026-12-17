@@ -53,7 +53,7 @@ jobs:
       - name: Build compiler
         run: pnpm --filter @vynn/compiler build
       - name: Build framework
-        run: pnpm --filter vynn-rewrite build
+        run: pnpm --filter vynn build
       - name: Build router
         run: pnpm --filter @vynn/router build
       - name: Check router
