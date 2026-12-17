@@ -13,6 +13,7 @@ const tsconfig = resolve(packageRoot, "tsconfig.json");
 const devDist = resolve(packageRoot, "dist/dev");
 const entries = {
   index: "src/index.ts",
+  "client/hydration": "src/client/hydration.ts",
 };
 const common = {
   cwd: packageRoot,
