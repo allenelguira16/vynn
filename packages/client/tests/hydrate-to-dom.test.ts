@@ -137,10 +137,10 @@ describe("@vynn/client hydrateToDOM", () => {
   it("hydrates keyed Await rows from a markerless legacy SSR slot without duplicating them", () => {
     const root = document.createElement("div");
     root.innerHTML =
-      "<table><tbody>" +
+      "<main><table><tbody>" +
       "<tr><td>Bulbasaur<!--$v0--></td></tr>" +
       "<tr><td>Ivysaur<!--$v0--></td></tr>" +
-      "<!--$v0--></tbody></table>";
+      "<!--$v0--></tbody></table><!--$v0--></main>";
     const serverRows = Array.from(root.querySelectorAll("tr"));
     const items = [
       { id: 1, name: "Bulbasaur" },
@@ -209,7 +209,8 @@ describe("@vynn/client hydrateToDOM", () => {
 
     const unmount = hydrateToDOM(() => {
       const catalog = $store(() => catalogPromise);
-      return Await({
+      const main = $template<HTMLElement>("<main><!--$v0--></main>")();
+      $insert(main, () => Await({
         fallback: $template<Element>("<span>Loading catalog...</span>")(),
         children: () => {
           const table = $template<HTMLTableElement>(
@@ -234,7 +235,8 @@ describe("@vynn/client hydrateToDOM", () => {
           ), "0");
           return table;
         },
-      });
+      }), "0");
+      return main;
     }, root);
 
     // The promise settles after hydrateToDOM has called finishHydration().
