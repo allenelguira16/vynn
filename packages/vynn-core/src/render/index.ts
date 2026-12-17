@@ -1,3 +1,5 @@
+import "../reactivity-runtime";
+
 export { $attr } from "./$attr";
 export { $cache } from "./$cache";
 export { $cmpnt } from "./$cmpnt";

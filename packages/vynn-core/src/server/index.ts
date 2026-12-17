@@ -1,3 +1,5 @@
+import "../reactivity-runtime";
+
 export { renderToServer, type SsrRenderResult } from "./render-to-server";
 export {
   createMiddlewareHandler,

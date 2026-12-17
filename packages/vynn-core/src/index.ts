@@ -1,3 +1,5 @@
+import "./reactivity-runtime";
+
 export { onMount } from "./life-cycle/on-mount";
 export { onDestroy } from "./life-cycle/on-destroy";
 

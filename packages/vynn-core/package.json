@@ -25,7 +25,13 @@
     "README.md"
   ],
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/reactivity-runtime.ts",
+    "./dist/client/reactivity-runtime.js",
+    "./dist/server/reactivity-runtime.js",
+    "./dist/dev/client/reactivity-runtime.js",
+    "./dist/dev/server/reactivity-runtime.js"
+  ],
   "main": "./dist/server/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
@@ -106,9 +112,9 @@
   "scripts": {
     "build": "rolldown --config rolldown.config.ts --configLoader native",
     "check": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "pnpm --filter @vynn/reactivity build && vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "pnpm --filter @vynn/reactivity build && vitest run --coverage"
   },
   "peerDependencies": {
     "@types/node": ">=20"
@@ -134,5 +140,8 @@
       "version": "^11.17.0",
       "onFail": "download"
     }
+  },
+  "dependencies": {
+    "@vynn/reactivity": "workspace:*"
   }
 }
