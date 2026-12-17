@@ -472,7 +472,7 @@ describe("Vynn app virtual entries", () => {
     );
 
     expect(code).toContain('const BASE = "/base/"');
-    expect(code).toContain('from "virtual:@vynn/server-functions"');
+    expect(code).toContain('from "virtual:vynn/server-functions"');
     expect(code).toContain(`import middleware from "${root.replaceAll("\\", "/")}/src/middleware.ts"`);
 
     const clientOnly = vynnAppPlugin({ ssr: false, ssrMode: "stream" });
@@ -655,7 +655,7 @@ describe("Vynn app development request handling", () => {
     expect(document.response.headers.get("content-type")).toContain("text/html");
     expect(document.response.headers.get("x-vite-header")).toBe("dev");
     expect(document.response.body).toContain("/@vite/client");
-    expect(document.response.body).toContain("virtual:@vynn/client-entry");
+    expect(document.response.body).toContain(`/@id/__x00__${CLIENT_ENTRY_ID}`);
   });
 
   it("renders SSR documents through the Vite module runner and applies the configured base", async () => {
