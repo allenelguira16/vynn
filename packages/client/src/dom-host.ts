@@ -534,11 +534,7 @@ export function createDOMRenderHost(
   };
 
   const captureHydrationScope = (): HydrationScopeHandle | undefined => {
-    if (!isHydrationCursorActive() || !activeCursor) {
-      console.log("[HYDRATION_DEBUG] capture none", hydrationActive, pendingHydrationScopeCount, debugCursor(activeCursor));
-      return undefined;
-    }
-    console.log("[HYDRATION_DEBUG] capture", debugCursor(activeCursor));
+    if (!isHydrationCursorActive() || !activeCursor) return undefined;
     pendingHydrationScopeCount++;
     return {
       cursor: activeCursor,
