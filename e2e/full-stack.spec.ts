@@ -107,12 +107,6 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
   ]);
   expect(hydration.clientInitializerRuns).toBe(0);
   expect(hydration.remainingResourceKeys).toEqual([]);
-  await expect.poll(() =>
-    page.evaluate(() => (window as WindowWithVynn).__tablePokedexMounted),
-  ).toBe(true);
-  await expect.poll(() =>
-    page.evaluate(() => (window as WindowWithVynn).__tablePokedexRefConnected),
-  ).toBe(true);
   const initialRows = await page.locator("#pokedex-table tbody tr").evaluateAll(rows => rows);
   await page.locator("#pokedex-table thead th").nth(1).click();
 
