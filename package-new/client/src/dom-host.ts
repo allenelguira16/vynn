@@ -855,7 +855,7 @@ export function createDOMRenderHost(
           }
         };
 
-        const parkRangeContent = (parent: Node): void => {
+        const parkRangeContent = (): void => {
           let current = start.nextSibling;
           while (current && current !== end) {
             const next = current.nextSibling;
@@ -882,7 +882,7 @@ export function createDOMRenderHost(
           const parent = end.parentNode;
           if (!parent || start.parentNode !== parent) return;
 
-          parkRangeContent(parent);
+          parkRangeContent();
           for (const node of fallback) parent.insertBefore(asNode(node), end);
           fallbackVisible = true;
         };
