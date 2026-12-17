@@ -898,6 +898,9 @@ importers:
 
   packages/vynn-router:
     dependencies:
+      '@vynn/render':
+        specifier: workspace:*
+        version: link:../vite-render
       vynn:
         specifier: workspace:*
         version: link:../vynn-core
