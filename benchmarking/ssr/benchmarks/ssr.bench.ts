@@ -12,7 +12,7 @@ const {
   appendSSRNode,
   setSSRAttribute,
   renderToServer,
-} = generatedSSR as typeof SSRExports;
+} = generatedSSR as unknown as typeof SSRExports;
 
 let benchmarkSink: unknown;
 
