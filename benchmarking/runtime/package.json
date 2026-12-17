@@ -20,7 +20,8 @@
     "vynn": "workspace:*",
     "@vynn/client": "workspace:*",
     "@vynn/reactivity": "workspace:*",
-    "@vynn/render": "workspace:*"
+    "@vynn/render": "workspace:*",
+    "@vynn/compiler": "workspace:*"
   },
   "devEngines": {
     "packageManager": {

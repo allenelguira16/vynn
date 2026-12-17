@@ -244,6 +244,9 @@ importers:
 
   benchmarking/runtime:
     devDependencies:
+      '@vynn/compiler':
+        specifier: workspace:*
+        version: link:../../packages/compiler
       '@vynn/client':
         specifier: workspace:*
         version: link:../../packages/client
