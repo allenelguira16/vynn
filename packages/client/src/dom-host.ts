@@ -1008,6 +1008,15 @@ export function createDOMRenderHost(
           throw new Error("[vynn/client]: An async boundary fallback Owner must be a direct child of its boundary Owner.");
         }
 
+        // Await may not resolve its children until after the root hydration
+        // callback has ended (for example, when a lazy module finishes loading).
+        // Keep the containing slot's claim cursor for that later render.
+        let hydrationScope = initialContent ? undefined : hydration.captureScope();
+        const releaseHydrationScope = (): void => {
+          hydration.releaseScope(hydrationScope);
+          hydrationScope = undefined;
+        };
+
         const fragment = documentRef.createDocumentFragment();
         const start = documentRef.createComment("vynn:async:start");
         const end = documentRef.createComment("vynn:async:end");
@@ -1119,7 +1128,7 @@ export function createDOMRenderHost(
           let escapedPendingRead = false;
 
           try {
-            nodes = runWithOwner(candidateOwner, () => {
+            const resolve = () => runWithOwner(candidateOwner, () => {
               const restore = enterAsyncBoundary(promise => {
                 pending.add(promise);
                 handlePending(promise);
@@ -1130,6 +1139,9 @@ export function createDOMRenderHost(
                 restore();
               }
             });
+            nodes = hydrationScope
+              ? hydration.withScope(hydrationScope, resolve)
+              : resolve();
           } catch (cause) {
             if (cause instanceof NotReadyError) {
               pending.add(cause.promise);
@@ -1137,6 +1149,7 @@ export function createDOMRenderHost(
               handlePending(cause.promise);
               nodes = [];
             } else {
+              releaseHydrationScope();
               disposeOwner(candidateOwner);
               reportOwnerError(boundaryOwner, cause);
               return;
@@ -1155,12 +1168,14 @@ export function createDOMRenderHost(
           }
 
           if (disposed) {
+            releaseHydrationScope();
             disposeOwner(candidateOwner);
             return;
           }
 
           const parent = end.parentNode;
           if (!parent || start.parentNode !== parent) {
+            releaseHydrationScope();
             disposeOwner(candidateOwner);
             return;
           }
@@ -1176,6 +1191,7 @@ export function createDOMRenderHost(
             hasContent = true;
             fallbackVisible = true;
             moveNodes(contentNodes, contentParking);
+            releaseHydrationScope();
             return;
           }
 
@@ -1191,6 +1207,7 @@ export function createDOMRenderHost(
           hasContent = true;
           fallbackVisible = false;
           initialPending = false;
+          releaseHydrationScope();
 
           if (pendingPromises.size > 0) showFallback();
         };
@@ -1199,6 +1216,7 @@ export function createDOMRenderHost(
           disposed = true;
           generation++;
           pendingPromises.clear();
+          releaseHydrationScope();
 
           const parent = end.parentNode;
           if (parent && start.parentNode === parent) {
