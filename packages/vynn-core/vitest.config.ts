@@ -5,6 +5,12 @@ import { vynnOxcPlugin } from "../vite-plugin/src/plugins/jsx-transpiler.ts";
 export default defineConfig({
   plugins: [vynnOxcPlugin()],
   resolve: {
+    // Keep the client adapter and source components on one framework
+    // context module instance. Otherwise its host hook reads a different
+    // Owner-context symbol from Catch and Context providers in these tests.
+    alias: {
+      "vynn/internal/context/error-boundary": "./src/context/error-boundary.ts",
+    },
     // Component/hydration tests exercise the browser renderer even when
     // Vitest itself runs in Node and provides jsdom per test file.
     conditions: ["browser", "module", "development|production"],
