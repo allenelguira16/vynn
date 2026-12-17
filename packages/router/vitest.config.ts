@@ -1,6 +1,27 @@
 import { defineConfig } from "vitest/config";
 
-import { vynnOxcPlugin } from "../vite-plugin/src/plugins/jsx-transpiler.ts";
+import type { Plugin, Rolldown } from "vite";
+import { transformVynnOxcWithMap, type VynnCompilerOptions } from "@vynn/compiler";
+
+function vynnOxcPlugin(options: VynnCompilerOptions = {}): Plugin {
+  return {
+    name: "@vynn/router:test-jsx",
+    enforce: "pre",
+    transform(source, id) {
+      if (id.includes("node_modules") || id.startsWith("\\0")) return null;
+
+      const cleanId = id.split("?", 1)[0];
+      if (!/\\.(?:[cm]?[jt]sx?)$/i.test(cleanId)) return null;
+      if (!source.includes("<")) return null;
+
+      const result = transformVynnOxcWithMap(source, cleanId, options);
+      return {
+        code: result.code,
+        map: result.map as Rolldown.SourceMapInput | null,
+      };
+    },
+  };
+}
 
 export default defineConfig({
   plugins: [vynnOxcPlugin()],
