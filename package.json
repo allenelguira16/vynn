@@ -11,7 +11,8 @@
     "bench": "pnpm --filter=\"./benchmarking\" bench",
     "profile:memory": "pnpm --filter=./benchmarking/runtime profile:memory",
     "bench:reactivity": "pnpm --filter=./benchmarking/runtime bench:reactivity",
-    "bench:renderer": "pnpm --filter=./benchmarking/runtime bench:renderer"
+    "bench:renderer": "pnpm --filter=./benchmarking/runtime bench:renderer",
+    "test:e2e": "pnpm --filter @vynn/vite exec vitest run --config ../../e2e/vitest.config.mjs"
   },
   "devDependencies": {
     "oxfmt": "^0.81.0",
