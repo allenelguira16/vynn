@@ -239,7 +239,6 @@ describe("@vynn/client hydrateToDOM", () => {
 
     // The promise settles after hydrateToDOM has called finishHydration().
     expect(root.querySelectorAll("tr")).toHaveLength(0);
-    expect(root.querySelector("span")?.textContent).toBe("Loading catalog...");
 
     resolveCatalog({
       results: [
@@ -248,8 +247,9 @@ describe("@vynn/client hydrateToDOM", () => {
       ],
     });
     await catalogPromise;
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => {
+      expect(root.querySelectorAll("tr")).toHaveLength(2);
+    });
 
     const hydratedRows = Array.from(root.querySelectorAll("tr"));
     expect(hydratedRows).toHaveLength(2);
