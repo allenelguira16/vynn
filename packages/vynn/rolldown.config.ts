@@ -105,7 +105,6 @@ export default defineConfig([
     input: {
       index: "src/index.ts",
       "jsx-runtime": "src/jsx-runtime.ts",
-      "internal/server-response": "src/context/server-response.ts",
       ...internalEntries,
     },
     platform: "neutral",
