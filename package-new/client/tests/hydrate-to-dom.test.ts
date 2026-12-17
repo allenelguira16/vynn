@@ -196,6 +196,44 @@ describe("@vynn/client hydrateToDOM", () => {
     unmount();
   });
 
+  it("hydrates a table row when nested and direct slots share an ID", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<table><tbody><tr><td>First<!--$v0--></td><td>Second</td><!--$v0--></tr><!--$v0--></tbody></table>";
+    const serverRow = root.querySelector("tr")!;
+    const serverCells = Array.from(serverRow.cells);
+
+    const App = () => {
+      const table = $template<HTMLTableElement>(
+        "<table><tbody><!--$v0--></tbody></table>",
+      )();
+      const tbody = table.tBodies[0]!;
+      $insert(tbody, () => {
+        const row = $template<HTMLTableRowElement>(
+          "<tr><td><!--$v0--></td><!--$v0--></tr>",
+        )();
+        $insert(row.cells[0]!, "First", "0");
+        $insert(
+          row,
+          $template<HTMLTableCellElement>("<td>Second</td>")(),
+          "0",
+        );
+        return row;
+      }, "0");
+      return table;
+    };
+
+    const unmount = hydrateToDOM(App, root);
+
+    expect(root.querySelector("tr")).toBe(serverRow);
+    expect(serverRow.cells).toHaveLength(2);
+    expect(serverRow.cells[0]).toBe(serverCells[0]);
+    expect(serverRow.cells[0]?.querySelector("td")).toBeNull();
+    expect(serverRow.cells[1]).toBe(serverCells[1]);
+    expect(serverRow.textContent).toBe("FirstSecond");
+    unmount();
+  });
+
   it("reuses and synchronizes a server-rendered text node", () => {
     const root = document.createElement("div");
     const serverText = document.createTextNode("server text");
