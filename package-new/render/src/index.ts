@@ -32,4 +32,5 @@ export type {
   RenderEventOperations,
   RenderNamespaceOperations,
   RenderLifecycleOperations,
+  InitialAsyncContent,
 } from "./host";
