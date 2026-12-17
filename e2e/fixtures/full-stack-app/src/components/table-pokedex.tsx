@@ -78,7 +78,6 @@ export default function TablePokedex() {
   });
 
   $effect(() => {
-    void pokeDex.results.length;
     if (typeof window !== "undefined") {
       const target = window as Window & { __tablePokedexEffectRuns?: number };
       target.__tablePokedexEffectRuns = (target.__tablePokedexEffectRuns ?? 0) + 1;
