@@ -13,11 +13,11 @@ function PokemonRow(props: {
   index: number;
 }) {
   return (
-    <tr>
-      <td>{props.index + 1}</td>
-      <td>{props.name}</td>
-      <td>{props.url}</td>
-    </tr>
+    <article className="pokemon">
+      <span>{props.index + 1}</span>
+      <strong>{props.name}</strong>
+      <span>{props.url}</span>
+    </article>
   );
 }
 
@@ -60,18 +60,16 @@ export default function PokeDexPage() {
       <button id="reverse-items" onClick={() => catalog.results.reverse()}>
         Reverse items
       </button>
-      <table>
-        <tbody>
-          {catalog.results.map(({ id, name, url }, index) => (
-            <PokemonRow
-              key={id}
-              name={name}
-              url={url}
-              index={index}
-            />
-          ))}
-        </tbody>
-      </table>
+      <section id="pokemon-list">
+        {catalog.results.map(({ id, name, url }, index) => (
+          <PokemonRow
+            key={id}
+            name={name}
+            url={url}
+            index={index}
+          />
+        ))}
+      </section>
       <Link href="/details">Details</Link>
     </main>
   );

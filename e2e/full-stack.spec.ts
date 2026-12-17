@@ -36,8 +36,8 @@ test("SSR sends the complete route markup before client JavaScript runs", async 
     expect(response?.status()).toBe(200);
     await expect(page).toHaveTitle("Vynn full-stack E2E");
     await expect(page.getByRole("heading", { name: "Full-stack PokeDex" })).toBeVisible();
-    await expect(page.locator("#pokedex-page tbody tr").nth(0)).toContainText("Bulbasaur");
-    await expect(page.locator("#pokedex-page tbody tr").nth(1)).toContainText("Ivysaur");
+    await expect(page.locator("#pokemon-list article").nth(0)).toContainText("Bulbasaur");
+    await expect(page.locator("#pokemon-list article").nth(1)).toContainText("Ivysaur");
     await expect(page.locator("#item-count")).toHaveText("2");
   } finally {
     await context.close();
@@ -56,7 +56,7 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
       const root = document.querySelector("#pokedex-page");
       if (!root) return;
 
-      const rows = Array.from(root.querySelectorAll("tbody tr"));
+      const rows = Array.from(root.querySelectorAll("section#pokemon-list article"));
       if (rows.length !== 2) return;
 
       const target = window as WindowWithVynn;
@@ -86,13 +86,13 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
   await expect(page.getByRole("heading", { name: "Full-stack PokeDex" })).toBeVisible();
   await expect(page.locator("#click-count")).toHaveText("0");
   await expect(page.locator("#item-count")).toHaveText("2");
-  await expect(page.locator("#pokedex-page tbody tr")).toHaveCount(2);
+  await expect(page.locator("#pokemon-list article")).toHaveCount(2);
   await expect.poll(() => page.evaluate(() => (window as WindowWithVynn).__vynnPageMounted))
     .toBe(true);
 
   const hydration = await page.evaluate(() => {
     const target = window as WindowWithVynn;
-    const rows = Array.from(document.querySelectorAll("#pokedex-page tbody tr"));
+    const rows = Array.from(document.querySelectorAll("#pokemon-list article"));
 
     return {
       rootPreserved: target.__vynnSSRNodes?.page === document.querySelector("#pokedex-page"),
@@ -122,11 +122,11 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
 
   await page.getByRole("button", { name: "Add item" }).click();
   await expect(page.locator("#item-count")).toHaveText("3");
-  await expect(page.locator("#pokedex-page tbody tr").nth(2)).toContainText("Venusaur");
+  await expect(page.locator("#pokemon-list article").nth(2)).toContainText("Venusaur");
 
   await page.getByRole("button", { name: "Reverse items" }).click();
   await expect.poll(() =>
-    page.locator("#pokedex-page tbody tr").evaluateAll(rows =>
+    page.locator("#pokemon-list article").evaluateAll(rows =>
       rows.map(row => row.children[1]?.textContent),
     ),
   ).toEqual(["Venusaur", "Ivysaur", "Bulbasaur"]);
@@ -134,7 +134,7 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
   const keyedReconciliation = await page.evaluate(() => {
     const target = window as WindowWithVynn;
     const initialRows = target.__vynnSSRNodes?.rows ?? [];
-    const currentRows = Array.from(document.querySelectorAll("#pokedex-page tbody tr"));
+    const currentRows = Array.from(document.querySelectorAll("#pokemon-list article"));
 
     return {
       retainedFirst: currentRows[2] === initialRows[0],
@@ -156,7 +156,7 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
   await page.getByRole("link", { name: "Back to Pokédex" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "Full-stack PokeDex" })).toBeVisible();
-  await expect(page.locator("#pokedex-page tbody tr")).toHaveCount(2);
+  await expect(page.locator("#pokemon-list article")).toHaveCount(2);
 
   expect(diagnostics, diagnostics.join("\n")).toEqual([]);
 });
@@ -174,7 +174,7 @@ test("a direct deep link is server-rendered and hydrates its lazy page", async (
 
   await page.getByRole("link", { name: "Back to Pokédex" }).click();
   await expect(page.locator("#pokedex-page h1")).toHaveText("Full-stack PokeDex");
-  await expect(page.locator("#pokedex-page tbody tr")).toHaveCount(2);
+  await expect(page.locator("#pokemon-list article")).toHaveCount(2);
 
   expect(diagnostics, diagnostics.join("\n")).toEqual([]);
 });
