@@ -535,21 +535,33 @@ export function createServerFunctionHandler<TContext extends object = FallbackRe
       }
 
       const contextAdapter = options.context;
-      const activeContext = requestContext ?? contextAdapter?.getCurrentRequestContext();
-      const context = contextAdapter
-        ? activeContext && contextAdapter.isContextForRequest(activeContext, request)
-          ? activeContext
-          : contextAdapter.createContext({
-              request,
-              functionId: id,
-              signal: request.signal,
-            })
-        : activeContext && (activeContext as FallbackRequestContext).request === request
-          ? (activeContext as FallbackRequestContext)
-          : createFallbackRequestContext(request, id);
-      const responseContext = contextAdapter
-        ? contextAdapter.getResponse(context)
-        : (context as FallbackRequestContext).response;
+      let responseContext: { status: number; headers: Headers };
+      let runWithRequestContext = <T>(callback: () => T): T => callback();
+
+      if (contextAdapter) {
+        const activeContext = requestContext ?? contextAdapter.getCurrentRequestContext();
+        const context: TContext =
+          activeContext && contextAdapter.isContextForRequest(activeContext, request)
+            ? activeContext
+            : contextAdapter.createContext({
+                request,
+                functionId: id,
+                signal: request.signal,
+              });
+
+        responseContext = contextAdapter.getResponse(context);
+        runWithRequestContext = (callback) =>
+          contextAdapter.runWithContext(context, () =>
+            contextAdapter.runWithInvocation(id, callback),
+          );
+      } else {
+        const activeContext = requestContext as FallbackRequestContext | undefined;
+        const context =
+          activeContext?.request === request
+            ? activeContext
+            : createFallbackRequestContext(request, id);
+        responseContext = context.response;
+      }
 
       const invokeImplementation = () => {
         if (options.resolve) {
@@ -566,11 +578,7 @@ export function createServerFunctionHandler<TContext extends object = FallbackRe
 
       let value: unknown;
       try {
-        value = await (contextAdapter
-          ? contextAdapter.runWithContext(context, () =>
-              contextAdapter.runWithInvocation(id, invokeImplementation),
-            )
-          : invokeImplementation());
+        value = await runWithRequestContext(invokeImplementation);
       } catch (error) {
         return createErrorResponse(error, version, exposeErrors, responseContext.headers);
       }
