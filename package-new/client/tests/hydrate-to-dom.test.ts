@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { $state, $store, onDestroy, onMount } from "@vynn/reactivity";
+import { $state, $store, getOwner, onDestroy, onMount } from "@vynn/reactivity";
 import {
   serializeResourceSnapshotValue,
   registerResourceCodec,
   NotReadyError,
 } from "@vynn/reactivity/internal";
 import { $attr, $cmpnt, $insert, $staticTemplate, $template, $text } from "@vynn/render";
-import { withRenderAttempt, withRenderHost } from "@vynn/render/internal";
+import { getRenderOwnerResourceScope, withRenderAttempt, withRenderHost } from "@vynn/render/internal";
 import { createDOMRenderHost } from "../src/dom-host";
 import { createOwner, disposeOwner } from "@vynn/reactivity";
 import { hydrateToDOM } from "../src/hydrate-to-dom";
@@ -152,8 +152,12 @@ describe("@vynn/client hydrateToDOM", () => {
       "<!--vynn:lazy:end:" + lazyID + "-->";
     const serverParagraph = root.querySelector("p")!;
     let initializerRuns = 0;
+    let observedScope: string | undefined;
 
     const Page = $cmpnt(() => {
+      const owner = getOwner();
+      if (!owner) throw new Error("Expected the lazy component to have an Owner.");
+      observedScope = getRenderOwnerResourceScope(owner);
       const data = $store(() => {
         initializerRuns++;
         return Promise.resolve({ label: "Client fallback data" });
@@ -173,6 +177,8 @@ describe("@vynn/client hydrateToDOM", () => {
 
     const unmount = hydrateToDOM(() => Lazy({}), root);
 
+    expect(observedScope).toBe(lazyID);
+    expect(initializerRuns).toBe(0);
     expect(root.querySelector("p")).toBe(serverParagraph);
     expect(root.querySelector("span")).toBeNull();
     expect(root.textContent).toBe("Server resolved");
