@@ -1,15 +1,27 @@
 import "./reactivity-runtime";
 
-export { onMount } from "./life-cycle/on-mount";
-export { onDestroy } from "./life-cycle/on-destroy";
-
-export { type State, $state } from "./reactivity/state";
-export { $effect, $renderEffect, batch, transaction, untrack } from "./reactivity/effect";
-export { $computed, type Computed, type ComputedOptions } from "./reactivity/computed";
-export { type Async, isPending, resolve } from "./reactivity";
-export { $store, type Store, type StoreValue } from "./reactivity/store";
+export {
+  $state,
+  type State,
+  $computed,
+  type Computed,
+  type ComputedOptions,
+  isPending,
+  resolve,
+  $store,
+  type Store,
+  type StoreValue,
+  $effect,
+  $renderEffect,
+  batch,
+  transaction,
+  untrack,
+  type Async,
+} from "@vynn/reactivity/reactivity";
 
 export {
+  onMount,
+  onDestroy,
   getOwner,
   runWithOwner,
   createOwner,
@@ -17,7 +29,7 @@ export {
   captureOwner,
   bindOwner,
   type Owner,
-} from "./life-cycle/owner";
+} from "@vynn/reactivity/lifecycle";
 
 export { createContext } from "./components/provider-context";
 
