@@ -1,1 +1,1 @@
-export * from "@vynn/reactivity/internal/on-mount.ts";
+export * from "@vynn/reactivity/internal/life-cycle/on-mount";
