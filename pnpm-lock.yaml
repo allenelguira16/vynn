@@ -610,6 +610,9 @@ importers:
       '@vynn/server':
         specifier: workspace:*
         version: link:../vite-server
+      '@vynn/server-function':
+        specifier: workspace:*
+        version: link:../vynn-server-function
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
