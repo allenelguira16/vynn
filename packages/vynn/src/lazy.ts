@@ -103,6 +103,14 @@ export function lazy<
       ? "module:" + encodeURIComponent(moduleId)
       : undefined;
     const lazyID = getRenderInvocationID(invocationToken, modulePrefix);
+    if (typeof window !== "undefined") {
+      const debug = (window as Window & {
+        __vynnE2EDebug?: {
+          lazyIDs: Array<{ moduleId: string | undefined; lazyID: string }>;
+        };
+      }).__vynnE2EDebug;
+      debug?.lazyIDs.push({ moduleId, lazyID });
+    }
 
     if (moduleId && host.platform === "server") {
       host.server?.registerModule(moduleId);

@@ -1,6 +1,13 @@
 import { expect, test } from "@playwright/test";
 
+type E2EDebug = {
+  storeReads: Array<{ id: string | undefined; found: boolean }>;
+  lazyIDs: Array<{ moduleId: string | undefined; lazyID: string }>;
+  componentScopes: string[];
+};
+
 type WindowWithVynn = Window & {
+  __vynnE2EDebug?: E2EDebug;
   __vynnSSRNodes?: {
     page: Element;
     rows: Element[];
@@ -67,6 +74,11 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
     };
 
     const target = window as WindowWithVynn;
+    target.__vynnE2EDebug = {
+      storeReads: [],
+      lazyIDs: [],
+      componentScopes: [],
+    };
     let snapshot: Record<string, unknown> | undefined;
     Object.defineProperty(window, "$AD", {
       configurable: true,
@@ -109,6 +121,7 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
       clientInitializerRuns: target.__vynnCatalogInitializerRuns ?? 0,
       ssrResourceKeys: target.__vynnSSRResourceKeys ?? [],
       remainingResourceKeys: Object.keys(target.$AD ?? {}),
+      debug: target.__vynnE2EDebug,
       rows: rows.map(row => row.getAttribute("data-pokemon")),
     };
   });

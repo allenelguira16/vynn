@@ -627,6 +627,14 @@ function createAsyncStore<T extends object>(
   resourceID = allocateResourceID(store);
   runInResourceScope = createResourceScopeRunner(resourceID);
   const hydrated = runInResourceScope(() => readResourceValue<T>(resourceID));
+  if (typeof window !== "undefined") {
+    const debug = (window as Window & {
+      __vynnE2EDebug?: {
+        storeReads: Array<{ id: string | undefined; found: boolean }>;
+      };
+    }).__vynnE2EDebug;
+    debug?.storeReads.push({ id: resourceID, found: hydrated.found });
+  }
   if (hydrated.found) {
     const normalized = raw(hydrated.value);
     if (
