@@ -1002,7 +1002,7 @@ export function createDOMRenderHost(
         onDestroy(() => {
           disposed = true;
           generation++;
-          suspensePromises.clear();
+          pendingPromises.clear();
 
           const parent = end.parentNode;
           if (parent && start.parentNode === parent) {
