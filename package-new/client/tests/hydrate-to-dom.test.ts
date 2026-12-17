@@ -7,13 +7,14 @@ import {
   registerResourceCodec,
   NotReadyError,
 } from "@vynn/reactivity/internal";
-import { $attr, $cmpnt, $insert, $staticTemplate, $template, $text } from "@vynn/render";
+import { $attr, $child, $cmpnt, $insert, $staticTemplate, $template, $text } from "@vynn/render";
 import { getRenderOwnerResourceScope, withRenderAttempt, withRenderHost } from "@vynn/render/internal";
 import { createDOMRenderHost } from "../src/dom-host";
 import { createOwner, disposeOwner } from "@vynn/reactivity";
 import { hydrateToDOM } from "../src/hydrate-to-dom";
 import { lazy } from "../../vynn/src/lazy";
 import { Await } from "../../vynn/src/await";
+import { $for } from "../../render/src/$for";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -134,6 +135,62 @@ describe("@vynn/client hydrateToDOM", () => {
 
     unmount();
   });
+  it("hydrates Await keyed rows from the server $for range without duplicating them", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<table><tbody><!--vynn:for:start-->" +
+      "<tr><td>Bulbasaur<!--$v0--></td></tr>" +
+      "<tr><td>Ivysaur<!--$v0--></td></tr>" +
+      "<!--vynn:for:end--><!--$v0--></tbody></table>";
+    const serverRows = Array.from(root.querySelectorAll("tr"));
+    const items = [
+      { id: 1, name: "Bulbasaur" },
+      { id: 2, name: "Ivysaur" },
+    ];
+    let fallbackEvaluations = 0;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const unmount = hydrateToDOM(() => Await({
+      get fallback() {
+        fallbackEvaluations++;
+        return $template<Element>("<span>Loading...</span>")();
+      },
+      children: () => {
+        const table = $template<HTMLTableElement>(
+          "<table><tbody><!--$v0--></tbody></table>",
+        )();
+        const tbody = $child<HTMLTableSectionElement>(table);
+        $insert(tbody, () => $for(
+          () => items,
+          item => {
+            const row = $template<HTMLTableRowElement>(
+              "<tr><td><!--$v0--></td></tr>",
+            )();
+            $insert(row, () => item.value.name, "0");
+            return row;
+          },
+          item => item.id,
+          true,
+          false,
+          true,
+          true,
+        ), "0");
+        return table;
+      },
+    }), root);
+
+    const hydratedRows = Array.from(root.querySelectorAll("tr"));
+    expect(hydratedRows).toHaveLength(2);
+    expect(hydratedRows[0]).toBe(serverRows[0]);
+    expect(hydratedRows[1]).toBe(serverRows[1]);
+    expect(fallbackEvaluations).toBe(0);
+    expect(root.textContent).toContain("Bulbasaur");
+    expect(root.textContent).toContain("Ivysaur");
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+  });
+
   it("hydrates Await content from a lazy module resource snapshot without showing fallback", async () => {
     const moduleId = "src/pages/poke-dex-await/page.tsx";
     const lazyID = "module:" + encodeURIComponent(moduleId) + ":0";

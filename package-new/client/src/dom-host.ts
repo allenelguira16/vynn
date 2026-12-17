@@ -742,6 +742,80 @@ export function createDOMRenderHost(
         return result;
       });
     },
+    withForRange<T>(callback: (range?: {
+      start: RenderNode;
+      end: RenderNode;
+      nodes: RenderNode[];
+    }) => T): T {
+      if (!isHydrationCursorActive() || !activeCursor) return callback();
+
+      const outerCursor = activeCursor;
+      const startMarker = "vynn:for:start";
+      const endMarker = "vynn:for:end";
+      let start: Comment | undefined;
+      let current = outerCursor.next;
+
+      // Only sibling markers inside the active slot/range belong to this list.
+      while (current && current !== outerCursor.end) {
+        if (current.nodeType === 8 && (current as Comment).data === startMarker) {
+          start = current as Comment;
+          break;
+        }
+        current = current.nextSibling;
+      }
+
+      if (!start || !start.parentNode) {
+        // There is no SSR list to claim (for example, a client-only branch).
+        // Render into an isolated fragment so this list cannot steal unrelated
+        // server siblings from the surrounding hydration cursor.
+        const fragment = documentRef.createDocumentFragment();
+        return withCursor({ parent: fragment, next: null, end: null }, () =>
+          callback(undefined),
+        );
+      }
+
+      let depth = 0;
+      let end: Comment | undefined;
+      current = start;
+      while (current && current !== outerCursor.end) {
+        if (current.nodeType === 8) {
+          const data = (current as Comment).data;
+          if (data === startMarker) depth++;
+          else if (data === endMarker && --depth === 0) {
+            end = current as Comment;
+            break;
+          }
+        }
+        current = current.nextSibling;
+      }
+
+      if (!end || end.parentNode !== start.parentNode) {
+        const fragment = documentRef.createDocumentFragment();
+        return withCursor({ parent: fragment, next: null, end: null }, () =>
+          callback(undefined),
+        );
+      }
+
+      const nodes: RenderNode[] = [];
+      current = start.nextSibling;
+      while (current && current !== end) {
+        nodes.push(current);
+        current = current.nextSibling;
+      }
+
+      const range = { start, end, nodes };
+      const cursor: HydrationCursor = {
+        parent: start.parentNode,
+        next: start.nextSibling,
+        end,
+      };
+      const result = withCursor(cursor, () => callback(range));
+
+      // Keep the list markers as its live runtime range, but advance the
+      // enclosing slot cursor past them for the next sibling expression.
+      outerCursor.next = end.nextSibling;
+      return result;
+    },
     beginAttempt() {
       const cursor = activeCursor;
       const next = cursor?.next ?? null;

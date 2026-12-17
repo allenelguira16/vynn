@@ -185,13 +185,19 @@ export function $for<T>(
 
   if (host.platform === "server") {
     const rows = (items() ?? []) as readonly T[];
-    return renderRows(rows, each, keyed, trackIndex, trackItem, parentOwner);
+    return [
+      host.nodes.createComment("vynn:for:start"),
+      ...renderRows(rows, each, keyed, trackIndex, trackItem, parentOwner),
+      host.nodes.createComment("vynn:for:end"),
+    ];
   }
 
   if (!parentOwner) {
     throw new Error("[vynn/render]: $for() must run inside a render Owner.");
   }
 
+  const createClientRange = (hydratedRange?: ExistingRenderRange): RenderNode[] => {
+  const existingRange = hydratedRange;
   const owner = existingRange?.owner ?? createOwner(parentOwner);
   const start = existingRange?.start ?? host.nodes.createComment("vynn:for:start");
   const end = existingRange?.end ?? host.nodes.createComment("vynn:for:end");
@@ -335,6 +341,15 @@ export function $for<T>(
   });
 
   return [start, ...currentNodes, end];
+  };
+
+  // The server emits explicit boundaries around every list. Hydrate its rows
+  // inside that range instead of rendering a second list after the SSR rows.
+  if (!existingRange && host.hydration?.isActive()) {
+    return host.hydration.withForRange(range => createClientRange(range));
+  }
+
+  return createClientRange(existingRange);
 }
 
 /**

@@ -84,10 +84,18 @@ export interface RenderLifecycleOperations {
   afterHydration(callback: () => void, placement?: HydrationPlacement): void;
 }
 
+export type HydrationRenderRange = {
+  start: RenderNode;
+  end: RenderNode;
+  nodes: RenderNode[];
+};
+
 export interface RenderHydrationOperations {
   isActive(): boolean;
   begin(root: RenderNode): void;
   withSlot<T>(anchor: RenderNode, callback: () => T): T;
+  /** Claim a server-rendered keyed-list range while its rows are created. */
+  withForRange<T>(callback: (range?: HydrationRenderRange) => T): T;
   /** Capture the active claim cursor and return a rollback for a suspended render attempt. */
   beginAttempt(): () => void;
   /** Hydrate one independently-resolved lazy component inside its SSR range. */

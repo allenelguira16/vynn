@@ -5,6 +5,7 @@ import { getRenderHost } from "@vynn/render/internal";
 import { NotReadyError, registerResourceCodec } from "@vynn/reactivity/internal";
 import { renderToServer, setServerResponseStatus } from "../src";
 import { lazy } from "../../vynn/src/lazy";
+import { $for } from "../../render/src/$for";
 
 describe("@vynn/server string rendering", () => {
   it("serializes compiled templates and escapes dynamic text and attributes", async () => {
@@ -23,6 +24,35 @@ describe("@vynn/server string rendering", () => {
     );
     expect(result.modules).toBeInstanceOf(Set);
     expect(result.modules.has("routes/home.tsx")).toBe(true);
+  });
+
+  it("wraps server-rendered keyed rows in a hydration range", async () => {
+    const result = await renderToServer(() => {
+      const items = [
+        { id: 1, name: "Bulbasaur" },
+        { id: 2, name: "Ivysaur" },
+      ];
+      return $for(
+        () => items,
+        item => {
+          const row = $template("<tr><td><!--$v0--></td></tr>")();
+          $insert(row, () => item.value.name, "0");
+          return row;
+        },
+        item => item.id,
+        true,
+        false,
+        true,
+        true,
+      );
+    }, "string");
+
+    expect(result.body).toBe(
+      "<!--vynn:for:start-->" +
+      "<tr><td>Bulbasaur<!--$v0--></td></tr>" +
+      "<tr><td>Ivysaur<!--$v0--></td></tr>" +
+      "<!--vynn:for:end-->",
+    );
   });
 
   it("uses stable lazy-module resource IDs in async and stream SSR modes", async () => {
