@@ -7,6 +7,7 @@ import { $store } from "../../src/reactivity/store";
 import { ASYNC_DATA_SSR_KEY } from "@vynn/render/internal/const";
 import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
 import {
+  hasAsyncResourceValue,
   initializeAsyncRuntime,
   peekAsyncResourceID,
   setAsyncHydrationProbe,
@@ -74,6 +75,8 @@ describe("reactivity generators", () => {
         setAsyncValueDeserializer(value => value);
         setAsyncHydrationProbe(withFakeAsyncApis);
       });
+
+      expect(hasAsyncResourceValue(resourceID, owner)).toBe(true);
 
       const count = runWithOwner(owner, () =>
         $computed(function* () {
@@ -170,6 +173,8 @@ describe("reactivity generators", () => {
         setAsyncValueDeserializer(value => value);
         setAsyncHydrationProbe(withFakeAsyncApis);
       });
+
+      expect(hasAsyncResourceValue(resourceID, owner)).toBe(true);
 
       const count = runWithOwner(owner, () =>
         $state(function* () {
