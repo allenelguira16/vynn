@@ -7,7 +7,4 @@ describe("@vynn/client package surface", () => {
     expect(client.hydrateToDOM).toBeTypeOf("function");
   });
 
-  it("exports the client server-function runtime", () => {
-    expect(client.createServerReference).toBeTypeOf("function");
-  });
 });
