@@ -1,11 +1,10 @@
 # @vynn/reactivity
 
-Vynn's framework-independent reactive runtime and lifecycle package.
+Framework-independent fine-grained reactivity and lifecycle primitives.
 
-This package owns the fine-grained dependency graph, state and derived values,
+This package owns the reactive dependency graph, state and derived values,
 effects, stores, async tracking, resource identity, and Owner lifecycle system.
-The Vynn renderer consumes this package rather than maintaining a second copy
-of these primitives.
+It has no runtime dependency on the Vynn framework, renderer, or server.
 
 ## Public API
 
@@ -15,7 +14,13 @@ of these primitives.
 - `onMount` and `onDestroy`
 - `getOwner`, `createOwner`, `runWithOwner`, and `disposeOwner`
 
-The package can be used independently for reactive state and lifecycle scopes.
-When used with Vynn, the core runtime installs the optional renderer integration
-for error-boundary routing and hydration-claim suppression. Async resource
-serialization and hydration are therefore coordinated by the Vynn host.
+## Host integration
+
+Standalone use requires no host configuration. Rendering frameworks may
+optionally call `configureReactivityRuntime()` to provide error-boundary,
+async-boundary, and hydration hooks. The package invokes these hooks when
+available and falls back to framework-independent behavior when they are not.
+
+Vynn configures this integration from its own runtime entry point. The
+dependency direction stays one-way: the Vynn runtime depends on
+`@vynn/reactivity`, never the other way around.

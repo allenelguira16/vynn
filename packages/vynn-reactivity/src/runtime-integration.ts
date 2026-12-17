@@ -1,11 +1,12 @@
 /**
- * Optional host hooks used by Vynn's renderer/runtime.
+ * Optional host hooks used by rendering and application runtimes.
  *
- * The reactivity package stays independent from renderer and error-boundary
- * implementations. A host configures these hooks once during module setup.
+ * The reactivity package owns no renderer, suspense, or error-boundary
+ * implementation. A host may provide these capabilities during module setup.
  */
 export type ReactivityRuntimeIntegration = {
   getErrorBoundary?: () => ((error: Error) => void) | undefined;
+  getAsyncBoundary?: () => ((promise: Promise<unknown>) => void) | undefined;
   areHydrationClaimsDisabled?: () => boolean;
   withHydrationClaimsDisabled?: <T>(callback: () => T) => T;
 };
@@ -22,6 +23,13 @@ export function getRuntimeErrorBoundary():
   | ((error: Error) => void)
   | undefined {
   return integration?.getErrorBoundary?.();
+}
+
+/** Returns the active host async boundary, when the host provides one. */
+export function getRuntimeAsyncBoundary():
+  | ((promise: Promise<unknown>) => void)
+  | undefined {
+  return integration?.getAsyncBoundary?.();
 }
 
 export function areRuntimeHydrationClaimsDisabled(): boolean {
