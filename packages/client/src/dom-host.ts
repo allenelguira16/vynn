@@ -49,6 +49,12 @@ type HydrationBoundary = {
   hydrating: boolean;
 };
 
+type HydrationScopeHandle = {
+  cursor: HydrationCursor;
+  boundary?: HydrationBoundary;
+  released: boolean;
+};
+
 type AfterHydrationTask = {
   callback: () => void;
   owner: Owner | null;
@@ -388,6 +394,8 @@ export function createDOMRenderHost(
   let currentNamespace = HTML_NAMESPACE;
   let mountCommitted = false;
   let hydrationActive = false;
+  let hydrationFinished = false;
+  let pendingHydrationScopeCount = 0;
   let disposed = false;
   let activeCursor: HydrationCursor | undefined;
   let rootCursor: HydrationCursor | undefined;
@@ -400,9 +408,12 @@ export function createDOMRenderHost(
   // unkeyed instances can claim ranges in the same render order.
   const claimedLazyHydrationBoundaries = new Set<string>();
   const afterHydrationTasks = new Set<AfterHydrationTask>();
+  const deferredLazyRangeCleanups = new Set<() => void>();
 
   const isHydrationCursorActive = (): boolean =>
-    hydrationActive || (activeHydrationBoundary?.hydrating ?? false);
+    hydrationActive ||
+    (activeCursor !== undefined && pendingHydrationScopeCount > 0) ||
+    (activeHydrationBoundary?.hydrating ?? false);
   let hydrationCheckScheduled = false;
 
   const rawHTML = new WeakSet<Element>();
@@ -494,6 +505,58 @@ export function createDOMRenderHost(
     } else {
       queueMicrotask(run);
     }
+  };
+
+  const finishDeferredHydration = (): void => {
+    if (!hydrationFinished || pendingHydrationScopeCount > 0 || disposed) return;
+
+    // A lazy range can finish its component render before a nested list or
+    // managed node range has resumed from an async read. Keep its SSR anchors
+    // until every first-render claim scope has either completed or disposed.
+    for (const cleanup of [...deferredLazyRangeCleanups]) cleanup();
+    deferredLazyRangeCleanups.clear();
+
+    if (rootCursor) {
+      removeUnexpectedNodesPreservingLazyRanges(
+        rootCursor.parent,
+        rootCursor.next,
+        rootCursor.end,
+      );
+    }
+
+    rootCursor = undefined;
+    activeCursor = undefined;
+    activeHydrationBoundary = undefined;
+    scheduleAfterHydrationCheck();
+  };
+
+  const captureHydrationScope = (): HydrationScopeHandle | undefined => {
+    if (!isHydrationCursorActive() || !activeCursor) return undefined;
+    pendingHydrationScopeCount++;
+    return {
+      cursor: activeCursor,
+      ...(activeHydrationBoundary ? { boundary: activeHydrationBoundary } : {}),
+      released: false,
+    };
+  };
+
+  const withHydrationScope = <T>(
+    scope: HydrationScopeHandle | undefined,
+    callback: () => T,
+  ): T => {
+    if (!scope || scope.released) return callback();
+    return withCursor(scope.cursor, () =>
+      scope.boundary
+        ? withHydrationBoundary(scope.boundary, callback)
+        : callback(),
+    );
+  };
+
+  const releaseHydrationScope = (scope: HydrationScopeHandle | undefined): void => {
+    if (!scope || scope.released) return;
+    scope.released = true;
+    pendingHydrationScopeCount = Math.max(0, pendingHydrationScopeCount - 1);
+    finishDeferredHydration();
   };
 
   const afterHydration = (
