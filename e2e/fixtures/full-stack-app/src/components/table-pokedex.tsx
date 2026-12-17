@@ -1,3 +1,4 @@
+import { $store } from "vynn";
 import { Template } from "./template";
 import { name } from "../utils";
 
@@ -12,7 +13,20 @@ const initialPokemon: Pokemon[] = [
   { name: "Venusaur", url: "/pokemon/3" },
 ];
 
+async function getPokedex(): Promise<{ results: Pokemon[] }> {
+  return { results: initialPokemon };
+}
+
 export default function TablePokedex() {
+  const pokeDex = $store(() => {
+    if (typeof window !== "undefined") {
+      const target = window as Window & { __pokedexInitializerRuns?: number };
+      target.__pokedexInitializerRuns = (target.__pokedexInitializerRuns ?? 0) + 1;
+    }
+
+    return getPokedex();
+  });
+
   return (
     <Template title="PokeDex List">
       <div class="break-all">Hi First name</div>
@@ -21,7 +35,7 @@ export default function TablePokedex() {
           <tr><th>ID</th><th>Name</th><th>URL</th></tr>
         </thead>
         <tbody>
-          {initialPokemon.map(({ name, url }, index) => (
+          {pokeDex.results.map(({ name, url }, index) => (
             <Row name={name} url={url} index={index} key={name} />
           ))}
         </tbody>
