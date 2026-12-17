@@ -103,7 +103,7 @@ function installBrowserGlobals(window: Window): () => void {
 }
 
 describe("root full-stack production E2E", () => {
-  it("builds, serves, hydrates, updates keyed rows, and navigates lazy routes", async () => {
+  it("builds, serves, hydrates, updates reactive state and stores, and navigates routes", async () => {
     await execFileAsync(process.execPath, [viteCli, "build", "--config", configFile], {
       cwd: fixtureRoot,
       env: { ...process.env, NODE_ENV: "production" },
