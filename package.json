@@ -12,9 +12,10 @@
     "profile:memory": "pnpm --filter=./benchmarking/runtime profile:memory",
     "bench:reactivity": "pnpm --filter=./benchmarking/runtime bench:reactivity",
     "bench:renderer": "pnpm --filter=./benchmarking/runtime bench:renderer",
-    "test:e2e": "pnpm build && pnpm --filter @vynn/vite exec vitest run --config ../../e2e/vitest.config.mjs"
+    "test:e2e": "pnpm build && pnpm exec playwright test --config e2e/playwright.config.ts"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
     "oxlint-tsgolint": "^7.0.2009"

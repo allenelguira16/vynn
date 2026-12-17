@@ -1,15 +1,11 @@
 import { onDestroy } from "vynn";
-import { createRouter, Router } from "@vynn/router";
+import { createRouter, Router, toFileRouter } from "@vynn/router";
 
-import PokeDexPage from "./pages/page";
-import DetailsPage from "./pages/details/page";
+const routes = toFileRouter("/src/pages");
 
 export default function App(props: { url: string }) {
   const router = createRouter({
-    routes: [
-      { path: "/", component: PokeDexPage },
-      { path: "/details", component: DetailsPage },
-    ],
+    routes,
     url: props.url,
   });
 

@@ -8,3 +8,4 @@ dist/
 # Benchmark suite output and machine-specific baselines
 /benchmarking/*/.cache/
 /benchmarking/*/.baselines/
+/e2e/.playwright-results/
