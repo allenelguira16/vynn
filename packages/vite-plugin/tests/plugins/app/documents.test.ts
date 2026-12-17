@@ -213,7 +213,7 @@ describe("SSR handler module source", () => {
       ssrManifest: null,
     });
 
-    expect(code).not.toContain('from "virtual:@vynn/server-functions"');
+    expect(code).not.toContain('from "virtual:vynn/server-functions"');
     expect(code).not.toContain("createMiddlewareHandler");
     expect(code).toContain("export default { fetch(request)");
     expect(code).not.toContain("rendered.head");
@@ -249,7 +249,7 @@ describe("SSR handler module source", () => {
       middlewareSpecifier: "/project/src/middleware.ts",
     });
 
-    expect(code).toContain('from "virtual:@vynn/server-functions"');
+    expect(code).toContain('from "virtual:vynn/server-functions"');
     expect(code).toContain('import middleware from "/project/src/middleware.ts"');
     expect(code).toContain("createMiddlewareHandler(middleware,");
     expect(code).toContain('const BASE = "/subpath"');
