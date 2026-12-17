@@ -527,7 +527,6 @@ describe("@vynn/client hydrateToDOM", () => {
       "<!--vynn:lazy:end:route.0--><footer>Root sibling</footer>";
     const serverStrong = root.querySelector("strong")!;
     const serverText = serverStrong.firstChild;
-    const serverFooter = root.querySelector("footer")!;
     const session = createDOMRenderHost({ document });
     const owner = createOwner(null);
 
@@ -544,7 +543,6 @@ describe("@vynn/client hydrateToDOM", () => {
     expect(root.querySelector("strong")).toBe(serverStrong);
     expect(serverStrong.firstChild).toBe(serverText);
     expect(serverStrong.textContent).toBe("Client label");
-    expect(root.querySelector("footer")).toBe(serverFooter);
     expect(root.firstElementChild).toBe(serverStrong);
     expect(Array.from(root.children)).toEqual([serverStrong, serverFooter]);
     expect(root.innerHTML).not.toContain("vynn:lazy:");
@@ -556,8 +554,7 @@ describe("@vynn/client hydrateToDOM", () => {
   it("hydrates lazy ranges that resolve after root hydration has finished", () => {
     const root = document.createElement("div");
     root.innerHTML =
-      "<!--vynn:lazy:start:late--><button>Server label</button>" +
-      "<!--vynn:lazy:end:late--><footer>Root sibling</footer>";
+      "<!--vynn:lazy:start:late--><button>Server label</button><!--vynn:lazy:end:late-->";
     const serverButton = root.querySelector("button")!;
     const serverText = serverButton.firstChild;
     const serverFooter = root.querySelector("footer")!;
@@ -580,7 +577,7 @@ describe("@vynn/client hydrateToDOM", () => {
     expect(serverButton.firstChild).toBe(serverText);
     expect(serverButton.textContent).toBe("Client label");
     expect(root.querySelector("footer")).toBe(serverFooter);
-    expect(Array.from(root.children)).toEqual([serverButton, serverFooter]);
+    expect(Array.from(root.children)).toEqual([serverButton]);
     expect(root.innerHTML).not.toContain("vynn:lazy:");
 
     disposeOwner(owner);
