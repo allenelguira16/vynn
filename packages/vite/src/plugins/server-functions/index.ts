@@ -6,7 +6,7 @@ import { type PreviewServer, type ResolvedConfig, type ViteDevServer, build } fr
 import {
   transformServerFunctions,
   type TransformServerFunctionsResult,
-} from "vynn-compiler/server-functions";
+} from "@vynn/compiler/server-functions";
 
 import { isRunnableViteEnvironment } from "../../host.ts";
 
