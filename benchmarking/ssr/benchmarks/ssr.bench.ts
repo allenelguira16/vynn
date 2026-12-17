@@ -1,9 +1,18 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { test } from "vitest";
 
-import * as ssr from "../.cache/vynn-ssr-bench/ssr.js";
+import * as generatedSSR from "../.cache/vynn-ssr-bench/ssr.js";
+import type * as SSRExports from "../src/entry";
 
-const { createSSRNode, createSSRText, appendSSRNode, setSSRAttribute, renderToServer } = ssr;
+// Vite emits the benchmark entry as JavaScript without declarations. Keep the
+// generated runtime import, but take its public shape from the source entry.
+const {
+  createSSRNode,
+  createSSRText,
+  appendSSRNode,
+  setSSRAttribute,
+  renderToServer,
+} = generatedSSR as typeof SSRExports;
 
 let benchmarkSink: unknown;
 
