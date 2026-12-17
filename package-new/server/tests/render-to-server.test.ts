@@ -5,6 +5,7 @@ import { getRenderHost } from "@vynn/render/internal";
 import { NotReadyError, registerResourceCodec } from "@vynn/reactivity/internal";
 import { renderToServer, setServerResponseStatus } from "../src";
 import { lazy } from "../../vynn/src/lazy";
+import { Await } from "../../vynn/src/await";
 
 describe("@vynn/server string rendering", () => {
   it("serializes compiled templates and escapes dynamic text and attributes", async () => {
@@ -166,6 +167,58 @@ describe("@vynn/server string rendering", () => {
 
 
 describe("@vynn/server streaming", () => {
+
+  it("keeps keyed list boundaries inside streamed Await patches", async () => {
+    let finish!: (value: { results: Array<{ id: number; name: string }> }) => void;
+    const pending = new Promise<{ results: Array<{ id: number; name: string }> }>(resolve => {
+      finish = resolve;
+    });
+
+    const result = renderToServer(() => {
+      const data = $state(() => pending);
+      return Await({
+        fallback: "Loading PokeDex...",
+        children: () => $for(
+          () => data.value.results,
+          item => {
+            const row = $template("<tr><td><!--$v0--></td></tr>")();
+            const cell = $child(row);
+            $insert(cell, () => item.value.name, "0");
+            return row;
+          },
+          item => item.id,
+          true,
+          false,
+          true,
+          true,
+        ),
+      });
+    }, "stream");
+
+    const reader = result.body.getReader();
+    const decoder = new TextDecoder();
+    const initial = decoder.decode((await reader.read()).value);
+    expect(initial).toContain("Loading PokeDex...");
+    expect(initial).not.toContain("vynn:for:start");
+
+    finish({
+      results: [
+        { id: 1, name: "Bulbasaur" },
+        { id: 2, name: "Ivysaur" },
+      ],
+    });
+
+    const patch = decoder.decode((await reader.read()).value);
+    expect(patch).toContain('<template data-patch="0">');
+    expect(patch).toContain("<!--vynn:for:start-->");
+    expect(patch).toContain("<tr><td>Bulbasaur<!--$v0--></td></tr>");
+    expect(patch).toContain("<tr><td>Ivysaur<!--$v0--></td></tr>");
+    expect(patch).toContain("<!--vynn:for:end-->");
+
+    const snapshot = decoder.decode((await reader.read()).value);
+    expect(snapshot).toContain("window.$AD");
+    expect((await reader.read()).done).toBe(true);
+  });
 
   it("emits resource snapshots after streamed child patches settle", async () => {
     let finish!: (value: string) => void;
