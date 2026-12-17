@@ -6,8 +6,8 @@ import {
 import { getErrorBoundary } from "../context/error-boundary";
 
 import { JSX } from "../jsx-runtime";
-import { getOwner, runWithOwner } from "../life-cycle/owner";
-import { NotReadyError } from "../reactivity/async/not-ready-error";
+import { getOwner, runWithOwner } from "@vynn/reactivity/internal/life-cycle/owner";
+import { NotReadyError } from "@vynn/reactivity/internal/reactivity/async/not-ready-error";
 import { getCurrentDOMNamespace, getElementNamespace, withDOMNamespace } from "./namespace";
 
 /**

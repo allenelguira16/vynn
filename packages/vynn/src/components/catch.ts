@@ -1,5 +1,5 @@
 import type { JSX } from "../jsx-runtime";
-import type { Owner } from "../life-cycle/owner";
+import type { Owner } from "@vynn/reactivity/internal/life-cycle/owner";
 import type { SSR_ERROR_BOUNDARY, SSR_NODE } from "@vynn/render/internal/render/resolve-node";
 
 import {
@@ -17,8 +17,8 @@ import {
   getOwner,
   reserveOwnerIDReservations,
   runWithOwner,
-} from "../life-cycle/owner";
-import { $state } from "../reactivity/state";
+} from "@vynn/reactivity/internal/life-cycle/owner";
+import { $state } from "@vynn/reactivity/internal/reactivity/state";
 import { $cmpnt, $nodes } from "@vynn/render";
 import { createSSRErrorBoundary, resolveNode } from "@vynn/render/internal/render/resolve-node";
 

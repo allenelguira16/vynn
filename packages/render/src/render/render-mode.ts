@@ -1,4 +1,4 @@
-import { getOwnerContext, setOwnerContext } from "../context/owner-context";
+import { getOwnerContext, setOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
 
 export type RenderMode = "string" | "stream";
 

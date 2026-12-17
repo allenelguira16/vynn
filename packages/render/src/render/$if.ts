@@ -1,9 +1,9 @@
 import type { JSX } from "../jsx-runtime";
 
 import { isHydrating } from "../client/hydration-runtime";
-import { NotReadyError } from "../reactivity/async/not-ready-error";
-import { $renderEffectInternal } from "../reactivity/effect";
-import { untrack } from "../reactivity/effect";
+import { NotReadyError } from "@vynn/reactivity/internal/reactivity/async/not-ready-error";
+import { $renderEffectInternal } from "@vynn/reactivity/internal/reactivity/effect";
+import { untrack } from "@vynn/reactivity/internal/reactivity/effect";
 import {
   createOwner,
   disposeOwner,
@@ -11,7 +11,7 @@ import {
   getOwnerCleanups,
   runWithOwner,
   type Owner,
-} from "../life-cycle/owner";
+} from "@vynn/reactivity/internal/life-cycle/owner";
 import {
   hasRegisteredOwnerNode,
   registerOwnerNode,

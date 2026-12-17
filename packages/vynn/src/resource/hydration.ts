@@ -5,7 +5,7 @@ import {
   initializeAsyncRuntime,
   setAsyncHydrationProbe,
   setAsyncValueDeserializer,
-} from "./registry";
+} from "@vynn/reactivity/internal/resource/registry";
 
 /** Initialize request-scoped resource indexing, serialization, and hydration probing. */
 export function initializeAsyncHydrationRuntime(): void {

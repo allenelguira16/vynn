@@ -1,4 +1,4 @@
-import { bindOwner, getOwner, getOwnerCleanups } from "../life-cycle/owner";
+import { bindOwner, getOwner, getOwnerCleanups } from "@vynn/reactivity/internal/life-cycle/owner";
 
 type VynnHTMLElementEventMap = Omit<
   HTMLElementEventMap,

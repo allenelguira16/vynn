@@ -39,15 +39,6 @@ const entryPaths = [
   "utils/memo",
   "runtime-integration",
   "context/error-boundary",
-  "context/owner-context",
-  "life-cycle/owner",
-  "life-cycle/owner-scope",
-  "reactivity/effect",
-  "reactivity/computed",
-  "reactivity/graph",
-  "reactivity/state",
-  "reactivity/ref",
-  "reactivity/async/not-ready-error",
   "types/jsx",
   "jsx-runtime"
 ];

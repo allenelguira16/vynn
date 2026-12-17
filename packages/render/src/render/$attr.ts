@@ -5,7 +5,7 @@ import {
   diagnoseHydrationAttribute,
 } from "../client/hydration-runtime";
 
-import { $renderEffectInternal } from "../reactivity/effect";
+import { $renderEffectInternal } from "@vynn/reactivity/internal/reactivity/effect";
 import { assertSafeAttributeName } from "./attribute-name";
 import { assertSafeURLAttribute } from "./safe-url";
 import { HTML_NAMESPACE, SVG_NAMESPACE } from "./namespace";

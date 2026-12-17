@@ -1,5 +1,5 @@
-import { onMount } from "../life-cycle/on-mount";
-import { allocateOwnerIdentityID, getOwner, runWithOwner, type Owner } from "../life-cycle/owner";
+import { onMount } from "@vynn/reactivity/lifecycle";
+import { allocateOwnerIdentityID, getOwner, runWithOwner, type Owner } from "@vynn/reactivity/internal/life-cycle/owner";
 import { removeManagedNode } from "@vynn/render/internal/render/$cmpnt.util";
 import { removeRenderedNode } from "@vynn/render/internal/render/$nodes";
 import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "@vynn/render/internal/const";

@@ -1,4 +1,4 @@
-import { getOwnerContext, setOwnerContext } from "./owner-context";
+import { getOwnerContext, setOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
 
 type ServerResponseStatusWriter = (status: number) => void;
 

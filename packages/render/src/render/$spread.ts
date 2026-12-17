@@ -1,5 +1,5 @@
-import { bindOwner, getOwner, getOwnerCleanups } from "../life-cycle/owner";
-import { $renderEffectInternal } from "../reactivity/effect";
+import { bindOwner, getOwner, getOwnerCleanups } from "@vynn/reactivity/internal/life-cycle/owner";
+import { $renderEffectInternal } from "@vynn/reactivity/internal/reactivity/effect";
 import { $attr, setDOMAttributeValue, type AttributeValue } from "./$attr";
 
 type EventBinding = {

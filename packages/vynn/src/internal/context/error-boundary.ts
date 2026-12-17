@@ -1,5 +1,5 @@
 import { ERROR_BOUNDARY_DATA_SSR_KEY } from "@vynn/render/internal/const";
-import { getOwner } from "../../life-cycle/owner";
+import { getOwner } from "@vynn/reactivity/internal/life-cycle/owner";
 import {
   getOwnerContext,
   modifyOwnerContext,

@@ -1,6 +1,6 @@
-import { getOwner } from "../life-cycle/owner";
-import { runWithOwnerScope } from "../life-cycle/owner-scope";
-import { getOwnerContext, setOwnerContext } from "../context/owner-context";
+import { getOwner } from "@vynn/reactivity/internal/life-cycle/owner";
+import { runWithOwnerScope } from "@vynn/reactivity/internal/life-cycle/owner-scope";
+import { getOwnerContext, setOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
 
 const TITLE_TEXT_CONTEXT = Symbol.for("vynn.title-text");
 

@@ -1,5 +1,5 @@
-import { getOwnerContext, setOwnerContext } from "../context/owner-context";
-import { createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
+import { getOwnerContext, setOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
+import { createOwner, getOwner, runWithOwner } from "@vynn/reactivity/internal/life-cycle/owner";
 import { JSX } from "../types/jsx";
 
 /**
