@@ -4,7 +4,7 @@ import {
   getOwner,
   runWithOwner,
 } from "@vynn/reactivity";
-import { enterAsyncBoundary, NotReadyError } from "@vynn/reactivity/internal";
+import { attachOwnerNode, enterAsyncBoundary, NotReadyError } from "@vynn/reactivity/internal";
 import type { Owner } from "@vynn/reactivity";
 import type { Renderable, RenderNode } from "@vynn/render";
 import { getRenderHost, withRenderAttempt } from "@vynn/render/internal";
@@ -39,6 +39,7 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
   let pendingReads = new Set<Promise<unknown>>();
   let clientFallbackContentOwner: Owner | undefined;
   let serverContentOwner: Owner | undefined;
+  let bubblePendingReads = false;
 
   const renderContent = (): RenderNode[] => {
     // The client host supplies a fresh Owner for every attempt. Using that
@@ -54,14 +55,19 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
 
     pendingReads = new Set();
     let nodes: RenderNode[] = [];
+    let escapedPendingRead = false;
 
     withRenderAttempt(renderOwner, () => {
-      const restore = enterAsyncBoundary(promise => pendingReads.add(promise));
+      const restore = enterAsyncBoundary(
+        promise => pendingReads.add(promise),
+        { bubble: bubblePendingReads },
+      );
       try {
         nodes = host.resolveChildren(() => props.children);
       } catch (cause) {
         if (cause instanceof NotReadyError) {
           pendingReads.add(cause.promise);
+          escapedPendingRead = true;
         } else {
           throw cause;
         }
@@ -70,14 +76,18 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
       }
     });
 
-    // The client host retries this callback after each discovered pending
-    // promise. Throwing the aggregate makes later reads discoverable as well.
-    // SSR retains ServerPending nodes and lets the server serializer await them.
-    if (host.platform === "client" && pendingReads.size > 0) {
+    // Managed child ranges retry their own pending reads. Only an error that
+    // escaped child-range handling should restart the complete Await tree.
+    if (host.platform === "client" && escapedPendingRead && pendingReads.size > 0) {
       throw new NotReadyError(Promise.allSettled([...pendingReads]));
     }
 
     return nodes;
+  };
+
+  const renderBoundaryContent = (): RenderNode[] => {
+    bubblePendingReads = true;
+    return renderContent();
   };
 
   // A suspense boundary must exist even when the first render is synchronous,
@@ -95,7 +105,7 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
       return runWithOwner(boundaryOwner, () =>
         host.async!.createBoundary(
           fallback,
-          renderContent,
+          renderBoundaryContent,
           [],
           fallbackOwner,
           true,
@@ -114,8 +124,10 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
   if (host.platform === "client") {
     const initialContentOwner = createOwner(parent);
     let content: RenderNode[] | undefined;
+    let contentCompleted = false;
     try {
       content = runWithOwner(initialContentOwner, renderContent);
+      contentCompleted = true;
     } catch (cause) {
       if (!(cause instanceof NotReadyError)) {
         disposeOwner(initialContentOwner);
@@ -127,11 +139,22 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
     const promises = new Set(pendingReads);
     if (promises.size === 0) return content!;
 
-    disposeOwner(initialContentOwner);
-
     const boundaryOwner = createOwner(parent);
     const fallbackOwner = createOwner(boundaryOwner);
     clientFallbackContentOwner = createOwner(boundaryOwner);
+    let initialContent:
+      | { owner: Owner; nodes: readonly RenderNode[] }
+      | undefined;
+
+    if (contentCompleted) {
+      // Pending reads were caught by managed child ranges. Preserve their
+      // Owner and nodes while Await displays its fallback.
+      attachOwnerNode(initialContentOwner, boundaryOwner);
+      initialContent = { owner: initialContentOwner, nodes: content! };
+    } else {
+      disposeOwner(initialContentOwner);
+    }
+
     try {
       const fallback = runWithOwner(fallbackOwner, () =>
         host.resolveChildren(() => props.fallback),
@@ -139,11 +162,12 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
       return runWithOwner(boundaryOwner, () =>
         host.async!.createBoundary(
           fallback,
-          renderContent,
+          renderBoundaryContent,
           [...promises],
           fallbackOwner,
           false,
           renderErrorFallback,
+          initialContent,
         ),
       );
     } catch (cause) {

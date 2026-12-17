@@ -7,7 +7,16 @@ const ASYNC_BOUNDARY_CONTEXT = Symbol("vynn.async-boundary");
 export type AsyncBoundaryHandler = (promise: Promise<unknown>) => void;
 
 /** Install a nearest-owner async boundary for descendants of the current Owner. */
-export function enterAsyncBoundary(handler: AsyncBoundaryHandler): () => void {
+export type AsyncBoundaryOptions = {
+  /** Forward captured pending reads to the boundary that was active before this one. */
+  bubble?: boolean;
+};
+
+/** Install a nearest-owner async boundary for descendants of the current Owner. */
+export function enterAsyncBoundary(
+  handler: AsyncBoundaryHandler,
+  options: AsyncBoundaryOptions = {},
+): () => void {
   const owner = getOwner();
   if (!owner) {
     throw new Error("[vynn/reactivity]: An async boundary requires an active Owner.");
@@ -17,12 +26,18 @@ export function enterAsyncBoundary(handler: AsyncBoundaryHandler): () => void {
   }
 
   const context = getOwnerContextMap(owner);
-  const previous = context.get(ASYNC_BOUNDARY_CONTEXT);
-  context.set(ASYNC_BOUNDARY_CONTEXT, handler);
+  const previous = context.get(ASYNC_BOUNDARY_CONTEXT) as AsyncBoundaryHandler | undefined;
+  const installed: AsyncBoundaryHandler = options.bubble && previous
+    ? promise => {
+        handler(promise);
+        previous(promise);
+      }
+    : handler;
+  context.set(ASYNC_BOUNDARY_CONTEXT, installed);
 
   return () => {
     if (owner.disposed || owner.disposing) return;
-    if (context.get(ASYNC_BOUNDARY_CONTEXT) !== handler) return;
+    if (context.get(ASYNC_BOUNDARY_CONTEXT) !== installed) return;
     if (previous === undefined) context.delete(ASYNC_BOUNDARY_CONTEXT);
     else context.set(ASYNC_BOUNDARY_CONTEXT, previous);
   };

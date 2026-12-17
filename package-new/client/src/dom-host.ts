@@ -7,6 +7,7 @@ import {
   type Owner,
 } from "@vynn/reactivity";
 import type {
+  InitialAsyncContent,
   RenderElement,
   RenderHost,
   RenderNode,
@@ -810,7 +811,15 @@ export function createDOMRenderHost(
     ...(resources ? { resources } : {}),
     hydration,
     async: {
-      createBoundary(fallback, children, promises, fallbackOwner, suspense = false) {
+      createBoundary(
+        fallback,
+        children,
+        promises,
+        fallbackOwner,
+        suspense = false,
+        _renderErrorFallback,
+        initialContent?: InitialAsyncContent,
+      ) {
         const boundaryOwner = getOwner();
         if (!boundaryOwner) {
           throw new Error("[vynn/client]: An async boundary requires an active Owner.");
@@ -832,9 +841,10 @@ export function createDOMRenderHost(
         let contentNodes: RenderNode[] = [];
         let hasContent = false;
         let fallbackVisible = true;
+        let initialPending = true;
         const contentParking = documentRef.createDocumentFragment();
         const fallbackParking = documentRef.createDocumentFragment();
-        const suspensePromises = new Set<Promise<unknown>>();
+        const pendingPromises = new Set<Promise<unknown>>();
 
         const clearRange = (parent: Node): void => {
           let current = start.nextSibling;
@@ -871,30 +881,39 @@ export function createDOMRenderHost(
           clearRange(parent);
           for (const node of contentNodes) parent.insertBefore(asNode(node), end);
           fallbackVisible = false;
+
+          if (!suspense && fallbackOwner && !fallbackOwner.disposed && !fallbackOwner.disposing) {
+            disposeOwner(fallbackOwner);
+          }
         };
 
-        const settleSuspensePromise = (promise: Promise<unknown>): void => {
+        const settlePendingPromise = (promise: Promise<unknown>): void => {
           if (disposed) return;
-          suspensePromises.delete(promise);
-          if (suspensePromises.size === 0) restoreContent();
+          pendingPromises.delete(promise);
+          if (pendingPromises.size === 0 && hasContent) {
+            initialPending = false;
+            restoreContent();
+          }
         };
 
-        const handlePending = (promise: Promise<unknown>): void => {
-          if (disposed || !suspense || suspensePromises.has(promise)) return;
-          suspensePromises.add(promise);
-          showFallback();
+        const observePendingPromise = (promise: Promise<unknown>): void => {
+          if (pendingPromises.has(promise)) return;
+          pendingPromises.add(promise);
           void Promise.resolve(promise).then(
-            () => settleSuspensePromise(promise),
-            () => settleSuspensePromise(promise),
+            () => settlePendingPromise(promise),
+            () => settlePendingPromise(promise),
           );
         };
 
-        // A persistent Owner-context handler catches pending reads that happen
-        // after the initial children have mounted. The temporary collector
-        // around each render still handles chained reads during initial render.
-        if (suspense) {
-          runWithOwner(boundaryOwner, () => enterAsyncBoundary(handlePending));
-        }
+        const handlePending = (promise: Promise<unknown>): void => {
+          if (disposed || (!initialPending && !suspense) || pendingPromises.has(promise)) return;
+          observePendingPromise(promise);
+          showFallback();
+        };
+
+        // Keep the Owner-context handler active while the initial tree resolves.
+        // Nested Await instances install their own handler and remain isolated.
+        runWithOwner(boundaryOwner, () => enterAsyncBoundary(handlePending));
 
         const renderChildren = (): void => {
           if (disposed) return;
@@ -902,10 +921,14 @@ export function createDOMRenderHost(
           const candidateOwner = createOwner(boundaryOwner);
           const pending = new Set<Promise<unknown>>();
           let nodes: RenderNode[];
+          let escapedPendingRead = false;
 
           try {
             nodes = runWithOwner(candidateOwner, () => {
-              const restore = enterAsyncBoundary(promise => pending.add(promise));
+              const restore = enterAsyncBoundary(promise => {
+                pending.add(promise);
+                handlePending(promise);
+              });
               try {
                 return host.resolveChildren(children);
               } finally {
@@ -915,6 +938,8 @@ export function createDOMRenderHost(
           } catch (cause) {
             if (cause instanceof NotReadyError) {
               pending.add(cause.promise);
+              escapedPendingRead = true;
+              handlePending(cause.promise);
               nodes = [];
             } else {
               disposeOwner(candidateOwner);
@@ -923,7 +948,9 @@ export function createDOMRenderHost(
             }
           }
 
-          if (pending.size > 0) {
+          // Managed child ranges retry themselves. Keep their completed tree
+          // and its Owner alive while the boundary continues showing fallback.
+          if (pending.size > 0 && escapedPendingRead) {
             disposeOwner(candidateOwner);
             const currentGeneration = ++generation;
             void Promise.allSettled([...pending]).then(() => {
@@ -947,9 +974,17 @@ export function createDOMRenderHost(
             disposeOwner(contentOwner);
           }
 
-          if (suspense) {
-            moveNodes(fallback, fallbackParking);
-          } else if (fallbackOwner && !fallbackOwner.disposed && !fallbackOwner.disposing) {
+          if (pendingPromises.size > 0 && initialPending) {
+            contentOwner = candidateOwner;
+            contentNodes = nodes;
+            hasContent = true;
+            fallbackVisible = true;
+            moveNodes(contentNodes, contentParking);
+            return;
+          }
+
+          moveNodes(fallback, fallbackParking);
+          if (!suspense && fallbackOwner && !fallbackOwner.disposed && !fallbackOwner.disposing) {
             disposeOwner(fallbackOwner);
           }
 
@@ -959,10 +994,9 @@ export function createDOMRenderHost(
           contentNodes = nodes;
           hasContent = true;
           fallbackVisible = false;
+          initialPending = false;
 
-          // A read may have become pending while the initial tree was being
-          // committed. Keep fallback visible until all such reads have settled.
-          if (suspensePromises.size > 0) showFallback();
+          if (pendingPromises.size > 0) showFallback();
         };
 
         onDestroy(() => {
@@ -981,7 +1015,14 @@ export function createDOMRenderHost(
           fallbackParking.replaceChildren();
         });
 
-        if (promises.length === 0) {
+        if (initialContent) {
+          contentOwner = initialContent.owner;
+          contentNodes = [...initialContent.nodes];
+          hasContent = true;
+          fallbackVisible = true;
+          moveNodes(contentNodes, contentParking);
+          for (const promise of promises) observePendingPromise(promise);
+        } else if (promises.length === 0) {
           renderChildren();
         } else {
           const initialGeneration = ++generation;

@@ -30,6 +30,7 @@ export {
   enterAsyncBoundary,
   reportPendingRead,
   type AsyncBoundaryHandler,
+  type AsyncBoundaryOptions,
   NotReadyError,
   PendingReadError,
   registerPending,

@@ -424,6 +424,66 @@ describe("@vynn/client renderToDOM", () => {
     expect(target.childNodes).toHaveLength(0);
   });
 
+  it("preserves component-local async state across stacked Await fallbacks", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    let resolveComponent!: (value: string) => void;
+    let resolveNested!: (value: string) => void;
+    const componentRuns = vi.fn();
+    const componentDestroyed = vi.fn();
+    const component = $cmpnt(() => {
+      componentRuns();
+      const message = $state(() => new Promise<string>(resolve => {
+        resolveComponent = resolve;
+      }));
+      onDestroy(componentDestroyed);
+
+      const element = document.createElement("div");
+      element.append(document.createComment("$vcomponent-message"));
+      $insert(element, () => message.value, "component-message", false);
+      return element;
+    });
+    const nestedMessage = $state(() => new Promise<string>(resolve => {
+      resolveNested = resolve;
+    }));
+
+    const unmount = renderToDOM(() => Await({
+      fallback: () => document.createTextNode("outer loading"),
+      children: () => {
+        const section = document.createElement("section");
+        $insert(section, component({}));
+        $insert(section, () => Await({
+          fallback: () => document.createTextNode("inner loading"),
+          children: () => nestedMessage.value,
+        }));
+        return section;
+      },
+    }), target);
+
+    expect(target.textContent).toBe("outer loading");
+    expect(componentRuns).toHaveBeenCalledTimes(1);
+    expect(componentDestroyed).not.toHaveBeenCalled();
+
+    resolveComponent("hello component");
+    for (let index = 0; index < 8; index++) await Promise.resolve();
+
+    expect(target.textContent).toBe("hello componentinner loading");
+    expect(componentRuns).toHaveBeenCalledTimes(1);
+    expect(componentDestroyed).not.toHaveBeenCalled();
+
+    resolveNested("nested ready");
+    for (let index = 0; index < 8; index++) await Promise.resolve();
+
+    expect(target.textContent).toBe("hello componentnested ready");
+    expect(componentRuns).toHaveBeenCalledTimes(1);
+    expect(componentDestroyed).not.toHaveBeenCalled();
+
+    unmount();
+    expect(componentDestroyed).toHaveBeenCalledTimes(1);
+    expect(target.childNodes).toHaveLength(0);
+  });
+
   it("disposes a compiled Template/Await fallback with keyed component rows", async () => {
     const target = document.createElement("div");
     document.body.append(target);

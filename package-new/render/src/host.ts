@@ -95,6 +95,11 @@ export interface RenderHydrationOperations {
   finish(): void;
 }
 
+export type InitialAsyncContent = {
+  owner: Owner;
+  nodes: readonly RenderNode[];
+};
+
 export interface RenderAsyncBoundaryOperations {
   createBoundary(
     fallback: readonly RenderNode[],
@@ -103,6 +108,7 @@ export interface RenderAsyncBoundaryOperations {
     fallbackOwner?: Owner,
     suspense?: boolean,
     renderErrorFallback?: (error: unknown) => readonly RenderNode[] | undefined,
+    initialContent?: InitialAsyncContent,
   ): RenderNode;
 }
 
