@@ -1,1 +1,1 @@
-export * from "@vynn/reactivity/internal/reactivity/async/not-ready-error.ts";
+export * from "@vynn/reactivity/internal/reactivity/async/not-ready-error";
