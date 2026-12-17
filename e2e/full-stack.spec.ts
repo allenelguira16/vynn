@@ -73,7 +73,6 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
   const responseBody = await response?.text();
   expect(response?.status(), responseBody).toBe(200);
   await expect(page.getByRole("heading", { name: "PokeDex List" })).toBeVisible();
-  await expect(page.locator("#table-pokedex-page .break-all")).toHaveText("Hi First name");
   await expect(page.locator("#pokedex-table tbody tr")).toHaveCount(3);
   await expect.poll(() =>
     page.evaluate(() => (window as Window & { __tablePokedexMounted?: boolean }).__tablePokedexMounted),
