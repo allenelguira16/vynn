@@ -212,6 +212,91 @@ describe("@vynn/client hydrateToDOM", () => {
     unmount();
   });
 
+  it("hydrates pending keyed component rows inside a lazy route", async () => {
+    type Pokemon = { id: number; name: string; url: string };
+    type Catalog = { results: Pokemon[] };
+
+    const moduleId = "src/pages/poke-dex-component-row/page.tsx";
+    const lazyID = "module:" + encodeURIComponent(moduleId) + ":0";
+    let resolveCatalog!: (value: Catalog) => void;
+    const catalogPromise = new Promise<Catalog>(resolve => {
+      resolveCatalog = resolve;
+    });
+
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<!--vynn:lazy:start:" + lazyID + "-->" +
+      "<table><tbody>" +
+      "<tr><td>1<!--$v0--></td><td>Bulbasaur<!--$v0--></td><td>/pokemon/1<!--$v0--></td></tr>" +
+      "<tr><td>2<!--$v0--></td><td>Ivysaur<!--$v0--></td><td>/pokemon/2<!--$v0--></td></tr>" +
+      "<!--$v0--></tbody></table>" +
+      "<!--vynn:lazy:end:" + lazyID + "-->";
+    const serverRows = Array.from(root.querySelectorAll("tr"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const Row = $cmpnt((props: { name: string; url: string; index: number }) => {
+      const row = $template<HTMLTableRowElement>(
+        "<tr><td><!--$v0--></td><td><!--$v0--></td><td><!--$v0--></td></tr>",
+      )();
+      $insert(row.cells[0]!, () => props.index + 1, "0");
+      $insert(row.cells[1]!, () => props.name, "0");
+      $insert(row.cells[2]!, () => props.url, "0");
+      return row;
+    });
+
+    const Page = $cmpnt(() => {
+      const catalog = $store(() => catalogPromise);
+      const table = $template<HTMLTableElement>(
+        "<table><tbody><!--$v0--></tbody></table>",
+      )();
+      const tbody = $child<HTMLTableSectionElement>(table);
+      $insert(tbody, () => $for(
+        () => catalog.results,
+        (item, index) => Row({
+          get name() { return item.value.name; },
+          get url() { return item.value.url; },
+          get index() { return index.value; },
+        }),
+        item => item.id,
+        true,
+        true,
+        true,
+        true,
+      ), "0");
+      return table;
+    });
+
+    const Lazy = lazy(() => Promise.resolve({ default: Page }), undefined, moduleId);
+    const preload = (Lazy as typeof Lazy & { preload: () => Promise<unknown> }).preload;
+    await preload();
+
+    const unmount = hydrateToDOM(() => Lazy({}), root);
+
+    expect(Array.from(root.querySelectorAll("tr"))).toEqual(serverRows);
+
+    resolveCatalog({
+      results: [
+        { id: 1, name: "Bulbasaur", url: "/pokemon/1" },
+        { id: 2, name: "Ivysaur", url: "/pokemon/2" },
+      ],
+    });
+    await vi.waitFor(() => {
+      expect(root.querySelectorAll("tr")).toHaveLength(2);
+      expect(root.textContent).toContain("Bulbasaur");
+      expect(root.textContent).toContain("Ivysaur");
+    });
+
+    const hydratedRows = Array.from(root.querySelectorAll("tr"));
+    expect(hydratedRows[0]).toBe(serverRows[0]);
+    expect(hydratedRows[1]).toBe(serverRows[1]);
+    expect(root.textContent).toContain("/pokemon/1");
+    expect(root.textContent).toContain("/pokemon/2");
+    expect(warn).not.toHaveBeenCalled();
+    expect(root.innerHTML).not.toContain("vynn:lazy:");
+
+    unmount();
+  });
+
   it("hydrates keyed Await rows from a markerless legacy SSR slot without duplicating them", () => {
     const root = document.createElement("div");
     root.innerHTML =
