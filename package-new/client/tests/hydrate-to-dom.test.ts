@@ -678,6 +678,56 @@ describe("@vynn/client hydrateToDOM", () => {
     session.dispose();
   });
 
+  it("claims an unkeyed lazy SSR range when the owner-derived invocation ID differs", async () => {
+    let finish!: (module: { default: () => Element }) => void;
+    const modulePromise = new Promise<{ default: () => Element }>(resolve => {
+      finish = resolve;
+    });
+    const Lazy = lazy(() => modulePromise);
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<!--vynn:lazy:start:server-owner-scope.6--><button>Server label<!--$vlabel--></button>" +
+      "<!--vynn:lazy:end:server-owner-scope.6-->";
+    const serverButton = root.querySelector("button")!;
+    const serverText = serverButton.firstChild;
+    const session = createDOMRenderHost({ document });
+    const owner = createOwner(null);
+
+    session.beginHydration(root);
+
+    expect(() => withRenderHost(owner, session.host, () =>
+      withRenderAttempt(owner, () => Lazy()),
+    )).toThrow(NotReadyError);
+
+    // The SSR range must remain available after the root pass, even though
+    // the browser's Owner-derived lazy ID does not match the server marker.
+    session.finishHydration();
+    expect(root.querySelector("button")).toBe(serverButton);
+
+    finish({
+      default: () => {
+        const button = $template<Element>("<button><!--$vlabel--></button>")();
+        $insert(button, () => "Client label", "label");
+        return button;
+      },
+    });
+    await modulePromise;
+
+    const rendered = withRenderHost(owner, session.host, () =>
+      withRenderAttempt(owner, () => Lazy()),
+    );
+
+    expect(rendered).toEqual([serverButton]);
+    expect(root.querySelector("button")).toBe(serverButton);
+    expect(Array.from(serverButton.childNodes)).toContain(serverText);
+    expect(serverButton.textContent).toBe("Client label");
+    expect(root.childNodes).toHaveLength(1);
+    expect(root.innerHTML).not.toContain("vynn:lazy:");
+
+    disposeOwner(owner);
+    session.dispose();
+  });
+
   it("preserves unresolved nested lazy ranges while hydrating their parent", () => {
     const root = document.createElement("div");
     root.innerHTML =

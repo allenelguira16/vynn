@@ -395,6 +395,10 @@ export function createDOMRenderHost(
   let activeHydrationBoundary: HydrationBoundary | undefined;
   let pendingHydrationBoundaries = new Map<string, HydrationBoundary>();
   const lazyHydrationAliases = new Map<string, string>();
+  // An Owner-derived ID is not guaranteed to be identical between SSR and
+  // the browser. Reserve each server range for one client lazy invocation so
+  // unkeyed instances can claim ranges in the same render order.
+  const claimedLazyHydrationBoundaries = new Set<string>();
   const afterHydrationTasks = new Set<AfterHydrationTask>();
 
   const isHydrationCursorActive = (): boolean =>
@@ -746,12 +750,19 @@ export function createDOMRenderHost(
       };
     },
     withLazyRange<T>(id: string, callback: () => T): T {
-      // The generated invocation suffix can differ when server and client
-      // create different intermediate Owner trees (for example router
-      // branches). A file-route module key remains stable across both sides.
+      // Owner-derived invocation suffixes can differ between server and
+      // client trees. Prefer an exact ID, then a stable module key, and finally
+      // pair unkeyed ranges by their SSR render order. The reverse claim set
+      // prevents a suspended invocation from stealing the same range twice.
+      const isAvailable = (candidateID: string, boundary: HydrationBoundary): boolean =>
+        boundary.hydrating && !claimedLazyHydrationBoundaries.has(candidateID);
+
       let rangeID = lazyHydrationAliases.get(id);
-      if (!rangeID && pendingHydrationBoundaries.has(id)) {
-        rangeID = id;
+      if (!rangeID) {
+        const exactBoundary = pendingHydrationBoundaries.get(id);
+        if (exactBoundary && isAvailable(id, exactBoundary)) {
+          rangeID = id;
+        }
       }
 
       const modulePrefix = id.startsWith("module:")
@@ -759,14 +770,29 @@ export function createDOMRenderHost(
         : undefined;
       if (!rangeID && modulePrefix) {
         for (const [candidateID, boundary] of pendingHydrationBoundaries) {
-          if (boundary.hydrating && candidateID.startsWith(modulePrefix)) {
+          if (isAvailable(candidateID, boundary) && candidateID.startsWith(modulePrefix)) {
             rangeID = candidateID;
             break;
           }
         }
       }
 
-      if (rangeID) lazyHydrationAliases.set(id, rangeID);
+      // Older server builds and user-created lazy() declarations may only
+      // have Owner-derived IDs. Their corresponding client IDs are not stable
+      // across the two Owner trees, so claim the next unclaimed SSR boundary.
+      if (!rangeID) {
+        for (const [candidateID, boundary] of pendingHydrationBoundaries) {
+          if (isAvailable(candidateID, boundary)) {
+            rangeID = candidateID;
+            break;
+          }
+        }
+      }
+
+      if (rangeID) {
+        lazyHydrationAliases.set(id, rangeID);
+        claimedLazyHydrationBoundaries.add(rangeID);
+      }
       const markerID = rangeID ?? id;
       const startMarker = "vynn:lazy:start:" + markerID;
       const endMarker = "vynn:lazy:end:" + markerID;
@@ -1422,6 +1448,7 @@ export function createDOMRenderHost(
       activeHydrationBoundary = undefined;
       pendingHydrationBoundaries.clear();
       lazyHydrationAliases.clear();
+      claimedLazyHydrationBoundaries.clear();
       afterHydrationTasks.clear();
       hydrationCheckScheduled = false;
     },
