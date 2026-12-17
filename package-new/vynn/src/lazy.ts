@@ -95,7 +95,12 @@ export function lazy<
     }
 
     const host = getRenderHost();
-    const lazyID = getRenderInvocationID(invocationToken);
+    const invocationID = getRenderInvocationID(invocationToken);
+    // File-route module IDs are stable across server and client Owner trees.
+    // Keep the invocation suffix for multiple instances of the same module.
+    const lazyID = moduleId
+      ? "module:" + encodeURIComponent(moduleId) + ":" + invocationID
+      : invocationID;
 
     if (moduleId && host.platform === "server") {
       host.server?.registerModule(moduleId);

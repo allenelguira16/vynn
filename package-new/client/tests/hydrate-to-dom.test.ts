@@ -590,10 +590,13 @@ describe("@vynn/client hydrateToDOM", () => {
     const modulePromise = new Promise<{ default: () => Element }>(resolve => {
       finish = resolve;
     });
-    const Lazy = lazy(() => modulePromise);
+    const moduleId = "src/pages/forms/page.tsx";
+    const Lazy = lazy(() => modulePromise, undefined, moduleId);
+    const serverRangeID = "module:" + encodeURIComponent(moduleId) + ":server.6";
     const root = document.createElement("div");
     root.innerHTML =
-      "<!--vynn:lazy:start:0.0--><button>Server label</button><!--vynn:lazy:end:0.0-->";
+      "<!--vynn:lazy:start:" + serverRangeID + "--><button>Server label<!--$vlabel--></button>" +
+      "<!--vynn:lazy:end:" + serverRangeID + "-->";
     const serverButton = root.querySelector("button")!;
     const serverText = serverButton.firstChild;
     const session = createDOMRenderHost({ document });

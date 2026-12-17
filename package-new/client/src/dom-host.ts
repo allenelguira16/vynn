@@ -352,6 +352,7 @@ export function createDOMRenderHost(
   let hydrationRoot: Node | undefined;
   let activeHydrationBoundary: HydrationBoundary | undefined;
   let pendingHydrationBoundaries = new Map<string, HydrationBoundary>();
+  const lazyHydrationAliases = new Map<string, string>();
   const afterHydrationTasks = new Set<AfterHydrationTask>();
 
   const isHydrationCursorActive = (): boolean =>
@@ -699,8 +700,30 @@ export function createDOMRenderHost(
       };
     },
     withLazyRange<T>(id: string, callback: () => T): T {
-      const startMarker = "vynn:lazy:start:" + id;
-      const endMarker = "vynn:lazy:end:" + id;
+      // The generated invocation suffix can differ when server and client
+      // create different intermediate Owner trees (for example router
+      // branches). A file-route module key remains stable across both sides.
+      let rangeID = lazyHydrationAliases.get(id);
+      if (!rangeID && pendingHydrationBoundaries.has(id)) {
+        rangeID = id;
+      }
+
+      const modulePrefix = id.startsWith("module:")
+        ? id.slice(0, id.lastIndexOf(":") + 1)
+        : undefined;
+      if (!rangeID && modulePrefix) {
+        for (const [candidateID, boundary] of pendingHydrationBoundaries) {
+          if (boundary.hydrating && candidateID.startsWith(modulePrefix)) {
+            rangeID = candidateID;
+            break;
+          }
+        }
+      }
+
+      if (rangeID) lazyHydrationAliases.set(id, rangeID);
+      const markerID = rangeID ?? id;
+      const startMarker = "vynn:lazy:start:" + markerID;
+      const endMarker = "vynn:lazy:end:" + markerID;
       const findComment = (root: Node, marker: string): Comment | undefined => {
         const pending: Node[] = [root];
         while (pending.length > 0) {
@@ -742,8 +765,8 @@ export function createDOMRenderHost(
       }
 
       const previousCursor = activeCursor;
-      const boundary = pendingHydrationBoundaries.get(id) ?? {
-        id,
+      const boundary = pendingHydrationBoundaries.get(markerID) ?? {
+        id: markerID,
         hydrating: false,
       };
 
@@ -767,7 +790,7 @@ export function createDOMRenderHost(
         }
 
         boundary.hydrating = false;
-        pendingHydrationBoundaries.delete(id);
+        pendingHydrationBoundaries.delete(markerID);
         scheduleAfterHydrationCheck();
         return result;
       }
@@ -1351,6 +1374,7 @@ export function createDOMRenderHost(
       hydrationRoot = undefined;
       activeHydrationBoundary = undefined;
       pendingHydrationBoundaries.clear();
+      lazyHydrationAliases.clear();
       afterHydrationTasks.clear();
       hydrationCheckScheduled = false;
     },
