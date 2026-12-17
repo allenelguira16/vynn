@@ -533,17 +533,6 @@ export function createDOMRenderHost(
     scheduleAfterHydrationCheck();
   };
 
-  const debugCursor = (cursor: HydrationCursor | undefined): string => {
-    if (!cursor) return "none";
-    const describe = (node: Node | null): string => {
-      if (!node) return "null";
-      if (node.nodeType === 1) return (node as Element).outerHTML.slice(0, 100);
-      if (node.nodeType === 8) return "<!--" + (node as Comment).data + "-->";
-      return node.nodeName + ":" + (node.textContent ?? "").slice(0, 40);
-    };
-    return `parent=${cursor.parent.nodeName} next=${describe(cursor.next)} end=${describe(cursor.end)}`;
-  };
-
   const captureHydrationScope = (): HydrationScopeHandle | undefined => {
     if (!isHydrationCursorActive() || !activeCursor) {
       console.log("[HYDRATION_DEBUG] capture none", hydrationActive, pendingHydrationScopeCount, debugCursor(activeCursor));
@@ -780,13 +769,7 @@ export function createDOMRenderHost(
     return () => {
       const expected = template!.cloneNode(true) as Element;
       if (isHydrationCursorActive() && activeCursor) {
-        if (["tr", "table", "main"].includes(expected.localName)) {
-          console.log("[HYDRATION_DEBUG] template", expected.localName, debugCursor(activeCursor), "scopeCount", pendingHydrationScopeCount);
-        }
         return hydrateTemplateRoot(expected, activeCursor);
-      }
-      if (expected.localName === "tr") {
-        console.log("[HYDRATION_DEBUG] template no cursor", hydrationActive, debugCursor(activeCursor));
       }
       return expected;
     };
@@ -827,12 +810,7 @@ export function createDOMRenderHost(
         next: anchorNode.parentNode?.firstChild ?? null,
         end: anchorNode,
       };
-      console.log("[HYDRATION_DEBUG] withSlot", debugCursor(cursor), "active", debugCursor(activeCursor));
-      return withCursor(cursor, () => {
-        const result = callback();
-        console.log("[HYDRATION_DEBUG] slot end", debugCursor(cursor));
-        return result;
-      });
+      return withCursor(cursor, () => callback());
     },
     captureScope() {
       return captureHydrationScope();
