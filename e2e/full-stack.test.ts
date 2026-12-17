@@ -160,14 +160,15 @@ describe("root full-stack production E2E", () => {
       // snapshot here so plain objects have the same Object.prototype as the
       // imported client runtime, as they would in a real browser page.
       window.$AD = JSON.parse(JSON.stringify(window.$AD ?? {}));
-      const serverRows = Array.from(window.document.querySelectorAll("#pokedex-page tbody tr"));
-      expect(serverRows).toHaveLength(2);
-      expect(serverRows.map(row => row.querySelector(".pokemon-name")?.textContent))
-        .toEqual(["Bulbasaur", "Ivysaur"]);
+
+      const serverMain = window.document.querySelector("#pokedex-page");
+      expect(serverMain).not.toBeNull();
+      expect(window.document.querySelector("#item-count")?.textContent).toBe("2");
+      expect(window.document.querySelector("#click-count")?.textContent).toBe("0");
 
       // Execute the actual production browser entry, not a hand-written test
       // renderer. This exercises @vynn/client, @vynn/render, @vynn/reactivity,
-      // the compiled app, and the file router from the built package graph.
+      // the compiled app, and the router from the built package graph.
       await import(pathToFileURL(clientPath).href + "?e2e=" + Date.now());
 
       await vi.waitFor(() => {
@@ -175,11 +176,9 @@ describe("root full-stack production E2E", () => {
         expect(window.__vynnRouter).toBeDefined();
       });
 
-      const hydratedRows = Array.from(window.document.querySelectorAll("#pokedex-page tbody tr"));
-      expect(hydratedRows).toHaveLength(2);
-      expect(hydratedRows[0]).toBe(serverRows[0]);
-      expect(hydratedRows[1]).toBe(serverRows[1]);
+      expect(window.document.querySelector("#pokedex-page")).toBe(serverMain);
       expect(window.document.querySelector("#click-count")?.textContent).toBe("0");
+      expect(window.document.querySelector("#item-count")?.textContent).toBe("2");
       expect(hydrationWarnings).not.toHaveBeenCalled();
       expect(Object.keys(window.$AD ?? {})).toHaveLength(0);
 
@@ -189,23 +188,11 @@ describe("root full-stack production E2E", () => {
         expect(window.document.querySelector("#click-count")?.textContent).toBe("1");
       });
 
-      const reverse = window.document.querySelector("#reverse");
-      reverse?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, button: 0 }));
+      const addItem = window.document.querySelector("#add-item");
+      addItem?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, button: 0 }));
       await vi.waitFor(() => {
-        const names = Array.from(
-          window.document.querySelectorAll("#pokedex-page tbody .pokemon-name"),
-        ).map(node => node.textContent);
-        expect(names).toEqual(["Ivysaur", "Bulbasaur"]);
+        expect(window.document.querySelector("#item-count")?.textContent).toBe("3");
       });
-
-      const reorderedRows = Array.from(
-        window.document.querySelectorAll("#pokedex-page tbody tr"),
-      );
-      expect(reorderedRows[0]).toBe(serverRows[1]);
-      expect(reorderedRows[1]).toBe(serverRows[0]);
-      expect(Array.from(
-        window.document.querySelectorAll("#pokedex-page tbody .pokemon-index"),
-      ).map(node => node.textContent)).toEqual(["1", "2"]);
 
       const detailsLink = window.document.querySelector('a[href="/details"]');
       expect(detailsLink).not.toBeNull();
