@@ -1,0 +1,13 @@
+{
+  "name": "vynn-full-stack-e2e-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vynn/router": "workspace:*",
+    "@vynn/vite": "workspace:*",
+    "vynn": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
+  }
+}
