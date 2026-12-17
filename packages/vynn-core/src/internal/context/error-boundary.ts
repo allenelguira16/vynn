@@ -1,11 +1,11 @@
 import { ERROR_BOUNDARY_DATA_SSR_KEY } from "@vynn/render/internal/const";
-import { getOwner } from "../life-cycle/owner";
+import { getOwner } from "../../life-cycle/owner";
 import {
   getOwnerContext,
   modifyOwnerContext,
   setOwnerContext,
   setRootOwnerContext,
-} from "./owner-context";
+} from "../../context/owner-context";
 
 export type ErrorBoundary = (error: Error) => void;
 
