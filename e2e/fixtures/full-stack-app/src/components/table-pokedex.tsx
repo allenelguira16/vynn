@@ -1,4 +1,4 @@
-import { $effect, $state, $store, onDestroy, onMount } from "vynn";
+import { $state, $store, onDestroy, onMount } from "vynn";
 import { Template } from "./template";
 import { name } from "../utils";
 
@@ -75,13 +75,6 @@ export default function TablePokedex() {
 
   onDestroy(() => {
     (window as Window & { __tablePokedexDestroyed?: boolean }).__tablePokedexDestroyed = true;
-  });
-
-  $effect(() => {
-    if (typeof window !== "undefined") {
-      const target = window as Window & { __tablePokedexEffectRuns?: number };
-      target.__tablePokedexEffectRuns = (target.__tablePokedexEffectRuns ?? 0) + 1;
-    }
   });
 
   onMount(() => {
