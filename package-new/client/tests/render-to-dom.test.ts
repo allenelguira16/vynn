@@ -12,6 +12,8 @@ import { $if } from "@vynn/render";
 import { $cmpnt } from "@vynn/render";
 import type { Renderable } from "@vynn/render";
 import { $for } from "@vynn/render";
+import { $nodes } from "@vynn/render";
+import { lazy } from "../../vynn/src/lazy";
 
 import { renderToDOM } from "../src/render-to-dom";
 import { Await } from "../../vynn/src/await";
@@ -319,6 +321,62 @@ describe("@vynn/client renderToDOM", () => {
     expect(body.childNodes).toHaveLength(0);
   });
 
+
+  it("does not remount a fragment sibling while another lazy sibling is pending", async () => {
+    const target = document.createElement("div");
+    document.body.append(target);
+
+    const dropdownRenders = vi.fn();
+    const dropdownMounts = vi.fn();
+    const dropdownDestroys = vi.fn();
+
+    const Dropdowns = $cmpnt(() => {
+      dropdownRenders();
+      onMount(dropdownMounts);
+      onDestroy(dropdownDestroys);
+      return document.createTextNode("dropdowns");
+    });
+    const AsyncSibling = $cmpnt(() => document.createTextNode("async sibling"));
+
+    let resolveDropdowns!: (module: { default: typeof Dropdowns }) => void;
+    let resolveAsyncSibling!: (module: { default: typeof AsyncSibling }) => void;
+
+    const LazyDropdowns = lazy(() => new Promise<{ default: typeof Dropdowns }>(resolve => {
+      resolveDropdowns = resolve;
+    }));
+    const LazyAsyncSibling = lazy(() => new Promise<{ default: typeof AsyncSibling }>(resolve => {
+      resolveAsyncSibling = resolve;
+    }));
+
+    // This is the structure emitted for component siblings in a JSX fragment.
+    const unmount = renderToDOM(() => [
+      $nodes(() => LazyDropdowns()),
+      $nodes(() => LazyAsyncSibling()),
+    ], target);
+
+    expect(target.textContent).toBe("");
+    expect(dropdownRenders).not.toHaveBeenCalled();
+
+    resolveDropdowns({ default: Dropdowns });
+    for (let index = 0; index < 8; index++) await Promise.resolve();
+
+    expect(target.textContent).toBe("dropdowns");
+    expect(dropdownRenders).toHaveBeenCalledOnce();
+    expect(dropdownMounts).toHaveBeenCalledOnce();
+    expect(dropdownDestroys).not.toHaveBeenCalled();
+
+    resolveAsyncSibling({ default: AsyncSibling });
+    for (let index = 0; index < 8; index++) await Promise.resolve();
+
+    expect(target.textContent).toBe("dropdownsasync sibling");
+    expect(dropdownRenders).toHaveBeenCalledOnce();
+    expect(dropdownMounts).toHaveBeenCalledOnce();
+    expect(dropdownDestroys).not.toHaveBeenCalled();
+
+    unmount();
+    expect(dropdownDestroys).toHaveBeenCalledOnce();
+    expect(target.childNodes).toHaveLength(0);
+  });
 
   it("holds a root-level lazy read and retries the initial mount after it settles", async () => {
     const target = document.createElement("div");
