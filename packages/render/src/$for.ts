@@ -202,6 +202,10 @@ export function $for<T>(
   let rows: RowRecord<T>[] = [];
   let currentNodes = existingRange?.nodes.slice() ?? [];
   let disposed = false;
+  // A list source can settle after its containing JSX slot has finished the
+  // synchronous hydration pass. Retain that slot cursor until the first list
+  // reconciliation succeeds.
+  let hydrationScope = host.hydration?.captureScope();
 
   registerRenderRange(start, end, owner);
 
@@ -252,6 +256,8 @@ export function $for<T>(
   const cleanup = (): void => {
     if (disposed) return;
     disposed = true;
+    host.hydration?.releaseScope(hydrationScope);
+    hydrationScope = undefined;
     for (const row of rows) {
       if (!row.owner.disposed && !row.owner.disposing) disposeOwner(row.owner);
     }
@@ -262,79 +268,104 @@ export function $for<T>(
   runWithOwner(owner, () => {
     getOwnerCleanups(owner).push(cleanup);
 
-    $renderEffect(() => {
-      let source: readonly T[];
+    const renderAttempt = (): void => {
+      const rollbackHydration = host.hydration?.beginAttempt();
       try {
-        source = items() ?? [];
+        let source: readonly T[];
+        try {
+          source = items() ?? [];
+        } catch (cause) {
+          // Async collections subscribe this computation before throwing.
+          // Keep the captured slot scope so this same list can claim its SSR
+          // rows when the resource resolves.
+          if (cause instanceof PendingReadError) {
+            rollbackHydration?.();
+            return;
+          }
+          throw cause;
+        }
+
+        const nextRows: RowRecord<T>[] = [];
+        const buckets = new Map<unknown, RowRecord<T>[]>();
+        const seen = new Set<unknown>();
+
+        for (const row of rows) {
+          const key = normalizeKey(row.key);
+          const bucket = buckets.get(key);
+          if (bucket) bucket.push(row);
+          else buckets.set(key, [row]);
+        }
+
+        for (let index = 0; index < source.length; index++) {
+          const item = source[index]!;
+          const key = keyed ? getKey!(item, index) : index;
+          const normalizedKey = normalizeKey(key);
+          if (seen.has(normalizedKey)) {
+            console.warn(
+              "[vynn] Duplicate key detected in a $for list. Keys should be unique among sibling rows.",
+            );
+          }
+          seen.add(normalizedKey);
+
+          const bucket = buckets.get(normalizedKey);
+          let row = bucket?.shift();
+
+          if (
+            row &&
+            !trackItem &&
+            trackRawItem &&
+            !Object.is(row.rawItem, item)
+          ) {
+            disposeOwner(row.owner);
+            row = undefined;
+          }
+
+          if (!row) {
+            row = createRow(item, index, key);
+          } else {
+            if (row.itemState && !Object.is(row.itemState.value, item)) {
+              row.itemState.value = item;
+            }
+            if (row.indexState && row.indexState.value !== index) {
+              row.indexState.value = index;
+            }
+            row.rawItem = trackRawItem ? item : row.rawItem;
+          }
+
+          nextRows.push(row);
+        }
+
+        for (const bucket of buckets.values()) {
+          for (const row of bucket) disposeOwner(row.owner);
+        }
+
+        const parent = host.nodes.parent(start);
+        const nextNodes = parent
+          ? nextRows.flatMap(row => liveRowNodes(row, parent))
+          : nextRows.flatMap(row => row.nodes);
+
+        reconcile(start, end, owner, currentNodes, nextNodes);
+        rows = nextRows;
+        currentNodes = nextNodes;
+
+        // Claim scope is only needed for the first successful list render.
+        // Subsequent filtering/sorting updates are normal client reconciliations.
+        host.hydration?.releaseScope(hydrationScope);
+        hydrationScope = undefined;
       } catch (cause) {
-        // Async collections suspend while their root is refreshing. The read
-        // subscribed this effect before throwing, so settlement reruns it.
-        if (cause instanceof PendingReadError) return;
+        rollbackHydration?.();
+        host.hydration?.releaseScope(hydrationScope);
+        hydrationScope = undefined;
         throw cause;
       }
+    };
 
-      const nextRows: RowRecord<T>[] = [];
-      const buckets = new Map<unknown, RowRecord<T>[]>();
-      const seen = new Set<unknown>();
-
-      for (const row of rows) {
-        const key = normalizeKey(row.key);
-        const bucket = buckets.get(key);
-        if (bucket) bucket.push(row);
-        else buckets.set(key, [row]);
+    $renderEffect(() => {
+      if (hydrationScope && host.hydration) {
+        host.hydration.withScope(hydrationScope, renderAttempt);
+      } else {
+        renderAttempt();
       }
-
-      for (let index = 0; index < source.length; index++) {
-        const item = source[index]!;
-        const key = keyed ? getKey!(item, index) : index;
-        const normalizedKey = normalizeKey(key);
-        if (seen.has(normalizedKey)) {
-          console.warn(
-            "[vynn] Duplicate key detected in a $for list. Keys should be unique among sibling rows.",
-          );
-        }
-        seen.add(normalizedKey);
-
-        const bucket = buckets.get(normalizedKey);
-        let row = bucket?.shift();
-
-        if (
-          row &&
-          !trackItem &&
-          trackRawItem &&
-          !Object.is(row.rawItem, item)
-        ) {
-          disposeOwner(row.owner);
-          row = undefined;
-        }
-
-        if (!row) {
-          row = createRow(item, index, key);
-        } else {
-          if (row.itemState && !Object.is(row.itemState.value, item)) {
-            row.itemState.value = item;
-          }
-          if (row.indexState && row.indexState.value !== index) {
-            row.indexState.value = index;
-          }
-          row.rawItem = trackRawItem ? item : row.rawItem;
-        }
-
-        nextRows.push(row);
-      }
-
-      for (const bucket of buckets.values()) {
-        for (const row of bucket) disposeOwner(row.owner);
-      }
-
-      const parent = host.nodes.parent(start);
-      const nextNodes = parent
-        ? nextRows.flatMap(row => liveRowNodes(row, parent))
-        : nextRows.flatMap(row => row.nodes);
-
-      reconcile(start, end, owner, currentNodes, nextNodes);
-      rows = nextRows;
-      currentNodes = nextNodes;
     });
   });
 
