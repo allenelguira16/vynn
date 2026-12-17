@@ -238,27 +238,6 @@ export function getRenderInvocationID(token: object, stablePrefix?: string): str
     counts.set(token, occurrence + 1);
   }
 
-  if (typeof window !== "undefined") {
-    const debug = (window as Window & {
-      __vynnE2EDebug?: {
-        renderInvocations: Array<{
-          modulePrefix: string | undefined;
-          occurrence: number;
-          ownerScope: string;
-          hasActiveAttempt: boolean;
-          ownerMatchesAttempt: boolean;
-        }>;
-      };
-    }).__vynnE2EDebug;
-    debug?.renderInvocations.push({
-      modulePrefix: stablePrefix,
-      occurrence,
-      ownerScope: getRenderOwnerResourceScope(owner),
-      hasActiveAttempt: activeAttempt !== undefined,
-      ownerMatchesAttempt: activeAttempt?.owner === owner,
-    });
-  }
-
   // Lazy-loaded modules need a resource identity that survives different
   // server/client Owner trees. The ordinal separates repeated uses of one
   // lazy declaration within a render attempt.

@@ -33,12 +33,6 @@ export function $cmpnt<Props, Result>(
 
     try {
       const scopeId = getRenderOwnerResourceScope(owner, true);
-      if (typeof window !== "undefined") {
-        const debug = (window as Window & {
-          __vynnE2EDebug?: { componentScopes: string[] };
-        }).__vynnE2EDebug;
-        debug?.componentScopes.push(scopeId);
-      }
       const runInResourceScope = createRenderResourceScopeRunner(scopeId);
       const result = runInResourceScope(() => untrack(() => component(props)));
       completed = true;

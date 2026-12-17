@@ -1635,6 +1635,7 @@ export function createDOMRenderHost(
       lazyHydrationAliases.clear();
       claimedLazyHydrationBoundaries.clear();
       afterHydrationTasks.clear();
+      pendingHydrationAttributeElements.clear();
       hydrationCheckScheduled = false;
     },
   };

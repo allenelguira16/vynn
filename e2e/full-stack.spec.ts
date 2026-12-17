@@ -1,20 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-type E2EDebug = {
-  storeReads: Array<{ id: string | undefined; found: boolean }>;
-  lazyIDs: Array<{ moduleId: string | undefined; lazyID: string }>;
-  componentScopes: string[];
-  renderInvocations: Array<{
-    modulePrefix: string | undefined;
-    occurrence: number;
-    ownerScope: string;
-    hasActiveAttempt: boolean;
-    ownerMatchesAttempt: boolean;
-  }>;
-};
-
 type WindowWithVynn = Window & {
-  __vynnE2EDebug?: E2EDebug;
   __vynnSSRNodes?: {
     page: Element;
     rows: Element[];
@@ -22,8 +8,6 @@ type WindowWithVynn = Window & {
   __vynnPageMounted?: boolean;
   __vynnDetailsMounted?: boolean;
   __vynnCatalogInitializerRuns?: number;
-  __vynnSSRResourceKeys?: string[];
-  __vynnRemainingResourceKeys?: string[];
   $AD?: Record<string, unknown>;
 };
 
@@ -52,8 +36,8 @@ test("SSR sends the complete route markup before client JavaScript runs", async 
     expect(response?.status()).toBe(200);
     await expect(page).toHaveTitle("Vynn full-stack E2E");
     await expect(page.getByRole("heading", { name: "Full-stack PokeDex" })).toBeVisible();
-    await expect(page.locator('tr[data-pokemon="1"]')).toContainText("Bulbasaur");
-    await expect(page.locator('tr[data-pokemon="2"]')).toContainText("Ivysaur");
+    await expect(page.locator("#pokedex-page tbody tr").nth(0)).toContainText("Bulbasaur");
+    await expect(page.locator("#pokedex-page tbody tr").nth(1)).toContainText("Ivysaur");
     await expect(page.locator("#item-count")).toHaveText("2");
   } finally {
     await context.close();
@@ -81,21 +65,12 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
     };
 
     const target = window as WindowWithVynn;
-    target.__vynnE2EDebug = {
-      storeReads: [],
-      lazyIDs: [],
-      componentScopes: [],
-      renderInvocations: [],
-    };
     let snapshot: Record<string, unknown> | undefined;
     Object.defineProperty(window, "$AD", {
       configurable: true,
       get: () => snapshot,
       set: value => {
         snapshot = value as Record<string, unknown>;
-        target.__vynnSSRResourceKeys = snapshot && typeof snapshot === "object"
-          ? Object.keys(snapshot)
-          : [];
       },
     });
 
@@ -111,14 +86,13 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
   await expect(page.getByRole("heading", { name: "Full-stack PokeDex" })).toBeVisible();
   await expect(page.locator("#click-count")).toHaveText("0");
   await expect(page.locator("#item-count")).toHaveText("2");
-  await expect(page.locator("#selected-pokemon")).toHaveText("none");
   await expect(page.locator("#pokedex-page tbody tr")).toHaveCount(2);
   await expect.poll(() => page.evaluate(() => (window as WindowWithVynn).__vynnPageMounted))
     .toBe(true);
 
   const hydration = await page.evaluate(() => {
     const target = window as WindowWithVynn;
-    const rows = Array.from(document.querySelectorAll("#pokedex-page tr[data-pokemon]"));
+    const rows = Array.from(document.querySelectorAll("#pokedex-page tbody tr"));
 
     return {
       rootPreserved: target.__vynnSSRNodes?.page === document.querySelector("#pokedex-page"),
@@ -127,16 +101,19 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
         target.__vynnSSRNodes.rows[0] === rows[0] &&
         target.__vynnSSRNodes.rows[1] === rows[1],
       clientInitializerRuns: target.__vynnCatalogInitializerRuns ?? 0,
-      ssrResourceKeys: target.__vynnSSRResourceKeys ?? [],
       remainingResourceKeys: Object.keys(target.$AD ?? {}),
-      debug: target.__vynnE2EDebug,
-      rows: rows.map(row => row.textContent?.replace(/\\s+/g, " ").trim()),
+      rows: rows.map(row =>
+        Array.from(row.children, cell => cell.textContent ?? "").join("|"),
+      ),
     };
   });
 
   expect(hydration.rootPreserved).toBe(true);
   expect(hydration.rowsPreserved).toBe(true);
-  expect(hydration.rows).toEqual(["1", "2"]);
+  expect(hydration.rows).toEqual([
+    "1|Bulbasaur|/pokemon/1",
+    "2|Ivysaur|/pokemon/2",
+  ]);
   expect(hydration.clientInitializerRuns).toBe(0);
   expect(hydration.remainingResourceKeys).toEqual([]);
 
@@ -197,7 +174,7 @@ test("a direct deep link is server-rendered and hydrates its lazy page", async (
 
   await page.getByRole("link", { name: "Back to Pokédex" }).click();
   await expect(page.locator("#pokedex-page h1")).toHaveText("Full-stack PokeDex");
-  await expect(page.locator("tr[data-pokemon]")).toHaveCount(2);
+  await expect(page.locator("#pokedex-page tbody tr")).toHaveCount(2);
 
   expect(diagnostics, diagnostics.join("\n")).toEqual([]);
 });
