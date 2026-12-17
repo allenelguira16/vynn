@@ -291,6 +291,93 @@ describe("@vynn/client hydrateToDOM", () => {
     unmount();
   });
 
+  it("hydrates keyed Await rows inside a lazy module from the server resource snapshot", async () => {
+    const moduleId = "src/pages/poke-dex-await/page.tsx";
+    const lazyID = "module:" + encodeURIComponent(moduleId) + ":0";
+    const resourceID = lazyID + ".0.2";
+    const items = [
+      { id: 1, name: "Bulbasaur" },
+      { id: 2, name: "Ivysaur" },
+    ];
+    const encoded = serializeResourceSnapshotValue({ results: items });
+    expect(encoded.ok).toBe(true);
+    if (!encoded.ok) throw new Error("Expected the keyed-list resource to be serializable.");
+
+    (document.defaultView as (Window & { $AD?: Record<string, unknown> })).$AD = {
+      [resourceID]: encoded.value,
+    };
+
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<!--vynn:lazy:start:" + lazyID + "-->" +
+      "<table><tbody><!--vynn:for:start-->" +
+      "<tr><td>Bulbasaur<!--$v0--></td></tr>" +
+      "<tr><td>Ivysaur<!--$v0--></td></tr>" +
+      "<!--vynn:for:end--><!--$v0--></tbody></table>" +
+      "<!--vynn:lazy:end:" + lazyID + "-->";
+    const serverRows = Array.from(root.querySelectorAll("tr"));
+    let initializerRuns = 0;
+    let fallbackEvaluations = 0;
+
+    const Page = $cmpnt(() => {
+      $state("https://pokeapi.co/api/v2/pokemon/?offset=1100&limit=20");
+      $state(() => "name");
+      $state(() => "asc");
+      const data = $store(() => {
+        initializerRuns++;
+        return Promise.resolve({ results: [{ id: 3, name: "Client fallback" }] });
+      });
+
+      return Await({
+        get fallback() {
+          fallbackEvaluations++;
+          return $template<Element>("<span>Loading PokeDex...</span>")();
+        },
+        children: () => {
+          const table = $template<HTMLTableElement>(
+            "<table><tbody><!--$v0--></tbody></table>",
+          )();
+          const tbody = $child<HTMLTableSectionElement>(table);
+          $insert(tbody, () => $for(
+            () => data.results,
+            item => {
+              const row = $template<HTMLTableRowElement>(
+                "<tr><td><!--$v0--></td></tr>",
+              )();
+              const cell = $child<HTMLTableCellElement>(row);
+              $insert(cell, () => item.value.name, "0");
+              return row;
+            },
+            item => item.id,
+            true,
+            false,
+            true,
+            true,
+          ), "0");
+          return table;
+        },
+      });
+    });
+
+    const Lazy = lazy(() => Promise.resolve({ default: Page }), undefined, moduleId);
+    const preload = (Lazy as typeof Lazy & { preload: () => Promise<unknown> }).preload;
+    await preload();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const unmount = hydrateToDOM(() => Lazy({}), root);
+
+    const hydratedRows = Array.from(root.querySelectorAll("tr"));
+    expect(initializerRuns).toBe(0);
+    expect(fallbackEvaluations).toBe(0);
+    expect(hydratedRows).toHaveLength(2);
+    expect(hydratedRows[0]).toBe(serverRows[0]);
+    expect(hydratedRows[1]).toBe(serverRows[1]);
+    expect(root.querySelector("span")).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+  });
+
   it("reuses and synchronizes a server-rendered text node", () => {
     const root = document.createElement("div");
     const serverText = document.createTextNode("server text");
