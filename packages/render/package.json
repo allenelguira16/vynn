@@ -6,7 +6,7 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/allenelguira16/vynn.git",
-    "directory": "packages/vite-render"
+    "directory": "packages/render"
   },
   "homepage": "https://github.com/allenelguira16/vynn#readme",
   "files": [

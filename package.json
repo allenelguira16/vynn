@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter @vynn/reactivity build && pnpm --filter @vynn/server-function build && pnpm --filter @vynn/render build && pnpm --filter vynn build && pnpm --filter @vynn/client build && pnpm --filter @vynn/server build && pnpm --filter vynn-compiler build && pnpm --filter vynn-router build && pnpm --filter vite-plugin-vynn build",
+    "build": "pnpm --filter @vynn/reactivity build && pnpm --filter @vynn/server-function build && pnpm --filter @vynn/render build && pnpm --filter vynn build && pnpm --filter @vynn/client build && pnpm --filter @vynn/server build && pnpm --filter @vynn/compiler build && pnpm --filter @vynn/router build && pnpm --filter @vynn/vite build",
     "check": "pnpm build && pnpm -r --no-sort --if-present check && pnpm --filter=\"./docs/vynn\" build",
     "lint": "oxlint",
     "format": "oxfmt",

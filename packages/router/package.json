@@ -1,12 +1,19 @@
 {
-  "name": "@vynn/server-function",
+  "name": "@vynn/router",
   "version": "0.0.0",
-  "description": "Transport, serialization, and runtime support for Vynn server functions.",
+  "description": "Client-side and file-based routing for Vynn applications.",
+  "keywords": [
+    "file-routing",
+    "router",
+    "routing",
+    "typescript",
+    "vynn"
+  ],
   "license": "ISC",
   "repository": {
     "type": "git",
     "url": "https://github.com/allenelguira16/vynn.git",
-    "directory": "packages/vynn-server-function"
+    "directory": "packages/router"
   },
   "homepage": "https://github.com/allenelguira16/vynn#readme",
   "bugs": {
@@ -17,36 +24,38 @@
     "README.md"
   ],
   "type": "module",
-  "sideEffects": false,
+  "main": "./dist/server/index.js",
+  "types": "./dist/types/index.d.ts",
   "exports": {
-    "./client": {
-      "types": "./dist/types/client/index.d.ts",
-      "import": "./dist/client/index.js"
-    },
-    "./server": {
-      "types": "./dist/types/server/index.d.ts",
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "browser": "./dist/client/index.js",
+      "node": "./dist/server/index.js",
       "import": "./dist/server/index.js"
-    },
-    "./serialization": {
-      "types": "./dist/types/serialization.d.ts",
-      "import": "./dist/serialization.js"
     }
   },
   "scripts": {
     "build": "rolldown --config rolldown.config.ts --configLoader native",
     "check": "tsc --noEmit",
-    "test": "pnpm build && vitest run",
+    "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "pnpm build && vitest run --coverage"
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "vynn": "workspace:*",
+    "@vynn/render": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.0.1",
     "typescript": "7.1.1-rc",
     "vite": "^8.4.1",
     "vitest": "^5.1.2",
     "rolldown": "^1.3.4",
-    "rolldown-plugin-dts": "^0.30.4"
+    "rolldown-plugin-dts": "^0.30.4",
+    "@vynn/client": "workspace:*",
+    "@vynn/server": "workspace:*"
   },
   "devEngines": {
     "packageManager": {

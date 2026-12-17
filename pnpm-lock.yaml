@@ -238,21 +238,21 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
-      vynn-compiler:
+      '@vynn/compiler':
         specifier: workspace:*
-        version: link:../../packages/vynn-compiler
+        version: link:../../packages/compiler
 
   benchmarking/runtime:
     devDependencies:
       '@vynn/client':
         specifier: workspace:*
-        version: link:../../packages/vite-client
+        version: link:../../packages/client
       '@vynn/reactivity':
         specifier: workspace:*
-        version: link:../../packages/vynn-reactivity
+        version: link:../../packages/reactivity
       '@vynn/render':
         specifier: workspace:*
-        version: link:../../packages/vite-render
+        version: link:../../packages/render
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -273,7 +273,7 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
       vynn:
         specifier: workspace:*
-        version: link:../../packages/vynn-core
+        version: link:../../packages/vynn
 
   benchmarking/ssr:
     devDependencies:
@@ -294,19 +294,19 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
       vynn:
         specifier: workspace:*
-        version: link:../../packages/vynn-core
+        version: link:../../packages/vynn
 
   docs/vynn:
     dependencies:
       '@vynn/render':
         specifier: workspace:^
-        version: link:../../packages/vite-render
+        version: link:../../packages/render
       '@vynn/client':
         specifier: workspace:^
-        version: link:../../packages/vite-client
+        version: link:../../packages/client
       '@vynn/server':
         specifier: workspace:^
-        version: link:../../packages/vite-server
+        version: link:../../packages/server
       '@shikijs/langs':
         specifier: ^4.6.0
         version: 4.6.0
@@ -346,15 +346,15 @@ importers:
       vite-plugin-compression2:
         specifier: ^2.5.4
         version: 2.5.4
-      vite-plugin-vynn:
+      '@vynn/vite':
         specifier: workspace:^
-        version: link:../../packages/vite-plugin
+        version: link:../../packages/vite
       vynn:
         specifier: workspace:^
-        version: link:../../packages/vynn-core
-      vynn-router:
+        version: link:../../packages/vynn
+      '@vynn/router':
         specifier: workspace:^
-        version: link:../../packages/vynn-router
+        version: link:../../packages/router
     devDependencies:
       '@tailwindcss/typography':
         specifier: ^0.5.20
@@ -394,7 +394,7 @@ importers:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
-        version: link:../../packages/vite-render
+        version: link:../../packages/render
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
@@ -413,21 +413,21 @@ importers:
       vite-plugin-compression2:
         specifier: ^2.5.4
         version: 2.5.4
-      vite-plugin-vynn:
+      '@vynn/vite':
         specifier: workspace:*
-        version: link:../../packages/vite-plugin
+        version: link:../../packages/vite
       vynn:
         specifier: workspace:*
-        version: link:../../packages/vynn-core
-      vynn-router:
+        version: link:../../packages/vynn
+      '@vynn/router':
         specifier: workspace:*
-        version: link:../../packages/vynn-router
+        version: link:../../packages/router
       '@vynn/client':
         specifier: workspace:*
-        version: link:../../packages/vite-client
+        version: link:../../packages/client
       '@vynn/server':
         specifier: workspace:*
-        version: link:../../packages/vite-server
+        version: link:../../packages/server
     devDependencies:
       '@types/compression':
         specifier: ^1.8.1
@@ -461,7 +461,7 @@ importers:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
-        version: link:../../packages/vite-render
+        version: link:../../packages/render
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
@@ -480,21 +480,21 @@ importers:
       vite-plugin-compression2:
         specifier: ^2.5.4
         version: 2.5.4
-      vite-plugin-vynn:
+      '@vynn/vite':
         specifier: workspace:*
-        version: link:../../packages/vite-plugin
+        version: link:../../packages/vite
       vynn:
         specifier: workspace:*
-        version: link:../../packages/vynn-core
-      vynn-router:
+        version: link:../../packages/vynn
+      '@vynn/router':
         specifier: workspace:*
-        version: link:../../packages/vynn-router
+        version: link:../../packages/router
       '@vynn/client':
         specifier: workspace:*
-        version: link:../../packages/vite-client
+        version: link:../../packages/client
       '@vynn/server':
         specifier: workspace:*
-        version: link:../../packages/vite-server
+        version: link:../../packages/server
     devDependencies:
       '@types/compression':
         specifier: ^1.8.1
@@ -528,7 +528,7 @@ importers:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
-        version: link:../../packages/vite-render
+        version: link:../../packages/render
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
@@ -547,21 +547,21 @@ importers:
       vite-plugin-compression2:
         specifier: ^2.5.4
         version: 2.5.4
-      vite-plugin-vynn:
+      '@vynn/vite':
         specifier: workspace:*
-        version: link:../../packages/vite-plugin
+        version: link:../../packages/vite
       vynn:
         specifier: workspace:*
-        version: link:../../packages/vynn-core
-      vynn-router:
+        version: link:../../packages/vynn
+      '@vynn/router':
         specifier: workspace:*
-        version: link:../../packages/vynn-router
+        version: link:../../packages/router
       '@vynn/client':
         specifier: workspace:*
-        version: link:../../packages/vite-client
+        version: link:../../packages/client
       '@vynn/server':
         specifier: workspace:*
-        version: link:../../packages/vite-server
+        version: link:../../packages/server
     devDependencies:
       '@types/compression':
         specifier: ^1.8.1
@@ -591,22 +591,13 @@ importers:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
-  packages:
 
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      typescript:
-        specifier: 7.1.1-rc
-        version: 7.1.1-rc
-
-  packages/vite-plugin:
+  packages/vite:
     dependencies:
       oxc-parser:
         specifier: ^0.161.0
         version: 0.161.0
-      vynn-compiler:
+      '@vynn/compiler':
         specifier: workspace:*
         version: link:../vynn-compiler
     devDependencies:
@@ -650,7 +641,7 @@ importers:
         specifier: workspace:*
         version: link:../vynn-core
 
-  packages/vynn-server-function:
+  packages/server-function:
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
@@ -674,7 +665,7 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  packages/vynn-compiler:
+  packages/compiler:
     dependencies:
       '@typescript-eslint/types':
         specifier: ^8.74.0
@@ -714,7 +705,7 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  packages/vynn-core:
+  packages/vynn:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
@@ -757,7 +748,7 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  packages/vynn-reactivity:
+  packages/reactivity:
     devDependencies:
       '@vitest/coverage-v8':
         specifier: ^5.1.2
@@ -784,7 +775,7 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  packages/vite-client:
+  packages/client:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
@@ -821,7 +812,7 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  packages/vite-server:
+  packages/server:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
@@ -861,7 +852,7 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  packages/vite-render:
+  packages/render:
     dependencies:
       '@vynn/reactivity':
         specifier: workspace:*
@@ -896,7 +887,7 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
 
-  packages/vynn-router:
+  packages/router:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
