@@ -200,6 +200,21 @@ describe("SSR handler module source", () => {
     expect(code).not.toContain("rendered.head");
   });
 
+  it("injects the client entry into the head instead of after the body", () => {
+    const code = createSsrHandlerCode({
+      clientEntryUrl: "/client.js",
+      css: [],
+      base: "/",
+      dev: false,
+      serverFunctions: false,
+      ssrManifest: null,
+    });
+
+    expect(code).toContain("wrapInternalRange(patchRuntime) + wrapInternalRange(clientEntry)");
+    expect(code).toContain('emit("</body></html>");');
+    expect(code).not.toContain('emit(wrapInternalRange(clientEntry) + "</body></html>")');
+  });
+
   it("reads the SSR response status after the initial stream chunk is ready", () => {
     const code = createSsrHandlerCode({
       clientEntryUrl: "/client.js",
