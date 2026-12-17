@@ -20,7 +20,12 @@ const common = {
   input,
   platform: "neutral" as const,
   tsconfig,
-  external: (id: string) => nodeBuiltins.has(id) || id === "vynn" || id.startsWith("vynn/"),
+  external: (id: string) =>
+    nodeBuiltins.has(id) ||
+    id === "vynn" ||
+    id.startsWith("vynn/") ||
+    id === "@vynn/render" ||
+    id.startsWith("@vynn/render/"),
   preserveEntrySignatures: "strict" as const,
 };
 
@@ -57,7 +62,11 @@ export default defineConfig([
     input,
     platform: "neutral",
     external: (id: string) =>
-      nodeBuiltins.has(id) || id === "vynn" || id.startsWith("vynn/"),
+      nodeBuiltins.has(id) ||
+      id === "vynn" ||
+      id.startsWith("vynn/") ||
+      id === "@vynn/render" ||
+      id.startsWith("@vynn/render/"),
     plugins: [
       dts({
         generator: "tsgo",
