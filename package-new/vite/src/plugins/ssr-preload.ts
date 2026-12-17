@@ -122,9 +122,12 @@ function getLazyBindingNames(program: AstNode): Set<string> {
   const body = program.body as AstNode[] | undefined;
 
   for (const statement of body ?? []) {
+    const source = (statement.source as AstNode | undefined)?.value;
+    // The rewrite workspace exposes the consumer package as vynn-rewrite
+    // until the package cutover. Both names use the same lazy() runtime API.
     if (
       statement.type !== "ImportDeclaration" ||
-      (statement.source as AstNode | undefined)?.value !== "vynn"
+      (source !== "vynn" && source !== "vynn-rewrite")
     ) {
       continue;
     }

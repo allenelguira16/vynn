@@ -106,6 +106,22 @@ describe("Vynn SSR preload transform", () => {
     expect(result?.code).toContain('load(() => import("./Page.tsx"), undefined, "src/Page.tsx")');
   });
 
+  it("adds a resolved module ID to lazy imports from vynn-rewrite", async () => {
+    const { transform } = getTransform();
+    const source =
+      'import { Await, lazy as load } from "vynn-rewrite"; const Page = load(() => import("./forms/page.tsx"));';
+    const resolve = vi.fn(async () => ({ id: "/project/src/pages/forms/page.tsx" }));
+
+    const result = await transform.call({ resolve }, source, "/project/src/pages/index.tsx");
+
+    expect(resolve).toHaveBeenCalledWith("./forms/page.tsx", "/project/src/pages/index.tsx", {
+      skipSelf: true,
+    });
+    expect(result?.code).toContain(
+      'load(() => import("./forms/page.tsx"), undefined, "src/pages/forms/page.tsx")',
+    );
+  });
+
   it("adds the module ID after existing lazy options", async () => {
     const { transform } = getTransform();
     const source =
