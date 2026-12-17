@@ -149,6 +149,48 @@ describe("@vynn/client hydrateToDOM", () => {
     expect(root.childNodes).toHaveLength(0);
   });
 
+  it("consumes SSR text separators without reporting hydration mismatches", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "Server first<!--/-->Server second";
+    const serverFirst = root.childNodes[0];
+    const serverSecond = root.childNodes[2];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const unmount = hydrateToDOM(
+      () => ["Client first", "Client second"],
+      root,
+    );
+
+    expect(root.childNodes).toHaveLength(2);
+    expect(root.childNodes[0]).toBe(serverFirst);
+    expect(root.childNodes[1]).toBe(serverSecond);
+    expect(root.textContent).toBe("Client firstClient second");
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+  });
+
+  it("preserves server-rendered form values until client property bindings run", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<input type="text" value="First name">';
+    const serverInput = root.firstElementChild as HTMLInputElement;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let input!: HTMLInputElement;
+
+    const unmount = hydrateToDOM(() => {
+      input = $template<HTMLInputElement>('<input type="text">')();
+      $attr(input, "value", "Client name");
+      return input;
+    }, root);
+
+    expect(input).toBe(serverInput);
+    expect(input.value).toBe("Client name");
+    expect(input.getAttribute("value")).toBe("Client name");
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+  });
+
   it("reuses the server element tree and synchronizes nested static text", () => {
     const root = document.createElement("div");
     root.innerHTML = "<main><span>server text</span></main>";
