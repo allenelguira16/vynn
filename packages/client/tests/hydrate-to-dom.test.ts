@@ -137,10 +137,10 @@ describe("@vynn/client hydrateToDOM", () => {
   it("hydrates keyed Await rows from a markerless legacy SSR slot without duplicating them", () => {
     const root = document.createElement("div");
     root.innerHTML =
-      "<main><table><tbody>" +
+      "<table><tbody>" +
       "<tr><td>Bulbasaur<!--$v0--></td></tr>" +
       "<tr><td>Ivysaur<!--$v0--></td></tr>" +
-      "<!--$v0--></tbody></table><!--$v0--></main>";
+      "<!--$v0--></tbody></table>";
     const serverRows = Array.from(root.querySelectorAll("tr"));
     const items = [
       { id: 1, name: "Bulbasaur" },
@@ -200,10 +200,10 @@ describe("@vynn/client hydrateToDOM", () => {
     );
     const root = document.createElement("div");
     root.innerHTML =
-      "<table><tbody>" +
+      "<main><table><tbody>" +
       "<tr><td>Bulbasaur<!--$v0--></td></tr>" +
       "<tr><td>Ivysaur<!--$v0--></td></tr>" +
-      "<!--$v0--></tbody></table>";
+      "<!--$v0--></tbody></table><!--$v0--></main>";
     const serverRows = Array.from(root.querySelectorAll("tr"));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
