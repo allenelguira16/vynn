@@ -56,7 +56,7 @@ describe("Vynn App Router transform", () => {
     writeAppFile("src/app/example.test.tsx", "export default function TestPage() { return null; }");
 
     const source = [
-      'import { toFileRouter as appRoutes } from "vynn-router";',
+      'import { toFileRouter as appRoutes } from "@vynn/router";',
       'export const routes = appRoutes("./app");',
     ].join("\n");
     const watchedFiles: string[] = [];
@@ -103,7 +103,7 @@ describe("Vynn App Router transform", () => {
     writeAppFile("src/app/page.tsx", "export default function Home() { return null; }");
 
     const transformed = transformFileRouterCalls(
-      'import { toFileRouter } from "vynn-router"; const routes = toFileRouter("/src/app");',
+      'import { toFileRouter } from "@vynn/router"; const routes = toFileRouter("/src/app");',
       resolve(root, "src", "routes.ts"),
       root,
     );
@@ -116,7 +116,7 @@ describe("Vynn App Router transform", () => {
   it("requires a static directory string", () => {
     const root = createProject();
     const source =
-      'import { toFileRouter } from "vynn-router"; const routes = toFileRouter(getAppDirectory());';
+      'import { toFileRouter } from "@vynn/router"; const routes = toFileRouter(getAppDirectory());';
 
     expect(() => transformFileRouterCalls(source, resolve(root, "src", "routes.ts"), root)).toThrow(
       "directory must be a string literal",
@@ -128,7 +128,7 @@ describe("Vynn App Router transform", () => {
     writeAppFile("src/app/@modal/page.tsx", "export default function Modal() { return null; }");
 
     const source =
-      'import { toFileRouter } from "vynn-router"; const routes = toFileRouter("/src/app");';
+      'import { toFileRouter } from "@vynn/router"; const routes = toFileRouter("/src/app");';
 
     expect(() => transformFileRouterCalls(source, resolve(root, "src", "routes.ts"), root)).toThrow(
       "Parallel route slots are not supported yet",
@@ -140,7 +140,7 @@ describe("Vynn App Router transform", () => {
     writeAppFile("src/app/(.)photo/page.tsx", "export default function Photo() { return null; }");
 
     const source =
-      'import { toFileRouter } from "vynn-router"; const routes = toFileRouter("/src/app");';
+      'import { toFileRouter } from "@vynn/router"; const routes = toFileRouter("/src/app");';
 
     expect(() => transformFileRouterCalls(source, resolve(root, "src", "routes.ts"), root)).toThrow(
       "Intercepting route folders are not supported yet",
@@ -152,7 +152,7 @@ describe("Vynn App Router transform", () => {
     writeAppFile("src/app/page.tsx", "export const page = true;");
 
     const source =
-      'import { toFileRouter } from "vynn-router"; const routes = toFileRouter("/src/app");';
+      'import { toFileRouter } from "@vynn/router"; const routes = toFileRouter("/src/app");';
 
     expect(() => transformFileRouterCalls(source, resolve(root, "src", "routes.ts"), root)).toThrow(
       "must have a default component export",
@@ -164,8 +164,8 @@ describe("Vynn App Router transform", () => {
     const importer = resolve(root, "src", "routes.ts");
 
     for (const source of [
-      'import { toFileRouter } from "vynn-router"; toFileRouter();',
-      'import { toFileRouter } from "vynn-router"; toFileRouter("./app", "./other");',
+      'import { toFileRouter } from "@vynn/router"; toFileRouter();',
+      'import { toFileRouter } from "@vynn/router"; toFileRouter("./app", "./other");',
     ]) {
       expect(() => transformFileRouterCalls(source, importer, root)).toThrow(
         "toFileRouter() expects exactly one static directory string",
@@ -174,7 +174,7 @@ describe("Vynn App Router transform", () => {
 
     expect(() =>
       transformFileRouterCalls(
-        'import { toFileRouter } from "vynn-router"; toFileRouter(appDirectory);',
+        'import { toFileRouter } from "@vynn/router"; toFileRouter(appDirectory);',
         importer,
         root,
       ),
@@ -185,7 +185,7 @@ describe("Vynn App Router transform", () => {
     const root = createProject();
     const importer = resolve(root, "src", "routes.ts");
     const importSource = (directory: string) =>
-      `import { toFileRouter } from "vynn-router"; toFileRouter(${JSON.stringify(directory)});`;
+      `import { toFileRouter } from "@vynn/router"; toFileRouter(${JSON.stringify(directory)});`;
 
     expect(() => transformFileRouterCalls(importSource("./missing"), importer, root)).toThrow(
       "App directory does not exist",
@@ -197,7 +197,7 @@ describe("Vynn App Router transform", () => {
 
   it("ignores unrelated router imports and unbound function names", () => {
     const root = createProject();
-    const source = 'import { createRouter } from "vynn-router"; createRouter({ routes: [] });';
+    const source = 'import { createRouter } from "@vynn/router"; createRouter({ routes: [] });';
 
     expect(transformFileRouterCalls(source, resolve(root, "src", "routes.ts"), root)).toBeNull();
   });
@@ -226,7 +226,7 @@ describe("Vynn file-router Vite hooks", () => {
 
     const result = transform.call(
       { addWatchFile: (file) => watchedFiles.push(file) },
-      'import { toFileRouter } from "vynn-router"; export const routes = toFileRouter("./app");',
+      'import { toFileRouter } from "@vynn/router"; export const routes = toFileRouter("./app");',
       transformedModule.id,
     );
 
@@ -278,7 +278,7 @@ describe("Vynn file-router Vite hooks", () => {
     expect(
       transform.call(
         { addWatchFile() {} },
-        'import { toFileRouter } from "vynn-router"; toFileRouter("./app");',
+        'import { toFileRouter } from "@vynn/router"; toFileRouter("./app");',
         "/project/node_modules/routes.ts",
       ),
     ).toBeNull();
@@ -286,7 +286,7 @@ describe("Vynn file-router Vite hooks", () => {
     const importer = resolve(root, "src", "routes.ts");
     transform.call(
       { addWatchFile() {} },
-      'import { toFileRouter } from "vynn-router"; toFileRouter("./app");',
+      'import { toFileRouter } from "@vynn/router"; toFileRouter("./app");',
       importer,
     );
     transform.call({ addWatchFile() {} }, "export const value = 1;", importer);

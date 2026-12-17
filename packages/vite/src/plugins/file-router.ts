@@ -314,7 +314,7 @@ export function transformFileRouterCalls(
 
   visit(program, (node) => {
     if (node.type !== "ImportDeclaration") return;
-    if (getStringLiteral(node.source) !== "vynn-router") return;
+    if (getStringLiteral(node.source) !== "@vynn/router") return;
 
     for (const specifier of asNodes(node.specifiers)) {
       if (specifier.type !== "ImportSpecifier") continue;

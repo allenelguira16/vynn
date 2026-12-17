@@ -263,7 +263,7 @@ export function vynnAppPlugin({
       const current = environmentConfig.resolve.noExternal;
       if (current !== true) {
         const noExternal = current == null ? [] : Array.isArray(current) ? current : [current];
-        environmentConfig.resolve.noExternal = [...noExternal, "vynn", "vynn-router"];
+        environmentConfig.resolve.noExternal = [...noExternal, "vynn", "@vynn/router"];
       }
     },
 
