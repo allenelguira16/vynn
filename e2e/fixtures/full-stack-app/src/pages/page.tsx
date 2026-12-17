@@ -50,7 +50,7 @@ export default function PokeDexPage() {
           ))}
         </tbody>
       </table>
-      <Link href="/details" id="details-link">Details</Link>
+      <Link href="/details">Details</Link>
     </main>
   );
 }
