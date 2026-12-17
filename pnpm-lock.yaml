@@ -895,10 +895,10 @@ importers:
       '@vynn/server':
         specifier: workspace:*
         version: link:../server
+    devDependencies:
       vynn:
         specifier: workspace:*
         version: link:../vynn
-    devDependencies:
       '@vynn/compiler':
         specifier: workspace:*
         version: link:../compiler

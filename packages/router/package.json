@@ -42,7 +42,6 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "vynn": "workspace:*",
     "@vynn/render": "workspace:*",
     "@vynn/server": "workspace:*"
   },
@@ -56,7 +55,8 @@
     "rolldown": "^1.3.4",
     "rolldown-plugin-dts": "^0.30.4",
     "@vynn/client": "workspace:*",
-    "@vynn/compiler": "workspace:*"
+    "@vynn/compiler": "workspace:*",
+    "vynn": "workspace:*"
   },
   "devEngines": {
     "packageManager": {
@@ -64,5 +64,8 @@
       "version": "^11.17.0",
       "onFail": "download"
     }
+  },
+  "peerDependencies": {
+    "vynn": "workspace:*"
   }
 }
