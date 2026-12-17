@@ -1,13 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-import { vynnOxcPlugin } from "../vite-plugin/src/plugins/jsx-transpiler.ts";
+import { vynnOxcPlugin } from "../vite/src/plugins/jsx-transpiler.ts";
 
-const errorBoundaryPath = fileURLToPath(
-  new URL("./src/context/error-boundary.ts", import.meta.url),
-);
 const reactivityClientDist = fileURLToPath(
-  new URL("../vynn-reactivity/dist/client", import.meta.url),
+  new URL("../reactivity/dist/client", import.meta.url),
 );
 
 export default defineConfig({
@@ -32,10 +29,6 @@ export default defineConfig({
       {
         find: new RegExp("^@vynn/reactivity/internal/(.+)$"),
         replacement: `${reactivityClientDist}/$1.js`,
-      },
-      {
-        find: "vynn/internal/context/error-boundary",
-        replacement: errorBoundaryPath,
       },
     ],
     // Component/hydration tests exercise the browser renderer even when

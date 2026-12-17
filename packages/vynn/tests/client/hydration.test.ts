@@ -2,8 +2,8 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
-import { isHydrating } from "../../src/client/hydration";
+import { hydrateToDOM } from "@vynn/client";
+import { isHydrating } from "@vynn/client/internal/hydration";
 import { Await } from "vynn";
 import { lazy } from "vynn";
 import type { JSX } from "vynn";

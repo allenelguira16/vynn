@@ -723,6 +723,9 @@ importers:
         specifier: workspace:*
         version: link:../reactivity
     devDependencies:
+      '@vynn/compiler':
+        specifier: workspace:*
+        version: link:../compiler
       '@vynn/client':
         specifier: workspace:*
         version: link:../client

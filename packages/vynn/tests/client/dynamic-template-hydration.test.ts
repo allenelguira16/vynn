@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
+import { hydrateToDOM } from "@vynn/client";
 import type { JSX } from "vynn/jsx-runtime";
 import { $state } from "@vynn/reactivity/reactivity";
 import { $finishTemplate, $template } from "@vynn/render/internal/render/$template";
