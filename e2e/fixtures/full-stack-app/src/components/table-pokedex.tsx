@@ -1,4 +1,5 @@
 import { Template } from "./template";
+import { name } from "../utils";
 
 type Pokemon = {
   name: string;
