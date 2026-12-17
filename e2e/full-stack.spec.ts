@@ -86,6 +86,8 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
         target.__vynnSSRNodes?.rows.length === 3 &&
         target.__vynnSSRNodes.rows.every((node, index) => node === rows[index]),
       rows: rows.map(row => Array.from(row.cells, cell => cell.textContent?.trim() ?? "")),
+      clientInitializerRuns:
+        (window as Window & { __pokedexInitializerRuns?: number }).__pokedexInitializerRuns ?? 0,
       remainingResourceKeys: Object.keys(target.$AD ?? {}),
     };
   });
@@ -97,6 +99,7 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
     ["2", "Ivysaur", "/pokemon/2"],
     ["3", "Venusaur", "/pokemon/3"],
   ]);
+  expect(hydration.clientInitializerRuns).toBe(0);
   expect(hydration.remainingResourceKeys).toEqual([]);
 
   await page.locator("#pokedex-table tbody tr").nth(0).locator("td").nth(2).click();
