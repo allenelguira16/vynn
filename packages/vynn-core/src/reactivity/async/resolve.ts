@@ -1,1 +1,1 @@
-export * from "@vynn/reactivity/internal/reactivity/async/resolve.ts";
+export * from "@vynn/reactivity/internal/reactivity/async/resolve";
