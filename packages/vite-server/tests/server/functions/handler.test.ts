@@ -1,19 +1,31 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  createServerFunctionHandler,
+  createServerFunctionHandler as createServerFunctionHandlerCore,
   createServerReference,
   getServerFunctionImplementation,
+  ServerFunctionError,
+  serializeServerFunctionValue,
+  type ServerFunctionHandlerOptions,
   type ServerFunctionImplementation,
-} from "../../../src/server/functions/handler";
+} from "@vynn/server-function/server";
 import {
   createServerFunctionContext,
   getCurrentRequestContext,
   getRequestContext,
   runWithServerFunctionContext,
+  serverFunctionContextAdapter,
+  type RequestContext,
 } from "../../../src/server/request-context";
-import { ServerFunctionError } from "vynn/internal/server-functions/errors";
-import { serializeServerFunctionValue } from "vynn/internal/server-functions/serialization";
+
+function createServerFunctionHandler(
+  options: ServerFunctionHandlerOptions<RequestContext> = {},
+) {
+  return createServerFunctionHandlerCore({
+    ...options,
+    context: options.context ?? serverFunctionContextAdapter,
+  });
+}
 
 const ENDPOINT = "https://app.test/__vynn/server-function";
 const FUNCTION_ID = "vynn_0123456789abcdef0123";

@@ -9,7 +9,7 @@ import type { ViteDevServer } from "vite";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_SERVER_FUNCTION_ENDPOINT } from "../../../../vynn-core/src/server-functions/constants.ts";
+import { DEFAULT_SERVER_FUNCTION_ENDPOINT } from "../../../../vynn-server-function/src/shared/constants.ts";
 import { serverFunctions } from "../../../src/index.ts";
 import { registerServerFunctionDevMiddleware } from "../../../src/plugins/server-functions/dev-middleware.ts";
 import {
@@ -42,7 +42,7 @@ describe("standalone server-function Vite integration", () => {
   it("configures the framework client runtime with the selected endpoint", () => {
     const code = makeClientRuntime("/rpc");
 
-    expect(code).toContain('from "@@vynn/client/server-functions"');
+    expect(code).toContain('from "@vynn/server-function/client"');
     expect(code).toContain('endpoint: "/rpc"');
     expect(code).toContain("createServerReference(id, getCaptures)");
     expect(code).not.toContain("async function invokeServerFunction");
@@ -68,13 +68,16 @@ describe("standalone server-function Vite integration", () => {
       environments: {
         ssr: {
           runner: {
-            import: async () => ({
-              createServerFunctionHandler: (options: Record<string, unknown>) => {
-                handlerOptions = options;
-                resolveHandlerReady();
-                return async () => null;
-              },
-            }),
+            import: async (id: string) => {
+              if (id === "@vynn/server") return { serverFunctionContextAdapter: {} };
+              return {
+                createServerFunctionHandler: (options: Record<string, unknown>) => {
+                  handlerOptions = options;
+                  resolveHandlerReady();
+                  return async () => null;
+                },
+              };
+            },
           },
         },
       },
@@ -128,9 +131,9 @@ describe("standalone server-function Vite integration", () => {
       development: false,
     });
 
-    expect(code).toContain('from "@@vynn/server/server-functions"');
+    expect(code).toContain('from "@vynn/server-function/server"');
     expect(code).toContain("createServerFunctionHandler");
-    expect(code).toContain("createServerReference(implementation, id, getCaptures)");
+    expect(code).toContain("createServerReference(implementation, id, getCaptures, serverFunctionContextAdapter)");
     expect(code).toContain("resolveWithCaptures: true");
     expect(code).not.toContain("resolveImplementation");
     expect(code).not.toContain("new URL(path, import.meta.url)");

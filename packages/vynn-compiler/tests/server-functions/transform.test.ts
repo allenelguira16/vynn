@@ -17,7 +17,7 @@ import { actionSource, actionsModuleId, root, transform } from "./test-utils.ts"
       const first = transform(actionSource);
       const second = transform(actionSource);
 
-      expect(first?.code).toContain('from "@@vynn/client/server-functions"');
+      expect(first?.code).toContain('from "@vynn/server-function/client"');
       expect(first?.code).toContain("__vynnCreateServerReference");
       expect(first?.code).not.toContain('"use server"');
       expect(first?.functions).toHaveLength(1);

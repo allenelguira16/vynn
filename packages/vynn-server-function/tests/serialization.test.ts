@@ -4,7 +4,7 @@ import {
   deserializeServerFunctionValue,
   registerServerFunctionCodec,
   serializeServerFunctionValue,
-} from "vynn/internal/server-functions/serialization";
+} from "../src/shared/serialization.ts";
 
 function roundTrip<T>(value: T): T {
   return deserializeServerFunctionValue(

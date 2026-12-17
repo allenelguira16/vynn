@@ -12,6 +12,7 @@ export {
   type RequestContext,
   type ServerFunctionCookieOptions,
   RequestContextLocals,
+  serverFunctionContextAdapter,
 } from "./request-context";
 
 export { injectSsrPreloadLinks } from "./preload.inject-links";
@@ -22,18 +23,3 @@ export {
   type SsrPreloadLinkOptions,
 } from "./preload.render-preload-links";
 
-export {
-  createServerFunctionHandler,
-  createServerReference,
-  getServerFunctionImplementation,
-  ServerFunctionError,
-  registerServerFunctionCodec,
-  serializeServerFunctionValue,
-  deserializeServerFunctionValue,
-  type ServerFunctionCodec,
-  type ServerFunctionHandlerOptions,
-  type ServerFunctionImplementation,
-  type ServerFunctionResolver,
-  type ServerFunctionErrorData,
-  type ServerFunctionErrorOptions,
-} from "../server-functions/server";

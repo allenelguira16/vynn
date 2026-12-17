@@ -55,7 +55,7 @@ export function transformServerFunctions(
   }
 
   const defaultRuntime =
-    options.target === "server" ? "@vynn/server/server-functions" : "@vynn/client/server-functions";
+    options.target === "server" ? "@vynn/server-function/server" : "@vynn/server-function/client";
   const runtimeModule = options.runtimeModule ?? defaultRuntime;
   code =
     `import { createServerReference as ${CREATE_SERVER_REFERENCE} } from ${JSON.stringify(runtimeModule)};\n` +

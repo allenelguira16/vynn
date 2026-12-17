@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ServerFunctionError } from "vynn/internal/server-functions/errors";
+import { ServerFunctionError } from "../src/shared/errors.ts";
 
 describe("server-functions/errors.ts", () => {
   it("uses stable defaults for application errors", () => {

@@ -177,7 +177,7 @@ describe("server-function development middleware", () => {
     const runner = {
       async import(id: string) {
         imports.push(id);
-        if (id === "@@vynn/server/server-functions") {
+        if (id === "@vynn/server-function/server") {
           return {
             createServerFunctionHandler(config: HandlerOptions) {
               options.push(config);
@@ -191,6 +191,10 @@ describe("server-function development middleware", () => {
               };
             },
           };
+        }
+
+        if (id === "@vynn/server") {
+          return { serverFunctionContextAdapter: {} };
         }
 
         if (id === reference.moduleId) {
@@ -225,7 +229,7 @@ describe("server-function development middleware", () => {
       development: true,
       resolveWithCaptures: true,
     });
-    expect(imports).toEqual(["@@vynn/server/server-functions", reference.moduleId]);
+    expect(imports).toEqual(["@vynn/server-function/server", "@vynn/server", reference.moduleId]);
   });
 
 
@@ -260,6 +264,7 @@ describe("server-function development middleware", () => {
     const runner = {
       async import(_id: string) {
         return {
+          serverFunctionContextAdapter: {},
           createServerFunctionHandler(config: HandlerOptions) {
             return async () => {
               resolved = await config.resolve("unknown-id");
@@ -283,9 +288,10 @@ describe("server-function development middleware", () => {
   });
 
   it("falls back to Vite's legacy SSR loader when no module runner exists", async () => {
-    const legacyImport = vi.fn(async () => ({
-      createServerFunctionHandler: () => async () => new Response("legacy"),
-    }));
+    const legacyImport = vi.fn(async (id: string) => {
+      if (id === "@vynn/server") return { serverFunctionContextAdapter: {} };
+      return { createServerFunctionHandler: () => async () => new Response("legacy") };
+    });
     const { server, getMiddleware } = createServer(undefined, legacyImport);
 
     registerServerFunctionDevMiddleware(server, {
@@ -296,7 +302,8 @@ describe("server-function development middleware", () => {
     });
 
     expectResponse(await dispatch(getMiddleware()!, "/rpc"));
-    expect(legacyImport).toHaveBeenCalledWith("@@vynn/server/server-functions");
+    expect(legacyImport).toHaveBeenCalledWith("@vynn/server-function/server");
+    expect(legacyImport).toHaveBeenCalledWith("@vynn/server");
   });
 
   it("forwards missing runners and invalid runtime modules to Vite's error handler", async () => {
@@ -334,7 +341,7 @@ describe("server-function development middleware", () => {
   it("reports missing extracted implementations", async () => {
     const runner = {
       async import(id: string) {
-        if (id === "@@vynn/server/server-functions") {
+        if (id === "@vynn/server-function/server") {
           return {
             createServerFunctionHandler: (config: HandlerOptions) => async () => {
               await config.resolve("action-ref");
@@ -343,6 +350,7 @@ describe("server-function development middleware", () => {
           };
         }
 
+        if (id === "@vynn/server") return { serverFunctionContextAdapter: {} };
         return { otherExport: () => "wrong export" };
       },
     };
@@ -367,7 +375,7 @@ describe("server-function development middleware", () => {
     let middlewareImports = 0;
     const runner = {
       async import(id: string) {
-        if (id === "@@vynn/server/server-functions") {
+        if (id === "@vynn/server-function/server") {
           return {
             createServerFunctionHandler: () => {
               factoryCalls++;
@@ -383,6 +391,7 @@ describe("server-function development middleware", () => {
 
         if (id === "@vynn/server") {
           return {
+            serverFunctionContextAdapter: {},
             createMiddlewareHandler: (_middleware: unknown, handler: (request: Request) => Promise<Response>) =>
               handler,
           };
@@ -420,11 +429,14 @@ describe("server-function development middleware", () => {
   it("rejects middleware modules without an export or runtime composition helper", async () => {
     const missingMiddleware = createServer({
       async import(id: string) {
-        if (id === "@@vynn/server/server-functions") {
+        if (id === "@vynn/server-function/server") {
           return { createServerFunctionHandler: () => async () => new Response("ok") };
         }
         if (id === "/project/src/middleware.ts") return {};
-        return { createMiddlewareHandler: () => async () => new Response("ok") };
+        return {
+          serverFunctionContextAdapter: {},
+          createMiddlewareHandler: () => async () => new Response("ok"),
+        };
       },
     });
     registerServerFunctionDevMiddleware(missingMiddleware.server, {
@@ -444,11 +456,11 @@ describe("server-function development middleware", () => {
 
     const missingComposer = createServer({
       async import(id: string) {
-        if (id === "@@vynn/server/server-functions") {
+        if (id === "@vynn/server-function/server") {
           return { createServerFunctionHandler: () => async () => new Response("ok") };
         }
         if (id === "/project/src/middleware.ts") return { middleware: () => undefined };
-        return {};
+        return { serverFunctionContextAdapter: {} };
       },
     });
     registerServerFunctionDevMiddleware(missingComposer.server, {
@@ -470,7 +482,7 @@ describe("server-function development middleware", () => {
     let handlerOptions: HandlerOptions | undefined;
     const runner = {
       async import(id: string) {
-        if (id === "@@vynn/server/server-functions") {
+        if (id === "@vynn/server-function/server") {
           return {
             createServerFunctionHandler: (config: HandlerOptions) => {
               handlerOptions = config;
@@ -483,7 +495,10 @@ describe("server-function development middleware", () => {
           return { middleware: () => undefined };
         }
 
-        return { createMiddlewareHandler: (_middleware: unknown, handler: unknown) => handler };
+        return {
+          serverFunctionContextAdapter: {},
+          createMiddlewareHandler: (_middleware: unknown, handler: unknown) => handler,
+        };
       },
     };
     const { server, getMiddleware } = createServer(runner);

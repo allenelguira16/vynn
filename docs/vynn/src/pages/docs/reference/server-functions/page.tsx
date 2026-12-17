@@ -23,7 +23,7 @@ const ServerFunctionsReferencePage = () => (
         <tbody>
           <tr>
             <td>
-              <code>@@vynn/client/server-functions</code>
+              <code>@vynn/server-function/client</code>
             </td>
             <td>
               Creating and invoking browser references, passing invocation signals, and registering
@@ -32,7 +32,7 @@ const ServerFunctionsReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>@@vynn/server/server-functions</code>
+              <code>@vynn/server-function/server</code>
             </td>
             <td>
               Creating the Fetch RPC handler, registering implementations, resolving IDs, and using
@@ -67,7 +67,7 @@ const ServerFunctionsReferencePage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { createServerReference } from "@@vynn/client/server-functions";\n\n type LoadAccount = (accountId: string) => Promise<Account>;\n\nconst loadAccount = createServerReference<LoadAccount>(\n  "vynn_0123456789abcdefabcd",\n  { endpoint: "/__@vynn/server-function" },\n);\n\nconst account = await loadAccount("acct_42");'
+        'import { createServerReference } from "@vynn/server-function/client";\n\n type LoadAccount = (accountId: string) => Promise<Account>;\n\nconst loadAccount = createServerReference<LoadAccount>(\n  "vynn_0123456789abcdefabcd",\n  { endpoint: "/__@vynn/server-function" },\n);\n\nconst account = await loadAccount("acct_42");'
       }
     />
     <p>
@@ -96,7 +96,7 @@ const ServerFunctionsReferencePage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { invokeServerFunction } from "@@vynn/client/server-functions";\n\nconst controller = new AbortController();\nconst pending = invokeServerFunction(\n  loadAccount,\n  ["acct_42"],\n  { signal: controller.signal },\n);\n\n// Cancel when the UI no longer needs this request.\ncontroller.abort();\nawait pending;'
+        'import { invokeServerFunction } from "@vynn/server-function/client";\n\nconst controller = new AbortController();\nconst pending = invokeServerFunction(\n  loadAccount,\n  ["acct_42"],\n  { signal: controller.signal },\n);\n\n// Cancel when the UI no longer needs this request.\ncontroller.abort();\nawait pending;'
       }
     />
     <p>
@@ -115,7 +115,7 @@ const ServerFunctionsReferencePage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { createServerFunctionHandler } from "@@vynn/server/server-functions";\n\nconst handleServerFunction = createServerFunctionHandler({\n  endpoint: "/__@vynn/server-function",\n  maxRequestBytes: 1024 * 1024,\n  allowedOrigins: ["https://app.example.com"],\n  exposeErrors: false,\n  resolve: (id) => serverFunctions.get(id),\n});\n\nasync function handleRequest(request: Request) {\n  const rpcResponse = await handleServerFunction(request);\n  if (rpcResponse) return rpcResponse;\n\n  return handleApplicationRequest(request);\n}'
+        'import { createServerFunctionHandler } from "@vynn/server-function/server";\n\nconst handleServerFunction = createServerFunctionHandler({\n  endpoint: "/__@vynn/server-function",\n  maxRequestBytes: 1024 * 1024,\n  allowedOrigins: ["https://app.example.com"],\n  exposeErrors: false,\n  resolve: (id) => serverFunctions.get(id),\n});\n\nasync function handleRequest(request: Request) {\n  const rpcResponse = await handleServerFunction(request);\n  if (rpcResponse) return rpcResponse;\n\n  return handleApplicationRequest(request);\n}'
       }
     />
     <div class="not-prose my-5 overflow-x-auto">
@@ -216,7 +216,7 @@ const ServerFunctionsReferencePage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import {\n  createServerReference,\n  getServerFunctionImplementation,\n} from "@@vynn/server/server-functions";\n\nconst getStatus = createServerReference(\n  async (service: string) => readServiceStatus(service),\n  "vynn_0123456789abcdefabcd",\n);\n\nconst implementation = getServerFunctionImplementation(\n  "vynn_0123456789abcdefabcd",\n);'
+        'import {\n  createServerReference,\n  getServerFunctionImplementation,\n} from "@vynn/server-function/server";\n\nconst getStatus = createServerReference(\n  async (service: string) => readServiceStatus(service),\n  "vynn_0123456789abcdefabcd",\n);\n\nconst implementation = getServerFunctionImplementation(\n  "vynn_0123456789abcdefabcd",\n);'
       }
     />
     <p>
@@ -247,7 +247,7 @@ const ServerFunctionsReferencePage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import {\n  deserializeServerFunctionValue,\n  serializeServerFunctionValue,\n} from "@@vynn/client/server-functions";\n\ntype Snapshot = {\n  createdAt: Date;\n  permissions: Set<string>;\n  revision: bigint;\n};\n\nconst snapshot: Snapshot = {\n  createdAt: new Date(),\n  permissions: new Set(["read", "write"]),\n  revision: 12n,\n};\n\nconst encoded = JSON.stringify(serializeServerFunctionValue(snapshot));\nif (encoded === undefined) throw new Error("Could not encode snapshot.");\n\nconst restored = deserializeServerFunctionValue(JSON.parse(encoded)) as Snapshot;'
+        'import {\n  deserializeServerFunctionValue,\n  serializeServerFunctionValue,\n} from "@vynn/server-function/client";\n\ntype Snapshot = {\n  createdAt: Date;\n  permissions: Set<string>;\n  revision: bigint;\n};\n\nconst snapshot: Snapshot = {\n  createdAt: new Date(),\n  permissions: new Set(["read", "write"]),\n  revision: 12n,\n};\n\nconst encoded = JSON.stringify(serializeServerFunctionValue(snapshot));\nif (encoded === undefined) throw new Error("Could not encode snapshot.");\n\nconst restored = deserializeServerFunctionValue(JSON.parse(encoded)) as Snapshot;'
       }
     />
     <p>
@@ -267,7 +267,7 @@ const ServerFunctionsReferencePage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { registerServerFunctionCodec } from "@@vynn/client/server-functions";\n\nclass Money {\n  constructor(readonly cents: number) {}\n}\n\nconst unregisterMoneyCodec = registerServerFunctionCodec<Money>({\n  tag: "money",\n  test: (value): value is Money => value instanceof Money,\n  serialize: (value) => value.cents,\n  deserialize: (value) => new Money(Number(value)),\n});\n\n// Call the same registration during server startup as well.\n// unregisterMoneyCodec() removes the registration when it is no longer needed.'
+        'import { registerServerFunctionCodec } from "@vynn/server-function/client";\n\nclass Money {\n  constructor(readonly cents: number) {}\n}\n\nconst unregisterMoneyCodec = registerServerFunctionCodec<Money>({\n  tag: "money",\n  test: (value): value is Money => value instanceof Money,\n  serialize: (value) => value.cents,\n  deserialize: (value) => new Money(Number(value)),\n});\n\n// Call the same registration during server startup as well.\n// unregisterMoneyCodec() removes the registration when it is no longer needed.'
       }
     />
     <p>
@@ -278,8 +278,7 @@ const ServerFunctionsReferencePage = () => (
 
     <h2>Return an intentional error</h2>
     <p>
-      <code>ServerFunctionError</code> is exported by both direct server-function entry points and
-      by <code>@vynn/server</code>. Throw it when the client needs an intentional public error with a
+      <code>ServerFunctionError</code> is exported by both direct server-function entry points. Throw it when the client needs an intentional public error with a
       stable <code>code</code>, HTTP <code>status</code>, or safe structured <code>details</code>.
       Its status must be an integer from 400 through 599, and its code may contain uppercase
       letters, digits, and underscores.
@@ -287,7 +286,7 @@ const ServerFunctionsReferencePage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { ServerFunctionError } from "@vynn/server";\n\nthrow new ServerFunctionError("Account not found.", {\n  code: "ACCOUNT_NOT_FOUND",\n  status: 404,\n  details: { accountId },\n});'
+        'import { ServerFunctionError } from "@vynn/server-function/server";\n\nthrow new ServerFunctionError("Account not found.", {\n  code: "ACCOUNT_NOT_FOUND",\n  status: 404,\n  details: { accountId },\n});'
       }
     />
     <p>

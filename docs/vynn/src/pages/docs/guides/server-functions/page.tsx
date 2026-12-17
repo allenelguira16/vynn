@@ -130,7 +130,7 @@ const ServerFunctionsPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { ServerFunctionError } from "@vynn/server";\n\nexport async function getInvoice(invoiceId: string) {\n  "use server";\n\n  const invoice = await findInvoice(invoiceId);\n  if (!invoice) {\n    throw new ServerFunctionError("Invoice not found.", {\n      code: "INVOICE_NOT_FOUND",\n      status: 404,\n    });\n  }\n\n  return invoice;\n}'
+        'import { ServerFunctionError } from "@vynn/server-function/server";\n\nexport async function getInvoice(invoiceId: string) {\n  "use server";\n\n  const invoice = await findInvoice(invoiceId);\n  if (!invoice) {\n    throw new ServerFunctionError("Invoice not found.", {\n      code: "INVOICE_NOT_FOUND",\n      status: 404,\n    });\n  }\n\n  return invoice;\n}'
       }
     />
     <p>

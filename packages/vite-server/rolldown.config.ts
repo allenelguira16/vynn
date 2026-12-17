@@ -14,7 +14,6 @@ const devDist = resolve(packageRoot, "dist/dev");
 const entries = {
   index: "src/index.ts",
   "server/node": "src/server/node.ts",
-  "server-functions/server": "src/server-functions/server.ts",
 };
 const common = {
   cwd: packageRoot,

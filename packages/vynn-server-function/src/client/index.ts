@@ -1,7 +1,7 @@
-import { DEFAULT_SERVER_FUNCTION_ENDPOINT } from "vynn/internal/server-functions/constants";
-import { ServerFunctionError, type ServerFunctionErrorData } from "vynn/internal/server-functions/errors";
-import { SERVER_FUNCTION_INVOKE, type ServerFunctionInvocationOptions } from "vynn/internal/server-functions/invocation";
-import { deserializeServerFunctionValue, serializeServerFunctionValue } from "vynn/internal/server-functions/serialization";
+import { DEFAULT_SERVER_FUNCTION_ENDPOINT } from "../shared/constants.ts";
+import { ServerFunctionError, type ServerFunctionErrorData } from "../shared/errors.ts";
+import { SERVER_FUNCTION_INVOKE, type ServerFunctionInvocationOptions } from "../shared/invocation.ts";
+import { deserializeServerFunctionValue, serializeServerFunctionValue } from "../shared/serialization.ts";
 
 export type ClientServerFunctionOptions = {
   /** Absolute pathname or URL for the server-function RPC endpoint. */
@@ -136,12 +136,12 @@ export function createServerReference<T extends ServerFunction>(
   return reference as unknown as T;
 }
 
-export { invokeServerFunction, type ServerFunctionInvocationOptions } from "vynn/internal/server-functions/invocation";
+export { invokeServerFunction, type ServerFunctionInvocationOptions } from "../shared/invocation.ts";
 export {
   registerServerFunctionCodec,
   serializeServerFunctionValue,
   deserializeServerFunctionValue,
   type ServerFunctionCodec,
-} from "vynn/internal/server-functions/serialization";
+} from "../shared/serialization.ts";
 export { ServerFunctionError };
-export type { ServerFunctionErrorData, ServerFunctionErrorOptions } from "vynn/internal/server-functions/errors";
+export type { ServerFunctionErrorData, ServerFunctionErrorOptions } from "../shared/errors.ts";

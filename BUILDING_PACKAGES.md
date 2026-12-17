@@ -20,6 +20,7 @@ pnpm --filter @vynn/render build
 pnpm --filter vynn build
 pnpm --filter @vynn/client build
 pnpm --filter @vynn/server build
+pnpm --filter @vynn/server-function build
 pnpm --filter vynn-router build
 pnpm --filter vynn-compiler build
 pnpm --filter vite-plugin-vynn build
@@ -37,14 +38,16 @@ Rolldown and `rolldown-plugin-dts`. Type checking is a separate
 | `@vynn/reactivity` | Reactive graph, state, effects, stores, async primitives, and Owner lifecycle |
 | `@vynn/render` | Compiler runtime helpers, DOM/SSR node resolution, templates, and render ranges |
 | `vynn` | Consumer-facing components, context, JSX types/runtime, and framework API |
-| `@vynn/client` | Browser rendering, hydration, and client server-function references |
-| `@vynn/server` | SSR, request context, middleware, Node adapters, and server functions |
+| `@vynn/client` | Browser rendering and hydration |
+| `@vynn/server` | SSR, request context, middleware, and Node adapters |
+| `@vynn/server-function` | Client RPC references, transport protocol, serialization, errors, and server handler |
 | `vynn-router` | Routing and navigation |
 | `vynn-compiler` | Compiler and server-function transforms |
 | `vite-plugin-vynn` | Vite integration |
 
 The compiler emits renderer imports from `@vynn/render`. Browser and server
-entrypoints are imported from `@vynn/client` and `@vynn/server`; those
+entrypoints are imported from `@vynn/client` and `@vynn/server`; server-function
+RPC support lives in the independent `@vynn/server-function` package. These
 packages consume the shared renderer and reactivity packages. The `vynn`
 package does not own duplicate renderer, client, server, or reactive
 implementations.

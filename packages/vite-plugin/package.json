@@ -42,7 +42,8 @@
   },
   "dependencies": {
     "oxc-parser": "^0.161.0",
-    "vynn-compiler": "workspace:*"
+    "vynn-compiler": "workspace:*",
+    "@vynn/server-function": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -63,7 +64,8 @@
     "vynn": "workspace:*",
     "@vynn/client": "workspace:*",
     "@vynn/server": "workspace:*",
-    "@vynn/render": "workspace:*"
+    "@vynn/render": "workspace:*",
+    "@vynn/server-function": "workspace:*"
   },
   "devEngines": {
     "packageManager": {

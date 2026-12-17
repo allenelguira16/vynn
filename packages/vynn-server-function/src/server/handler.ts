@@ -1,23 +1,19 @@
 import {
-  createServerFunctionContext,
-  getCurrentRequestContext,
-  runWithServerFunctionContext,
-  runWithServerFunctionInvocation,
-  type RequestContext,
-} from "../request-context";
-import {
   DEFAULT_MAX_SERVER_FUNCTION_REQUEST_BYTES,
   DEFAULT_SERVER_FUNCTION_ENDPOINT,
   MAX_SERVER_FUNCTION_REQUEST_BYTES,
   SERVER_FUNCTION_ID_RE,
-} from "vynn/internal/server-functions/constants";
-import { ServerFunctionError } from "vynn/internal/server-functions/errors";
+} from "../shared/constants.ts";
+import { ServerFunctionError } from "../shared/errors.ts";
 import {
   createServerFunctionResponse,
   isAllowedServerFunctionOrigin,
   normalizeServerFunctionOrigin,
-} from "vynn/internal/server-functions/protocol";
-import { deserializeServerFunctionValue, serializeServerFunctionValue } from "vynn/internal/server-functions/serialization";
+} from "../shared/protocol.ts";
+import {
+  deserializeServerFunctionValue,
+  serializeServerFunctionValue,
+} from "../shared/serialization.ts";
 
 export type ServerFunctionImplementation = (...args: unknown[]) => unknown;
 
@@ -45,7 +41,40 @@ export type ServerFunctionResolver = (
       | undefined
     >;
 
-export type ServerFunctionHandlerOptions = {
+/**
+ * Bridges the transport runtime to an optional framework request-context system.
+ * The server-function package stays independent of any specific server runtime.
+ */
+export type ServerFunctionContextAdapter<TContext extends object = object> = {
+  getCurrentRequestContext: () => TContext | undefined;
+  isContextForRequest: (context: TContext, request: Request) => boolean;
+  createContext: (input: {
+    request: Request;
+    functionId: string;
+    signal: AbortSignal;
+  }) => TContext;
+  runWithContext: <T>(context: TContext, callback: () => T) => T;
+  runWithInvocation: <T>(functionId: string, callback: () => T) => T;
+  getResponse: (context: TContext) => { status: number; headers: Headers };
+};
+
+type FallbackRequestContext = {
+  request: Request;
+  functionId: string;
+  signal: AbortSignal;
+  response: { status: number; headers: Headers };
+};
+
+function createFallbackRequestContext(request: Request, functionId: string): FallbackRequestContext {
+  return {
+    request,
+    functionId,
+    signal: request.signal,
+    response: { status: 200, headers: new Headers() },
+  };
+}
+
+export type ServerFunctionHandlerOptions<TContext extends object = FallbackRequestContext> = {
   /** Absolute pathname for the RPC endpoint. */
   endpoint?: string;
   /** Maximum accepted request body size. Defaults to 1 MiB. */
@@ -60,6 +89,8 @@ export type ServerFunctionHandlerOptions = {
   resolve?: ServerFunctionResolver;
   /** Marks resolver results as compiler-generated implementations with a captures parameter. */
   resolveWithCaptures?: boolean;
+  /** Optional bridge to the hosting server's request-context runtime. */
+  context?: ServerFunctionContextAdapter<TContext>;
 };
 
 const implementations = new Map<string, RegisteredServerFunction>();
@@ -74,6 +105,7 @@ export function createServerReference<T extends (...args: never[]) => unknown>(
   implementation: T,
   id: string,
   getCaptures?: () => unknown[],
+  contextAdapter?: Pick<ServerFunctionContextAdapter<object>, "runWithInvocation">,
 ): T {
   if (typeof implementation !== "function" || !SERVER_FUNCTION_ID_RE.test(id)) {
     throw new TypeError("[Vynn] Invalid server-function implementation or ID.");
@@ -99,7 +131,9 @@ export function createServerReference<T extends (...args: never[]) => unknown>(
   });
 
   const reference = (...args: unknown[]) =>
-    runWithServerFunctionInvocation(id, () => serverImplementation(getCaptures(), ...args));
+    contextAdapter
+      ? contextAdapter.runWithInvocation(id, () => serverImplementation(getCaptures(), ...args))
+      : serverImplementation(getCaptures(), ...args);
 
   Object.defineProperty(reference, "name", { value: "serverReference" });
   return reference as unknown as T;
@@ -373,9 +407,9 @@ function createServerFunctionPreflightResponse(request: Request, origin: string)
  * Version 1 requests use Vynn's tagged serializer. Requests without a version
  * continue to use the legacy JSON-only payload for rolling deployments.
  */
-export function createServerFunctionHandler(
-  options: ServerFunctionHandlerOptions = {},
-): (request: Request, requestContext?: RequestContext) => Promise<Response | null> {
+export function createServerFunctionHandler<TContext extends object = FallbackRequestContext>(
+  options: ServerFunctionHandlerOptions<TContext> = {},
+): (request: Request, requestContext?: TContext) => Promise<Response | null> {
   const endpoint = options.endpoint ?? DEFAULT_SERVER_FUNCTION_ENDPOINT;
   validateEndpoint(endpoint);
 
@@ -397,7 +431,7 @@ export function createServerFunctionHandler(
 
   const handlePostRequest = async (
     request: Request,
-    requestContext?: RequestContext,
+    requestContext?: TContext,
   ): Promise<Response> => {
     const contentType = (request.headers.get("content-type") ?? "")
       .split(";", 1)[0]
@@ -500,34 +534,45 @@ export function createServerFunctionHandler(
         });
       }
 
-      const activeContext = requestContext ?? getCurrentRequestContext();
-      const context =
-        activeContext?.request === request
+      const contextAdapter = options.context;
+      const activeContext = requestContext ?? contextAdapter?.getCurrentRequestContext();
+      const context = contextAdapter
+        ? activeContext && contextAdapter.isContextForRequest(activeContext, request)
           ? activeContext
-          : createServerFunctionContext({
+          : contextAdapter.createContext({
               request,
               functionId: id,
               signal: request.signal,
-            });
+            })
+        : activeContext && (activeContext as FallbackRequestContext).request === request
+          ? (activeContext as FallbackRequestContext)
+          : createFallbackRequestContext(request, id);
+      const responseContext = contextAdapter
+        ? contextAdapter.getResponse(context)
+        : (context as FallbackRequestContext).response;
+
+      const invokeImplementation = () => {
+        if (options.resolve) {
+          return options.resolveWithCaptures
+            ? (implementation as unknown as CaptureAwareServerFunctionImplementation)(
+                captures,
+                ...args,
+              )
+            : (implementation as ServerFunctionImplementation)(...args);
+        }
+
+        return registered!.implementation(registered!.captureAware ? captures : [], ...args);
+      };
 
       let value: unknown;
       try {
-        value = await runWithServerFunctionContext(context, () =>
-          runWithServerFunctionInvocation(id, () => {
-            if (options.resolve) {
-              return options.resolveWithCaptures
-                ? (implementation as unknown as CaptureAwareServerFunctionImplementation)(
-                    captures,
-                    ...args,
-                  )
-                : (implementation as ServerFunctionImplementation)(...args);
-            }
-
-            return registered!.implementation(registered!.captureAware ? captures : [], ...args);
-          }),
-        );
+        value = await (contextAdapter
+          ? contextAdapter.runWithContext(context, () =>
+              contextAdapter.runWithInvocation(id, invokeImplementation),
+            )
+          : invokeImplementation());
       } catch (error) {
-        return createErrorResponse(error, version, exposeErrors, context.response.headers);
+        return createErrorResponse(error, version, exposeErrors, responseContext.headers);
       }
 
       let responseValue: unknown = value;
@@ -547,7 +592,7 @@ export function createServerFunctionHandler(
                 status: 500,
               },
             },
-            context.response.headers,
+            responseContext.headers,
           );
         }
       } else {
@@ -560,7 +605,7 @@ export function createServerFunctionHandler(
               ok: false,
               error: "Server function returned a non-serializable value.",
             },
-            context.response.headers,
+            responseContext.headers,
           );
         }
       }
@@ -571,16 +616,16 @@ export function createServerFunctionHandler(
           : { ok: true as const, value: responseValue };
 
       return createServerFunctionResponse(
-        context.response.status,
+        responseContext.status,
         responsePayload,
-        context.response.headers,
+        responseContext.headers,
       );
     } catch (error) {
       return createErrorResponse(error, version, exposeErrors);
     }
   };
 
-  return async (request: Request, requestContext?: RequestContext): Promise<Response | null> => {
+  return async (request: Request, requestContext?: TContext): Promise<Response | null> => {
     let url: URL;
     try {
       url = new URL(request.url);
@@ -632,7 +677,7 @@ export function createServerFunctionHandler(
     // Capture a matching active request context before the async body parser
     // yields. Owner activation is synchronous and is not implicitly restored
     // after await boundaries.
-    const activeRequestContext = requestContext ?? getCurrentRequestContext();
+    const activeRequestContext = requestContext ?? options.context?.getCurrentRequestContext();
     return applyServerFunctionCorsHeaders(
       await handlePostRequest(request, activeRequestContext),
       origin,
@@ -640,15 +685,15 @@ export function createServerFunctionHandler(
   };
 }
 
-export type { ServerFunctionRequestPayload } from "vynn/internal/server-functions/protocol";
+export type { ServerFunctionRequestPayload } from "../shared/protocol.ts";
 export {
   ServerFunctionError,
   type ServerFunctionErrorData,
   type ServerFunctionErrorOptions,
-} from "vynn/internal/server-functions/errors";
+} from "../shared/errors.ts";
 export {
   registerServerFunctionCodec,
   serializeServerFunctionValue,
   deserializeServerFunctionValue,
   type ServerFunctionCodec,
-} from "vynn/internal/server-functions/serialization";
+} from "../shared/serialization.ts";

@@ -1,5 +1,5 @@
 /**
- * Internal constants shared by Vynn's server-function runtime.
+ * Shared constants for the server-function transport.
  *
  * This module is intentionally not exposed as a package subpath.
  */

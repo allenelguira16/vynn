@@ -24,6 +24,7 @@ type ServerFunctionHandlerFactory = (options: {
   development: boolean;
   /** Resolver results are compiler-generated functions with a leading captures parameter. */
   resolveWithCaptures: boolean;
+  context: unknown;
   resolve: (
     id: string,
   ) => ServerFunctionImplementation | undefined | Promise<ServerFunctionImplementation | undefined>;
@@ -75,10 +76,17 @@ export function registerServerFunctionDevMiddleware(
 
   const getHandler = (): Promise<ServerFunctionHandler> => {
     handlerPromise ??= (async () => {
-      const module = await importSsr("@@vynn/server/server-functions");
+      const [module, serverModule] = await Promise.all([
+        importSsr("@vynn/server-function/server"),
+        importSsr("@vynn/server"),
+      ]);
       const createHandler = module.createServerFunctionHandler;
       if (typeof createHandler !== "function") {
         throw new Error("[Vynn use server] The Vynn server-function runtime is unavailable.");
+      }
+      const contextAdapter = serverModule.serverFunctionContextAdapter;
+      if (!contextAdapter) {
+        throw new Error("[Vynn use server] The Vynn request-context adapter is unavailable.");
       }
 
       const handlerFactory = createHandler as ServerFunctionHandlerFactory;
@@ -88,6 +96,7 @@ export function registerServerFunctionDevMiddleware(
         allowedOrigins,
         exposeErrors: exposeErrors ?? isDevelopment,
         development: isDevelopment,
+        context: contextAdapter,
         // Extracted implementations take (captures, ...args), unlike manual
         // server functions. Match the production server runtime behavior.
         resolveWithCaptures: true,
@@ -111,10 +120,7 @@ export function registerServerFunctionDevMiddleware(
 
       if (!middlewareModuleId) return handler;
 
-      const [middlewareModule, serverModule] = await Promise.all([
-        importSsr(middlewareModuleId),
-        importSsr("@vynn/server"),
-      ]);
+      const middlewareModule = await importSsr(middlewareModuleId);
       const middleware = middlewareModule.default ?? middlewareModule.middleware;
       if (middleware === undefined) {
         throw new TypeError(

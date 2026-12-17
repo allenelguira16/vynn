@@ -13,6 +13,7 @@ const packages: string[] = [
   "packages/vite-render",
   "packages/vite-client",
   "packages/vite-server",
+  "packages/vynn-server-function",
   "packages/vynn-router",
   "packages/vynn-compiler",
   "packages/vite-plugin",
@@ -86,6 +87,8 @@ const render = await import("@vynn/render");
 const reactivity = await import("@vynn/reactivity");
 const client = await import("@vynn/client");
 const server = await import("@vynn/server");
+const serverFunctionClient = await import("@vynn/server-function/client");
+const serverFunctionServer = await import("@vynn/server-function/server");
 const node = await import("@vynn/server/node");
 const router = await import("vynn-router");
 const compiler = await import("vynn-compiler");
@@ -98,6 +101,10 @@ assert.equal(typeof render.$insert, "function");
 assert.equal(typeof reactivity.$state, "function");
 assert.equal(typeof client.hydrateToDOM, "function");
 assert.equal(typeof server.renderToServer, "function");
+assert.equal(typeof serverFunctionClient.createServerReference, "function");
+assert.equal(typeof serverFunctionClient.invokeServerFunction, "function");
+assert.equal(typeof serverFunctionServer.createServerFunctionHandler, "function");
+assert.equal(typeof serverFunctionServer.ServerFunctionError, "function");
 const serverRendered = await server.renderToServer(
   () => render.$cmpnt(() => "Server package rendered without DOM")(),
   "string",
@@ -167,6 +174,8 @@ globalThis.__vynnBrowserBuild = [$insert, hydrateToDOM, count.value];
     `import { $state, type RenderMode } from "vynn";
 import { renderToDOM } from "@vynn/client";
 import { renderToServer } from "@vynn/server";
+import { createServerFunctionHandler, ServerFunctionError } from "@vynn/server-function/server";
+import { invokeServerFunction } from "@vynn/server-function/client";
 import { createListener } from "@vynn/server/node";
 import { createRouter } from "vynn-router";
 import { transformVynnOxc } from "vynn-compiler";
@@ -182,6 +191,9 @@ const plugins = vynn({ ssr: true, ssrMode: mode });
 void App;
 void renderToDOM;
 void renderToServer;
+void createServerFunctionHandler();
+void new ServerFunctionError("Not found");
+void invokeServerFunction;
 void createListener;
 void routerFactory;
 void transformed;

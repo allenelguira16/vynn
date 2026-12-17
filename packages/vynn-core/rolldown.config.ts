@@ -40,11 +40,6 @@ const internalEntries = {
   "internal/context/ssr-modules": "src/context/ssr-modules.ts",
   "internal/resource/hydration": "src/resource/hydration.ts",
   "internal/resource/serialization": "src/resource/serialization.ts",
-  "internal/server-functions/constants": "src/server-functions/constants.ts",
-  "internal/server-functions/errors": "src/server-functions/errors.ts",
-  "internal/server-functions/invocation": "src/server-functions/invocation.ts",
-  "internal/server-functions/protocol": "src/server-functions/protocol.ts",
-  "internal/server-functions/serialization": "src/server-functions/serialization.ts",
   "internal/utils/escape-html": "src/utils/escape-html.ts"
 };
 

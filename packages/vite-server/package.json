@@ -37,22 +37,14 @@
       },
       "node": "./dist/server/server/node.js",
       "import": "./dist/server/server/node.js"
-    },
-    "./server-functions": {
-      "types": "./dist/types/server-functions/server.d.ts",
-      "development": {
-        "node": "./dist/dev/server/server-functions/server.js"
-      },
-      "node": "./dist/server/server-functions/server.js",
-      "import": "./dist/server/server-functions/server.js"
     }
   },
   "scripts": {
     "build": "rolldown --config rolldown.config.ts --configLoader native",
     "check": "tsc --noEmit",
-    "test": "pnpm build && vitest run",
+    "test": "pnpm --filter @vynn/server-function build && pnpm build && vitest run",
     "test:watch": "vitest",
-    "test:coverage": "pnpm build && vitest run --coverage"
+    "test:coverage": "pnpm --filter @vynn/server-function build && pnpm build && vitest run --coverage"
   },
   "dependencies": {
     "@vynn/reactivity": "workspace:*",
@@ -67,7 +59,8 @@
     "vite": "^8.4.1",
     "vitest": "^5.1.2",
     "rolldown": "^1.3.4",
-    "rolldown-plugin-dts": "^0.30.4"
+    "rolldown-plugin-dts": "^0.30.4",
+    "@vynn/server-function": "workspace:*"
   },
   "devEngines": {
     "packageManager": {

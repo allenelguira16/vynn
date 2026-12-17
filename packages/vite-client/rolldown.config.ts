@@ -13,7 +13,6 @@ const tsconfig = resolve(packageRoot, "tsconfig.json");
 const devDist = resolve(packageRoot, "dist/dev");
 const entries = {
   index: "src/index.ts",
-  "server-functions/client": "src/server-functions/client.ts",
 };
 const common = {
   cwd: packageRoot,

@@ -368,3 +368,22 @@ export function applyRequestContextResponse(
     headers,
   });
 }
+
+/**
+ * Adapter consumed by @vynn/server-function without coupling that package to
+ * Vynn's request-context implementation.
+ */
+export const serverFunctionContextAdapter = {
+  getCurrentRequestContext,
+  isContextForRequest: (context: RequestContext, request: Request) => context.request === request,
+  createContext: (input: {
+    request: Request;
+    functionId: string;
+    signal: AbortSignal;
+  }) => createServerFunctionContext(input),
+  runWithContext: <T>(context: RequestContext, callback: () => T) =>
+    runWithServerFunctionContext(context, () => callback()),
+  runWithInvocation: <T>(functionId: string, callback: () => T) =>
+    runWithServerFunctionInvocation(functionId, () => callback()),
+  getResponse: (context: RequestContext) => context.response,
+};

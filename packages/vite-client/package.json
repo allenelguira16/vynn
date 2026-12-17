@@ -1,7 +1,7 @@
 {
   "name": "@vynn/client",
   "version": "0.0.0",
-  "description": "Browser rendering, hydration, and server-function client runtime for Vynn.",
+  "description": "Browser rendering and hydration runtime for Vynn.",
   "license": "ISC",
   "repository": {
     "type": "git",
@@ -29,14 +29,6 @@
       },
       "browser": "./dist/client/index.js",
       "import": "./dist/client/index.js"
-    },
-    "./server-functions": {
-      "types": "./dist/types/server-functions/client.d.ts",
-      "development": {
-        "browser": "./dist/dev/client/server-functions/client.js"
-      },
-      "browser": "./dist/client/server-functions/client.js",
-      "import": "./dist/client/server-functions/client.js"
     }
   },
   "scripts": {

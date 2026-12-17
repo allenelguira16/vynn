@@ -4,8 +4,8 @@ import {
   createServerReference,
   invokeServerFunction,
   ServerFunctionError,
-} from "../../src/server-functions/client";
-import { deserializeServerFunctionValue, serializeServerFunctionValue } from "vynn/internal/server-functions/serialization";
+} from "../src/client/index.ts";
+import { deserializeServerFunctionValue, serializeServerFunctionValue } from "../src/shared/serialization.ts";
 
 const SERVER_FUNCTION_ID = "vynn_0123456789abcdef0123";
 

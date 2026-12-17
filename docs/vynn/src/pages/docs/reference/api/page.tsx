@@ -258,20 +258,12 @@ const ApiReferencePage = () => (
               <code>VynnRequestHandler</code>,{" "}
               <code>getRequestContext()</code>,{" "}
               <code>RequestContext</code>,<code>RequestContextLocals</code>,{" "}
-              <code>ServerFunctionCookieOptions</code>,<code>injectSsrPreloadLinks()</code>,{" "}
-              <code>renderSsrPreloadLinks()</code>,<code>SsrClientManifest</code>,{" "}
-              <code>SsrPreloadLinkOptions</code>,<code>createServerFunctionHandler()</code>,{" "}
-              <code>createServerReference()</code>,<code>getServerFunctionImplementation()</code>,{" "}
-              <code>ServerFunctionError</code>,<code>registerServerFunctionCodec()</code>,
-              <code>serializeServerFunctionValue()</code>,
-              <code>deserializeServerFunctionValue()</code>,<code>ServerFunctionCodec</code>,{" "}
-              <code>ServerFunctionHandlerOptions</code>,<code>ServerFunctionImplementation</code>,{" "}
-              <code>ServerFunctionResolver</code>,<code>ServerFunctionErrorData</code>,{" "}
-              <code>ServerFunctionErrorOptions</code>
+              <code>ServerFunctionCookieOptions</code>,<code>serverFunctionContextAdapter</code>,{" "}
+              <code>injectSsrPreloadLinks()</code>,<code>renderSsrPreloadLinks()</code>,{" "}
+              <code>SsrClientManifest</code>,<code>SsrPreloadLinkOptions</code>
             </td>
             <td>
-              SSR rendering, Fetch request middleware composition, and document asset preloading,
-              request context, and server-function hosting.
+              SSR rendering, Fetch request middleware composition, document asset preloading, and request-scoped context.
             </td>
           </tr>
           <tr>
@@ -288,7 +280,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>@@vynn/client/server-functions</code>
+              <code>@vynn/server-function/client</code>
             </td>
             <td>
               <code>createServerReference()</code>, <code>invokeServerFunction()</code>,
@@ -303,7 +295,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>@@vynn/server/server-functions</code>
+              <code>@vynn/server-function/server</code>
             </td>
             <td>
               <code>createServerFunctionHandler()</code>, <code>createServerReference()</code>,
