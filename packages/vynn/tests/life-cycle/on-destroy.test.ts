@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { onDestroy } from "../../src/life-cycle/on-destroy";
+import { onDestroy } from "@vynn/reactivity/lifecycle";
 import {
   createOwner,
   disposeOwner,
   runWithOwner,
-} from "../../src/life-cycle/owner";
+} from "@vynn/reactivity/internal/life-cycle/owner";
 import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
 
 describe("life-cycle/on-destroy.ts", () => {

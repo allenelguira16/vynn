@@ -5,12 +5,12 @@ import {
   modifyOwnerContext,
   runWithOwnerContext,
   setOwnerContext,
-} from "../../src/context/owner-context";
+} from "@vynn/reactivity/internal/context/owner-context";
 import {
   createOwner,
   disposeOwner,
   runWithOwner,
-} from "../../src/life-cycle/owner";
+} from "@vynn/reactivity/internal/life-cycle/owner";
 
 describe("Owner context", () => {
   it("stores and reads values on the active Owner", () => {

@@ -3,10 +3,10 @@
 import { describe, expect, it } from "vitest";
 
 import { ASYNC_DATA_SSR_KEY } from "@vynn/render/internal/const";
-import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
-import { $computed } from "../../src/reactivity/computed";
-import { initializeAsyncHydrationRuntime } from "../../src/resource/hydration";
-import { serializeAsyncHydrationValue } from "../../src/resource/serialization";
+import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/internal/life-cycle/owner";
+import { $computed } from "@vynn/reactivity/internal/reactivity/computed";
+import { initializeAsyncHydrationRuntime } from "@vynn/reactivity/internal/resource/hydration";
+import { serializeAsyncHydrationValue } from "@vynn/server-function/serialization";
 
 function setHydrationValues(values: Record<string, unknown>): void {
   (window as unknown as Record<string, unknown>)[ASYNC_DATA_SSR_KEY] = values;

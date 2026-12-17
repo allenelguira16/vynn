@@ -5,12 +5,12 @@ import {
   getErrorBoundary,
   getErrorBoundaryID,
   getErrorBoundaryValues,
-} from "../../src/context/error-boundary";
+} from "@vynn/render/internal/context/error-boundary-context";
 import {
   createOwner,
   disposeOwner,
   runWithOwner,
-} from "../../src/life-cycle/owner";
+} from "@vynn/reactivity/internal/life-cycle/owner";
 
 describe("context/error-boundary.ts", () => {
   it("stores and reads the active error handler", () => {

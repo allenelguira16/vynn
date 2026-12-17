@@ -3,9 +3,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { onDestroy } from "../../src/life-cycle/on-destroy";
-import { $renderEffect } from "../../src/reactivity/effect";
-import { $state } from "../../src/reactivity/state";
+import { onDestroy } from "@vynn/reactivity/lifecycle";
+import { $renderEffect } from "@vynn/reactivity/internal/reactivity/effect";
+import { $state } from "@vynn/reactivity/internal/reactivity/state";
 import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
 
 function componentWithCleanup(cleanup: () => void) {

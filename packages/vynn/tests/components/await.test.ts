@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { Await } from "../../src/components/await";
 import { renderToDOM } from "@vynn/client";
 import { $insert } from "@vynn/render/internal/render/$insert";
-import { $state } from "../../src/reactivity/state";
+import { $state } from "@vynn/reactivity/internal/reactivity/state";
 import type { JSX } from "../../src/types/jsx";
 
 async function flushUpdates(): Promise<void> {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as core from "../src/index";
-import * as reactivity from "../src/reactivity/index";
+import * as reactivity from "@vynn/reactivity/reactivity";
 import * as render from "@vynn/render";
 
 const packageExports = JSON.parse(
@@ -13,10 +13,6 @@ const developmentExportTargets: Record<string, unknown> = {
   "./jsx-runtime": {
     browser: "./dist/dev/client/jsx-runtime.js",
     node: "./dist/dev/server/jsx-runtime.js",
-  },
-  "./internal/*": {
-    browser: "./dist/dev/client/internal/*.js",
-    node: "./dist/dev/server/internal/*.js",
   },
 };
 

@@ -3,15 +3,15 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { hydrateToDOM } from "@vynn/client";
-import { onMount } from "../../src/life-cycle/on-mount";
+import { onMount } from "@vynn/reactivity/lifecycle";
 import {
   createOwner,
   disposeOwner,
   getOwner,
   runWithOwner,
-} from "../../src/life-cycle/owner";
-import { $renderEffect } from "../../src/reactivity/effect";
-import { $state } from "../../src/reactivity/state";
+} from "@vynn/reactivity/internal/life-cycle/owner";
+import { $renderEffect } from "@vynn/reactivity/internal/reactivity/effect";
+import { $state } from "@vynn/reactivity/internal/reactivity/state";
 import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
 import { $staticTemplate } from "@vynn/render/internal/render/$template";
 import { renderToDOM } from "@vynn/client";

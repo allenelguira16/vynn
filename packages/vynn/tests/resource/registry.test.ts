@@ -2,13 +2,13 @@
 
 import { describe, expect, it } from "vitest";
 
-import { runWithOwnerContext } from "../../src/context/owner-context";
+import { runWithOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
 import {
   getOwnerContextScope,
   runWithComputedOwnerScopes,
   runWithResourceReadOwnerScope,
   setActiveComputedOwnerResolver,
-} from "../../src/life-cycle/owner-context-scope";
+} from "@vynn/reactivity/internal/life-cycle/owner-context-scope";
 import { ASYNC_DATA_SSR_KEY } from "@vynn/render/internal/const";
 import {
   createOwner,
@@ -16,9 +16,9 @@ import {
   getOwner,
   runWithOwner,
   type Owner,
-} from "../../src/life-cycle/owner";
-import { $computed } from "../../src/reactivity/computed";
-import { getActiveComputedOwnerScope } from "../../src/reactivity/graph";
+} from "@vynn/reactivity/internal/life-cycle/owner";
+import { $computed } from "@vynn/reactivity/internal/reactivity/computed";
+import { getActiveComputedOwnerScope } from "@vynn/reactivity/internal/reactivity/graph";
 import {
   allocateAsyncResourceID,
   allocateAsyncResourceIDFor,
@@ -31,7 +31,7 @@ import {
   readAsyncResourceValue,
   withAsyncResourceReadOwner,
   withAsyncResourceScope,
-} from "../../src/resource/registry";
+} from "@vynn/reactivity/internal/resource/registry";
 
 describe("resource/registry.ts", () => {
   it("resolves Provider and resource Owners lazily from an active computed", () => {

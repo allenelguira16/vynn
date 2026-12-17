@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { escapeHtml } from "../../src/utils/escape-html";
+import { escapeHtml } from "../../src/server/escape-html";
 
 describe("utils/escape-html.ts", () => {
   it("escapes every HTML-sensitive character", () => {

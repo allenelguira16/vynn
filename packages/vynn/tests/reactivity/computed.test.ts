@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { createContext } from "../../src/components/provider-context";
-import { $computed, isAsyncComputed } from "../../src/reactivity/computed";
-import { isPending, isPendingInternal } from "../../src/reactivity/async/pending";
-import { $effect } from "../../src/reactivity/effect";
-import { $state } from "../../src/reactivity/state";
-import { createOwner, disposeOwner, getOwner, runWithOwner } from "../../src/life-cycle/owner";
+import { $computed, isAsyncComputed } from "@vynn/reactivity/internal/reactivity/computed";
+import { isPending, isPendingInternal } from "@vynn/reactivity/internal/reactivity/async/pending";
+import { $effect } from "@vynn/reactivity/internal/reactivity/effect";
+import { $state } from "@vynn/reactivity/internal/reactivity/state";
+import { createOwner, disposeOwner, getOwner, runWithOwner } from "@vynn/reactivity/internal/life-cycle/owner";
 
 async function flushEffects(): Promise<void> {
   await Promise.resolve();

@@ -5,9 +5,9 @@ import {
   createOwner,
   disposeOwner,
   runWithOwner,
-} from "../../../src/life-cycle/owner";
-import { node } from "../../../src/reactivity/graph";
-import { PendingReadError } from "../../../src/reactivity/async/pending-error";
+} from "@vynn/reactivity/internal/life-cycle/owner";
+import { node } from "@vynn/reactivity/internal/reactivity/graph";
+import { PendingReadError } from "@vynn/reactivity/internal/reactivity/async/pending-error";
 
 describe("reactivity/async/pending-error.ts", () => {
   it("captures the active async boundary and registers its promise", () => {

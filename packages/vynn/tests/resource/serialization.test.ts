@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   deserializeAsyncHydrationValue,
   serializeAsyncHydrationValue,
-} from "../../src/resource/serialization";
+} from "@vynn/server-function/serialization";
 import { registerServerFunctionCodec } from "@vynn/server-function/serialization";
 
 describe("resource/serialization.ts", () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { withFakeAsyncApis } from "../../src/utils/fake-async";
+import { withFakeAsyncApis } from "@vynn/reactivity/internal/resource/fake-async";
 
 const nativePromise = globalThis.Promise;
 const nativeFetch = globalThis.fetch;
