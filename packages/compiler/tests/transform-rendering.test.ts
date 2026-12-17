@@ -298,7 +298,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain(".value.name");
     expect(code).toContain(".value.url");
     expect(code).toContain("index.value");
-    expect(code).toMatch(/true,\\s+true,\\s+true,\\s+true/);
+    expect(code).toMatch(/true,\s+true,\s+true,\s+true/);
   });
 
   it("keeps keyed component roots with refs and event props on the reactive row path", () => {
