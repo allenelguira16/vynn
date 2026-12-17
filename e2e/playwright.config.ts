@@ -23,7 +23,7 @@ export default defineConfig({
     video: "retain-on-failure",
   },
   webServer: {
-    command: "node e2e/server.mjs",
+    command: "node server.mjs",
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,
