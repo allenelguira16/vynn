@@ -26,6 +26,10 @@
     "./server": {
       "types": "./dist/types/server/index.d.ts",
       "import": "./dist/server/index.js"
+    },
+    "./serialization": {
+      "types": "./dist/types/serialization.d.ts",
+      "import": "./dist/serialization.js"
     }
   },
   "scripts": {

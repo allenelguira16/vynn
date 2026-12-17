@@ -89,6 +89,7 @@ const client = await import("@vynn/client");
 const server = await import("@vynn/server");
 const serverFunctionClient = await import("@vynn/server-function/client");
 const serverFunctionServer = await import("@vynn/server-function/server");
+const serverFunctionSerialization = await import("@vynn/server-function/serialization");
 const node = await import("@vynn/server/node");
 const router = await import("vynn-router");
 const compiler = await import("vynn-compiler");
@@ -105,6 +106,8 @@ assert.equal(typeof serverFunctionClient.createServerReference, "function");
 assert.equal(typeof serverFunctionClient.invokeServerFunction, "function");
 assert.equal(typeof serverFunctionServer.createServerFunctionHandler, "function");
 assert.equal(typeof serverFunctionServer.ServerFunctionError, "function");
+assert.equal(typeof serverFunctionSerialization.serializeServerFunctionValue, "function");
+assert.equal(typeof serverFunctionSerialization.deserializeServerFunctionValue, "function");
 const serverRendered = await server.renderToServer(
   () => render.$cmpnt(() => "Server package rendered without DOM")(),
   "string",
@@ -176,6 +179,7 @@ import { renderToDOM } from "@vynn/client";
 import { renderToServer } from "@vynn/server";
 import { createServerFunctionHandler, ServerFunctionError } from "@vynn/server-function/server";
 import { invokeServerFunction } from "@vynn/server-function/client";
+import { serializeServerFunctionValue } from "@vynn/server-function/serialization";
 import { createListener } from "@vynn/server/node";
 import { createRouter } from "vynn-router";
 import { transformVynnOxc } from "vynn-compiler";
@@ -194,6 +198,7 @@ void renderToServer;
 void createServerFunctionHandler();
 void new ServerFunctionError("Not found");
 void invokeServerFunction;
+void serializeServerFunctionValue;
 void createListener;
 void routerFactory;
 void transformed;

@@ -4,6 +4,7 @@ import {
   deserializeAsyncHydrationValue,
   serializeAsyncHydrationValue,
 } from "../../src/resource/serialization";
+import { registerServerFunctionCodec } from "@vynn/server-function/serialization";
 
 describe("resource/serialization.ts", () => {
   it("keeps ordinary JSON values in their native shape", () => {
@@ -34,6 +35,31 @@ describe("resource/serialization.ts", () => {
     expect(restored.createdAt).toEqual(value.createdAt);
     expect(restored.selected).toEqual(value.selected);
     expect(restored.lookup).toEqual(value.lookup);
+  });
+
+  it("shares custom codecs with the server-function serialization package", () => {
+    class Money {
+      constructor(readonly cents: number) {}
+    }
+
+    const unregister = registerServerFunctionCodec<Money>({
+      tag: "resource-money",
+      test: (value): value is Money => value instanceof Money,
+      serialize: (value) => value.cents,
+      deserialize: (value) => new Money(Number(value)),
+    });
+
+    try {
+      const encoded = serializeAsyncHydrationValue(new Money(125));
+      const restored = deserializeAsyncHydrationValue(
+        JSON.parse(JSON.stringify(encoded)),
+      );
+
+      expect(restored).toBeInstanceOf(Money);
+      expect(restored).toEqual(new Money(125));
+    } finally {
+      unregister();
+    }
   });
 
   it("escapes user arrays that resemble the hydration protocol envelope", () => {

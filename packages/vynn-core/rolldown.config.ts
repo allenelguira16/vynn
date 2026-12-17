@@ -22,7 +22,9 @@ const common = {
     id === "@vynn/reactivity" ||
     id.startsWith("@vynn/reactivity/") ||
     id === "@vynn/render" ||
-    id.startsWith("@vynn/render/"),
+    id.startsWith("@vynn/render/") ||
+    id === "@vynn/server-function" ||
+    id.startsWith("@vynn/server-function/"),
   preserveEntrySignatures: "strict" as const,
 };
 

@@ -42,8 +42,7 @@
   },
   "dependencies": {
     "oxc-parser": "^0.161.0",
-    "vynn-compiler": "workspace:*",
-    "@vynn/server-function": "workspace:*"
+    "vynn-compiler": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

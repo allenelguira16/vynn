@@ -14,6 +14,7 @@ const devDist = resolve(packageRoot, "dist/dev");
 const entries = {
   "client/index": "src/client/index.ts",
   "server/index": "src/server/index.ts",
+  serialization: "src/serialization.ts",
 };
 const common = {
   cwd: packageRoot,

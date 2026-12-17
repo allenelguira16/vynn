@@ -77,9 +77,9 @@
   "scripts": {
     "build": "rolldown --config rolldown.config.ts --configLoader native",
     "check": "tsc --noEmit",
-    "test": "pnpm --filter @vynn/reactivity build && vitest run",
+    "test": "pnpm --filter @vynn/reactivity build && pnpm --filter @vynn/server-function build && vitest run",
     "test:watch": "vitest",
-    "test:coverage": "pnpm --filter @vynn/reactivity build && vitest run --coverage"
+    "test:coverage": "pnpm --filter @vynn/reactivity build && pnpm --filter @vynn/server-function build && vitest run --coverage"
   },
   "peerDependencies": {
     "@types/node": ">=20"
@@ -110,6 +110,7 @@
   },
   "dependencies": {
     "@vynn/reactivity": "workspace:*",
-    "@vynn/render": "workspace:*"
+    "@vynn/render": "workspace:*",
+    "@vynn/server-function": "workspace:*"
   }
 }

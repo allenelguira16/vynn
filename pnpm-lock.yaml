@@ -594,9 +594,6 @@ importers:
 
   packages/vite-plugin:
     dependencies:
-      '@vynn/server-function':
-        specifier: workspace:*
-        version: link:../vynn-server-function
       oxc-parser:
         specifier: ^0.161.0
         version: 0.161.0
@@ -710,6 +707,9 @@ importers:
       '@vynn/render':
         specifier: workspace:*
         version: link:../vite-render
+      '@vynn/server-function':
+        specifier: workspace:*
+        version: link:../vynn-server-function
       '@vynn/reactivity':
         specifier: workspace:*
         version: link:../vynn-reactivity

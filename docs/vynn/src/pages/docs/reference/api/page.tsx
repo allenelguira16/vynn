@@ -311,6 +311,16 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
+              <code>@vynn/server-function/serialization</code>
+            </td>
+            <td>
+              <code>registerServerFunctionCodec()</code>, <code>serializeServerFunctionValue()</code>,
+              <code>deserializeServerFunctionValue()</code>, <code>ServerFunctionCodec</code>
+            </td>
+            <td>Shared codec registry and tagged serializer used by RPC payloads and async resource hydration.</td>
+          </tr>
+          <tr>
+            <td>
               <code>@vynn/render</code>
             </td>
             <td>

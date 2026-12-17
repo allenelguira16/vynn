@@ -8,7 +8,7 @@ const nodeBuiltins = new Set([
   ...builtinModules,
   ...builtinModules.map((name) => `node:${name}`),
 ]);
-const externalPackages = ["oxc-parser", "vynn-compiler", "vite", "vynn", "@vynn/render", "@vynn/client", "@vynn/server"];
+const externalPackages = ["oxc-parser", "vynn-compiler", "vite", "vynn", "@vynn/render", "@vynn/client", "@vynn/server", "@vynn/server-function"];
 const isPackage = (id: string, name: string): boolean =>
   id === name || id.startsWith(`${name}/`);
 
