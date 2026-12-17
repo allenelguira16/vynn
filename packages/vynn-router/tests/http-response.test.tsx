@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { Catch } from "vynn";
-import { renderToServer } from "vynn/server";
+import { renderToServer } from "@vynn/server";
 import { describe, expect, it } from "vitest";
 
 import { createMemoryHistory } from "../src/history";

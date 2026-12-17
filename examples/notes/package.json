@@ -18,7 +18,9 @@
     "vite-plugin-compression2": "^2.5.4",
     "vite-plugin-vynn": "workspace:*",
     "vynn": "workspace:*",
-    "vynn-router": "workspace:*"
+    "vynn-router": "workspace:*",
+    "@vynn/client": "workspace:*",
+    "@vynn/server": "workspace:*"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",

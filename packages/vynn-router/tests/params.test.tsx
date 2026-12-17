@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { $computed } from "vynn";
-import { renderToDOM } from "vynn/client";
+import { renderToDOM } from "@vynn/client";
 
 import { createMemoryHistory } from "../src/history";
 import { Router } from "../src/router";

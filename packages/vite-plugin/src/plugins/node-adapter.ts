@@ -6,7 +6,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 
 const NODE_ENTRY = [
-  'import { createListener as createNodeListener } from "vynn/server/node";',
+  'import { createListener as createNodeListener } from "@@vynn/server/node";',
   'import { handleRequest } from "./index.js";',
   "export { handleRequest };",
   "export const listener = createNodeListener(handleRequest);",
@@ -17,7 +17,7 @@ const NODE_ENTRY = [
 ].join("\n");
 
 const NODE_TYPES = [
-  'import type { NodeListener, NodeListenerOptions } from "vynn/server/node";',
+  'import type { NodeListener, NodeListenerOptions } from "@@vynn/server/node";',
   "export declare function handleRequest(request: Request): Promise<Response>;",
   "export declare const listener: NodeListener;",
   "export declare function createListener(options?: NodeListenerOptions): NodeListener;",

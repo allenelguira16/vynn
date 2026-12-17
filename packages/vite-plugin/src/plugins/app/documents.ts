@@ -24,7 +24,7 @@ export function createClientEntry(appSpecifier: string, documentSpecifier: strin
   return [
     `import * as appModule from ${JSON.stringify(appSpecifier)};`,
     `import * as documentModule from ${JSON.stringify(documentSpecifier)};`,
-    `import { ${renderer} } from "vynn/client";`,
+    `import { ${renderer} } from "@vynn/client";`,
     `const App = ${selected("appModule", "App")};`,
     `const Document = ${selected("documentModule", "Document")};`,
     `if (typeof App !== "function") throw new Error("[Vynn App] The app module must export a component as default or App.");`,
@@ -50,7 +50,7 @@ export function createServerEntry(appSpecifier: string, documentSpecifier: strin
   return [
     `import * as appModule from ${JSON.stringify(appSpecifier)};`,
     `import * as documentModule from ${JSON.stringify(documentSpecifier)};`,
-    `import { renderToServer } from "vynn/server";`,
+    `import { renderToServer } from "@vynn/server";`,
     `const App = ${selected("appModule", "App")};`,
     `const Document = ${selected("documentModule", "Document")};`,
     `if (typeof App !== "function") throw new Error("[Vynn App] The app module must export a component as default or App.");`,
@@ -156,7 +156,7 @@ export function createSsrHandlerCode(options: {
   if (middlewareSpecifier) serverImports.push("createMiddlewareHandler");
 
   return [
-    `import { ${serverImports.join(", ")} } from "vynn/server";`,
+    `import { ${serverImports.join(", ")} } from "@vynn/server";`,
     `import { render } from ${JSON.stringify(SERVER_ENTRY_ID)};`,
     `const DEV_CSS_LINKS = ${JSON.stringify(devCssLinks)};`,
     ...(middlewareSpecifier
@@ -166,7 +166,7 @@ export function createSsrHandlerCode(options: {
         ]
       : []),
     ...(serverFunctions
-      ? [`import { handleServerFunctionRequest } from "virtual:vynn/server-functions";`]
+      ? [`import { handleServerFunctionRequest } from "virtual:@vynn/server-functions";`]
       : []),
     `const CLIENT_ENTRY_URL = ${JSON.stringify(clientEntryUrl)};`,
     `const CSS_ASSETS = ${JSON.stringify(css)};`,

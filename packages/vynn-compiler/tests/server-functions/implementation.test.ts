@@ -7,7 +7,7 @@ import { actionSource, actionsModuleId, root, transform } from "./test-utils.ts"
     it("extracts the implementation and registers it with the server runtime", () => {
       const result = transform(actionSource, undefined, "server");
 
-      expect(result?.code).toContain('from "vynn/server-functions/server"');
+      expect(result?.code).toContain('from "@@vynn/server/server-functions"');
       expect(result?.code).toContain("__vynnCreateServerReference(");
       expect(result?.code).toContain("export async function __vynn_server_fn_");
       expect(result?.code).toContain("return await getUser(id)");
@@ -20,10 +20,10 @@ import { actionSource, actionsModuleId, root, transform } from "./test-utils.ts"
         actionSource,
         actionsModuleId,
         "client",
-        "virtual:vynn/server-functions/runtime",
+        "virtual:@vynn/server-functions/runtime",
       );
 
-      expect(result?.code).toContain('from "virtual:vynn/server-functions/runtime"');
+      expect(result?.code).toContain('from "virtual:@vynn/server-functions/runtime"');
     });
 
     it("rejects file-level server directives with a useful error", () => {

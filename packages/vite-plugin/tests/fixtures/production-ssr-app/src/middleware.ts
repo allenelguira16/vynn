@@ -1,4 +1,4 @@
-import type { VynnMiddleware } from "vynn/server";
+import type { VynnMiddleware } from "@vynn/server";
 
 const middleware: VynnMiddleware = (context, next) => {
   context.response.status = 202;

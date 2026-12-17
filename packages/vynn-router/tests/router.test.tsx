@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderToDOM } from "vynn/client";
+import { renderToDOM } from "@vynn/client";
 
 import { createMemoryHistory } from "../src/history";
 import { createRouter } from "../src/create-router";

@@ -4,7 +4,7 @@ export function makeClientRuntime(endpoint: string = DEFAULT_ENDPOINT): string {
   const resolvedEndpoint = endpoint || DEFAULT_ENDPOINT;
 
   return [
-    'import { createServerReference as createVynnServerReference } from "vynn/server-functions/client";',
+    'import { createServerReference as createVynnServerReference } from "@vynn/client/server-functions";',
     "export function createServerReference(id, getCaptures) {",
     `  return createVynnServerReference(id, { endpoint: ${JSON.stringify(resolvedEndpoint)}, getCaptures });`,
     "}",
@@ -22,7 +22,7 @@ export function makeServerRuntime(
   },
 ): string {
   return [
-    'import { createServerFunctionHandler, createServerReference as createVynnServerReference } from "vynn/server-functions/server";',
+    'import { createServerFunctionHandler, createServerReference as createVynnServerReference } from "@@vynn/server/server-functions";',
     "export function createServerReference(implementation, id, getCaptures) {",
     "  return createVynnServerReference(implementation, id, getCaptures);",
     "}",

@@ -63,27 +63,8 @@
       "node": "./dist/server/render.js",
       "import": "./dist/server/render.js"
     },
-    "./client": {
-      "types": "./dist/types/client/index.d.ts",
-      "development": "./dist/dev/client/client.js",
-      "browser": "./dist/client/client.js",
-      "node": "./dist/client/client.js",
-      "import": "./dist/client/client.js"
-    },
-    "./server": {
-      "types": "./dist/types/server/index.d.ts",
-      "development": "./dist/dev/server/server.js",
-      "node": "./dist/server/server.js",
-      "import": "./dist/server/server.js"
-    },
-    "./server/node": {
-      "types": "./dist/types/server/node.d.ts",
-      "development": "./dist/dev/server/server/node.js",
-      "node": "./dist/server/server/node.js",
-      "import": "./dist/server/server/node.js"
-    },
     "./internal/server-response": {
-      "types": "./dist/types/server/response.d.ts",
+      "types": "./dist/types/internal/server-response.d.ts",
       "development": {
         "browser": "./dist/dev/client/internal/server-response.js",
         "node": "./dist/dev/server/internal/server-response.js"
@@ -92,21 +73,15 @@
       "node": "./dist/server/internal/server-response.js",
       "import": "./dist/server/internal/server-response.js"
     },
-    "./server-functions/client": {
-      "types": "./dist/types/server-functions/client.d.ts",
+    "./internal/*": {
+      "types": "./dist/types/internal/*.d.ts",
       "development": {
-        "browser": "./dist/dev/client/server-functions/client.js",
-        "node": "./dist/dev/server/server-functions/client.js"
+        "browser": "./dist/dev/client/internal/*.js",
+        "node": "./dist/dev/server/internal/*.js"
       },
-      "browser": "./dist/client/server-functions/client.js",
-      "node": "./dist/server/server-functions/client.js",
-      "import": "./dist/server/server-functions/client.js"
-    },
-    "./server-functions/server": {
-      "types": "./dist/types/server-functions/server.d.ts",
-      "development": "./dist/dev/server/server-functions/server.js",
-      "node": "./dist/server/server-functions/server.js",
-      "import": "./dist/server/server-functions/server.js"
+      "browser": "./dist/client/internal/*.js",
+      "node": "./dist/server/internal/*.js",
+      "import": "./dist/server/internal/*.js"
     }
   },
   "scripts": {

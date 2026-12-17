@@ -75,7 +75,7 @@ export function registerServerFunctionDevMiddleware(
 
   const getHandler = (): Promise<ServerFunctionHandler> => {
     handlerPromise ??= (async () => {
-      const module = await importSsr("vynn/server-functions/server");
+      const module = await importSsr("@@vynn/server/server-functions");
       const createHandler = module.createServerFunctionHandler;
       if (typeof createHandler !== "function") {
         throw new Error("[Vynn use server] The Vynn server-function runtime is unavailable.");
@@ -113,7 +113,7 @@ export function registerServerFunctionDevMiddleware(
 
       const [middlewareModule, serverModule] = await Promise.all([
         importSsr(middlewareModuleId),
-        importSsr("vynn/server"),
+        importSsr("@vynn/server"),
       ]);
       const middleware = middlewareModule.default ?? middlewareModule.middleware;
       if (middleware === undefined) {

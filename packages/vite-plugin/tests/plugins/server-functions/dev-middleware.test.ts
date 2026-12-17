@@ -177,7 +177,7 @@ describe("server-function development middleware", () => {
     const runner = {
       async import(id: string) {
         imports.push(id);
-        if (id === "vynn/server-functions/server") {
+        if (id === "@@vynn/server/server-functions") {
           return {
             createServerFunctionHandler(config: HandlerOptions) {
               options.push(config);
@@ -225,7 +225,7 @@ describe("server-function development middleware", () => {
       development: true,
       resolveWithCaptures: true,
     });
-    expect(imports).toEqual(["vynn/server-functions/server", reference.moduleId]);
+    expect(imports).toEqual(["@@vynn/server/server-functions", reference.moduleId]);
   });
 
 
@@ -296,7 +296,7 @@ describe("server-function development middleware", () => {
     });
 
     expectResponse(await dispatch(getMiddleware()!, "/rpc"));
-    expect(legacyImport).toHaveBeenCalledWith("vynn/server-functions/server");
+    expect(legacyImport).toHaveBeenCalledWith("@@vynn/server/server-functions");
   });
 
   it("forwards missing runners and invalid runtime modules to Vite's error handler", async () => {
@@ -334,7 +334,7 @@ describe("server-function development middleware", () => {
   it("reports missing extracted implementations", async () => {
     const runner = {
       async import(id: string) {
-        if (id === "vynn/server-functions/server") {
+        if (id === "@@vynn/server/server-functions") {
           return {
             createServerFunctionHandler: (config: HandlerOptions) => async () => {
               await config.resolve("action-ref");
@@ -367,7 +367,7 @@ describe("server-function development middleware", () => {
     let middlewareImports = 0;
     const runner = {
       async import(id: string) {
-        if (id === "vynn/server-functions/server") {
+        if (id === "@@vynn/server/server-functions") {
           return {
             createServerFunctionHandler: () => {
               factoryCalls++;
@@ -381,7 +381,7 @@ describe("server-function development middleware", () => {
           return { default: () => undefined };
         }
 
-        if (id === "vynn/server") {
+        if (id === "@vynn/server") {
           return {
             createMiddlewareHandler: (_middleware: unknown, handler: (request: Request) => Promise<Response>) =>
               handler,
@@ -420,7 +420,7 @@ describe("server-function development middleware", () => {
   it("rejects middleware modules without an export or runtime composition helper", async () => {
     const missingMiddleware = createServer({
       async import(id: string) {
-        if (id === "vynn/server-functions/server") {
+        if (id === "@@vynn/server/server-functions") {
           return { createServerFunctionHandler: () => async () => new Response("ok") };
         }
         if (id === "/project/src/middleware.ts") return {};
@@ -444,7 +444,7 @@ describe("server-function development middleware", () => {
 
     const missingComposer = createServer({
       async import(id: string) {
-        if (id === "vynn/server-functions/server") {
+        if (id === "@@vynn/server/server-functions") {
           return { createServerFunctionHandler: () => async () => new Response("ok") };
         }
         if (id === "/project/src/middleware.ts") return { middleware: () => undefined };
@@ -470,7 +470,7 @@ describe("server-function development middleware", () => {
     let handlerOptions: HandlerOptions | undefined;
     const runner = {
       async import(id: string) {
-        if (id === "vynn/server-functions/server") {
+        if (id === "@@vynn/server/server-functions") {
           return {
             createServerFunctionHandler: (config: HandlerOptions) => {
               handlerOptions = config;

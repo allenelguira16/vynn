@@ -37,7 +37,7 @@ describe("generated Vynn entries", () => {
   it("uses hydrateToDOM for an SSR client entry", () => {
     const code = createClientEntry("/project/src/App.tsx", "/project/src/_document.tsx", true);
 
-    expect(code).toContain('import { hydrateToDOM } from "vynn/client"');
+    expect(code).toContain('import { hydrateToDOM } from "@vynn/client"');
     expect(code).toContain('import * as documentModule from "/project/src/_document.tsx"');
     expect(code).toContain('Reflect.get(appModule, "default") ?? Reflect.get(appModule, "App")');
     expect(code).toContain('Reflect.get(documentModule, "default") ?? Reflect.get(documentModule, "Document")');
@@ -48,7 +48,7 @@ describe("generated Vynn entries", () => {
   it("uses renderToDOM for a client-only entry", () => {
     const code = createClientEntry("/project/src/App.tsx", "/project/src/_document.tsx", false);
 
-    expect(code).toContain('import { renderToDOM } from "vynn/client"');
+    expect(code).toContain('import { renderToDOM } from "@vynn/client"');
     expect(code).not.toContain("hydrateToDOM");
   });
 
@@ -117,7 +117,7 @@ describe("Vite build manifests", () => {
     writeOutput(
       ".vite/manifest.json",
       JSON.stringify({
-        "virtual:vynn/client-entry": {
+        "virtual:@vynn/client-entry": {
           file: "assets/client.js",
           isEntry: true,
         },
@@ -213,7 +213,7 @@ describe("SSR handler module source", () => {
       ssrManifest: null,
     });
 
-    expect(code).not.toContain('from "virtual:vynn/server-functions"');
+    expect(code).not.toContain('from "virtual:@vynn/server-functions"');
     expect(code).not.toContain("createMiddlewareHandler");
     expect(code).toContain("export default { fetch(request)");
     expect(code).not.toContain("rendered.head");
@@ -249,7 +249,7 @@ describe("SSR handler module source", () => {
       middlewareSpecifier: "/project/src/middleware.ts",
     });
 
-    expect(code).toContain('from "virtual:vynn/server-functions"');
+    expect(code).toContain('from "virtual:@vynn/server-functions"');
     expect(code).toContain('import middleware from "/project/src/middleware.ts"');
     expect(code).toContain("createMiddlewareHandler(middleware,");
     expect(code).toContain('const BASE = "/subpath"');

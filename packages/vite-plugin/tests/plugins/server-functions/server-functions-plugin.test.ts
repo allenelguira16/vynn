@@ -42,7 +42,7 @@ describe("standalone server-function Vite integration", () => {
   it("configures the framework client runtime with the selected endpoint", () => {
     const code = makeClientRuntime("/rpc");
 
-    expect(code).toContain('from "vynn/server-functions/client"');
+    expect(code).toContain('from "@@vynn/client/server-functions"');
     expect(code).toContain('endpoint: "/rpc"');
     expect(code).toContain("createServerReference(id, getCaptures)");
     expect(code).not.toContain("async function invokeServerFunction");
@@ -51,7 +51,7 @@ describe("standalone server-function Vite integration", () => {
   it("falls back to the default endpoint when no client endpoint is supplied", () => {
     const code = makeClientRuntime(undefined as unknown as string);
 
-    expect(code).toContain('endpoint: "/__vynn/server-function"');
+    expect(code).toContain('endpoint: "/__@vynn/server-function"');
   });
 
   it("passes captures to extracted implementations in the development handler", async () => {
@@ -128,7 +128,7 @@ describe("standalone server-function Vite integration", () => {
       development: false,
     });
 
-    expect(code).toContain('from "vynn/server-functions/server"');
+    expect(code).toContain('from "@@vynn/server/server-functions"');
     expect(code).toContain("createServerFunctionHandler");
     expect(code).toContain("createServerReference(implementation, id, getCaptures)");
     expect(code).toContain("resolveWithCaptures: true");
@@ -183,14 +183,14 @@ describe("standalone server-function Vite integration", () => {
     const client = transformFor("client");
     const server = transformFor("server");
 
-    expect(client?.code).toContain('from "virtual:vynn/server-functions/client-runtime"');
-    expect(client?.code).not.toContain('from "virtual:vynn/server-functions/server-runtime"');
+    expect(client?.code).toContain('from "virtual:@@vynn/client/server-functions-runtime"');
+    expect(client?.code).not.toContain('from "virtual:@@vynn/server/server-functions-runtime"');
     expect(client?.code).not.toContain("node:async_hooks");
-    expect(client?.code).not.toContain('from "virtual:vynn/server-functions"');
+    expect(client?.code).not.toContain('from "virtual:@vynn/server-functions"');
 
-    expect(server?.code).toContain('from "virtual:vynn/server-functions/server-runtime"');
-    expect(server?.code).toContain('from "virtual:vynn/server-functions"');
-    expect(server?.code).not.toContain('from "virtual:vynn/server-functions/client-runtime"');
+    expect(server?.code).toContain('from "virtual:@@vynn/server/server-functions-runtime"');
+    expect(server?.code).toContain('from "virtual:@vynn/server-functions"');
+    expect(server?.code).not.toContain('from "virtual:@@vynn/client/server-functions-runtime"');
   });
 
 });
@@ -265,7 +265,7 @@ describe("server-function plugin options and configuration", () => {
     const load = plugin.load as (id: string) => string | null;
     const resolveId = plugin.resolveId as (id: string) => string | null;
 
-    expect(resolveId("virtual:vynn/server-functions/server-runtime")).toBe(
+    expect(resolveId("virtual:@@vynn/server/server-functions-runtime")).toBe(
       RESOLVED_SERVER_RUNTIME_ID,
     );
     expect(
@@ -359,14 +359,14 @@ describe("server-function virtual modules and transforms", () => {
     const resolveId = plugin.resolveId as (id: string) => string | null;
     const load = plugin.load as (id: string) => string | null;
 
-    expect(resolveId("virtual:vynn/server-functions/client-runtime")).toBe(
+    expect(resolveId("virtual:@@vynn/client/server-functions-runtime")).toBe(
       RESOLVED_CLIENT_RUNTIME_ID,
     );
-    expect(resolveId("virtual:vynn/server-functions/server-runtime")).toBe(
+    expect(resolveId("virtual:@@vynn/server/server-functions-runtime")).toBe(
       RESOLVED_SERVER_RUNTIME_ID,
     );
-    expect(resolveId("virtual:vynn/server-functions")).toBe(RESOLVED_SERVER_FUNCTIONS_API_ID);
-    expect(resolveId("virtual:vynn/server-functions/manifest")).toBe(
+    expect(resolveId("virtual:@vynn/server-functions")).toBe(RESOLVED_SERVER_FUNCTIONS_API_ID);
+    expect(resolveId("virtual:@vynn/server-functions/manifest")).toBe(
       RESOLVED_SERVER_FUNCTIONS_MANIFEST_ID,
     );
     expect(resolveId("other:module")).toBeNull();
@@ -630,7 +630,7 @@ describe("server-function SSR entry integration", () => {
     const result = run("export function render() {}");
 
     expect(result?.code).toContain(
-      'export { handleServerFunctionRequest } from "virtual:vynn/server-functions";',
+      'export { handleServerFunctionRequest } from "virtual:@vynn/server-functions";',
     );
     expect(result?.map).toBeNull();
   });
@@ -639,13 +639,13 @@ describe("server-function SSR entry integration", () => {
     const { run } = createSsrEntryPlugin();
 
     const result = run([
-      'import { handleServerFunctionRequest } from "virtual:vynn/server-functions";',
+      'import { handleServerFunctionRequest } from "virtual:@vynn/server-functions";',
       "export function render() {}",
     ].join("\n"));
 
     expect(result?.code).toContain("export { handleServerFunctionRequest };");
     expect(result?.code).not.toContain(
-      'export { handleServerFunctionRequest } from "virtual:vynn/server-functions";',
+      'export { handleServerFunctionRequest } from "virtual:@vynn/server-functions";',
     );
   });
 
@@ -653,7 +653,7 @@ describe("server-function SSR entry integration", () => {
     const { run } = createSsrEntryPlugin();
 
     const result = run([
-      'import { handleServerFunctionRequest } from "virtual:vynn/server-functions";',
+      'import { handleServerFunctionRequest } from "virtual:@vynn/server-functions";',
       "export { handleServerFunctionRequest };",
     ].join("\n"));
 

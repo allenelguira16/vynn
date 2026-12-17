@@ -317,7 +317,7 @@ export function serverFunctionsPlugin(
               JSON.stringify(SERVER_RUNTIME_ID) +
               ";",
             "import * as middlewareModule from " + JSON.stringify(middlewareFile) + ";",
-            'import { createMiddlewareHandler } from "vynn/server";',
+            'import { createMiddlewareHandler } from "@vynn/server";',
             "const middleware = middlewareModule.default ?? middlewareModule.middleware;",
             'if (middleware === undefined) throw new TypeError("[Vynn] src/middleware.ts must default-export a middleware function or array.");',
             "const middlewareHandler = createMiddlewareHandler(middleware, handleServerFunctionRequestCore);",

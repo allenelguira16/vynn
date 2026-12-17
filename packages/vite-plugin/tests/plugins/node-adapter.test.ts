@@ -73,7 +73,7 @@ describe("Vynn Node server adapter", () => {
       type: string;
     };
 
-    expect(entry).toContain('from "vynn/server/node"');
+    expect(entry).toContain('from "@@vynn/server/node"');
     expect(entry).toContain('from "./index.js"');
     expect(entry).toContain("createNodeListener(handleRequest, options)");
     expect(declarations).toContain("NodeListenerOptions");

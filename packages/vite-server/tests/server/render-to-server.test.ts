@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+
+import { renderToServer } from "../../src/server/render-to-server";
+import {
+  createServerFunctionContext,
+  getRequestContext,
+  runWithServerFunctionContext,
+} from "../../src/server/request-context";
+import {
+  allocateAsyncResourceID,
+  writeAsyncResourceValue,
+} from "@vynn/reactivity/internal/resource/registry";
+import {
+  createSSRAsync,
+  createSSRNode,
+  createSSRText,
+} from "vynn/internal/render/resolve-node";
+import type { JSX } from "vynn";
+
+describe("server/render-to-server.ts", () => {
+  it("renders elements and escapes text and attribute values in string mode", async () => {
+    const result = await renderToServer(() => {
+      const element = createSSRNode("div");
+      element.attributes.title = 'Vynn & "friends"';
+      element.appendChild(createSSRText("Hello & <Vynn>"));
+      return element as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe(
+      '<div title="Vynn &amp; &quot;friends&quot;">Hello &amp; &lt;Vynn&gt;</div>',
+    );
+  });
+
+  it("inherits an active request context when no Request argument is supplied", async () => {
+    const request = new Request("https://app.test/");
+    const context = createServerFunctionContext({
+      request,
+      response: { nonce: "inherited-nonce" },
+    });
+
+    const result = await runWithServerFunctionContext(context, () =>
+      renderToServer(
+        () => {
+          const id = allocateAsyncResourceID();
+          writeAsyncResourceValue(id, "inherited hydration value");
+          return createSSRText("inherited content") as unknown as JSX.Element;
+        },
+        "string",
+      ),
+    );
+
+    expect(result.response).toBe(context.response);
+    expect(result.body).toContain("inherited hydration value");
+    expect(result.body).toContain('<script nonce="inherited-nonce">');
+  });
+
+  it("isolates overlapping SSR request context and response nonces", async () => {
+    const render = (value: string) =>
+      renderToServer(
+        () => {
+          const context = getRequestContext();
+          context.locals.set("render-value", value);
+          context.response.nonce = value + "-nonce";
+          const hydrationId = allocateAsyncResourceID();
+          writeAsyncResourceValue(hydrationId, value + " hydration value");
+
+          return createSSRAsync(
+            () => [createSSRText("Loading " + value)],
+            () => [
+              createSSRText(
+                getRequestContext().locals.get<string>("render-value") ?? "missing",
+              ),
+            ],
+            [Promise.resolve()],
+          ) as unknown as JSX.Element;
+        },
+        "string",
+        new Request("https://app.test/" + value),
+      );
+
+    const [first, second] = await Promise.all([render("first"), render("second")]);
+
+    expect(first.body).toContain("first");
+    expect(first.body).not.toContain("second");
+    expect(first.body).toContain('<script nonce="first-nonce">');
+    expect(first.response?.nonce).toBe("first-nonce");
+
+    expect(second.body).toContain("second");
+    expect(second.body).not.toContain("first");
+    expect(second.body).toContain('<script nonce="second-nonce">');
+    expect(second.response?.nonce).toBe("second-nonce");
+  });
+
+  it("applies a request CSP nonce to string-rendered async-hydration data", async () => {
+    const result = await renderToServer(
+      () => {
+        getRequestContext().response.nonce = "string-nonce";
+        const id = allocateAsyncResourceID();
+        writeAsyncResourceValue(id, "string hydration value");
+        return createSSRText("string content") as unknown as JSX.Element;
+      },
+      "string",
+      new Request("https://app.test/"),
+    );
+
+    expect(result.body).toContain("string hydration value");
+    expect(result.body).toContain('<script nonce="string-nonce">');
+  });
+
+  it("waits for async content in string mode", async () => {
+    const result = await renderToServer(
+      () => createSSRAsync(
+        () => [createSSRText("Loading")],
+        () => [createSSRText("Ready")],
+        [Promise.resolve()],
+      ) as unknown as JSX.Element,
+      "string",
+    );
+
+    expect(result.body).toContain("Ready");
+    expect(result.body).not.toContain("Loading");
+  });
+
+  it("streams fallback HTML before the resolved boundary patch", async () => {
+    const result = renderToServer(
+      () => createSSRAsync(
+        () => [createSSRText("Loading")],
+        () => [createSSRText("Ready")],
+        [Promise.resolve()],
+      ) as unknown as JSX.Element,
+      "stream",
+    );
+
+    const html = await readStream(result.body);
+
+    expect(html).toContain("Loading");
+    expect(html).toContain('<template data-patch="0">Ready</template>');
+  });
+
+  it("errors the stream when an async boundary fails without an error boundary", async () => {
+    const failure = new Error("stream render failed");
+    const result = renderToServer(
+      () => createSSRAsync(
+        () => [createSSRText("Loading")],
+        () => {
+          throw failure;
+        },
+        [Promise.reject(failure)],
+      ) as unknown as JSX.Element,
+      "stream",
+    );
+
+    await expect(readStream(result.body)).rejects.toThrow("stream render failed");
+  });
+});
+
+async function readStream(stream: ReadableStream<Uint8Array>): Promise<string> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let html = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      html += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return html + decoder.decode();
+}

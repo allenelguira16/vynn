@@ -49,7 +49,7 @@ const ServerIntegrationPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { renderToServer } from "vynn/server";\n\nconst result = await renderToServer(\n  () => App(),\n  "string",\n  request,\n);\n\nconst html = result.body;\nconst renderedModules = result.modules;'
+        'import { renderToServer } from "@vynn/server";\n\nconst result = await renderToServer(\n  () => App(),\n  "string",\n  request,\n);\n\nconst html = result.body;\nconst renderedModules = result.modules;'
       }
     />
     <p>
@@ -77,7 +77,7 @@ const ServerIntegrationPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { renderSsrPreloadLinks } from "vynn/server";\n\nconst alreadyLinked = new Set<string>();\nconst links = renderSsrPreloadLinks(result.modules, clientManifest, {\n  base: "/",\n  dev: false,\n  exclude: alreadyLinked,\n});'
+        'import { renderSsrPreloadLinks } from "@vynn/server";\n\nconst alreadyLinked = new Set<string>();\nconst links = renderSsrPreloadLinks(result.modules, clientManifest, {\n  base: "/",\n  dev: false,\n  exclude: alreadyLinked,\n});'
       }
     />
     <div class="not-prose my-5 overflow-x-auto">
@@ -134,7 +134,7 @@ const ServerIntegrationPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { injectSsrPreloadLinks } from "vynn/server";\n\nconst preloadPatch = injectSsrPreloadLinks(links);\nstream.enqueue(encoder.encode(preloadPatch));'
+        'import { injectSsrPreloadLinks } from "@vynn/server";\n\nconst preloadPatch = injectSsrPreloadLinks(links);\nstream.enqueue(encoder.encode(preloadPatch));'
       }
     />
 
@@ -227,7 +227,7 @@ const ServerIntegrationPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { getRequestContext } from "vynn/server";\n\ntype Session = { userId: string };\n\nconst context = getRequestContext();\nconst session = context.locals.get<Session>("session");\n\ncontext.response.headers.set("cache-control", "no-store");\ncontext.cookies.set("visited", "yes", {\n  httpOnly: true,\n  secure: true,\n  sameSite: "Lax",\n  path: "/",\n});'
+        'import { getRequestContext } from "@vynn/server";\n\ntype Session = { userId: string };\n\nconst context = getRequestContext();\nconst session = context.locals.get<Session>("session");\n\ncontext.response.headers.set("cache-control", "no-store");\ncontext.cookies.set("visited", "yes", {\n  httpOnly: true,\n  secure: true,\n  sameSite: "Lax",\n  path: "/",\n});'
       }
     />
     <p>
@@ -251,7 +251,7 @@ const ServerIntegrationPage = () => (
     <CodeBlock
       lang="ts"
       code={`import { randomBytes } from "node:crypto";
-import { getRequestContext, renderToServer } from "vynn/server";
+import { getRequestContext, renderToServer } from "@vynn/server";
 
 export function render(request: Request) {
   return renderToServer(() => {
@@ -275,14 +275,14 @@ export function render(request: Request) {
 
     <h2>Adapt a Fetch handler to Node HTTP</h2>
     <p>
-      The <code>vynn/server/node</code> entry point bridges Node's
+      The <code>@@vynn/server/node</code> entry point bridges Node's
       <code>IncomingMessage</code> and <code>ServerResponse</code> types with Web-standard
       <code>Request</code> and <code>Response</code> objects.
     </p>
     <CodeBlock
       lang="ts"
       code={
-        'import { createListener } from "vynn/server/node";\n\nconst listener = createListener(async (request) => {\n  return handleWebRequest(request);\n}, {\n  origin: "https://app.example.com",\n  onError(error, request, response) {\n    logger.error({ error, url: request.url, status: response.statusCode });\n  },\n});\n\nnodeServer.on("request", listener);'
+        'import { createListener } from "@@vynn/server/node";\n\nconst listener = createListener(async (request) => {\n  return handleWebRequest(request);\n}, {\n  origin: "https://app.example.com",\n  onError(error, request, response) {\n    logger.error({ error, url: request.url, status: response.statusCode });\n  },\n});\n\nnodeServer.on("request", listener);'
       }
     />
     <p>
@@ -300,7 +300,7 @@ export function render(request: Request) {
     <CodeBlock
       lang="ts"
       code={
-        'import { createServer } from "node:http";\nimport { toWebRequest, writeResponse } from "vynn/server/node";\n\nconst server = createServer(async (incoming, outgoing) => {\n  try {\n    const request = toWebRequest(incoming, {\n      origin: "https://app.example.com",\n      response: outgoing,\n    });\n    const response = await handleWebRequest(request);\n    await writeResponse(outgoing, response, incoming.method ?? "GET");\n  } catch (error) {\n    logger.error(error);\n    if (outgoing.headersSent) {\n      outgoing.destroy(error instanceof Error ? error : undefined);\n      return;\n    }\n    outgoing.statusCode = 500;\n    outgoing.end("Internal Server Error");\n  }\n});\n\nserver.listen(3000);'
+        'import { createServer } from "node:http";\nimport { toWebRequest, writeResponse } from "@@vynn/server/node";\n\nconst server = createServer(async (incoming, outgoing) => {\n  try {\n    const request = toWebRequest(incoming, {\n      origin: "https://app.example.com",\n      response: outgoing,\n    });\n    const response = await handleWebRequest(request);\n    await writeResponse(outgoing, response, incoming.method ?? "GET");\n  } catch (error) {\n    logger.error(error);\n    if (outgoing.headersSent) {\n      outgoing.destroy(error instanceof Error ? error : undefined);\n      return;\n    }\n    outgoing.statusCode = 500;\n    outgoing.end("Internal Server Error");\n  }\n});\n\nserver.listen(3000);'
       }
     />
     <div class="not-prose my-5 overflow-x-auto">

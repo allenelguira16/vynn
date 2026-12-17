@@ -49,7 +49,7 @@ as generated entries:
 ```tsx
 import type { RenderMode } from "vynn";
 
-import { renderToServer } from "vynn/server";
+import { renderToServer } from "@vynn/server";
 
 export async function render(url: string, mode: RenderMode) {
   const data = await loadPageData(url);

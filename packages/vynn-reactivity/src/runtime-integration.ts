@@ -15,7 +15,7 @@ let integration: ReactivityRuntimeIntegration | undefined;
 export function configureReactivityRuntime(
   next: ReactivityRuntimeIntegration,
 ): void {
-  integration = next;
+  integration = { ...integration, ...next };
 }
 
 export function getRuntimeErrorBoundary():

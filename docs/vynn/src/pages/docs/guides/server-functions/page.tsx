@@ -24,7 +24,7 @@ const ServerFunctionsPage = () => (
     <p>
       The option can also be an object. It supports <code>endpoint</code>,
       <code>maxRequestBytes</code>, <code>allowedOrigins</code>, <code>exposeErrors</code>, and
-      <code>enabled</code>. The default endpoint is <code>/__vynn/server-function</code> and the
+      <code>enabled</code>. The default endpoint is <code>/__@vynn/server-function</code> and the
       default request body limit is 1 MiB.
     </p>
     <CodeBlock
@@ -96,7 +96,7 @@ const ServerFunctionsPage = () => (
 
     <h2>Read request context on the server</h2>
     <p>
-      <code>getRequestContext()</code> is available from <code>vynn/server</code> during an SSR
+      <code>getRequestContext()</code> is available from <code>@vynn/server</code> during an SSR
       request or server-function invocation. It exposes the incoming Web Request, an abort signal,
       response metadata, cookie helpers, and request-local values. Capture the context before the
       first <code>await</code>; later async continuations should use that saved object rather than
@@ -105,7 +105,7 @@ const ServerFunctionsPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { getRequestContext } from "vynn/server";\n\nexport async function readSession() {\n  "use server";\n\n  const context = getRequestContext();\n  const sessionId = context.cookies.get("session");\n\n  if (!sessionId) return null;\n\n  return loadSession(sessionId, { signal: context.signal });\n}'
+        'import { getRequestContext } from "@vynn/server";\n\nexport async function readSession() {\n  "use server";\n\n  const context = getRequestContext();\n  const sessionId = context.cookies.get("session");\n\n  if (!sessionId) return null;\n\n  return loadSession(sessionId, { signal: context.signal });\n}'
       }
     />
     <p>
@@ -117,7 +117,7 @@ const ServerFunctionsPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { getRequestContext } from "vynn/server";\n\nexport async function saveSession(sessionId: string) {\n  "use server";\n\n  const context = getRequestContext();\n  context.cookies.set("session", sessionId, {\n    httpOnly: true,\n    secure: true,\n    sameSite: "Lax",\n    path: "/",\n  });\n\n  context.response.headers.set("cache-control", "no-store");\n  return { saved: true };\n}'
+        'import { getRequestContext } from "@vynn/server";\n\nexport async function saveSession(sessionId: string) {\n  "use server";\n\n  const context = getRequestContext();\n  context.cookies.set("session", sessionId, {\n    httpOnly: true,\n    secure: true,\n    sameSite: "Lax",\n    path: "/",\n  });\n\n  context.response.headers.set("cache-control", "no-store");\n  return { saved: true };\n}'
       }
     />
 
@@ -130,7 +130,7 @@ const ServerFunctionsPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { ServerFunctionError } from "vynn/server";\n\nexport async function getInvoice(invoiceId: string) {\n  "use server";\n\n  const invoice = await findInvoice(invoiceId);\n  if (!invoice) {\n    throw new ServerFunctionError("Invoice not found.", {\n      code: "INVOICE_NOT_FOUND",\n      status: 404,\n    });\n  }\n\n  return invoice;\n}'
+        'import { ServerFunctionError } from "@vynn/server";\n\nexport async function getInvoice(invoiceId: string) {\n  "use server";\n\n  const invoice = await findInvoice(invoiceId);\n  if (!invoice) {\n    throw new ServerFunctionError("Invoice not found.", {\n      code: "INVOICE_NOT_FOUND",\n      status: 404,\n    });\n  }\n\n  return invoice;\n}'
       }
     />
     <p>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { renderToDOM } from "vynn/client";
+import { renderToDOM } from "@vynn/client";
 
 import { useRoutePath, useRouterLocation } from "../src/context";
 import { Router } from "../src/router";

@@ -17,7 +17,10 @@ const common = {
   cwd: packageRoot,
   platform: "neutral" as const,
   tsconfig,
-  external: (id: string) => nodeBuiltins.has(id) || id === "@vynn/reactivity" || id.startsWith("@vynn/reactivity/"),
+  external: (id: string) =>
+    nodeBuiltins.has(id) ||
+    id === "@vynn/reactivity" ||
+    id.startsWith("@vynn/reactivity/"),
   preserveEntrySignatures: "strict" as const,
 };
 
@@ -29,24 +32,44 @@ const commonOutput = {
   preserveModulesRoot: "src",
 };
 
+const internalEntries = {
+  "internal/const": "src/const.ts",
+  "internal/client/hydration-runtime": "src/client/hydration-runtime.ts",
+  "internal/context/error-boundary": "src/context/error-boundary.ts",
+  "internal/context/owner-context": "src/context/owner-context.ts",
+  "internal/context/ssr-modules": "src/context/ssr-modules.ts",
+  "internal/dom/internal-range": "src/dom/internal-range.ts",
+  "internal/render/$cmpnt": "src/render/$cmpnt.ts",
+  "internal/render/$template": "src/render/$template.ts",
+  "internal/render/namespace": "src/render/namespace.ts",
+  "internal/render/resolve-node": "src/render/resolve-node.ts",
+  "internal/render/attribute-name": "src/render/attribute-name.ts",
+  "internal/render/safe-url": "src/render/safe-url.ts",
+  "internal/render/render-mode": "src/render/render-mode.ts",
+  "internal/resource/hydration": "src/resource/hydration.ts",
+  "internal/resource/serialization": "src/resource/serialization.ts",
+  "internal/server-functions/constants": "src/server-functions/constants.ts",
+  "internal/server-functions/errors": "src/server-functions/errors.ts",
+  "internal/server-functions/invocation": "src/server-functions/invocation.ts",
+  "internal/server-functions/protocol": "src/server-functions/protocol.ts",
+  "internal/server-functions/serialization": "src/server-functions/serialization.ts",
+  "internal/utils/escape-html": "src/utils/escape-html.ts"
+};
+
 const clientInput = {
   index: "src/index.ts",
   "jsx-runtime": "src/jsx-runtime.ts",
   render: "src/render/index.ts",
-  client: "src/client/index.ts",
   "internal/server-response": "src/context/server-response.ts",
-  "server-functions/client": "src/server-functions/client.ts",
+  ...internalEntries,
 };
 
 const serverInput = {
   index: "src/index.ts",
   "jsx-runtime": "src/jsx-runtime.ts",
   render: "src/render/index.ts",
-  server: "src/server/index.ts",
-  "server/node": "src/server/node.ts",
   "internal/server-response": "src/context/server-response.ts",
-  "server-functions/client": "src/server-functions/client.ts",
-  "server-functions/server": "src/server-functions/server.ts",
+  ...internalEntries,
 };
 
 function createClientBuild(development: boolean) {
@@ -63,7 +86,6 @@ function createClientBuild(development: boolean) {
     output: {
       ...commonOutput,
       dir: development ? devDist : commonOutput.dir,
-      // Each output root is cleaned once before its paired client/server builds.
       cleanDir: true,
       entryFileNames: "client/[name].js",
       chunkFileNames: "client/chunks/[name]-[hash].js",
@@ -86,7 +108,6 @@ function createServerBuild(development: boolean) {
     output: {
       ...commonOutput,
       dir: development ? devDist : commonOutput.dir,
-      // The paired client build has already cleaned this output root.
       cleanDir: false,
       entryFileNames: "server/[name].js",
       chunkFileNames: "server/chunks/[name]-[hash].js",
@@ -96,46 +117,33 @@ function createServerBuild(development: boolean) {
 }
 
 export default defineConfig([
-  // Production artifacts are the package's default exports.
   createClientBuild(false),
   createServerBuild(false),
-
-  // Vite selects these artifacts with its "development" export condition.
-  // Keep development and production builds separate so dev diagnostics remain
-  // available without shipping them in production runtime bundles.
   createClientBuild(true),
   createServerBuild(true),
-
   {
     cwd: packageRoot,
     input: {
       index: "src/index.ts",
       "jsx-runtime": "src/jsx-runtime.ts",
       "render/index": "src/render/index.ts",
-      "client/index": "src/client/index.ts",
-      "server/index": "src/server/index.ts",
-      "server/node": "src/server/node.ts",
-      "server/response": "src/server/response.ts",
-      "server-functions/client": "src/server-functions/client.ts",
-      "server-functions/server": "src/server-functions/server.ts",
+      "internal/server-response": "src/context/server-response.ts",
+      ...internalEntries,
     },
     platform: "neutral",
-    external: (id: string) => nodeBuiltins.has(id) || id === "@vynn/reactivity" || id.startsWith("@vynn/reactivity/"),
+    external: common.external,
     plugins: [
       dts({
         generator: "tsgo",
         dtsOnly: true,
         tsconfig,
-        tsgo: {
-          moduleUrl: import.meta.resolve("typescript"),
-        },
+        tsgo: { moduleUrl: import.meta.resolve("typescript") },
       }),
     ],
     output: {
       dir: resolve(packageRoot, "dist/types"),
       format: "es",
       entryFileNames: "[name].d.ts",
-      // The JavaScript builds already clean the parent dist directory.
       cleanDir: false,
     },
   },

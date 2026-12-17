@@ -241,7 +241,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/client</code>
+              <code>@vynn/client</code>
             </td>
             <td>
               <code>renderToDOM()</code>, <code>hydrateToDOM()</code>
@@ -250,7 +250,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/server</code>
+              <code>@vynn/server</code>
             </td>
             <td>
               <code>renderToServer()</code>, <code>SsrRenderResult</code>,{" "}
@@ -276,7 +276,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/server/node</code>
+              <code>@@vynn/server/node</code>
             </td>
             <td>
               <code>createListener()</code>, <code>toWebRequest()</code>,{" "}
@@ -288,7 +288,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/server-functions/client</code>
+              <code>@@vynn/client/server-functions</code>
             </td>
             <td>
               <code>createServerReference()</code>, <code>invokeServerFunction()</code>,
@@ -303,7 +303,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/server-functions/server</code>
+              <code>@@vynn/server/server-functions</code>
             </td>
             <td>
               <code>createServerFunctionHandler()</code>, <code>createServerReference()</code>,
