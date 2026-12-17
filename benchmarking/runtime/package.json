@@ -17,7 +17,10 @@
     "typescript": "7.1.1-rc",
     "vite": "^8.4.1",
     "vitest": "^5.1.2",
-    "vynn": "workspace:*"
+    "vynn": "workspace:*",
+    "@vynn/client": "workspace:*",
+    "@vynn/reactivity": "workspace:*",
+    "@vynn/render": "workspace:*"
   },
   "devEngines": {
     "packageManager": {
