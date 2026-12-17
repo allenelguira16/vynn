@@ -244,6 +244,15 @@ importers:
 
   benchmarking/runtime:
     devDependencies:
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../../packages/vite-client
+      '@vynn/reactivity':
+        specifier: workspace:*
+        version: link:../../packages/vynn-reactivity
+      '@vynn/render':
+        specifier: workspace:*
+        version: link:../../packages/vite-render
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
