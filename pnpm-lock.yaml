@@ -374,6 +374,12 @@ importers:
 
   e2e/fixtures/full-stack-app:
     dependencies:
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../../../packages/client
+      '@vynn/server':
+        specifier: workspace:*
+        version: link:../../../packages/server
       '@vynn/router':
         specifier: workspace:*
         version: link:../../../packages/router
