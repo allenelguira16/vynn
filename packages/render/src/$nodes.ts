@@ -104,6 +104,9 @@ export function $nodes(
   let disposed = false;
   let pendingPromise: Promise<unknown> | undefined;
   let pendingGeneration = 0;
+  // A dynamic slot can suspend after the root hydration callback has returned.
+  // Keep its claim cursor alive until this range completes its first render.
+  let hydrationScope = host.hydration?.captureScope();
   const retry = $state(0);
 
   registerRenderRange(start, end, owner);
@@ -119,6 +122,9 @@ export function $nodes(
       if (index !== -1) cleanups.splice(index, 1);
     }
 
+    host.hydration?.releaseScope(hydrationScope);
+    hydrationScope = undefined;
+
     runWithOwner(owner, () => {
       stopEffect();
       disposeRenderRange(start, end, owner);
@@ -128,11 +134,7 @@ export function $nodes(
   runWithOwner(owner, () => {
     getOwnerCleanups(owner).push(dispose);
 
-    stopEffect = $renderEffect(() => {
-      // Pending reads such as lazy() have no reactive value to subscribe to.
-      // This retry source resumes the range when the suspended promise settles.
-      void retry.value;
-
+    const renderAttempt = (): void => {
       let nextNodes: RenderNode[];
       const rollbackHydration = host.hydration?.beginAttempt();
       try {
@@ -140,9 +142,8 @@ export function $nodes(
           withRenderAttempt(owner, () => host.resolveChildren(child)),
         );
       } catch (cause) {
-        // A suspended or failed attempt must not consume server nodes. The
-        // next attempt starts at the same claim cursor and keeps the last
-        // committed DOM range intact.
+        // A suspended attempt must retain its slot claim scope for the retry,
+        // while rolling back only the cursor position consumed by this attempt.
         rollbackHydration?.();
         if (cause instanceof NotReadyError) {
           if (pendingPromise !== cause.promise) {
@@ -163,6 +164,9 @@ export function $nodes(
           }
           return;
         }
+
+        host.hydration?.releaseScope(hydrationScope);
+        hydrationScope = undefined;
         throw cause;
       }
 
@@ -170,6 +174,23 @@ export function $nodes(
       pendingGeneration++;
       reconcileRange(start, end, nodes, nextNodes, owner);
       nodes = nextNodes;
+
+      // Once this range has claimed its SSR children, future reactive updates
+      // are ordinary client renders and must no longer use the claim cursor.
+      host.hydration?.releaseScope(hydrationScope);
+      hydrationScope = undefined;
+    };
+
+    stopEffect = $renderEffect(() => {
+      // Pending reads such as lazy() have no reactive value to subscribe to.
+      // This retry source resumes the range when the suspended promise settles.
+      void retry.value;
+
+      if (hydrationScope && host.hydration) {
+        host.hydration.withScope(hydrationScope, renderAttempt);
+      } else {
+        renderAttempt();
+      }
     });
   });
 
