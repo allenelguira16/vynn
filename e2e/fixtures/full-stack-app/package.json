@@ -5,7 +5,9 @@
   "dependencies": {
     "@vynn/router": "workspace:*",
     "@vynn/vite": "workspace:*",
-    "vynn": "workspace:*"
+    "vynn": "workspace:*",
+    "@vynn/client": "workspace:*",
+    "@vynn/server": "workspace:*"
   },
   "devDependencies": {
     "vite": "^8.4.1"
