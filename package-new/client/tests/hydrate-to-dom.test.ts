@@ -215,7 +215,7 @@ describe("@vynn/client hydrateToDOM", () => {
         $insert(row.cells[0]!, "First", "0");
         $insert(
           row,
-          $template<HTMLTableCellElement>("<td>Second</td>")(),
+          () => $template<HTMLTableCellElement>("<td>Second</td>")(),
           "0",
         );
         return row;
