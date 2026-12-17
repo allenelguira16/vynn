@@ -84,10 +84,18 @@ export interface RenderLifecycleOperations {
   afterHydration(callback: () => void, placement?: HydrationPlacement): void;
 }
 
+export type HydrationRenderScope = object;
+
 export interface RenderHydrationOperations {
   isActive(): boolean;
   begin(root: RenderNode): void;
   withSlot<T>(anchor: RenderNode, callback: () => T): T;
+  /** Capture a claim scope so a pending render effect can resume after the root pass. */
+  captureScope(): HydrationRenderScope | undefined;
+  /** Re-enter a previously captured claim scope for a later render attempt. */
+  withScope<T>(scope: HydrationRenderScope | undefined, callback: () => T): T;
+  /** Release a captured scope after its first successful hydration attempt. */
+  releaseScope(scope: HydrationRenderScope | undefined): void;
   /** Capture the active claim cursor and return a rollback for a suspended render attempt. */
   beginAttempt(): () => void;
   /** Hydrate one independently-resolved lazy component inside its SSR range. */
