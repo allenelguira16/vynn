@@ -1,4 +1,4 @@
-import { $store } from "vynn";
+import { $state, $store } from "vynn";
 import { Template } from "./template";
 import { name } from "../utils";
 
@@ -7,32 +7,73 @@ type Pokemon = {
   url: string;
 };
 
+type PokeDexData = {
+  next: string | null;
+  previous: string | null;
+  results: Pokemon[];
+};
+
+type SortKey = keyof Pokemon;
+type SortDirection = "asc" | "desc";
+
 const initialPokemon: Pokemon[] = [
   { name: "Bulbasaur", url: "/pokemon/1" },
   { name: "Ivysaur", url: "/pokemon/2" },
   { name: "Venusaur", url: "/pokemon/3" },
 ];
 
-async function getPokedex(): Promise<{ results: Pokemon[] }> {
-  return { results: initialPokemon };
+async function getPokedex(_url: string): Promise<PokeDexData> {
+  return {
+    next: "https://pokeapi.co/api/v2/pokemon/?offset=1120&limit=20",
+    previous: null,
+    results: initialPokemon,
+  };
 }
 
 export default function TablePokedex() {
+  const url = $state("https://pokeapi.co/api/v2/pokemon/?offset=1100&limit=20");
+  const sortBy = $state<SortKey>(() => "name" as SortKey);
+  const sortDirection = $state<SortDirection>(() => "asc" as SortDirection);
+
   const pokeDex = $store(() => {
     if (typeof window !== "undefined") {
       const target = window as Window & { __pokedexInitializerRuns?: number };
       target.__pokedexInitializerRuns = (target.__pokedexInitializerRuns ?? 0) + 1;
     }
 
-    return getPokedex();
+    return getPokedex(url.value);
   });
+
+  const sortOnClick = (key: SortKey) => () => {
+    sortDirection.value = sortDirection.value === "asc" ? "desc" : "asc";
+    sortBy.value = key;
+
+    pokeDex.results = [...pokeDex.results].sort((a, b) => {
+      const cmp = a[sortBy.value].localeCompare(b[sortBy.value]);
+      return sortDirection.value === "asc" ? cmp : -cmp;
+    });
+  };
+
+  const changeUrl = (newUrl: string | null) => {
+    if (!newUrl) return;
+
+    url.value = newUrl.replace(/limit=\\d+/, "limit=20");
+  };
 
   return (
     <Template title="PokeDex List">
-      <div class="break-all">Hi First name</div>
-      <table id="pokedex-table">
+      <div class="break-all">Hi {name.firstName}</div>
+      <table class="table table-md w-full mx-auto my-2 table-fixed text-center" id="pokedex-table">
         <thead>
-          <tr><th>ID</th><th>Name</th><th>URL</th></tr>
+          <tr>
+            <th class="w-1/3">ID</th>
+            <th onClick={sortOnClick("name")} class="select-none cursor-pointer w-1/3 text-center">
+              Name
+            </th>
+            <th onClick={sortOnClick("url")} class="select-none cursor-pointer w-1/3 text-center">
+              URL
+            </th>
+          </tr>
         </thead>
         <tbody>
           {pokeDex.results.map(({ name, url }, index) => (
@@ -40,6 +81,20 @@ export default function TablePokedex() {
           ))}
         </tbody>
       </table>
+      <div class="flex gap-4 justify-center">
+        <button
+          class="btn"
+          onClick={() => changeUrl(pokeDex.previous)}
+        >
+          Previous
+        </button>
+        <button
+          class="btn"
+          onClick={() => changeUrl(pokeDex.next)}
+        >
+          Next
+        </button>
+      </div>
     </Template>
   );
 }
@@ -51,9 +106,11 @@ function Row(props: { name: string; url: string; index: number }) {
 
   return (
     <tr>
-      <td>{props.index + 1}</td>
-      <td>{props.name}</td>
-      <td onClick={showUrlOnClick(props.url)}>{props.url}</td>
+      <td class="w-1/3 text-center">{props.index + 1}</td>
+      <td class="w-1/3 text-center truncate">{props.name}</td>
+      <td class="w-1/3 text-center truncate" onClick={showUrlOnClick(props.url)}>
+        {props.url}
+      </td>
     </tr>
   );
 }
