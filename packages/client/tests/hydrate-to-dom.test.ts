@@ -191,6 +191,78 @@ describe("@vynn/client hydrateToDOM", () => {
     unmount();
   });
 
+  it("resumes keyed Await rows against their SSR slot after the root hydration pass", async () => {
+    let resolveCatalog!: (value: {
+      results: Array<{ id: number; name: string }>;
+    }) => void;
+    const catalogPromise = new Promise<{ results: Array<{ id: number; name: string }> }>(
+      resolve => { resolveCatalog = resolve; },
+    );
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<table><tbody>" +
+      "<tr><td>Bulbasaur<!--$v0--></td></tr>" +
+      "<tr><td>Ivysaur<!--$v0--></td></tr>" +
+      "<!--$v0--></tbody></table>";
+    const serverRows = Array.from(root.querySelectorAll("tr"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const unmount = hydrateToDOM(() => {
+      const catalog = $store(() => catalogPromise);
+      return Await({
+        fallback: $template<Element>("<span>Loading catalog...</span>")(),
+        children: () => {
+          const table = $template<HTMLTableElement>(
+            "<table><tbody><!--$v0--></tbody></table>",
+          )();
+          const tbody = $child<HTMLTableSectionElement>(table);
+          $insert(tbody, () => $for(
+            () => catalog.results,
+            item => {
+              const row = $template<HTMLTableRowElement>(
+                "<tr><td><!--$v0--></td></tr>",
+              )();
+              const cell = $child<HTMLTableCellElement>(row);
+              $insert(cell, () => item.value.name, "0");
+              return row;
+            },
+            item => item.id,
+            true,
+            false,
+            true,
+            true,
+          ), "0");
+          return table;
+        },
+      });
+    }, root);
+
+    // The promise settles after hydrateToDOM has called finishHydration().
+    expect(root.querySelectorAll("tr")).toHaveLength(0);
+    expect(root.querySelector("span")?.textContent).toBe("Loading catalog...");
+
+    resolveCatalog({
+      results: [
+        { id: 1, name: "Bulbasaur" },
+        { id: 2, name: "Ivysaur" },
+      ],
+    });
+    await catalogPromise;
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const hydratedRows = Array.from(root.querySelectorAll("tr"));
+    expect(hydratedRows).toHaveLength(2);
+    expect(hydratedRows[0]).toBe(serverRows[0]);
+    expect(hydratedRows[1]).toBe(serverRows[1]);
+    expect(root.querySelector("span")).toBeNull();
+    expect(root.textContent).toContain("Bulbasaur");
+    expect(root.textContent).toContain("Ivysaur");
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+  });
+
   it("hydrates Await content from a lazy module resource snapshot without showing fallback", async () => {
     const moduleId = "src/pages/poke-dex-await/page.tsx";
     const lazyID = "module:" + encodeURIComponent(moduleId) + ":0";
