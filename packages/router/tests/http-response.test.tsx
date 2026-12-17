@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { Catch } from "vynn-rewrite";
+import { Catch } from "vynn";
 import { renderToServer } from "@vynn/server";
 import { describe, expect, it } from "vitest";
 
