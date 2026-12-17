@@ -87,7 +87,9 @@ export function $nodes(
     const scopeId = parentOwner
       ? getRenderOwnerResourceScope(parentOwner, true)
       : undefined;
-    const resolve = () => host.resolveChildren(child);
+    const resolve = () => parentOwner
+      ? withRenderAttempt(parentOwner, () => host.resolveChildren(child))
+      : host.resolveChildren(child);
     return scopeId
       ? createRenderResourceScopeRunner(scopeId)(resolve)
       : resolve();

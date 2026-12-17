@@ -1,7 +1,7 @@
 import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
 import { serializeResourceSnapshotValue } from "@vynn/reactivity/internal";
 import { $cmpnt, type RenderNode, type Renderable } from "@vynn/render";
-import { withRenderHost } from "@vynn/render/internal";
+import { withRenderHost, withRenderAttempt } from "@vynn/render/internal";
 import { setServerResponseStatusWriter } from "./server-response";
 import {
   createServerRequestContext,
@@ -378,8 +378,10 @@ async function renderToServerString(
 
   try {
     const nodes = withRenderHost(owner, session.host, () =>
-      session.host.namespace.with(HTML_NAMESPACE, () =>
-        session.host.resolveChildren(() => $cmpnt(App)({})),
+      withRenderAttempt(owner, () =>
+        session.host.namespace.with(HTML_NAMESPACE, () =>
+          session.host.resolveChildren(() => $cmpnt(App)({})),
+        ),
       ),
     );
 
@@ -507,8 +509,10 @@ function renderToServerStream(
       if (signal?.aborted) throw abortReason(signal);
 
       const nodes = withRenderHost(owner, session.host, () =>
-        session.host.namespace.with(HTML_NAMESPACE, () =>
-          session.host.resolveChildren(() => $cmpnt(App)({})),
+        withRenderAttempt(owner, () =>
+          session.host.namespace.with(HTML_NAMESPACE, () =>
+            session.host.resolveChildren(() => $cmpnt(App)({})),
+          ),
         ),
       );
 

@@ -4,6 +4,7 @@ import {
   createRenderResourceScopeRunner,
   getRenderOwnerResourceScope,
   getRenderHost,
+  withRenderAttempt,
   type RenderNode,
   type Renderable,
 } from "./host";
@@ -39,14 +40,19 @@ export function $if(
       ? getRenderOwnerResourceScope(parentOwner, true)
       : undefined;
     const resolve = () => {
-      const value = condition();
-      if (value) return consequent();
-      if (alternate) return alternate();
-      return typeof value === "boolean" ? null : value as Renderable;
+      const render = () => {
+        const value = condition();
+        if (value) return consequent();
+        if (alternate) return alternate();
+        return typeof value === "boolean" ? null : value as Renderable;
+      };
+      return parentOwner
+        ? withRenderAttempt(parentOwner, () => host.resolveChildren(render))
+        : host.resolveChildren(render);
     };
     return scopeId
-      ? createRenderResourceScopeRunner(scopeId)(() => host.resolveChildren(resolve))
-      : host.resolveChildren(resolve);
+      ? createRenderResourceScopeRunner(scopeId)(resolve)
+      : resolve();
   }
 
   if (!parentOwner) {

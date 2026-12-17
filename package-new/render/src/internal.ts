@@ -1,4 +1,9 @@
-export { withRenderHost, getRenderHost, createRenderResourceScopeRunner } from "./host";
+export {
+  withRenderHost,
+  getRenderHost,
+  createRenderResourceScopeRunner,
+  withRenderOwnerResourceScope,
+} from "./host";
 export type {
   RenderNode,
   RenderElement,

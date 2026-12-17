@@ -1,7 +1,11 @@
 import { getOwner } from "@vynn/reactivity";
 import { NotReadyError } from "@vynn/reactivity/internal";
 import type { Renderable } from "@vynn/render";
-import { getRenderHost, getRenderInvocationID } from "@vynn/render/internal";
+import {
+  getRenderHost,
+  getRenderInvocationID,
+  withRenderOwnerResourceScope,
+} from "@vynn/render/internal";
 
 type AnyComponent = (props: never) => Renderable;
 
@@ -95,12 +99,10 @@ export function lazy<
     }
 
     const host = getRenderHost();
-    const invocationID = getRenderInvocationID(invocationToken);
-    // File-route module IDs are stable across server and client Owner trees.
-    // Keep the invocation suffix for multiple instances of the same module.
-    const lazyID = moduleId
-      ? "module:" + encodeURIComponent(moduleId) + ":" + invocationID
-      : invocationID;
+    const modulePrefix = moduleId
+      ? "module:" + encodeURIComponent(moduleId)
+      : undefined;
+    const lazyID = getRenderInvocationID(invocationToken, modulePrefix);
 
     if (moduleId && host.platform === "server") {
       host.server?.registerModule(moduleId);
@@ -108,10 +110,23 @@ export function lazy<
 
     if (hasLoadError) throw loadError;
 
-    if (host.platform === "server") {
+    const renderResolvedComponent = (): RenderNode[] => {
       if (!resolvedComponent) throw new NotReadyError(loadComponent());
 
-      const content = host.resolveChildren(() => resolvedComponent!(props as never));
+      const render = () =>
+        host.resolveChildren(() => resolvedComponent!(props as never));
+
+      // The loaded component's compiled wrapper allocates its resource scope
+      // from this Owner. Give it a module-stable identity so async snapshots
+      // match even when server and browser create different intermediate
+      // Owner trees.
+      return moduleId
+        ? withRenderOwnerResourceScope(owner, lazyID, render)
+        : render();
+    };
+
+    if (host.platform === "server") {
+      const content = renderResolvedComponent();
       return [
         host.nodes.createComment("vynn:lazy:start:" + lazyID),
         ...content,
@@ -123,14 +138,15 @@ export function lazy<
       // Enter the SSR range before checking whether the module has loaded.
       // If this throws NotReadyError, the range remains registered and the
       // retry can claim its existing DOM after the root hydration pass ends.
-      return host.hydration.withLazyRange(lazyID, () => {
-        if (!resolvedComponent) throw new NotReadyError(loadComponent());
-        return host.resolveChildren(() => resolvedComponent!(props as never));
-      });
+      return host.hydration.withLazyRange(lazyID, renderResolvedComponent);
     }
 
     if (!resolvedComponent) throw new NotReadyError(loadComponent());
-    return resolvedComponent(props as never);
+    return moduleId
+      ? withRenderOwnerResourceScope(owner, lazyID, () =>
+          resolvedComponent!(props as never),
+        )
+      : resolvedComponent(props as never);
   };
 
   Object.defineProperty(LazyComponent, "preload", {

@@ -1,4 +1,4 @@
-import { getOwner, runWithOwner } from "@vynn/reactivity";
+import { getOwner } from "@vynn/reactivity";
 import {
   NotReadyError,
   withResourceRuntime,
@@ -9,6 +9,7 @@ import type {
   RenderHost,
   RenderNode,
 } from "@vynn/render";
+import { withRenderAttempt } from "@vynn/render/internal";
 import { HTML_NAMESPACE, SVG_NAMESPACE } from "./namespace";
 
 abstract class ServerNode {
@@ -557,7 +558,9 @@ export function createServerRenderHost(): ServerRenderHostSession {
           const invoke = () => withResourceRuntime(resources, () =>
             host.namespace.with(namespace, () => host.resolveChildren(callback)),
           );
-          return owner ? runWithOwner(owner, invoke) as ServerNode[] : invoke() as ServerNode[];
+          return owner
+            ? withRenderAttempt(owner, invoke) as ServerNode[]
+            : invoke() as ServerNode[];
         };
 
         return [new ServerPending(cause.promise, retry)];

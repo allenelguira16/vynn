@@ -202,7 +202,7 @@ export function withRenderAttempt<Value>(owner: Owner, callback: () => Value): V
 }
 
 /** Allocate a stable ID for this token and occurrence within the current render pass. */
-export function getRenderInvocationID(token: object): string {
+export function getRenderInvocationID(token: object, stablePrefix?: string): string {
   const owner = getOwner();
   if (!owner) {
     throw new Error("[vynn/render]: A render invocation ID requires an active Owner.");
@@ -223,6 +223,13 @@ export function getRenderInvocationID(token: object): string {
     counts.set(token, occurrence + 1);
   }
 
+  // Lazy-loaded modules need a resource identity that survives different
+  // server/client Owner trees. The ordinal separates repeated uses of one
+  // lazy declaration within a render attempt.
+  if (stablePrefix !== undefined) {
+    return `${stablePrefix}:${occurrence.toString(36)}`;
+  }
+
   let ownerInvocations = invocationIDs.get(owner);
   if (!ownerInvocations) {
     ownerInvocations = new WeakMap();
@@ -240,6 +247,26 @@ export function getRenderInvocationID(token: object): string {
   }
 
   return ids[occurrence]!;
+}
+
+/**
+ * Temporarily assign a stable resource identity to an Owner while rendering
+ * a lazy module. Compiled wrappers allocate their child scopes from this ID,
+ * independent of intermediate Owners created during hydration.
+ */
+export function withRenderOwnerResourceScope<Value>(
+  owner: Owner,
+  id: string,
+  callback: () => Value,
+): Value {
+  const previous = ownerResourceScopes.get(owner);
+  ownerResourceScopes.set(owner, { id, next: 0 });
+  try {
+    return callback();
+  } finally {
+    if (previous) ownerResourceScopes.set(owner, previous);
+    else ownerResourceScopes.delete(owner);
+  }
 }
 
 /** Create a runner that re-enters this range/component's resource scope. */

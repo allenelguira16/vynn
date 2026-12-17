@@ -7,6 +7,7 @@ import {
   createRenderResourceScopeRunner,
   getRenderOwnerResourceScope,
   getRenderHost,
+  withRenderAttempt,
   type RenderElement,
   type RenderNode,
   type Renderable,
@@ -42,7 +43,9 @@ export function $insert(
     const scopeId = parentOwner
       ? getRenderOwnerResourceScope(parentOwner, true)
       : undefined;
-    const resolve = () => host.resolveChildren(renderChild);
+    const resolve = () => parentOwner
+      ? withRenderAttempt(parentOwner, () => host.resolveChildren(renderChild))
+      : host.resolveChildren(renderChild);
     const nodes = scopeId
       ? createRenderResourceScopeRunner(scopeId)(resolve)
       : resolve();
