@@ -27,6 +27,7 @@
     "@vynn/vite": "workspace:^",
     "@vynn/client": "workspace:^",
     "@vynn/server": "workspace:^",
+    "@vynn/render": "workspace:^",
     "vynn": "workspace:^",
     "@vynn/router": "workspace:^"
   },
