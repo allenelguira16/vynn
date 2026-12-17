@@ -12,7 +12,10 @@ import type {
   RenderHost,
   RenderNode,
 } from "@vynn/render";
-import type { RenderHydrationOperations } from "@vynn/render/internal";
+import type {
+  HydrationRenderScope,
+  RenderHydrationOperations,
+} from "@vynn/render/internal";
 import {
   enterAsyncBoundary,
   NotReadyError,
@@ -811,10 +814,10 @@ export function createDOMRenderHost(
     captureScope() {
       return captureHydrationScope();
     },
-    withScope<T>(scope, callback: () => T): T {
+    withScope<T>(scope: HydrationRenderScope | undefined, callback: () => T): T {
       return withHydrationScope(scope as HydrationScopeHandle | undefined, callback);
     },
-    releaseScope(scope) {
+    releaseScope(scope: HydrationRenderScope | undefined) {
       releaseHydrationScope(scope as HydrationScopeHandle | undefined);
     },
     beginAttempt() {
