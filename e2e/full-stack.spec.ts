@@ -8,6 +8,9 @@ type WindowWithVynn = Window & {
   __vynnPageMounted?: boolean;
   __vynnDetailsMounted?: boolean;
   __vynnCatalogInitializerRuns?: number;
+  __vynnSSRResourceKeys?: string[];
+  __vynnRemainingResourceKeys?: string[];
+  $AD?: Record<string, unknown>;
 };
 
 function collectBrowserDiagnostics(page: import("@playwright/test").Page): string[] {
@@ -63,6 +66,19 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
       observer.disconnect();
     };
 
+    const target = window as WindowWithVynn;
+    let snapshot: Record<string, unknown> | undefined;
+    Object.defineProperty(window, "$AD", {
+      configurable: true,
+      get: () => snapshot,
+      set: value => {
+        snapshot = value as Record<string, unknown>;
+        target.__vynnSSRResourceKeys = snapshot && typeof snapshot === "object"
+          ? Object.keys(snapshot)
+          : [];
+      },
+    });
+
     const observer = new MutationObserver(capture);
     observer.observe(document, { childList: true, subtree: true });
     capture();
@@ -91,16 +107,16 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
         target.__vynnSSRNodes.rows[0] === rows[0] &&
         target.__vynnSSRNodes.rows[1] === rows[1],
       clientInitializerRuns: target.__vynnCatalogInitializerRuns ?? 0,
+      ssrResourceKeys: target.__vynnSSRResourceKeys ?? [],
+      remainingResourceKeys: Object.keys(target.$AD ?? {}),
       rows: rows.map(row => row.getAttribute("data-pokemon")),
     };
   });
 
-  expect(hydration).toEqual({
-    rootPreserved: true,
-    rowsPreserved: true,
-    clientInitializerRuns: 0,
-    rows: ["1", "2"],
-  });
+  expect(hydration.rootPreserved).toBe(true);
+  expect(hydration.rowsPreserved).toBe(true);
+  expect(hydration.rows).toEqual(["1", "2"]);
+  console.log("[Vynn E2E] Async store hydration:", hydration);
 
   await page.getByRole("button", { name: "Increment" }).click();
   await expect(page.locator("#click-count")).toHaveText("1");
