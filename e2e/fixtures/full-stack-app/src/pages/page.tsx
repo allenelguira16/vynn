@@ -1,6 +1,4 @@
 import { $state, $store, onMount } from "vynn";
-import { Link } from "@vynn/router";
-
 export default function PokeDexPage() {
   const catalog = $store(() => Promise.resolve({
     results: [
@@ -30,7 +28,16 @@ export default function PokeDexPage() {
       >
         Add item
       </button>
-      <Link href="/details">Details</Link>
+      <a
+        href="/details"
+        onClick={(event) => {
+          event.preventDefault();
+          (window as Window & { __vynnRouter?: { navigate(to: string): void } })
+            .__vynnRouter?.navigate("/details");
+        }}
+      >
+        Details
+      </a>
     </main>
   );
 }
