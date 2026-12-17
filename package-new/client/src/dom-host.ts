@@ -644,7 +644,7 @@ export function createDOMRenderHost(
 
     return () => {
       const expected = template!.cloneNode(true) as Element;
-      if (hydrationActive && activeCursor) {
+      if ((hydrationActive || activeHydrationBoundary?.hydrating) && activeCursor) {
         return hydrateTemplateRoot(expected, activeCursor);
       }
       return expected;

@@ -553,6 +553,40 @@ describe("@vynn/client hydrateToDOM", () => {
     session.dispose();
   });
 
+  it("hydrates lazy ranges that resolve after root hydration has finished", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<!--vynn:lazy:start:late--><button>Server label</button>" +
+      "<!--vynn:lazy:end:late--><footer>Root sibling</footer>";
+    const serverButton = root.querySelector("button")!;
+    const serverText = serverButton.firstChild;
+    const serverFooter = root.querySelector("footer")!;
+    const session = createDOMRenderHost({ document });
+    const owner = createOwner(null);
+
+    session.beginHydration(root);
+    session.finishHydration();
+
+    const rendered = withRenderHost(owner, session.host, () =>
+      session.host.hydration!.withLazyRange("late", () =>
+        session.host.resolveChildren(() =>
+          $template<Element>("<button>Client label</button>")(),
+        ),
+      ),
+    );
+
+    expect(rendered).toEqual([serverButton]);
+    expect(root.querySelector("button")).toBe(serverButton);
+    expect(serverButton.firstChild).toBe(serverText);
+    expect(serverButton.textContent).toBe("Client label");
+    expect(root.querySelector("footer")).toBe(serverFooter);
+    expect(Array.from(root.children)).toEqual([serverButton, serverFooter]);
+    expect(root.innerHTML).not.toContain("vynn:lazy:");
+
+    disposeOwner(owner);
+    session.dispose();
+  });
+
   it("preserves unresolved nested lazy ranges while hydrating their parent", () => {
     const root = document.createElement("div");
     root.innerHTML =
