@@ -8,6 +8,13 @@ type WindowWithVynn = Window & {
   __vynnPageMounted?: boolean;
   __vynnDetailsMounted?: boolean;
   __vynnCatalogInitializerRuns?: number;
+  __tablePokedexMounted?: boolean;
+  __tablePokedexRefConnected?: boolean;
+  __tablePokedexEffectRuns?: number;
+  __tablePokedexDestroyed?: boolean;
+  __pokedexInitializerRuns?: number;
+  __pokedexFetchCalls?: number;
+  __lastPokedexURL?: string;
   $AD?: Record<string, unknown>;
 };
 
@@ -101,6 +108,15 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
   ]);
   expect(hydration.clientInitializerRuns).toBe(0);
   expect(hydration.remainingResourceKeys).toEqual([]);
+  await expect.poll(() =>
+    page.evaluate(() => (window as WindowWithVynn).__tablePokedexMounted),
+  ).toBe(true);
+  await expect.poll(() =>
+    page.evaluate(() => (window as WindowWithVynn).__tablePokedexRefConnected),
+  ).toBe(true);
+  await expect.poll(() =>
+    page.evaluate(() => (window as WindowWithVynn).__tablePokedexEffectRuns ?? 0),
+  ).toBeGreaterThan(0);
 
   const initialRows = await page.locator("#pokedex-table tbody tr").evaluateAll(rows => rows);
   await page.locator("#pokedex-table thead th").nth(1).click();
@@ -116,8 +132,13 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
 
   await page.locator("#pokedex-table tbody tr").nth(0).locator("td").nth(2).click();
   await expect.poll(() =>
-    page.evaluate(() => (window as Window & { __lastPokedexURL?: string }).__lastPokedexURL),
+    page.evaluate(() => (window as WindowWithVynn).__lastPokedexURL),
   ).toBe("/pokemon/3");
+
+  await page.locator("#next-page").click();
+  await expect.poll(() =>
+    page.evaluate(() => (window as WindowWithVynn).__pokedexFetchCalls ?? 0),
+  ).toBe(1);
 
   expect(diagnostics, diagnostics.join("\\n")).toEqual([]);
 });
