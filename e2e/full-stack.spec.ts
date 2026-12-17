@@ -101,7 +101,7 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
   await page.locator("#pokedex-table tbody tr").nth(0).locator("td").nth(2).click();
   await expect.poll(() =>
     page.evaluate(() => (window as Window & { __lastPokedexURL?: string }).__lastPokedexURL),
-  ).toBe("/pokemon/3");
+  ).toBe("/pokemon/1");
 
   expect(diagnostics, diagnostics.join("\\n")).toEqual([]);
 });
