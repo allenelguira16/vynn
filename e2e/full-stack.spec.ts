@@ -102,10 +102,22 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
   expect(hydration.clientInitializerRuns).toBe(0);
   expect(hydration.remainingResourceKeys).toEqual([]);
 
+  const initialRows = await page.locator("#pokedex-table tbody tr").evaluateAll(rows => rows);
+  await page.locator("#pokedex-table thead th").nth(1).click();
+
+  await expect.poll(() =>
+    page.locator("#pokedex-table tbody tr").evaluateAll(rows =>
+      rows.map(row => row.cells[1]?.textContent?.trim()),
+    ),
+  ).toEqual(["Venusaur", "Ivysaur", "Bulbasaur"]);
+
+  const sortedRows = await page.locator("#pokedex-table tbody tr").evaluateAll(rows => rows);
+  expect(sortedRows).toEqual([initialRows[2], initialRows[1], initialRows[0]]);
+
   await page.locator("#pokedex-table tbody tr").nth(0).locator("td").nth(2).click();
   await expect.poll(() =>
     page.evaluate(() => (window as Window & { __lastPokedexURL?: string }).__lastPokedexURL),
-  ).toBe("/pokemon/1");
+  ).toBe("/pokemon/3");
 
   expect(diagnostics, diagnostics.join("\\n")).toEqual([]);
 });
