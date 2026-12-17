@@ -5,7 +5,7 @@ import { isAbsolute, relative, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { constants as zlibConstants, createBrotliCompress, createGzip } from "node:zlib";
 
-import { toWebRequest } from "@@vynn/server/node";
+import { toWebRequest } from "@vynn/server/node";
 
 import { VYNN_SSR_CSS_URL } from "../ssr-css.ts";
 import { CLIENT_ENTRY_ID, type ResolvedEntries } from "./shared.ts";
