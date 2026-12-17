@@ -778,6 +778,9 @@ export function createDOMRenderHost(
       }
       const parent = asNode(root);
       hydrationActive = true;
+      hydrationFinished = false;
+      pendingHydrationScopeCount = 0;
+      deferredLazyRangeCleanups.clear();
       hydrationRoot = parent;
       pendingHydrationBoundaries = collectLazyHydrationBoundaries(parent);
       activeHydrationBoundary = undefined;
@@ -804,6 +807,15 @@ export function createDOMRenderHost(
         const result = callback();
         return result;
       });
+    },
+    captureScope() {
+      return captureHydrationScope();
+    },
+    withScope<T>(scope, callback: () => T): T {
+      return withHydrationScope(scope as HydrationScopeHandle | undefined, callback);
+    },
+    releaseScope(scope) {
+      releaseHydrationScope(scope as HydrationScopeHandle | undefined);
     },
     beginAttempt() {
       const cursor = activeCursor;
@@ -915,18 +927,30 @@ export function createDOMRenderHost(
         const result = withCursor(cursor, () =>
           withHydrationBoundary(boundary, callback),
         );
-        removeUnexpectedNodesPreservingLazyRanges(parent, cursor.next, end);
 
         const afterRange = end.nextSibling;
-        parent.removeChild(start);
-        parent.removeChild(end);
         if (previousCursor?.parent === parent) {
+          // The enclosing cursor can move past the lazy range immediately,
+          // while this range's own claim cursor remains alive for async rows.
           previousCursor.next = afterRange;
         }
 
-        boundary.hydrating = false;
-        pendingHydrationBoundaries.delete(markerID);
-        scheduleAfterHydrationCheck();
+        const finalizeRange = (): void => {
+          if (!boundary.hydrating) return;
+          removeUnexpectedNodesPreservingLazyRanges(parent, cursor.next, end);
+          if (start.parentNode === parent) parent.removeChild(start);
+          if (end.parentNode === parent) parent.removeChild(end);
+          boundary.hydrating = false;
+          pendingHydrationBoundaries.delete(markerID);
+          scheduleAfterHydrationCheck();
+        };
+
+        if (pendingHydrationScopeCount > 0) {
+          deferredLazyRangeCleanups.add(finalizeRange);
+        } else {
+          finalizeRange();
+        }
+
         return result;
       }
 
@@ -948,21 +972,16 @@ export function createDOMRenderHost(
       return withHydrationBoundary(boundary, callback);
     },
     finish() {
-      if (rootCursor) {
-        // Lazy SSR ranges that have not resolved yet belong to their own
-        // hydration pass. Preserve them instead of treating them as stale root
-        // children and deleting the markup before the import resolves.
-        removeUnexpectedNodesPreservingLazyRanges(
-          rootCursor.parent,
-          rootCursor.next,
-          rootCursor.end,
-        );
-      }
+      // The root callback only marks the end of the synchronous pass. Pending
+      // $for/$nodes attempts still own claim cursors and may resume after
+      // resources settle, just as the legacy renderer kept unclaimed SSR nodes
+      // until its element/text queues were exhausted.
       hydrationActive = false;
+      hydrationFinished = true;
       activeCursor = undefined;
-      rootCursor = undefined;
       activeHydrationBoundary = undefined;
       mountCommitted = true;
+      finishDeferredHydration();
       scheduleAfterHydrationCheck();
     },
   };
@@ -1505,6 +1524,9 @@ export function createDOMRenderHost(
     dispose() {
       disposed = true;
       hydrationActive = false;
+      hydrationFinished = false;
+      pendingHydrationScopeCount = 0;
+      deferredLazyRangeCleanups.clear();
       activeCursor = undefined;
       rootCursor = undefined;
       hydrationRoot = undefined;
