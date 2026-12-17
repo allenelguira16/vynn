@@ -1,3 +1,5 @@
+import { Template } from "./template";
+
 type Pokemon = {
   name: string;
   url: string;
@@ -11,8 +13,8 @@ const initialPokemon: Pokemon[] = [
 
 export default function TablePokedex() {
   return (
-    <main id="table-pokedex-page">
-      <h1>PokeDex List</h1>
+    <Template title="PokeDex List">
+      <div class="break-all">Hi First name</div>
       <table id="pokedex-table">
         <thead>
           <tr><th>ID</th><th>Name</th><th>URL</th></tr>
@@ -23,7 +25,7 @@ export default function TablePokedex() {
           ))}
         </tbody>
       </table>
-    </main>
+    </Template>
   );
 }
 
