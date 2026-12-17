@@ -155,6 +155,11 @@ describe("root full-stack production E2E", () => {
       // The inline SSR resource snapshot must execute before the client bundle
       // starts. The async $store initializer should not run again in the browser.
       expect(window.$AD).toBeDefined();
+      // JSDOM evaluates inline SSR scripts in its own realm, but this harness
+      // imports the production bundle in Node's realm. Recreate the JSON
+      // snapshot here so plain objects have the same Object.prototype as the
+      // imported client runtime, as they would in a real browser page.
+      window.$AD = JSON.parse(JSON.stringify(window.$AD ?? {}));
       const serverRows = Array.from(window.document.querySelectorAll("#pokedex-page tbody tr"));
       expect(serverRows).toHaveLength(2);
       expect(serverRows.map(row => row.querySelector(".pokemon-name")?.textContent))
