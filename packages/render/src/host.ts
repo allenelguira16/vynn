@@ -185,8 +185,7 @@ export function getRenderOwnerResourceScope(
 }
 
 type RenderAttempt = {
-  owner: Owner;
-  occurrences: WeakMap<object, number>;
+  occurrences: WeakMap<Owner, WeakMap<object, number>>;
 };
 
 let activeRenderAttempt: RenderAttempt | undefined;
@@ -201,7 +200,7 @@ const externalInvocationCounts = new WeakMap<Owner, WeakMap<object, number>>();
  */
 export function withRenderAttempt<Value>(owner: Owner, callback: () => Value): Value {
   const previous = activeRenderAttempt;
-  activeRenderAttempt = { owner, occurrences: new WeakMap() };
+  activeRenderAttempt = { occurrences: new WeakMap() };
   try {
     return runWithOwner(owner, callback);
   } finally {
@@ -218,9 +217,17 @@ export function getRenderInvocationID(token: object, stablePrefix?: string): str
 
   let occurrence: number;
   const activeAttempt = activeRenderAttempt;
-  if (activeAttempt && activeAttempt.owner === owner) {
-    occurrence = activeAttempt.occurrences.get(token) ?? 0;
-    activeAttempt.occurrences.set(token, occurrence + 1);
+  if (activeAttempt) {
+    // Component invocations may execute under nested Owners created by
+    // renderer/router primitives. Keep per-Owner counters inside the active
+    // pass so suspensions and retries reproduce the same invocation ordinals.
+    let ownerOccurrences = activeAttempt.occurrences.get(owner);
+    if (!ownerOccurrences) {
+      ownerOccurrences = new WeakMap();
+      activeAttempt.occurrences.set(owner, ownerOccurrences);
+    }
+    occurrence = ownerOccurrences.get(token) ?? 0;
+    ownerOccurrences.set(token, occurrence + 1);
   } else {
     let counts = externalInvocationCounts.get(owner);
     if (!counts) {

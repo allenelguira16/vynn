@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
-import { getRenderHost, withRenderHost, type RenderHost } from "../src/host";
+import {
+  getRenderHost,
+  getRenderInvocationID,
+  withRenderAttempt,
+  withRenderHost,
+  type RenderHost,
+} from "../src/host";
 import { $staticTemplate, $template } from "../src/$template";
 
 function createHost(platform: "client" | "server" = "client"): RenderHost {
@@ -104,6 +110,37 @@ describe("@vynn/render host context", () => {
     const owner = createOwner(null);
     expect(() => runWithOwner(owner, getRenderHost)).toThrow(/No RenderHost/);
     disposeOwner(owner);
+  });
+
+  it("resets lazy invocation ordinals for nested Owners on each render attempt", () => {
+    const root = createOwner(null);
+    const nested = createOwner(root);
+    const host = createHost();
+    const token = {};
+    let firstPass!: string[];
+    let secondPass!: string[];
+
+    withRenderHost(root, host, () => {
+      firstPass = withRenderAttempt(root, () =>
+        runWithOwner(nested, () => [
+          getRenderInvocationID(token, "module:src/page.tsx"),
+          getRenderInvocationID(token, "module:src/page.tsx"),
+        ]),
+      );
+      secondPass = withRenderAttempt(root, () =>
+        runWithOwner(nested, () => [
+          getRenderInvocationID(token, "module:src/page.tsx"),
+          getRenderInvocationID(token, "module:src/page.tsx"),
+        ]),
+      );
+    });
+
+    expect(firstPass).toEqual([
+      "module:src/page.tsx:0",
+      "module:src/page.tsx:1",
+    ]);
+    expect(secondPass).toEqual(firstPass);
+    disposeOwner(root);
   });
 });
 
