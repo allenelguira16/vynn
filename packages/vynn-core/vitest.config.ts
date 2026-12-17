@@ -18,7 +18,7 @@ export default defineConfig({
     // Owner-context symbol from Catch and Context providers in these tests.
     alias: [
       {
-        find: /^@vynn\\/reactivity\\/internal\\/(.+)$/,
+        find: /^@vynn\/reactivity\/internal\/(.+)$/,
         replacement: `${reactivityClientDist}/$1.js`,
       },
       {
