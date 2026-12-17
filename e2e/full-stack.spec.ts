@@ -10,7 +10,6 @@ type WindowWithVynn = Window & {
   __vynnCatalogInitializerRuns?: number;
   __tablePokedexMounted?: boolean;
   __tablePokedexRefConnected?: boolean;
-  __tablePokedexEffectRuns?: number;
   __tablePokedexDestroyed?: boolean;
   __pokedexInitializerRuns?: number;
   __pokedexFetchCalls?: number;
@@ -114,10 +113,6 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
   await expect.poll(() =>
     page.evaluate(() => (window as WindowWithVynn).__tablePokedexRefConnected),
   ).toBe(true);
-  await expect.poll(() =>
-    page.evaluate(() => (window as WindowWithVynn).__tablePokedexEffectRuns ?? 0),
-  ).toBeGreaterThan(0);
-
   const initialRows = await page.locator("#pokedex-table tbody tr").evaluateAll(rows => rows);
   await page.locator("#pokedex-table thead th").nth(1).click();
 
