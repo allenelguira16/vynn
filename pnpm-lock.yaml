@@ -717,6 +717,9 @@ importers:
         specifier: workspace:*
         version: link:../vynn-reactivity
     devDependencies:
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../vite-client
       '@vynn/server':
         specifier: workspace:*
         version: link:../vite-server
