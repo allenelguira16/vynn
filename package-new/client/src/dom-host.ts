@@ -855,6 +855,21 @@ export function createDOMRenderHost(
           }
         };
 
+        const parkRangeContent = (parent: Node): void => {
+          let current = start.nextSibling;
+          while (current && current !== end) {
+            const next = current.nextSibling;
+            contentParking.append(current);
+            current = next;
+          }
+        };
+
+        const restoreParkedContent = (parent: Node): void => {
+          while (contentParking.firstChild) {
+            parent.insertBefore(contentParking.firstChild, end);
+          }
+        };
+
         const moveNodes = (
           nodes: readonly RenderNode[],
           target: DocumentFragment,
@@ -867,7 +882,7 @@ export function createDOMRenderHost(
           const parent = end.parentNode;
           if (!parent || start.parentNode !== parent) return;
 
-          moveNodes(contentNodes, contentParking);
+          parkRangeContent(parent);
           for (const node of fallback) parent.insertBefore(asNode(node), end);
           fallbackVisible = true;
         };
@@ -879,7 +894,7 @@ export function createDOMRenderHost(
 
           moveNodes(fallback, fallbackParking);
           clearRange(parent);
-          for (const node of contentNodes) parent.insertBefore(asNode(node), end);
+          restoreParkedContent(parent);
           fallbackVisible = false;
 
           if (!suspense && fallbackOwner && !fallbackOwner.disposed && !fallbackOwner.disposing) {
@@ -973,6 +988,7 @@ export function createDOMRenderHost(
           if (contentOwner && !contentOwner.disposed && !contentOwner.disposing) {
             disposeOwner(contentOwner);
           }
+          contentParking.replaceChildren();
 
           if (pendingPromises.size > 0 && initialPending) {
             contentOwner = candidateOwner;
