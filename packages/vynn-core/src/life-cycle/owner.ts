@@ -1,1 +1,1 @@
-export * from "@vynn/reactivity/internal/owner.ts";
+export * from "@vynn/reactivity/internal/life-cycle/owner";
