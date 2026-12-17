@@ -304,7 +304,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain('_$template("<tr>');
     expect(code).toContain("<td><!--$v");
     expect(code).toContain("_$for");
-    expect(code).toMatch(/true,\\s+true,\\s+true,\\s+true/);
+    expect(code).toMatch(/true,\s+true,\s+true,\s+true/);
   });
 
   it("lowers destructured keyed component rows with a reactive index", () => {
