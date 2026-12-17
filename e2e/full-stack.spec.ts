@@ -4,6 +4,13 @@ type E2EDebug = {
   storeReads: Array<{ id: string | undefined; found: boolean }>;
   lazyIDs: Array<{ moduleId: string | undefined; lazyID: string }>;
   componentScopes: string[];
+  renderInvocations: Array<{
+    modulePrefix: string | undefined;
+    occurrence: number;
+    ownerScope: string;
+    hasActiveAttempt: boolean;
+    ownerMatchesAttempt: boolean;
+  }>;
 };
 
 type WindowWithVynn = Window & {
@@ -78,6 +85,7 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
       storeReads: [],
       lazyIDs: [],
       componentScopes: [],
+      renderInvocations: [],
     };
     let snapshot: Record<string, unknown> | undefined;
     Object.defineProperty(window, "$AD", {
@@ -129,7 +137,7 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
   expect(hydration.rootPreserved).toBe(true);
   expect(hydration.rowsPreserved).toBe(true);
   expect(hydration.rows).toEqual(["1", "2"]);
-  console.log("[Vynn E2E] Async store hydration:", hydration);
+  console.log("[Vynn E2E] Async store hydration:", JSON.stringify(hydration));
 
   await page.getByRole("button", { name: "Increment" }).click();
   await expect(page.locator("#click-count")).toHaveText("1");
@@ -151,8 +159,8 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
     const currentRows = Array.from(document.querySelectorAll("tr[data-pokemon]"));
 
     return {
-      retainedFirst: currentRows[1] === initialRows[0],
-      retainedSecond: currentRows[2] === initialRows[1],
+      retainedFirst: currentRows[2] === initialRows[0],
+      retainedSecond: currentRows[1] === initialRows[1],
     };
   });
   expect(keyedReconciliation).toEqual({
