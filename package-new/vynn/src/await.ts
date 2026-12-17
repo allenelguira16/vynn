@@ -59,12 +59,7 @@ export function Await(props: AwaitProps): RenderNode | RenderNode[] {
 
     withRenderAttempt(renderOwner, () => {
       const restore = enterAsyncBoundary(
-        promise => {
-          pendingReads.add(promise);
-          if (host.platform === "client") {
-            console.warn("[Vynn Await debug] captured pending read", new Error().stack);
-          }
-        },
+        promise => pendingReads.add(promise),
         { bubble: bubblePendingReads },
       );
       try {

@@ -28,10 +28,13 @@ describe("@vynn/server string rendering", () => {
   it("uses stable lazy-module resource IDs in async and stream SSR modes", async () => {
     const moduleId = "src/pages/poke-dex-await/page.tsx";
     const expectedResourceID =
-      "module:" + encodeURIComponent(moduleId) + ":0.0.0";
+      "module:" + encodeURIComponent(moduleId) + ":0.0.2";
 
     const createApp = () => {
       const Page = $cmpnt(() => {
+        $state("https://pokeapi.co/api/v2/pokemon/?offset=1100&limit=20");
+        $state(() => "name");
+        $state(() => "asc");
         const data = $store(() => Promise.resolve({ label: "Server resolved" }));
         const root = $template("<p><!--$v0--></p>")();
         $insert(root, () => data.label, "0");

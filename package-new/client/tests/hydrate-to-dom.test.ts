@@ -137,7 +137,7 @@ describe("@vynn/client hydrateToDOM", () => {
   it("hydrates Await content from a lazy module resource snapshot without showing fallback", async () => {
     const moduleId = "src/pages/poke-dex-await/page.tsx";
     const lazyID = "module:" + encodeURIComponent(moduleId) + ":0";
-    const resourceID = lazyID + ".0.0";
+    const resourceID = lazyID + ".0.2";
     const encoded = serializeResourceSnapshotValue({ label: "Server resolved" });
     expect(encoded.ok).toBe(true);
     if (!encoded.ok) throw new Error("Expected the lazy module resource to be serializable.");
@@ -152,18 +152,25 @@ describe("@vynn/client hydrateToDOM", () => {
       "<!--vynn:lazy:end:" + lazyID + "-->";
     const serverParagraph = root.querySelector("p")!;
     let initializerRuns = 0;
+    let fallbackEvaluations = 0;
     let observedScope: string | undefined;
 
     const Page = $cmpnt(() => {
       const owner = getOwner();
       if (!owner) throw new Error("Expected the lazy component to have an Owner.");
       observedScope = getRenderOwnerResourceScope(owner);
+      $state("https://pokeapi.co/api/v2/pokemon/?offset=1100&limit=20");
+      $state(() => "name");
+      $state(() => "asc");
       const data = $store(() => {
         initializerRuns++;
         return Promise.resolve({ label: "Client fallback data" });
       });
       return Await({
-        fallback: $template<Element>("<span>Loading PokeDex...</span>")(),
+        get fallback() {
+          fallbackEvaluations++;
+          return $template<Element>("<span>Loading PokeDex...</span>")();
+        },
         children: () => {
           const paragraph = $template<Element>("<p><!--$v0--></p>")();
           $insert(paragraph, () => data.label, "0");
@@ -179,6 +186,7 @@ describe("@vynn/client hydrateToDOM", () => {
 
     expect(observedScope).toBe(lazyID);
     expect(initializerRuns).toBe(0);
+    expect(fallbackEvaluations).toBe(0);
     expect(root.querySelector("p")).toBe(serverParagraph);
     expect(root.querySelector("span")).toBeNull();
     expect(root.textContent).toBe("Server resolved");
