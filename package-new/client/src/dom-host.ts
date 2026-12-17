@@ -353,6 +353,9 @@ export function createDOMRenderHost(
   let activeHydrationBoundary: HydrationBoundary | undefined;
   let pendingHydrationBoundaries = new Map<string, HydrationBoundary>();
   const afterHydrationTasks = new Set<AfterHydrationTask>();
+
+  const isHydrationCursorActive = (): boolean =>
+    hydrationActive || (activeHydrationBoundary?.hydrating ?? false);
   let hydrationCheckScheduled = false;
 
   const rawHTML = new WeakSet<Element>();
@@ -644,7 +647,7 @@ export function createDOMRenderHost(
 
     return () => {
       const expected = template!.cloneNode(true) as Element;
-      if ((hydrationActive || activeHydrationBoundary?.hydrating) && activeCursor) {
+      if (isHydrationCursorActive() && activeCursor) {
         return hydrateTemplateRoot(expected, activeCursor);
       }
       return expected;
@@ -676,7 +679,7 @@ export function createDOMRenderHost(
       activeCursor = rootCursor;
     },
     withSlot<T>(anchor: RenderNode, callback: () => T): T {
-      if (!hydrationActive) return callback();
+      if (!isHydrationCursorActive() || !activeCursor) return callback();
       const anchorNode = asNode(anchor);
       const cursor = slotCursors.get(anchorNode) ?? {
         parent: anchorNode.parentNode ?? documentRef,
@@ -1069,7 +1072,7 @@ export function createDOMRenderHost(
       },
       createElement(tagName, namespace) {
         const expected = documentRef.createElementNS(namespace, tagName);
-        if (!hydrationActive || !activeCursor) return expected;
+        if (!isHydrationCursorActive() || !activeCursor) return expected;
 
         const match = findNextNode(
           activeCursor.next,
@@ -1089,7 +1092,7 @@ export function createDOMRenderHost(
         return expected;
       },
       createText(value) {
-        if (hydrationActive && activeCursor) {
+        if (isHydrationCursorActive() && activeCursor) {
           if (value === "") {
             const emptyMarker = findNextNode(
               activeCursor.next,

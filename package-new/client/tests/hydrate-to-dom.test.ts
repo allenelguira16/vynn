@@ -5,12 +5,16 @@ import { $state, onDestroy, onMount } from "@vynn/reactivity";
 import {
   serializeResourceSnapshotValue,
   registerResourceCodec,
+  NotReadyError,
 } from "@vynn/reactivity/internal";
 import { $attr, $insert, $staticTemplate, $template, $text } from "@vynn/render";
+import { withRenderAttempt } from "@vynn/render/internal";
+
 import { createDOMRenderHost } from "../src/dom-host";
 import { withRenderHost } from "@vynn/render/internal";
 import { createOwner, disposeOwner } from "@vynn/reactivity";
 import { hydrateToDOM } from "../src/hydrate-to-dom";
+import { lazy } from "../../vynn/src/lazy";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -577,6 +581,50 @@ describe("@vynn/client hydrateToDOM", () => {
     expect(serverButton.firstChild).toBe(serverText);
     expect(serverButton.textContent).toBe("Client label");
     expect(Array.from(root.children)).toEqual([serverButton]);
+    expect(root.innerHTML).not.toContain("vynn:lazy:");
+
+    disposeOwner(owner);
+    session.dispose();
+  });
+
+  it("claims a lazy SSR range when the module resolves after root hydration", async () => {
+    let finish!: (module: { default: () => Element }) => void;
+    const modulePromise = new Promise<{ default: () => Element }>(resolve => {
+      finish = resolve;
+    });
+    const Lazy = lazy(() => modulePromise);
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<!--vynn:lazy:start:0.0--><button>Server label</button><!--vynn:lazy:end:0.0-->";
+    const serverButton = root.querySelector("button")!;
+    const serverText = serverButton.firstChild;
+    const session = createDOMRenderHost({ document });
+    const owner = createOwner(null);
+
+    session.beginHydration(root);
+
+    expect(() => withRenderHost(owner, session.host, () =>
+      withRenderAttempt(owner, () => Lazy({} as never)),
+    )).toThrow(NotReadyError);
+
+    // The unresolved lazy SSR range must survive root hydration cleanup.
+    session.finishHydration();
+    expect(root.querySelector("button")).toBe(serverButton);
+
+    finish({
+      default: () => $template<Element>("<button>Client label</button>")(),
+    });
+    await modulePromise;
+
+    const rendered = withRenderHost(owner, session.host, () =>
+      withRenderAttempt(owner, () => Lazy({} as never)),
+    );
+
+    expect(rendered).toEqual([serverButton]);
+    expect(root.querySelector("button")).toBe(serverButton);
+    expect(serverButton.firstChild).toBe(serverText);
+    expect(serverButton.textContent).toBe("Client label");
+    expect(root.childNodes).toHaveLength(1);
     expect(root.innerHTML).not.toContain("vynn:lazy:");
 
     disposeOwner(owner);

@@ -102,9 +102,10 @@ export function lazy<
     }
 
     if (hasLoadError) throw loadError;
-    if (!resolvedComponent) throw new NotReadyError(loadComponent());
 
     if (host.platform === "server") {
+      if (!resolvedComponent) throw new NotReadyError(loadComponent());
+
       const content = host.resolveChildren(() => resolvedComponent!(props as never));
       return [
         host.nodes.createComment("vynn:lazy:start:" + lazyID),
@@ -114,11 +115,16 @@ export function lazy<
     }
 
     if (host.hydration) {
-      return host.hydration.withLazyRange(lazyID, () =>
-        host.resolveChildren(() => resolvedComponent!(props as never)),
-      );
+      // Enter the SSR range before checking whether the module has loaded.
+      // If this throws NotReadyError, the range remains registered and the
+      // retry can claim its existing DOM after the root hydration pass ends.
+      return host.hydration.withLazyRange(lazyID, () => {
+        if (!resolvedComponent) throw new NotReadyError(loadComponent());
+        return host.resolveChildren(() => resolvedComponent!(props as never));
+      });
     }
 
+    if (!resolvedComponent) throw new NotReadyError(loadComponent());
     return resolvedComponent(props as never);
   };
 
