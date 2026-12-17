@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { $computed } from "vynn-rewrite";
+import { $computed } from "vynn";
 import { renderToDom } from "@vynn/client";
 
 import { createMemoryHistory } from "../src/history";
