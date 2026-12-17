@@ -37,7 +37,7 @@ const commonOutput = {
 };
 
 const internalEntries = {
-  "internal/context/error-boundary": "src/context/error-boundary.ts",
+  "internal/context/error-boundary": "src/internal/context/error-boundary.ts",
   "internal/context/owner-context": "src/context/owner-context.ts",
   "internal/context/ssr-modules": "src/context/ssr-modules.ts",
   "internal/resource/hydration": "src/resource/hydration.ts",
