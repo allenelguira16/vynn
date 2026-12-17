@@ -23,6 +23,7 @@ export type {
   RenderHydrationOperations,
   RenderAsyncBoundaryOperations,
   RenderServerOperations,
+  HydrationRenderScope,
 } from "./host";
 
 export { getRenderOwnerResourceScope } from "./host";
