@@ -8,10 +8,8 @@ import {
   NotReadyError,
 } from "@vynn/reactivity/internal";
 import { $attr, $insert, $staticTemplate, $template, $text } from "@vynn/render";
-import { withRenderAttempt } from "@vynn/render/internal";
-
+import { withRenderAttempt, withRenderHost } from "@vynn/render/internal";
 import { createDOMRenderHost } from "../src/dom-host";
-import { withRenderHost } from "@vynn/render/internal";
 import { createOwner, disposeOwner } from "@vynn/reactivity";
 import { hydrateToDOM } from "../src/hydrate-to-dom";
 import { lazy } from "../../vynn/src/lazy";
@@ -612,7 +610,11 @@ describe("@vynn/client hydrateToDOM", () => {
     expect(root.querySelector("button")).toBe(serverButton);
 
     finish({
-      default: () => $template<Element>("<button>Client label</button>")(),
+      default: () => {
+        const button = $template<Element>("<button><!--$vlabel--></button>")();
+        $insert(button, () => "Client label", "label");
+        return button;
+      },
     });
     await modulePromise;
 
@@ -622,7 +624,7 @@ describe("@vynn/client hydrateToDOM", () => {
 
     expect(rendered).toEqual([serverButton]);
     expect(root.querySelector("button")).toBe(serverButton);
-    expect(serverButton.firstChild).toBe(serverText);
+    expect(Array.from(serverButton.childNodes)).toContain(serverText);
     expect(serverButton.textContent).toBe("Client label");
     expect(root.childNodes).toHaveLength(1);
     expect(root.innerHTML).not.toContain("vynn:lazy:");

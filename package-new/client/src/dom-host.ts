@@ -656,7 +656,7 @@ export function createDOMRenderHost(
 
   const hydration: RenderHydrationOperations = {
     isActive() {
-      return hydrationActive;
+      return isHydrationCursorActive() && activeCursor !== undefined;
     },
     begin(root: RenderNode) {
       if (disposed) {
