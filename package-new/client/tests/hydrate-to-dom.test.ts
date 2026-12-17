@@ -7,14 +7,13 @@ import {
   registerResourceCodec,
   NotReadyError,
 } from "@vynn/reactivity/internal";
-import { $attr, $child, $cmpnt, $insert, $staticTemplate, $template, $text } from "@vynn/render";
+import { $attr, $child, $cmpnt, $for, $insert, $staticTemplate, $template, $text } from "@vynn/render";
 import { getRenderOwnerResourceScope, withRenderAttempt, withRenderHost } from "@vynn/render/internal";
 import { createDOMRenderHost } from "../src/dom-host";
 import { createOwner, disposeOwner } from "@vynn/reactivity";
 import { hydrateToDOM } from "../src/hydrate-to-dom";
 import { lazy } from "../../vynn/src/lazy";
 import { Await } from "../../vynn/src/await";
-import { $for } from "../../render/src/$for";
 
 afterEach(() => {
   vi.unstubAllGlobals();

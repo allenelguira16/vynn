@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { $state, $store } from "@vynn/reactivity";
-import { $attr, $cmpnt, $insert, $template } from "@vynn/render";
+import { $attr, $cmpnt, $for, $insert, $template } from "@vynn/render";
 import { getRenderHost } from "@vynn/render/internal";
 import { NotReadyError, registerResourceCodec } from "@vynn/reactivity/internal";
 import { renderToServer, setServerResponseStatus } from "../src";
 import { lazy } from "../../vynn/src/lazy";
-import { $for } from "../../render/src/$for";
 
 describe("@vynn/server string rendering", () => {
   it("serializes compiled templates and escapes dynamic text and attributes", async () => {
