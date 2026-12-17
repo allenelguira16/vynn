@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { $state, $store } from "@vynn/reactivity";
-import { $attr, $cmpnt, $for, $insert, $template } from "@vynn/render";
+import { $attr, $child, $cmpnt, $for, $insert, $template } from "@vynn/render";
 import { getRenderHost } from "@vynn/render/internal";
 import { NotReadyError, registerResourceCodec } from "@vynn/reactivity/internal";
 import { renderToServer, setServerResponseStatus } from "../src";
@@ -35,7 +35,8 @@ describe("@vynn/server string rendering", () => {
         () => items,
         item => {
           const row = $template("<tr><td><!--$v0--></td></tr>")();
-          $insert(row, () => item.value.name, "0");
+          const cell = $child(row);
+          $insert(cell, () => item.value.name, "0");
           return row;
         },
         item => item.id,

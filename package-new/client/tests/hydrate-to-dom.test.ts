@@ -165,7 +165,8 @@ describe("@vynn/client hydrateToDOM", () => {
             const row = $template<HTMLTableRowElement>(
               "<tr><td><!--$v0--></td></tr>",
             )();
-            $insert(row, () => item.value.name, "0");
+            const cell = $child<HTMLTableCellElement>(row);
+            $insert(cell, () => item.value.name, "0");
             return row;
           },
           item => item.id,
