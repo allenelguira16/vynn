@@ -1,1 +1,1 @@
-export * from "@vynn/reactivity/internal/reactivity/ref.ts";
+export * from "@vynn/reactivity/internal/reactivity/ref";
