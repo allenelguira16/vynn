@@ -5,6 +5,7 @@ import { relative, resolve } from "node:path";
 
 import type { VynnSsrCssLink } from "../ssr-css.ts";
 import type { ViteSsrManifest } from "../ssr-preload.ts";
+import { SERVER_FUNCTIONS_API_ID } from "../server-functions/shared.ts";
 
 import { joinAssetBase } from "./http.ts";
 import { type ClientAssets, SERVER_ENTRY_ID } from "./shared.ts";
@@ -166,7 +167,7 @@ export function createSsrHandlerCode(options: {
         ]
       : []),
     ...(serverFunctions
-      ? [`import { handleServerFunctionRequest } from "virtual:@vynn/server-functions";`]
+      ? [`import { handleServerFunctionRequest } from ${JSON.stringify(SERVER_FUNCTIONS_API_ID)};`]
       : []),
     `const CLIENT_ENTRY_URL = ${JSON.stringify(clientEntryUrl)};`,
     `const CSS_ASSETS = ${JSON.stringify(css)};`,
