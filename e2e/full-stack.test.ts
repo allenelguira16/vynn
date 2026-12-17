@@ -135,13 +135,13 @@ describe("root full-stack production E2E", () => {
       expect(html).toContain("Bulbasaur");
       expect(html).toContain("Ivysaur");
 
-      const clientEntry = html.match(/<script\\b[^>]*\\bsrc="([^"]+)"/)?.[1];
-      expect(clientEntry).toMatch(/^\\/assets\\/.+\\.js$/);
+      const clientEntry = html.match(/<script\b[^>]*\bsrc="([^"]+)"/)?.[1];
+      expect(clientEntry).toMatch(/^\/assets\/.+\.js$/);
 
       const clientPath = resolve(
         fixtureRoot,
         "dist/client",
-        decodeURIComponent(new URL(clientEntry!, origin).pathname).replace(/^\\/+/, ""),
+        decodeURIComponent(new URL(clientEntry!, origin).pathname).replace(/^\/+/, ""),
       );
 
       dom = new JSDOM(html, {
