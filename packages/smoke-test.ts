@@ -10,6 +10,7 @@ const temp = mkdtempSync(join(tmpdir(), "vynn-package-smoke-"));
 const packages: string[] = [
   "packages/vynn-reactivity",
   "packages/vynn-core",
+  "packages/vite-render",
   "packages/vite-client",
   "packages/vite-server",
   "packages/vynn-router",
@@ -81,7 +82,7 @@ import assert from "node:assert/strict";
 
 const core = await import("vynn");
 const jsxRuntime = await import("vynn/jsx-runtime");
-const render = await import("vynn/render");
+const render = await import("@vynn/render");
 const reactivity = await import("@vynn/reactivity");
 const client = await import("@vynn/client");
 const server = await import("@vynn/server");
@@ -128,7 +129,7 @@ assert.ok(transformed.length > 0);
   writeFileSync(
     join(browserProject, "main.js"),
     `import { $state } from "vynn";
-import { $insert } from "vynn/render";
+import { $insert } from "@vynn/render";
 import { hydrateToDOM } from "@vynn/client";
 
 const count = $state(0);

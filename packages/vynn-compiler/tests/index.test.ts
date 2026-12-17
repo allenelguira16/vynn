@@ -45,7 +45,7 @@ describe("Vynn JSX compiler", () => {
       "page.tsx",
     );
 
-    expect(code).toContain('from "vynn/render"');
+    expect(code).toContain('from "@vynn/render"');
     expect(code).toContain("_$staticTemplate");
     expect(code).toContain("<main><h1>Vynn</h1><p>Compiler</p></main>");
     expect(code.indexOf("const _tmpl")).toBeLessThan(code.indexOf("function Page"));
@@ -302,7 +302,7 @@ describe("Vynn JSX compiler", () => {
 
   it("extends an existing runtime import instead of creating a duplicate", () => {
     const code = transformVynnOxc(
-      `import { $template as template } from "vynn/render";
+      `import { $template as template } from "@vynn/render";
       function Page(props: { name: string }) {
         return <div>{props.name}</div>;
       }`,

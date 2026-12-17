@@ -20,8 +20,8 @@ Both functions accept optional compiler settings:
 - `sourceType`: `"module"`, `"script"`, or `"unambiguous"`. Defaults to
   `"module"`.
 
-The output imports generated helpers from `vynn/render`, so transformed
-applications must include the `vynn` runtime package. Generated local aliases keep
+The output imports generated helpers from `@vynn/render`, so transformed
+applications must include `@vynn/render` for generated helpers and `vynn` for framework APIs. Generated local aliases keep
 the helper's `$` prefix while adding a leading underscore, for example
 `$cmpnt as _$cmpnt`. The underscore marks a compiler-generated binding without
 hiding which Vynn runtime helper it refers to. Numeric suffixes are added only

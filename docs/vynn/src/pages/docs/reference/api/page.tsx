@@ -319,7 +319,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/render</code>
+              <code>@vynn/render</code>
             </td>
             <td>
               <code>$attr</code>, <code>$cache</code>, <code>$child</code>, <code>$cmpnt</code>,
@@ -346,7 +346,7 @@ const ApiReferencePage = () => (
       </li>
       <li>
         <a href="/docs/reference/compiler">Compiler and build tooling</a> explains the{" "}
-        <code>vynn/render</code> runtime exports and why application code should normally use JSX
+        <code>@vynn/render</code> runtime exports and why application code should normally use JSX
         instead.
       </li>
     </ul>

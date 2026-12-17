@@ -2,11 +2,11 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { renderToDOM } from "../../src/client/render-to-dom";
+import { renderToDOM } from "@vynn/client";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
 import { $renderEffect } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
-import { $cmpnt } from "../../src/render/$cmpnt";
+import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
 
 function componentWithCleanup(cleanup: () => void) {
   return $cmpnt(() => {

@@ -2,10 +2,10 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "../../src/const";
-import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
+import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "@vynn/render/internal/const";
+import { hydrateToDOM } from "@vynn/client";
 import { Portal } from "../../src/components/portal";
-import { $staticTemplate } from "../../src/render/$template";
+import { $staticTemplate } from "@vynn/render/internal/render/$template";
 
 afterEach(() => {
   vi.unstubAllGlobals();

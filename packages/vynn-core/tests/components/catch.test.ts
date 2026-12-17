@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Catch } from "../../src/components/catch";
-import { renderToDOM } from "../../src/client/render-to-dom";
+import { renderToDOM } from "@vynn/client";
 import { $state } from "../../src/reactivity/state";
 import type { JSX } from "../../src/types/jsx";
 

@@ -111,7 +111,7 @@ export default defineConfig({
         <code>vynn/jsx-runtime</code>: JSX types used by TypeScript tooling.
       </li>
       <li>
-        <code>vynn/render</code>: low-level helpers used by generated compiler output, not normal
+        <code>@vynn/render</code>: low-level helpers used by generated compiler output, not normal
         application code.
       </li>
     </ul>

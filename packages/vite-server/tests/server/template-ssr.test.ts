@@ -7,12 +7,12 @@ import {
   $sibling,
   $staticTemplate,
   $template,
-} from "vynn/internal/render/$template";
+} from "@vynn/render/internal/render/$template";
 import {
   SSR_COMMENT,
   SSR_ELEMENT,
   type SSR_NODE,
-} from "vynn/internal/render/resolve-node";
+} from "@vynn/render/internal/render/resolve-node";
 import { renderToServer } from "../../src/server/render-to-server";
 import type { JSX } from "vynn";
 

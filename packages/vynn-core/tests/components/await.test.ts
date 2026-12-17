@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import { Await } from "../../src/components/await";
-import { renderToDOM } from "../../src/client/render-to-dom";
-import { $insert } from "../../src/render/$insert";
+import { renderToDOM } from "@vynn/client";
+import { $insert } from "@vynn/render/internal/render/$insert";
 import { $state } from "../../src/reactivity/state";
 import type { JSX } from "../../src/types/jsx";
 

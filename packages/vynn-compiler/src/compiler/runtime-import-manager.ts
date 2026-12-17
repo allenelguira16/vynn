@@ -31,7 +31,7 @@ export type RuntimeHelperName =
   | "$if"
   | "$cache";
 
-const runtimeImportSource = "vynn/render";
+const runtimeImportSource = "@vynn/render";
 
 export class RuntimeImportManager {
   private readonly runtimeHelpers = new Map<RuntimeHelperName, NodeOfType<"Identifier">>();

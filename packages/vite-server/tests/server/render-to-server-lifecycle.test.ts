@@ -9,7 +9,7 @@ import {
   createSSRAsync,
   createSSRDeferred,
   createSSRText,
-} from "vynn/internal/render/resolve-node";
+} from "@vynn/render/internal/render/resolve-node";
 import type { JSX } from "vynn";
 
 function createDeferred() {

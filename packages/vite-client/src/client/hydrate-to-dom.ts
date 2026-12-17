@@ -1,11 +1,11 @@
-import { EMPTY_TEXT_SSR_MARKER } from "vynn/internal/const";
+import { EMPTY_TEXT_SSR_MARKER } from "@vynn/render/internal/const";
 import { initializeAsyncHydrationRuntime } from "vynn/internal/resource/hydration";
 import { JSX } from "vynn/jsx-runtime";
 import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/lifecycle";
-import { $cmpnt } from "vynn/internal/render/$cmpnt";
-import { setStaticTemplateHydrator } from "vynn/internal/render/$template";
-import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "vynn/internal/render/namespace";
-import { resolveNode } from "vynn/internal/render/resolve-node";
+import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
+import { setStaticTemplateHydrator } from "@vynn/render/internal/render/$template";
+import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "@vynn/render/internal/render/namespace";
+import { resolveNode } from "@vynn/render/internal/render/resolve-node";
 import {
   claimHydrationElement,
   claimHydrationText,

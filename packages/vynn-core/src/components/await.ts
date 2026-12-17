@@ -1,15 +1,15 @@
 import type { JSX } from "../types/jsx";
 
-import { isHydrationClaimActive } from "../client/hydration-runtime";
+import { isHydrationClaimActive } from "@vynn/render/internal/client/hydration-runtime";
 import { enterAsyncBoundary } from "../context/async-boundary";
 import { isPromiseFromLazy } from "./lazy-metadata";
 import { createOwner, getOwner, runWithOwner } from "../life-cycle/owner";
 import { untrack } from "../reactivity/effect";
 import { $state } from "../reactivity/state";
-import { $cmpnt } from "../render/$cmpnt";
-import { $if } from "../render/$if";
-import { SSR_NODE, createSSRAsync, resolveNode } from "../render/resolve-node";
-import { memo } from "../utils/memo";
+import { $cmpnt } from "@vynn/render";
+import { $if } from "@vynn/render";
+import { SSR_NODE, createSSRAsync, resolveNode } from "@vynn/render/internal/render/resolve-node";
+import { memo } from "@vynn/render/internal/utils/memo";
 
 /**
  * Displays a fallback while the children are initially loading.

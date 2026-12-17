@@ -1,10 +1,10 @@
 import { onMount } from "../life-cycle/on-mount";
 import { allocateOwnerIdentityID, getOwner, runWithOwner, type Owner } from "../life-cycle/owner";
-import { removeManagedNode } from "../render/$cmpnt.util";
-import { removeRenderedNode } from "../render/$nodes";
-import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "../const";
-import { $cmpnt, $insert } from "../render";
-import { createSSRComment, SSR_ELEMENT } from "../render/resolve-node";
+import { removeManagedNode } from "@vynn/render/internal/render/$cmpnt.util";
+import { removeRenderedNode } from "@vynn/render/internal/render/$nodes";
+import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "@vynn/render/internal/const";
+import { $cmpnt, $insert } from "@vynn/render";
+import { createSSRComment, SSR_ELEMENT } from "@vynn/render/internal/render/resolve-node";
 import { JSX } from "../types/jsx";
 import { PropsWithChildren } from "../types/props";
 

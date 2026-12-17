@@ -6,7 +6,7 @@ import {
   disposeOwner,
   runWithOwner,
 } from "../../src/life-cycle/owner";
-import { $cmpnt } from "../../src/render/$cmpnt";
+import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
 
 describe("life-cycle/on-destroy.ts", () => {
   it("runs the callback when its owner is disposed", () => {

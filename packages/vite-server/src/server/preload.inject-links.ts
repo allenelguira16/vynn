@@ -1,4 +1,4 @@
-import { INTERNAL_RANGE_END_MARKER, INTERNAL_RANGE_START_MARKER } from "vynn/internal/const";
+import { INTERNAL_RANGE_END_MARKER, INTERNAL_RANGE_START_MARKER } from "@vynn/render/internal/const";
 import { renderNonceAttribute } from "./render-script";
 
 /**

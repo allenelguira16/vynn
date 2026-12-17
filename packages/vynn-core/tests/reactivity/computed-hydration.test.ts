@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ASYNC_DATA_SSR_KEY } from "../../src/const";
+import { ASYNC_DATA_SSR_KEY } from "@vynn/render/internal/const";
 import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
 import { $computed } from "../../src/reactivity/computed";
 import { initializeAsyncHydrationRuntime } from "../../src/resource/hydration";

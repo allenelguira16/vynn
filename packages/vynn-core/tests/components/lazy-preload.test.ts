@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { lazy } from "../../src/components/lazy";
-import { renderToDOM } from "../../src/client/render-to-dom";
+import { renderToDOM } from "@vynn/client";
 import type { JSX } from "../../src/types/jsx";
 
 type LazyProps = {

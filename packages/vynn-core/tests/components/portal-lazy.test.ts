@@ -6,8 +6,8 @@ import { lazy } from "../../src/components/lazy";
 import { Portal } from "../../src/components/portal";
 import { getOwner } from "../../src/life-cycle/owner";
 import { onDestroy } from "../../src/life-cycle/on-destroy";
-import { $cmpnt } from "../../src/render/$cmpnt";
-import { renderToDOM } from "../../src/client/render-to-dom";
+import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
+import { renderToDOM } from "@vynn/client";
 import type { JSX } from "../../src/types/jsx";
 
 type LazyProps = {

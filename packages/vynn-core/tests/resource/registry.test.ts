@@ -9,7 +9,7 @@ import {
   runWithResourceReadOwnerScope,
   setActiveComputedOwnerResolver,
 } from "../../src/life-cycle/owner-context-scope";
-import { ASYNC_DATA_SSR_KEY } from "../../src/const";
+import { ASYNC_DATA_SSR_KEY } from "@vynn/render/internal/const";
 import {
   createOwner,
   disposeOwner,

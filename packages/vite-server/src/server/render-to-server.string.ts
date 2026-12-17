@@ -10,7 +10,7 @@ import {
   type SSR_NODE,
   SSR_TEXT,
   resolveNode,
-} from "vynn/internal/render/resolve-node";
+} from "@vynn/render/internal/render/resolve-node";
 import {
   flattenSSRNodes,
   joinHTMLElements,

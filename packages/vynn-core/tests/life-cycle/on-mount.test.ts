@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
+import { hydrateToDOM } from "@vynn/client";
 import { onMount } from "../../src/life-cycle/on-mount";
 import {
   createOwner,
@@ -12,9 +12,9 @@ import {
 } from "../../src/life-cycle/owner";
 import { $renderEffect } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
-import { $cmpnt } from "../../src/render/$cmpnt";
-import { $staticTemplate } from "../../src/render/$template";
-import { renderToDOM } from "../../src/client/render-to-dom";
+import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
+import { $staticTemplate } from "@vynn/render/internal/render/$template";
+import { renderToDOM } from "@vynn/client";
 
 describe("life-cycle/on-mount.ts", () => {
   it("runs after component evaluation and disposes its returned cleanup with the active scope", async () => {

@@ -8,7 +8,7 @@ import { Await } from "vynn";
 import { lazy } from "vynn";
 import type { JSX } from "vynn";
 import { onDestroy } from "@vynn/reactivity/lifecycle";
-import { $text } from "vynn/internal/render/$text";
+import { $text } from "@vynn/render/internal/render/$text";
 
 describe("client/hydration.ts", () => {
   it("reuses and synchronizes a server-rendered text node", () => {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "../../src/const";
+import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "@vynn/render/internal/const";
 import { Portal } from "../../src/components/portal";
-import { renderToServer } from "../../src/server/render-to-server";
-import { createSSRNode } from "../../src/render/resolve-node";
+import { renderToServer } from "@vynn/server";
+import { createSSRNode } from "@vynn/render/internal/render/resolve-node";
 import type { JSX } from "../../src/types/jsx";
 
 function createPortalApp(): () => JSX.Element {

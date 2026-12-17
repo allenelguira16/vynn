@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Await } from "../../src/components/await";
-import { renderToServer } from "../../src/server/render-to-server";
+import { renderToServer } from "@vynn/server";
 
 describe("components/Await server rendering", () => {
   it("renders children immediately when they do not suspend", async () => {

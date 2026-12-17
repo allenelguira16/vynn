@@ -14,7 +14,7 @@ import {
   createSSRAsync,
   createSSRNode,
   createSSRText,
-} from "vynn/internal/render/resolve-node";
+} from "@vynn/render/internal/render/resolve-node";
 import type { JSX } from "vynn";
 
 describe("server/render-to-server.ts", () => {

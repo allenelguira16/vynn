@@ -56,7 +56,8 @@
   },
   "dependencies": {
     "@vynn/reactivity": "workspace:*",
-    "vynn": "workspace:*"
+    "vynn": "workspace:*",
+    "@vynn/render": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

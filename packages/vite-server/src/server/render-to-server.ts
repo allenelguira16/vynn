@@ -2,7 +2,7 @@ import type { JSX } from "vynn";
 
 import { initializeAsyncHydrationRuntime } from "vynn/internal/resource/hydration";
 import { initializeErrorBoundaryContext } from "vynn/internal/context/error-boundary";
-import { type RenderMode, setRenderMode } from "vynn/internal/render/render-mode";
+import { type RenderMode, setRenderMode } from "@vynn/render/internal/render/render-mode";
 import { getSsrModuleContext, initializeSsrModuleContext } from "vynn/internal/context/ssr-modules";
 import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/lifecycle";
 import { resolveString } from "./render-to-server.string";

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { renderToDOM } from "../../src/client/render-to-dom";
 import { onDestroy } from "@vynn/reactivity/lifecycle";
-import { $staticTemplate } from "vynn/internal/render/$template";
+import { $staticTemplate } from "@vynn/render/internal/render/$template";
 
 afterEach(() => {
   document.head.replaceChildren();

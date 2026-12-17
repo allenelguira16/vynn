@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as core from "../src/index";
 import * as reactivity from "../src/reactivity/index";
-import * as render from "../src/render/index";
+import * as render from "@vynn/render";
 
 const packageExports = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
@@ -14,7 +14,6 @@ const developmentExportTargets: Record<string, unknown> = {
     browser: "./dist/dev/client/jsx-runtime.js",
     node: "./dist/dev/server/jsx-runtime.js",
   },
-  "./render": { browser: "./dist/dev/client/render.js", node: "./dist/dev/server/render.js" },
   "./internal/*": {
     browser: "./dist/dev/client/internal/*.js",
     node: "./dist/dev/server/internal/*.js",
@@ -55,7 +54,7 @@ describe("public runtime entry points", () => {
     expect(core.Portal).toBeTypeOf("function");
   });
 
-  it("exposes the reactive and renderer package subpaths", () => {
+  it("exposes the reactive package and standalone renderer package", () => {
     expect(reactivity.$state).toBe(core.$state);
     expect(reactivity.$computed).toBe(core.$computed);
     expect(render.$template).toBeTypeOf("function");

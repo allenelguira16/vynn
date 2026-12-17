@@ -55,13 +55,15 @@
     "rolldown-plugin-dts": "^0.30.4",
     "tslib": "^2.9.1",
     "@vynn/client": "workspace:*",
-    "@vynn/server": "workspace:*"
+    "@vynn/server": "workspace:*",
+    "@vynn/render": "workspace:*"
   },
   "peerDependencies": {
     "vite": "^8.3.5",
     "vynn": "workspace:*",
     "@vynn/client": "workspace:*",
-    "@vynn/server": "workspace:*"
+    "@vynn/server": "workspace:*",
+    "@vynn/render": "workspace:*"
   },
   "devEngines": {
     "packageManager": {

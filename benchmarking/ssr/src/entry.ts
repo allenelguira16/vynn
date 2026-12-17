@@ -2,5 +2,5 @@ export {
   createSSRAsync,
   createSSRNode,
   createSSRText,
-} from "../../../packages/vynn-core/src/render/resolve-node";
-export { renderToServer } from "../../../packages/vynn-core/src/server/render-to-server";
+} from "../../../packages/vite-render/src/render/resolve-node";
+export { renderToServer } from "../../../packages/vite-server/src/server/render-to-server";

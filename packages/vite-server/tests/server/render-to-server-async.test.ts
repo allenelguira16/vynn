@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createSSRErrorBoundary, createSSRDeferred, createSSRText } from "vynn/internal/render/resolve-node";
+import { createSSRErrorBoundary, createSSRDeferred, createSSRText } from "@vynn/render/internal/render/resolve-node";
 import { renderToServer } from "../../src/server/render-to-server";
 import type { JSX } from "vynn";
 

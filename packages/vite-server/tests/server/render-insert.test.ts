@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { $insert } from "vynn/internal/render/$insert";
+import { $insert } from "@vynn/render/internal/render/$insert";
 import {
   createSSRComment,
   createSSRNode,
   SSR_TEXT,
-} from "vynn/internal/render/resolve-node";
+} from "@vynn/render/internal/render/resolve-node";
 import { renderToServer } from "../../src/server/render-to-server";
 import type { JSX } from "vynn";
 

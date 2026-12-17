@@ -1,6 +1,6 @@
 import type { JSX } from "../jsx-runtime";
 import type { Owner } from "../life-cycle/owner";
-import type { SSR_ERROR_BOUNDARY, SSR_NODE } from "../render/resolve-node";
+import type { SSR_ERROR_BOUNDARY, SSR_NODE } from "@vynn/render/internal/render/resolve-node";
 
 import {
   enterErrorBoundary,
@@ -19,8 +19,8 @@ import {
   runWithOwner,
 } from "../life-cycle/owner";
 import { $state } from "../reactivity/state";
-import { $cmpnt, $nodes } from "../render";
-import { createSSRErrorBoundary, resolveNode } from "../render/resolve-node";
+import { $cmpnt, $nodes } from "@vynn/render";
+import { createSSRErrorBoundary, resolveNode } from "@vynn/render/internal/render/resolve-node";
 
 export type CatchSSRState =
   | { status: "children" }

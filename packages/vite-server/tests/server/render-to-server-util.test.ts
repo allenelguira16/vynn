@@ -19,7 +19,7 @@ import {
   SSR_COMMENT as ReturnTypeComment,
   SSR_TEXT as ReturnTypeText,
   type SSR_NODE,
-} from "vynn/internal/render/resolve-node";
+} from "@vynn/render/internal/render/resolve-node";
 import { renderNonceAttribute } from "../../src/server/render-script";
 
 function renderNodes(nodes: SSR_NODE[]): string {

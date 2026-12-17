@@ -20,7 +20,9 @@ const common = {
   external: (id: string) =>
     nodeBuiltins.has(id) ||
     id === "@vynn/reactivity" ||
-    id.startsWith("@vynn/reactivity/"),
+    id.startsWith("@vynn/reactivity/") ||
+    id === "@vynn/render" ||
+    id.startsWith("@vynn/render/"),
   preserveEntrySignatures: "strict" as const,
 };
 
@@ -33,19 +35,9 @@ const commonOutput = {
 };
 
 const internalEntries = {
-  "internal/const": "src/const.ts",
-  "internal/client/hydration-runtime": "src/client/hydration-runtime.ts",
   "internal/context/error-boundary": "src/context/error-boundary.ts",
   "internal/context/owner-context": "src/context/owner-context.ts",
   "internal/context/ssr-modules": "src/context/ssr-modules.ts",
-  "internal/dom/internal-range": "src/dom/internal-range.ts",
-  "internal/render/$cmpnt": "src/render/$cmpnt.ts",
-  "internal/render/$template": "src/render/$template.ts",
-  "internal/render/namespace": "src/render/namespace.ts",
-  "internal/render/resolve-node": "src/render/resolve-node.ts",
-  "internal/render/attribute-name": "src/render/attribute-name.ts",
-  "internal/render/safe-url": "src/render/safe-url.ts",
-  "internal/render/render-mode": "src/render/render-mode.ts",
   "internal/resource/hydration": "src/resource/hydration.ts",
   "internal/resource/serialization": "src/resource/serialization.ts",
   "internal/server-functions/constants": "src/server-functions/constants.ts",
@@ -59,7 +51,6 @@ const internalEntries = {
 const clientInput = {
   index: "src/index.ts",
   "jsx-runtime": "src/jsx-runtime.ts",
-  render: "src/render/index.ts",
   "internal/server-response": "src/context/server-response.ts",
   ...internalEntries,
 };
@@ -67,7 +58,6 @@ const clientInput = {
 const serverInput = {
   index: "src/index.ts",
   "jsx-runtime": "src/jsx-runtime.ts",
-  render: "src/render/index.ts",
   "internal/server-response": "src/context/server-response.ts",
   ...internalEntries,
 };
@@ -126,7 +116,6 @@ export default defineConfig([
     input: {
       index: "src/index.ts",
       "jsx-runtime": "src/jsx-runtime.ts",
-      "render/index": "src/render/index.ts",
       "internal/server-response": "src/context/server-response.ts",
       ...internalEntries,
     },

@@ -4,7 +4,7 @@ import { $computed } from "../../src/reactivity/computed";
 import { $effect } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
 import { $store } from "../../src/reactivity/store";
-import { ASYNC_DATA_SSR_KEY } from "../../src/const";
+import { ASYNC_DATA_SSR_KEY } from "@vynn/render/internal/const";
 import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
 import {
   initializeAsyncRuntime,

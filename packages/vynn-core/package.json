@@ -53,16 +53,6 @@
       },
       "import": "./dist/client/jsx-runtime.js"
     },
-    "./render": {
-      "types": "./dist/types/render/index.d.ts",
-      "development": {
-        "browser": "./dist/dev/client/render.js",
-        "node": "./dist/dev/server/render.js"
-      },
-      "browser": "./dist/client/render.js",
-      "node": "./dist/server/render.js",
-      "import": "./dist/server/render.js"
-    },
     "./internal/server-response": {
       "types": "./dist/types/internal/server-response.d.ts",
       "development": {
@@ -107,7 +97,9 @@
     "vite": "^8.4.1",
     "vitest": "^5.1.2",
     "rolldown": "^1.3.4",
-    "rolldown-plugin-dts": "^0.30.4"
+    "rolldown-plugin-dts": "^0.30.4",
+    "@vynn/client": "workspace:*",
+    "@vynn/server": "workspace:*"
   },
   "devEngines": {
     "packageManager": {
@@ -117,6 +109,7 @@
     }
   },
   "dependencies": {
-    "@vynn/reactivity": "workspace:*"
+    "@vynn/reactivity": "workspace:*",
+    "@vynn/render": "workspace:*"
   }
 }

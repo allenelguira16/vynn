@@ -34,4 +34,4 @@ export * from "./types/jsx";
 export * from "./types/props";
 export * from "./types/svg-attributes";
 
-export type { RenderMode } from "./render/render-mode";
+export type { RenderMode } from "@vynn/render";

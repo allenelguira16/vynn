@@ -7,14 +7,14 @@ import {
   APPLY_PATCH_SSR_KEY,
   FALLBACK_END_SSR_MARKER,
   FALLBACK_START_SSR_MARKER,
-} from "vynn/internal/const";
+} from "@vynn/render/internal/const";
 import { renderToServer } from "../../src/server/render-to-server";
 import { getRequestContext } from "../../src/server/request-context";
 import {
   createSSRAsync,
   createSSRDeferred,
   createSSRText,
-} from "vynn/internal/render/resolve-node";
+} from "@vynn/render/internal/render/resolve-node";
 import type { JSX } from "vynn";
 
 function createDeferred() {

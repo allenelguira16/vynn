@@ -20,7 +20,8 @@
     "vynn": "workspace:*",
     "vynn-router": "workspace:*",
     "@vynn/client": "workspace:*",
-    "@vynn/server": "workspace:*"
+    "@vynn/server": "workspace:*",
+    "@vynn/render": "workspace:*"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { $attr } from "vynn/internal/render/$attr";
-import { createSSRNode } from "vynn/internal/render/resolve-node";
+import { $attr } from "@vynn/render/internal/render/$attr";
+import { createSSRNode } from "@vynn/render/internal/render/resolve-node";
 import { renderToServer } from "../../src/server/render-to-server";
 import type { JSX } from "vynn";
 

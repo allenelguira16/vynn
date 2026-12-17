@@ -1,5 +1,5 @@
 import type { JSX as RuntimeJSX } from "vynn/jsx-runtime";
-import { $attr, $for, $nodes, $on, $spread } from "vynn/render";
+import { $attr, $for, $nodes, $on, $spread } from "@vynn/render";
 
 export type JSXRuntimeEntryContract = RuntimeJSX.Element;
 

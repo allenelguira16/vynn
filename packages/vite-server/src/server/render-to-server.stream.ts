@@ -7,7 +7,7 @@ import {
   ERROR_BOUNDARY_START_SSR_MARKER,
   ERROR_BOUNDARY_END_SSR_MARKER,
   APPLY_ERROR_BOUNDARY_PATCH_SSR_KEY,
-} from "vynn/internal/const";
+} from "@vynn/render/internal/const";
 import { getOwner, runWithOwner } from "@vynn/reactivity/lifecycle";
 import {
   SSR_ASYNC,
@@ -18,7 +18,7 @@ import {
   type SSR_NODE,
   SSR_TEXT,
   resolveNode,
-} from "vynn/internal/render/resolve-node";
+} from "@vynn/render/internal/render/resolve-node";
 import { renderNonceAttribute } from "./render-script";
 import {
   flattenSSRNodes,
