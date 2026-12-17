@@ -52,16 +52,6 @@
         "node": "./dist/dev/server/jsx-runtime.js"
       },
       "import": "./dist/client/jsx-runtime.js"
-    },
-    "./internal/*": {
-      "types": "./dist/types/internal/*.d.ts",
-      "development": {
-        "browser": "./dist/dev/client/internal/*.js",
-        "node": "./dist/dev/server/internal/*.js"
-      },
-      "browser": "./dist/client/internal/*.js",
-      "node": "./dist/server/internal/*.js",
-      "import": "./dist/server/internal/*.js"
     }
   },
   "scripts": {
