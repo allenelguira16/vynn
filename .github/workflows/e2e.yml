@@ -46,10 +46,6 @@ jobs:
         run: pnpm install --frozen-lockfile
         timeout-minutes: 10
 
-      - name: Build every package
-        run: pnpm build
-        timeout-minutes: 15
-
       - name: Run root full-stack E2E suite
         run: pnpm test:e2e
         timeout-minutes: 10
