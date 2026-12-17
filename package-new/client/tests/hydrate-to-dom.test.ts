@@ -602,7 +602,7 @@ describe("@vynn/client hydrateToDOM", () => {
     session.beginHydration(root);
 
     expect(() => withRenderHost(owner, session.host, () =>
-      withRenderAttempt(owner, () => Lazy({} as never)),
+      withRenderAttempt(owner, () => Lazy()),
     )).toThrow(NotReadyError);
 
     // The unresolved lazy SSR range must survive root hydration cleanup.
@@ -619,7 +619,7 @@ describe("@vynn/client hydrateToDOM", () => {
     await modulePromise;
 
     const rendered = withRenderHost(owner, session.host, () =>
-      withRenderAttempt(owner, () => Lazy({} as never)),
+      withRenderAttempt(owner, () => Lazy()),
     );
 
     expect(rendered).toEqual([serverButton]);
