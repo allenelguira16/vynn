@@ -95,6 +95,27 @@ function isCompilerAnchor(node: Node): node is Comment {
   return /^\$(?:v(?:~|s)?[A-Za-z0-9_-]+)$/.test((node as Comment).data);
 }
 
+// SSR inserts this separator between adjacent text chunks so the HTML parser
+// preserves their individual Text nodes. It has no client-side representation.
+function isTextSeparatorMarker(node: Node): boolean {
+  return node.nodeType === 8 && (node as Comment).data === "/";
+}
+
+function isFormStateAttribute(element: Element, attributeName: string): boolean {
+  const name = attributeName.toLowerCase();
+  switch (element.localName) {
+    case "input":
+      return name === "value" || name === "checked";
+    case "textarea":
+    case "select":
+      return name === "value";
+    case "option":
+      return name === "value" || name === "selected";
+    default:
+      return false;
+  }
+}
+
 function parseTemplateRoot(
   documentRef: Document,
   markup: string,
@@ -154,6 +175,10 @@ function findNextNode(
 ): Node | undefined {
   let current = cursor;
   while (current && current !== end) {
+    if (isTextSeparatorMarker(current)) {
+      current = current.nextSibling;
+      continue;
+    }
     if (predicate(current)) return current;
     current = current.nextSibling;
   }
@@ -170,6 +195,10 @@ function findHydrationMatch(
     // A compiler slot owns every node before its marker. Static template
     // reconciliation must never claim nodes from the next dynamic slot.
     if (isCompilerAnchor(current)) return undefined;
+    if (isTextSeparatorMarker(current)) {
+      current = current.nextSibling;
+      continue;
+    }
     if (predicate(current)) return current;
     current = current.nextSibling;
   }
@@ -184,6 +213,10 @@ function findHydrationCandidate(
   while (current && current !== end) {
     // Do not describe or reconcile nodes owned by the next dynamic slot.
     if (isCompilerAnchor(current)) return undefined;
+    if (isTextSeparatorMarker(current)) {
+      current = current.nextSibling;
+      continue;
+    }
     return current;
   }
   return undefined;
@@ -265,7 +298,9 @@ function removeUnexpectedNodes(
   let current = cursor;
   while (current && current !== end) {
     const next = current.nextSibling;
-    warnHydrationMismatch("child", "no additional server-rendered node", describeHydrationNode(current), current);
+    if (!isTextSeparatorMarker(current)) {
+      warnHydrationMismatch("child", "no additional server-rendered node", describeHydrationNode(current), current);
+    }
     parent.removeChild(current);
     current = next;
   }
@@ -278,6 +313,13 @@ function removeUnexpectedNodesPreservingLazyRanges(
 ): void {
   let current = cursor;
   while (current && current !== end) {
+    if (isTextSeparatorMarker(current)) {
+      const next = current.nextSibling;
+      parent.removeChild(current);
+      current = next;
+      continue;
+    }
+
     if (current.nodeType === 8) {
       const marker = (current as Comment).data;
       const prefix = "vynn:lazy:start:";
@@ -507,6 +549,10 @@ export function createDOMRenderHost(
       if (expectedAttributes.has(hydrationAttributeKey(attribute.namespaceURI, attribute.localName))) {
         continue;
       }
+      // SSR serializes dynamic form properties as attributes. Their values
+      // are applied by the client property binding after the template is
+      // claimed, so do not report or erase the server's initial form state.
+      if (isFormStateAttribute(actual, attribute.localName)) continue;
       warnHydrationMismatch(
         "attribute",
         describeHydrationAttribute(attribute.name, attribute.namespaceURI, null),
@@ -1103,6 +1149,7 @@ export function createDOMRenderHost(
           node => isCompatibleElement(expected, node),
         ) as Element | undefined;
         if (match) {
+          removeUnexpectedNodes(activeCursor.parent, activeCursor.next, match);
           activeCursor.next = match.nextSibling;
           return match;
         }
