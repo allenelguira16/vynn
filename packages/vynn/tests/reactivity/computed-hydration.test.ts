@@ -6,7 +6,7 @@ import { ASYNC_DATA_SSR_KEY } from "@vynn/render/internal/const";
 import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/internal/life-cycle/owner";
 import { $computed } from "@vynn/reactivity/internal/reactivity/computed";
 import { initializeAsyncHydrationRuntime } from "@vynn/reactivity/internal/resource/hydration";
-import { serializeAsyncHydrationValue } from "@vynn/server-function/serialization";
+import { deserializeAsyncHydrationValue, serializeAsyncHydrationValue } from "@vynn/server-function/serialization";
 
 function setHydrationValues(values: Record<string, unknown>): void {
   (window as unknown as Record<string, unknown>)[ASYNC_DATA_SSR_KEY] = values;
@@ -23,7 +23,7 @@ describe("reactivity/computed.ts hydration", () => {
     let calls = 0;
 
     const value = runWithOwner(owner, () => {
-      initializeAsyncHydrationRuntime();
+      initializeAsyncHydrationRuntime(deserializeAsyncHydrationValue);
       return $computed(() => {
         calls++;
         return 42;
@@ -46,7 +46,7 @@ describe("reactivity/computed.ts hydration", () => {
     let probeSignal!: AbortSignal;
 
     const value = runWithOwner(owner, () => {
-      initializeAsyncHydrationRuntime();
+      initializeAsyncHydrationRuntime(deserializeAsyncHydrationValue);
       return $computed((signal: AbortSignal) => {
         calls++;
         probeSignal = signal;
@@ -74,7 +74,7 @@ describe("reactivity/computed.ts hydration", () => {
     const owner = createOwner(null);
 
     runWithOwner(owner, () => {
-      initializeAsyncHydrationRuntime();
+      initializeAsyncHydrationRuntime(deserializeAsyncHydrationValue);
       expect(value.value).toBe("server singleton");
     });
 
