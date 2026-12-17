@@ -9,7 +9,7 @@ import {
   runWithServerFunctionContext,
   runWithServerFunctionInvocation,
 } from "../../src/server/request-context";
-import { setServerResponseStatus } from "vynn/internal/server-response";
+import { setServerResponseStatus } from "@vynn/server/response";
 import { $computed } from "@vynn/reactivity/reactivity";
 
 describe("server/request-context.ts", () => {

@@ -14,7 +14,7 @@ import {
   type SSR_NODE,
 } from "@vynn/render/internal/render/resolve-node";
 import { renderToServer } from "../../src/server/render-to-server";
-import type { JSX } from "vynn";
+import type { JSX } from "@vynn/render/internal/types/jsx";
 
 describe("server template factories", () => {
   it("serializes parsed static markup with decoded attributes and nested elements", async () => {

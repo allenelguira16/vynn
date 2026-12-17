@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Catch } from "vynn";
-import { renderToServer } from "../../src/server/render-to-server";
+import { renderToServer } from "@vynn/server";
 import type { JSX } from "vynn";
 
 describe("server Catch boundaries", () => {

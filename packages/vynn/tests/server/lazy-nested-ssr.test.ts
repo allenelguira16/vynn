@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { Await } from "vynn";
 import { lazy } from "vynn";
-import { renderToServer } from "../../src/server/render-to-server";
+import { renderToServer } from "@vynn/server";
 import type { JSX } from "vynn";
 
 describe("components/lazy nested SSR", () => {

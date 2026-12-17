@@ -8,8 +8,8 @@ import {
   FALLBACK_END_SSR_MARKER,
   FALLBACK_START_SSR_MARKER,
 } from "@vynn/render/internal/const";
-import { renderToServer } from "../../src/server/render-to-server";
-import { getRequestContext } from "../../src/server/request-context";
+import { renderToServer } from "@vynn/server";
+import { getRequestContext } from "@vynn/server";
 import {
   createSSRAsync,
   createSSRDeferred,

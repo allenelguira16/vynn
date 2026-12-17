@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { $attr } from "@vynn/render/internal/render/$attr";
 import { createSSRNode } from "@vynn/render/internal/render/resolve-node";
 import { renderToServer } from "../../src/server/render-to-server";
-import type { JSX } from "vynn";
+import type { JSX } from "@vynn/render/internal/types/jsx";
 
 describe("server form-control attribute serialization", () => {
   it("serializes reflected boolean properties and omits the indeterminate property", async () => {

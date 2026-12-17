@@ -7,7 +7,7 @@ import {
   SSR_TEXT,
 } from "@vynn/render/internal/render/resolve-node";
 import { renderToServer } from "../../src/server/render-to-server";
-import type { JSX } from "vynn";
+import type { JSX } from "@vynn/render/internal/types/jsx";
 
 describe("server render/$insert.ts", () => {
   it("renders title children as a single RCDATA text node", async () => {

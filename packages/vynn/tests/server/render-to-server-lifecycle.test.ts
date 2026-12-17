@@ -4,7 +4,7 @@ import { Catch } from "vynn";
 import { getOwner } from "@vynn/reactivity/lifecycle";
 import { onDestroy } from "@vynn/reactivity/lifecycle";
 import { $state } from "@vynn/reactivity/reactivity";
-import { renderToServer } from "../../src/server/render-to-server";
+import { renderToServer } from "@vynn/server";
 import {
   createSSRAsync,
   createSSRDeferred,

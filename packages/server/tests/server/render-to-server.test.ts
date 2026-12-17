@@ -15,7 +15,7 @@ import {
   createSSRNode,
   createSSRText,
 } from "@vynn/render/internal/render/resolve-node";
-import type { JSX } from "vynn";
+import type { JSX } from "@vynn/render/internal/types/jsx";
 
 describe("server/render-to-server.ts", () => {
   it("renders elements and escapes text and attribute values in string mode", async () => {
