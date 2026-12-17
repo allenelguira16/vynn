@@ -380,6 +380,9 @@ importers:
       '@vynn/server':
         specifier: workspace:*
         version: link:../../../packages/server
+      '@vynn/render':
+        specifier: workspace:*
+        version: link:../../../packages/render
       '@vynn/router':
         specifier: workspace:*
         version: link:../../../packages/router
