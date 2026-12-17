@@ -1,4 +1,4 @@
-import { $state, $store } from "vynn";
+import { $state, $store, onMount } from "vynn";
 import { Template } from "./template";
 import { name } from "../utils";
 
@@ -68,6 +68,15 @@ export default function TablePokedex() {
   };
 
   let el!: HTMLDivElement;
+
+  onMount(() => {
+    (window as Window & { __tablePokedexMounted?: boolean }).__tablePokedexMounted = true;
+  });
+
+  onMount(() => {
+    (window as Window & { __tablePokedexRefConnected?: boolean }).__tablePokedexRefConnected =
+      el.isConnected;
+  });
 
   return (
     <Template title="PokeDex List">

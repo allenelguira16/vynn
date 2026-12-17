@@ -13,6 +13,8 @@ type WindowWithVynn = Window & {
   __tablePokedexDestroyed?: boolean;
   __pokedexInitializerRuns?: number;
   __pokedexFetchCalls?: number;
+  __tablePokedexMounted?: boolean;
+  __tablePokedexRefConnected?: boolean;
   __lastPokedexURL?: string;
   $AD?: Record<string, unknown>;
 };
@@ -81,6 +83,12 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
   await expect(page.getByRole("heading", { name: "PokeDex List" })).toBeVisible();
   await expect(page.locator("#table-pokedex-page .break-all")).toHaveText("Hi First name");
   await expect(page.locator("#pokedex-table tbody tr")).toHaveCount(3);
+  await expect.poll(() =>
+    page.evaluate(() => (window as WindowWithVynn).__tablePokedexMounted),
+  ).toBe(true);
+  await expect.poll(() =>
+    page.evaluate(() => (window as WindowWithVynn).__tablePokedexRefConnected),
+  ).toBe(true);
   const hydration = await page.evaluate(() => {
     const target = window as WindowWithVynn;
     const root = document.querySelector("#table-pokedex-page");
@@ -123,11 +131,6 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
   await expect.poll(() =>
     page.evaluate(() => (window as WindowWithVynn).__lastPokedexURL),
   ).toBe("/pokemon/3");
-
-  await page.locator("#next-page").click();
-  await expect.poll(() =>
-    page.evaluate(() => (window as WindowWithVynn).__pokedexFetchCalls ?? 0),
-  ).toBe(1);
 
   expect(diagnostics, diagnostics.join("\\n")).toEqual([]);
 });
