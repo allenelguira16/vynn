@@ -1,1 +1,1 @@
-export * from "@vynn/reactivity/internal/reactivity/async/pending.ts";
+export * from "@vynn/reactivity/internal/reactivity/async/pending";
