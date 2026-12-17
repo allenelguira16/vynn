@@ -8,10 +8,10 @@ function vynnOxcPlugin(options: VynnCompilerOptions = {}): Plugin {
     name: "@vynn/router:test-jsx",
     enforce: "pre",
     transform(source, id) {
-      if (id.includes("node_modules") || id.startsWith("\\0")) return null;
+      if (id.includes("node_modules") || id.startsWith("\0")) return null;
 
       const cleanId = id.split("?", 1)[0];
-      if (!/\\.(?:[cm]?[jt]sx?)$/i.test(cleanId)) return null;
+      if (!/\.(?:[cm]?[jt]sx?)$/i.test(cleanId)) return null;
       if (!source.includes("<")) return null;
 
       const result = transformVynnOxcWithMap(source, cleanId, options);
