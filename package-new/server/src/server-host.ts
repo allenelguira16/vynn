@@ -294,15 +294,15 @@ function anchorMarker(id: string): string {
   return id.startsWith("s") ? "$v~" + id : "$v" + id;
 }
 
-function findAnchor(node: ServerNode, marker: string): ServerComment | undefined {
-  if (node instanceof ServerComment && node.value === marker) return node;
-  if (isContainer(node)) {
-    for (const child of node.children) {
-      const found = findAnchor(child, marker);
-      if (found) return found;
-    }
-  }
-  return undefined;
+function findAnchor(parent: ServerNode, marker: string): ServerComment | undefined {
+  // Compiler slot IDs are local to the template that owns the slot. Match
+  // only direct children, just like the client host, so a nested component
+  // with the same ID cannot steal its parent's anchor.
+  if (!isContainer(parent)) return undefined;
+  return parent.children.find(
+    (child): child is ServerComment =>
+      child instanceof ServerComment && child.value === marker,
+  );
 }
 
 function normalizeRenderable(value: unknown, result: ServerNode[]): void {

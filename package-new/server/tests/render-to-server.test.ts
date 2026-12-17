@@ -62,6 +62,19 @@ describe("@vynn/server string rendering", () => {
     expect(streamedHTML).toContain('"' + expectedResourceID + '":');
   });
 
+  it("claims a direct slot anchor before a nested slot with the same ID", async () => {
+    const result = await renderToServer(() => {
+      const row = $template("<tr><td><!--$v0--></td><!--$v0--></tr>")();
+      const secondCell = $template("<td>Second cell</td>")();
+      $insert(row, secondCell, "0");
+      return row;
+    }, "string");
+
+    expect(result.body).toBe(
+      "<tr><td><!--$v0--></td><td>Second cell</td><!--$v0--></tr>",
+    );
+  });
+
   it("preserves nested static template markup and empty text markers", async () => {
     const result = await renderToServer(() =>
       $template("<main><span>Hello &amp; world</span><!--$0--></main>")(),
