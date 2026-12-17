@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { $state } from "@vynn/reactivity";
-import { $attr, $insert, $template } from "@vynn/render";
+import { $state, $store } from "@vynn/reactivity";
+import { $attr, $cmpnt, $insert, $template } from "@vynn/render";
 import { getRenderHost } from "@vynn/render/internal";
 import { NotReadyError, registerResourceCodec } from "@vynn/reactivity/internal";
 import { renderToServer, setServerResponseStatus } from "../src";
+import { lazy } from "../../vynn/src/lazy";
 
 describe("@vynn/server string rendering", () => {
   it("serializes compiled templates and escapes dynamic text and attributes", async () => {
@@ -22,6 +23,40 @@ describe("@vynn/server string rendering", () => {
     );
     expect(result.modules).toBeInstanceOf(Set);
     expect(result.modules.has("routes/home.tsx")).toBe(true);
+  });
+
+  it("uses stable lazy-module resource IDs in async and stream SSR modes", async () => {
+    const moduleId = "src/pages/poke-dex-await/page.tsx";
+    const expectedResourceID =
+      "module:" + encodeURIComponent(moduleId) + ":0.0.0";
+
+    const createApp = () => {
+      const Page = $cmpnt(() => {
+        const data = $store(() => Promise.resolve({ label: "Server resolved" }));
+        const root = $template("<p><!--$v0--></p>")();
+        $insert(root, () => data.label, "0");
+        return root;
+      });
+      const Lazy = lazy(() => Promise.resolve({ default: Page }), undefined, moduleId);
+      return () => Lazy({});
+    };
+
+    const asyncResult = await renderToServer(createApp(), "string");
+    expect(asyncResult.body).toContain("Server resolved");
+    expect(asyncResult.body).toContain('"' + expectedResourceID + '":');
+
+    const streamResult = renderToServer(createApp(), "stream");
+    const reader = streamResult.body.getReader();
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      chunks.push(decoder.decode(next.value));
+    }
+    const streamedHTML = chunks.join("");
+    expect(streamedHTML).toContain("Server resolved");
+    expect(streamedHTML).toContain('"' + expectedResourceID + '":');
   });
 
   it("preserves nested static template markup and empty text markers", async () => {

@@ -1,18 +1,19 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { $state, onDestroy, onMount } from "@vynn/reactivity";
+import { $state, $store, onDestroy, onMount } from "@vynn/reactivity";
 import {
   serializeResourceSnapshotValue,
   registerResourceCodec,
   NotReadyError,
 } from "@vynn/reactivity/internal";
-import { $attr, $insert, $staticTemplate, $template, $text } from "@vynn/render";
+import { $attr, $cmpnt, $insert, $staticTemplate, $template, $text } from "@vynn/render";
 import { withRenderAttempt, withRenderHost } from "@vynn/render/internal";
 import { createDOMRenderHost } from "../src/dom-host";
 import { createOwner, disposeOwner } from "@vynn/reactivity";
 import { hydrateToDOM } from "../src/hydrate-to-dom";
 import { lazy } from "../../vynn/src/lazy";
+import { Await } from "../../vynn/src/await";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -133,6 +134,54 @@ describe("@vynn/client hydrateToDOM", () => {
 
     unmount();
   });
+  it("hydrates Await content from a lazy module resource snapshot without showing fallback", async () => {
+    const moduleId = "src/pages/poke-dex-await/page.tsx";
+    const lazyID = "module:" + encodeURIComponent(moduleId) + ":0";
+    const resourceID = lazyID + ".0.0";
+    const encoded = serializeResourceSnapshotValue({ label: "Server resolved" });
+    expect(encoded.ok).toBe(true);
+    if (!encoded.ok) throw new Error("Expected the lazy module resource to be serializable.");
+
+    (document.defaultView as (Window & { $AD?: Record<string, unknown> })).$AD = {
+      [resourceID]: encoded.value,
+    };
+
+    const root = document.createElement("div");
+    root.innerHTML =
+      "<!--vynn:lazy:start:" + lazyID + "--><p>Server resolved<!--$v0--></p>" +
+      "<!--vynn:lazy:end:" + lazyID + "-->";
+    const serverParagraph = root.querySelector("p")!;
+    let initializerRuns = 0;
+
+    const Page = $cmpnt(() => {
+      const data = $store(() => {
+        initializerRuns++;
+        return Promise.resolve({ label: "Client fallback data" });
+      });
+      return Await({
+        fallback: $template<Element>("<span>Loading PokeDex...</span>")(),
+        children: () => {
+          const paragraph = $template<Element>("<p><!--$v0--></p>")();
+          $insert(paragraph, () => data.label, "0");
+          return paragraph;
+        },
+      });
+    });
+    const Lazy = lazy(() => Promise.resolve({ default: Page }), undefined, moduleId);
+    const preload = (Lazy as typeof Lazy & { preload: () => Promise<unknown> }).preload;
+    await preload();
+
+    const unmount = hydrateToDOM(() => Lazy({}), root);
+
+    expect(root.querySelector("p")).toBe(serverParagraph);
+    expect(root.querySelector("span")).toBeNull();
+    expect(root.textContent).toBe("Server resolved");
+    expect(initializerRuns).toBe(0);
+    expect(root.innerHTML).not.toContain("vynn:lazy:");
+
+    unmount();
+  });
+
   it("reuses and synchronizes a server-rendered text node", () => {
     const root = document.createElement("div");
     const serverText = document.createTextNode("server text");
