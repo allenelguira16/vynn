@@ -1149,7 +1149,7 @@ export function createDOMRenderHost(
           node => isCompatibleElement(expected, node),
         ) as Element | undefined;
         if (match) {
-          removeUnexpectedNodes(activeCursor.parent, activeCursor.next, match);
+          removeUnexpectedNodesPreservingLazyRanges(activeCursor.parent, activeCursor.next, match);
           activeCursor.next = match.nextSibling;
           return match;
         }
