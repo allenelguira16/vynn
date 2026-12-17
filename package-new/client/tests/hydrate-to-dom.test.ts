@@ -157,14 +157,14 @@ describe("@vynn/client hydrateToDOM", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const unmount = hydrateToDOM(
-      () => ["Client first", "Client second"],
+      () => ["Server first", "Server second"],
       root,
     );
 
     expect(root.childNodes).toHaveLength(2);
     expect(root.childNodes[0]).toBe(serverFirst);
     expect(root.childNodes[1]).toBe(serverSecond);
-    expect(root.textContent).toBe("Client firstClient second");
+    expect(root.textContent).toBe("Server firstServer second");
     expect(warn).not.toHaveBeenCalled();
 
     unmount();
