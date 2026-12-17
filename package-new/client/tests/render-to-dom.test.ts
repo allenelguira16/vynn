@@ -350,8 +350,8 @@ describe("@vynn/client renderToDOM", () => {
 
     // This is the structure emitted for component siblings in a JSX fragment.
     const unmount = renderToDOM(() => [
-      $nodes(() => LazyDropdowns()),
-      $nodes(() => LazyAsyncSibling()),
+      $nodes(() => LazyDropdowns({})),
+      $nodes(() => LazyAsyncSibling({})),
     ], target);
 
     expect(target.textContent).toBe("");
