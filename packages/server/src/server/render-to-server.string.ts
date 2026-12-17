@@ -1,4 +1,4 @@
-import type { JSX } from "vynn";
+import type { JSX } from "@vynn/render/internal/types/jsx";
 
 import { runWithOwner, type Owner } from "@vynn/reactivity/lifecycle";
 import {

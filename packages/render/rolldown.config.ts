@@ -39,6 +39,8 @@ const entryPaths = [
   "utils/memo",
   "runtime-integration",
   "context/error-boundary",
+  "context/error-boundary-context",
+  "context/ssr-modules",
   "types/jsx",
   "jsx-runtime"
 ];

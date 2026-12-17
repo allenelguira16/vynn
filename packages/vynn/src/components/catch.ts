@@ -8,7 +8,7 @@ import {
   getErrorBoundaryID,
   getErrorBoundaryValue,
   getErrorBoundaryValues,
-} from "../context/error-boundary";
+} from "@vynn/render/internal/context/error-boundary-context";
 
 import {
   createOwner,

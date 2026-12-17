@@ -8,3 +8,5 @@ export {
   deserializeServerFunctionValue,
   type ServerFunctionCodec,
 } from "./shared/serialization.ts";
+
+export { serializeAsyncHydrationValue, deserializeAsyncHydrationValue } from "./resource-serialization.ts";

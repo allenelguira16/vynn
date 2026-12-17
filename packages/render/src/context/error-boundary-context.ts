@@ -1,11 +1,11 @@
-import { ERROR_BOUNDARY_DATA_SSR_KEY } from "@vynn/render/internal/const";
+import { ERROR_BOUNDARY_DATA_SSR_KEY } from "../const";
 import { getOwner } from "@vynn/reactivity/internal/life-cycle/owner";
 import {
   getOwnerContext,
   modifyOwnerContext,
   setOwnerContext,
   setRootOwnerContext,
-} from "../../context/owner-context";
+} from "@vynn/reactivity/internal/context/owner-context";
 
 export type ErrorBoundary = (error: Error) => void;
 
@@ -30,7 +30,7 @@ export type ErrorBoundarySSRState =
       ownerIDs?: Record<string, number>;
     };
 
-export function initializeErrorBoundaryContext() {
+export function initializeErrorBoundaryContext(): void {
   const owner = getOwner();
 
   if (!owner) {
@@ -41,14 +41,13 @@ export function initializeErrorBoundaryContext() {
   setRootOwnerContext(ERROR_BOUNDARY_VALUES, []);
 }
 
-export function getErrorBoundaryValues() {
+export function getErrorBoundaryValues(): ErrorBoundarySSRState[] | undefined {
   return getOwnerContext<ErrorBoundarySSRState[]>(ERROR_BOUNDARY_VALUES);
 }
 
 export function getErrorBoundaryID(): number {
   let id = getOwnerContext<number>(ERROR_BOUNDARY_ID);
 
-  // Keep the boundary counter out of the startup path when no Catch is used.
   if (id == null) {
     initializeErrorBoundaryContext();
     id = getOwnerContext<number>(ERROR_BOUNDARY_ID);
@@ -59,7 +58,6 @@ export function getErrorBoundaryID(): number {
   }
 
   modifyOwnerContext<number>(ERROR_BOUNDARY_ID, (current) => current + 1);
-
   return id;
 }
 

@@ -8,7 +8,7 @@ import {
   RAW_HTML_SSR_ATTRIBUTE,
 } from "@vynn/render/internal/const";
 import { getAsyncResourceValues } from "@vynn/reactivity/internal/resource/registry";
-import { getErrorBoundaryValues } from "vynn/internal/context/error-boundary";
+import { getErrorBoundaryValues } from "@vynn/render/internal/context/error-boundary-context";
 import { assertSafeAttributeName } from "@vynn/render/internal/render/attribute-name";
 import { assertSafeURLAttribute } from "@vynn/render/internal/render/safe-url";
 import {
@@ -18,10 +18,10 @@ import {
   type SSR_NODE,
   SSR_TEXT,
 } from "@vynn/render/internal/render/resolve-node";
-import { serializeAsyncHydrationValue } from "vynn/internal/resource/serialization";
+import { serializeAsyncHydrationValue } from "@vynn/server-function/serialization";
 import { renderNonceAttribute } from "./render-script";
 import { getOwner, runWithOwner, type Owner } from "@vynn/reactivity/lifecycle";
-import { escapeHtml } from "vynn/internal/utils/escape-html";
+import { escapeHtml } from "./escape-html";
 
 const voidElements = new Set([
   "area",

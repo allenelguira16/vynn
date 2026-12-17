@@ -35,6 +35,8 @@ const entryPaths = [
   "life-cycle/owner",
   "context/owner-context",
   "resource/registry",
+  "resource/fake-async",
+  "resource/hydration",
   "components/lazy-metadata",
   "const",
   "runtime-integration"

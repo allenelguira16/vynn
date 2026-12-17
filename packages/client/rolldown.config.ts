@@ -21,8 +21,9 @@ const common = {
   tsconfig,
   external: (id: string) =>
     nodeBuiltins.has(id) ||
-    id === "vynn" || id.startsWith("vynn/") || id === "@vynn/render" || id.startsWith("@vynn/render/") ||
-    id === "@vynn/reactivity" || id.startsWith("@vynn/reactivity/"),
+    id === "@vynn/render" || id.startsWith("@vynn/render/") ||
+    id === "@vynn/reactivity" || id.startsWith("@vynn/reactivity/") ||
+    id === "@vynn/server-function" || id.startsWith("@vynn/server-function/"),
   preserveEntrySignatures: "strict" as const,
 };
 

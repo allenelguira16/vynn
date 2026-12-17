@@ -53,16 +53,6 @@
       },
       "import": "./dist/client/jsx-runtime.js"
     },
-    "./internal/server-response": {
-      "types": "./dist/types/internal/server-response.d.ts",
-      "development": {
-        "browser": "./dist/dev/client/internal/server-response.js",
-        "node": "./dist/dev/server/internal/server-response.js"
-      },
-      "browser": "./dist/client/internal/server-response.js",
-      "node": "./dist/server/internal/server-response.js",
-      "import": "./dist/server/internal/server-response.js"
-    },
     "./internal/*": {
       "types": "./dist/types/internal/*.d.ts",
       "development": {

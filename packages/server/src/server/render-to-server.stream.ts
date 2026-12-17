@@ -1,4 +1,4 @@
-import type { JSX } from "vynn";
+import type { JSX } from "@vynn/render/internal/types/jsx";
 
 import {
   APPLY_PATCH_SSR_KEY,

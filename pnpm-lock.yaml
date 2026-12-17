@@ -599,20 +599,20 @@ importers:
         version: 0.161.0
       '@vynn/compiler':
         specifier: workspace:*
-        version: link:../vynn-compiler
+        version: link:../compiler
     devDependencies:
       '@vynn/render':
         specifier: workspace:*
-        version: link:../vite-render
+        version: link:../render
       '@vynn/client':
         specifier: workspace:*
-        version: link:../vite-client
+        version: link:../client
       '@vynn/server':
         specifier: workspace:*
-        version: link:../vite-server
+        version: link:../server
       '@vynn/server-function':
         specifier: workspace:*
-        version: link:../vynn-server-function
+        version: link:../server-function
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -639,7 +639,7 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
       vynn:
         specifier: workspace:*
-        version: link:../vynn-core
+        version: link:../vynn
 
   packages/server-function:
     devDependencies:
@@ -709,20 +709,20 @@ importers:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
-        version: link:../vite-render
+        version: link:../render
       '@vynn/server-function':
         specifier: workspace:*
-        version: link:../vynn-server-function
+        version: link:../server-function
       '@vynn/reactivity':
         specifier: workspace:*
-        version: link:../vynn-reactivity
+        version: link:../reactivity
     devDependencies:
       '@vynn/client':
         specifier: workspace:*
-        version: link:../vite-client
+        version: link:../client
       '@vynn/server':
         specifier: workspace:*
-        version: link:../vite-server
+        version: link:../server
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -779,13 +779,13 @@ importers:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
-        version: link:../vite-render
+        version: link:../render
       '@vynn/reactivity':
         specifier: workspace:*
-        version: link:../vynn-reactivity
-      vynn:
+        version: link:../reactivity
+      '@vynn/server-function':
         specifier: workspace:*
-        version: link:../vynn-core
+        version: link:../server-function
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
@@ -816,17 +816,14 @@ importers:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
-        version: link:../vite-render
+        version: link:../render
       '@vynn/reactivity':
         specifier: workspace:*
-        version: link:../vynn-reactivity
-      vynn:
-        specifier: workspace:*
-        version: link:../vynn-core
-    devDependencies:
+        version: link:../reactivity
       '@vynn/server-function':
         specifier: workspace:*
-        version: link:../vynn-server-function
+        version: link:../server-function
+    devDependencies:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -856,7 +853,7 @@ importers:
     dependencies:
       '@vynn/reactivity':
         specifier: workspace:*
-        version: link:../vynn-reactivity
+        version: link:../reactivity
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
@@ -866,7 +863,7 @@ importers:
         version: 5.1.2(vitest@5.1.2)
       '@vynn/client':
         specifier: workspace:*
-        version: link:../vite-client
+        version: link:../client
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
@@ -891,17 +888,20 @@ importers:
     dependencies:
       '@vynn/render':
         specifier: workspace:*
-        version: link:../vite-render
-      vynn:
-        specifier: workspace:*
-        version: link:../vynn-core
-    devDependencies:
-      '@vynn/client':
-        specifier: workspace:*
-        version: link:../vite-client
+        version: link:../render
       '@vynn/server':
         specifier: workspace:*
-        version: link:../vite-server
+        version: link:../server
+      vynn:
+        specifier: workspace:*
+        version: link:../vynn
+    devDependencies:
+      '@vynn/compiler':
+        specifier: workspace:*
+        version: link:../compiler
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../client
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11

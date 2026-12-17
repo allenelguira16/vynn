@@ -1,6 +1,7 @@
 import { EMPTY_TEXT_SSR_MARKER } from "@vynn/render/internal/const";
-import { initializeAsyncHydrationRuntime } from "vynn/internal/resource/hydration";
-import { JSX } from "vynn/jsx-runtime";
+import { initializeAsyncHydrationRuntime } from "@vynn/reactivity/internal/resource/hydration";
+import { deserializeAsyncHydrationValue } from "@vynn/server-function/serialization";
+import type { JSX } from "@vynn/render/internal/types/jsx";
 import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/lifecycle";
 import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
 import { setStaticTemplateHydrator } from "@vynn/render/internal/render/$template";
@@ -120,7 +121,7 @@ export function hydrateToDOM(
 
     try {
       runWithOwner(owner, () => {
-        initializeAsyncHydrationRuntime();
+        initializeAsyncHydrationRuntime(deserializeAsyncHydrationValue);
 
         withHydration(() => {
           mountedNodes = withDOMNamespace(

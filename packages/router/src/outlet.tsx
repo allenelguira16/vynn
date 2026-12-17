@@ -1,5 +1,5 @@
 import { $computed, $state, $store, batch, disposeOwner, getOwner, onDestroy, runWithOwner, untrack } from "vynn";
-import { setServerResponseStatus } from "vynn/internal/server-response";
+import { setServerResponseStatus } from "@vynn/server/response";
 
 import type { RouterInstance } from "./types";
 

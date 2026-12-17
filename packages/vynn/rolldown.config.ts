@@ -37,24 +37,17 @@ const commonOutput = {
 };
 
 const internalEntries = {
-  "internal/context/error-boundary": "src/internal/context/error-boundary.ts",
-  "internal/context/ssr-modules": "src/context/ssr-modules.ts",
-  "internal/resource/hydration": "src/resource/hydration.ts",
-  "internal/resource/serialization": "src/resource/serialization.ts",
-  "internal/utils/escape-html": "src/utils/escape-html.ts"
 };
 
 const clientInput = {
   index: "src/index.ts",
   "jsx-runtime": "src/jsx-runtime.ts",
-  "internal/server-response": "src/context/server-response.ts",
   ...internalEntries,
 };
 
 const serverInput = {
   index: "src/index.ts",
   "jsx-runtime": "src/jsx-runtime.ts",
-  "internal/server-response": "src/context/server-response.ts",
   ...internalEntries,
 };
 

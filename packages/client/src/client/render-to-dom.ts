@@ -1,4 +1,4 @@
-import { JSX } from "vynn/jsx-runtime";
+import type { JSX } from "@vynn/render/internal/types/jsx";
 import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/lifecycle";
 import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "@vynn/render/internal/render/namespace";

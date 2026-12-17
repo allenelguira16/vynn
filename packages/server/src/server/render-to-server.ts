@@ -1,9 +1,10 @@
-import type { JSX } from "vynn";
+import type { JSX } from "@vynn/render/internal/types/jsx";
 
-import { initializeAsyncHydrationRuntime } from "vynn/internal/resource/hydration";
-import { initializeErrorBoundaryContext } from "vynn/internal/context/error-boundary";
+import { initializeAsyncHydrationRuntime } from "@vynn/reactivity/internal/resource/hydration";
+import { deserializeAsyncHydrationValue } from "@vynn/server-function/serialization";
+import { initializeErrorBoundaryContext } from "@vynn/render/internal/context/error-boundary-context";
 import { type RenderMode, setRenderMode } from "@vynn/render/internal/render/render-mode";
-import { getSsrModuleContext, initializeSsrModuleContext } from "vynn/internal/context/ssr-modules";
+import { getSsrModuleContext, initializeSsrModuleContext } from "@vynn/render/internal/context/ssr-modules";
 import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/lifecycle";
 import { resolveString } from "./render-to-server.string";
 import { resolveStream } from "./render-to-server.stream";
@@ -57,7 +58,7 @@ export function renderToServer(
         setRenderMode(mode);
 
         initializeSsrModuleContext();
-        initializeAsyncHydrationRuntime();
+        initializeAsyncHydrationRuntime(deserializeAsyncHydrationValue);
         initializeErrorBoundaryContext();
 
         const modules = getSsrModuleContext();

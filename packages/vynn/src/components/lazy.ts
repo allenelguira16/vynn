@@ -9,7 +9,7 @@ import { LAZY_END_SSR_MARKER, LAZY_START_SSR_MARKER } from "@vynn/render/interna
 
 import { createOwner, disposeOwner, getOwner, runWithOwner } from "@vynn/reactivity/internal/life-cycle/owner";
 import { regsterAsyncGetterFromLazy } from "./lazy-metadata";
-import { registerSsrModule } from "../context/ssr-modules";
+import { registerSsrModule } from "@vynn/render/internal/context/ssr-modules";
 import { $computed } from "@vynn/reactivity/internal/reactivity/computed";
 import { $cmpnt, $nodes } from "@vynn/render";
 import { createSSRComment } from "@vynn/render/internal/render/resolve-node";
