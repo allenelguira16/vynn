@@ -331,6 +331,12 @@ importers:
       '@vynn/vite':
         specifier: workspace:^
         version: link:../../packages/vite
+      '@vynn/client':
+        specifier: workspace:^
+        version: link:../../packages/client
+      '@vynn/server':
+        specifier: workspace:^
+        version: link:../../packages/server
       vynn:
         specifier: workspace:^
         version: link:../../packages/vynn
