@@ -309,7 +309,7 @@ describe("Vynn JSX compiler", () => {
       "existing-import.tsx",
     );
 
-    expect(code.match(/from "vynn\/render"/g)).toHaveLength(1);
+    expect(code.match(/from "@vynn\/render"/g)).toHaveLength(1);
     expect(code).toContain("$insert as");
     expect(code).toContain("$template as template");
   });
