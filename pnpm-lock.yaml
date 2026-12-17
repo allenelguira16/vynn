@@ -5063,7 +5063,7 @@ snapshots:
     optional: true
 
   zwitch@2.0.4: {}
-'@playwright/test@1.66.0':
+  '@playwright/test@1.66.0':
     dependencies:
       playwright: 1.66.0
 
