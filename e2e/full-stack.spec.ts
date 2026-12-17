@@ -69,7 +69,7 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
     capture();
   });
 
-  const response = await page.goto("/pokedex-no-router", { waitUntil: "networkidle" });
+  const response = await page.goto("/?e2e=pokedex-no-router", { waitUntil: "networkidle" });
   const responseBody = await response?.text();
   expect(response?.status(), responseBody).toBe(200);
   await expect(page.getByRole("heading", { name: "PokeDex List" })).toBeVisible();
