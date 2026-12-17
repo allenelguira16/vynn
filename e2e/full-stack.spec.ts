@@ -44,6 +44,79 @@ test("SSR sends the complete route markup before client JavaScript runs", async 
   }
 });
 
+test("a standalone PokeDex hydrates keyed <tr> components without a router", async ({ page }) => {
+  const diagnostics = collectBrowserDiagnostics(page);
+
+  await page.addInitScript(() => {
+    const capture = () => {
+      const root = document.querySelector("#table-pokedex-page");
+      const rows = Array.from(document.querySelectorAll("#pokedex-table tbody tr"));
+      if (!root || rows.length !== 3) return;
+
+      (window as WindowWithVynn).__vynnSSRNodes = { page: root, rows };
+      observer.disconnect();
+    };
+
+    let snapshot: Record<string, unknown> | undefined;
+    Object.defineProperty(window, "$AD", {
+      configurable: true,
+      get: () => snapshot,
+      set: value => { snapshot = value as Record<string, unknown>; },
+    });
+
+    const observer = new MutationObserver(capture);
+    observer.observe(document, { childList: true, subtree: true });
+    capture();
+  });
+
+  const response = await page.goto("/pokedex-no-router", { waitUntil: "networkidle" });
+  expect(response?.status()).toBe(200);
+  await expect(page.getByRole("heading", { name: "PokeDex List" })).toBeVisible();
+  await expect(page.locator("#table-pokedex-page .break-all")).toHaveText("Hi First name");
+  await expect(page.locator("#pokedex-table tbody tr")).toHaveCount(3);
+  await expect.poll(() =>
+    page.evaluate(() => (window as Window & { __tablePokedexMounted?: boolean }).__tablePokedexMounted),
+  ).toBe(true);
+
+  const hydration = await page.evaluate(() => {
+    const target = window as WindowWithVynn;
+    const root = document.querySelector("#table-pokedex-page");
+    const rows = Array.from(document.querySelectorAll("#pokedex-table tbody tr"));
+
+    return {
+      rootPreserved: target.__vynnSSRNodes?.page === root,
+      rowsPreserved:
+        target.__vynnSSRNodes?.rows.length === 3 &&
+        target.__vynnSSRNodes.rows.every((node, index) => node === rows[index]),
+      rows: rows.map(row => Array.from(row.cells, cell => cell.textContent?.trim() ?? "")),
+      remainingResourceKeys: Object.keys(target.$AD ?? {}),
+    };
+  });
+
+  expect(hydration.rootPreserved).toBe(true);
+  expect(hydration.rowsPreserved).toBe(true);
+  expect(hydration.rows).toEqual([
+    ["1", "Bulbasaur", "/pokemon/1"],
+    ["2", "Ivysaur", "/pokemon/2"],
+    ["3", "Venusaur", "/pokemon/3"],
+  ]);
+  expect(hydration.remainingResourceKeys).toEqual([]);
+
+  await page.locator("#pokedex-table thead th").nth(1).click();
+  await expect.poll(() =>
+    page.locator("#pokedex-table tbody tr").evaluateAll(rows =>
+      rows.map(row => row.cells[1]?.textContent?.trim()),
+    ),
+  ).toEqual(["Venusaur", "Ivysaur", "Bulbasaur"]);
+
+  await page.locator("#pokedex-table tbody tr").nth(0).cells.nth(2).click();
+  await expect.poll(() =>
+    page.evaluate(() => (window as Window & { __lastPokedexURL?: string }).__lastPokedexURL),
+  ).toBe("/pokemon/3");
+
+  expect(diagnostics, diagnostics.join("\\n")).toEqual([]);
+});
+
 test("the browser hydrates lazy file routes and keyed component rows without replacing SSR DOM", async ({
   page,
 }) => {

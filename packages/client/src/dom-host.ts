@@ -151,6 +151,25 @@ function parseTemplateRoot(
     return documentRef.importNode(parsed.documentElement, true) as Element;
   }
 
+  // A component may return a table row (or cell) as its root even though
+  // that fragment is only valid once inserted into a table section. Parse it
+  // in the correct HTML context so hydration sees the same nested DOM shape
+  // that the browser parses in the final document.
+  const tableRoot = /^\\s*<(tr|td|th)(?:\\s|>)/i.exec(markup)?.[1]?.toLowerCase();
+  if (tableRoot) {
+    const template = documentRef.createElement("template");
+    const wrappedMarkup = tableRoot === "tr"
+      ? "<table><tbody>" + markup + "</tbody></table>"
+      : "<table><tbody><tr>" + markup + "</tr></tbody></table>";
+    template.innerHTML = wrappedMarkup;
+    const row = template.content.querySelector("table > tbody > tr");
+    const root = tableRoot === "tr" ? row : row?.firstElementChild;
+    if (!root) {
+      throw new Error("[vynn/client]: Compiled table template must contain a valid root element.");
+    }
+    return root;
+  }
+
   const template = documentRef.createElement("template");
   template.innerHTML = markup;
   const root = template.content.firstElementChild;

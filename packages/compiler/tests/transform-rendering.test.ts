@@ -284,6 +284,29 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toMatch(/true,\s+false,\s+true,\s+true/);
   });
 
+  it("serializes a keyed component returning a table row as one hydration-aware template", () => {
+    const code = transformVynnOxc(
+      `function Row(props) {
+        return <tr>
+          <td>{props.index + 1}</td>
+          <td>{props.name}</td>
+          <td>{props.url}</td>
+        </tr>;
+      }
+      function Page() {
+        return <table><tbody>{items.map(({ name, url }, index) => (
+          <Row name={name} url={url} index={index} key={name} />
+        ))}</tbody></table>;
+      }`,
+      "keyed-table-component-row.tsx",
+    );
+
+    expect(code).toContain('_$template("<tr>');
+    expect(code).toContain("<td><!--$v");
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/true,\\s+true,\\s+true,\\s+true/);
+  });
+
   it("lowers destructured keyed component rows with a reactive index", () => {
     const code = transformVynnOxc(
       `function Page() {

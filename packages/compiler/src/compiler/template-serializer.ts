@@ -411,12 +411,17 @@ export class TemplateSerializer {
       // fallback content whose parsing could differ, so it is safe to serialize.
       const isEmptyIframe = lowerTagName === "iframe" && current.children.length === 0;
 
+      const isStandaloneTableRoot =
+        current === node &&
+        parentTag === null &&
+        (lowerTagName === "tr" || lowerTagName === "td" || lowerTagName === "th");
+
       if (
         !/^[a-z][A-Za-z0-9._-]*$/.test(tagName) ||
         (unsupportedContextElements.has(lowerTagName) &&
           !isDocumentContextElement &&
           !isEmptyIframe) ||
-        !isValidTableContext(lowerTagName, parentTag)
+        (!isValidTableContext(lowerTagName, parentTag) && !isStandaloneTableRoot)
       ) {
         return undefined;
       }
