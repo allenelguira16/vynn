@@ -284,6 +284,23 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toMatch(/true,\s+false,\s+true,\s+true/);
   });
 
+  it("lowers destructured keyed component rows with a reactive index", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <tbody>{items.map(({ name, url }, index) => (
+          <Row name={name} url={url} index={index} key={name} />
+        ))}</tbody>;
+      }`,
+      "pokedex-keyed-component-row.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toContain(".value.name");
+    expect(code).toContain(".value.url");
+    expect(code).toContain("index.value");
+    expect(code).toMatch(/true,\\s+true,\\s+true,\\s+true/);
+  });
+
   it("keeps keyed component roots with refs and event props on the reactive row path", () => {
     const code = transformVynnOxc(
       `function Page() {
