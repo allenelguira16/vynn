@@ -67,9 +67,16 @@ export class FragmentLowerer {
     dynamicExpressions: boolean,
   ): ExpressionNode | null {
     if (isJSXElement(child)) {
-      return isComponentElement(child)
-        ? this.options.createComponentCall(child, allocator)
-        : this.options.createElement(child, allocator);
+      if (!isComponentElement(child)) {
+        return this.options.createElement(child, allocator);
+      }
+
+      // A component in a fragment is an independent render unit. Keep its
+      // suspension, reactive ranges, and lifecycle callbacks isolated from
+      // sibling components in the same fragment.
+      return this.options.createDynamicExpression(
+        this.options.createComponentCall(child, allocator),
+      );
     }
 
     if (isJSXText(child)) {

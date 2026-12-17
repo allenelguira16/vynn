@@ -11,6 +11,7 @@ import {
   createRenderResourceScopeRunner,
   getRenderOwnerResourceScope,
   getRenderHost,
+  withRenderAttempt,
   type RenderNode,
   type Renderable,
 } from "./host";
@@ -133,7 +134,9 @@ export function $nodes(
       let nextNodes: RenderNode[];
       const rollbackHydration = host.hydration?.beginAttempt();
       try {
-        nextNodes = runInResourceScope(() => host.resolveChildren(child));
+        nextNodes = runInResourceScope(() =>
+          withRenderAttempt(owner, () => host.resolveChildren(child)),
+        );
       } catch (cause) {
         // A suspended or failed attempt must not consume server nodes. The
         // next attempt starts at the same claim cursor and keeps the last

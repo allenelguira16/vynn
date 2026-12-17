@@ -3,6 +3,19 @@ import { describe, expect, it } from "vitest";
 import { transformVynnOxc } from "../src/index.ts";
 
 describe("JSX expression and rendering transforms", () => {
+  it("isolates sibling components in fragments with independent render ranges", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <><Dropdowns /><PokeDexAwait /></>;
+      }`,
+      "fragment-component-siblings.tsx",
+    );
+
+    expect(code).toContain("_$nodes");
+    expect(code).toMatch(/Dropdowns\(\{\}\)/);
+    expect(code).toMatch(/PokeDexAwait\(\{\}\)/);
+  });
+
   it("turns arrays containing JSX into identity-based lists", () => {
     const code = transformVynnOxc(
       `function Page() {
