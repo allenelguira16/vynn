@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { onDestroy } from "vynn-rewrite";
+import { onDestroy } from "vynn";
 import { renderToDom } from "@vynn/client";
 
 import { createMemoryHistory } from "../src/history";
