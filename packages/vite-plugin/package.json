@@ -56,7 +56,8 @@
     "tslib": "^2.9.1",
     "@vynn/client": "workspace:*",
     "@vynn/server": "workspace:*",
-    "@vynn/render": "workspace:*"
+    "@vynn/render": "workspace:*",
+    "@vynn/server-function": "workspace:*"
   },
   "peerDependencies": {
     "vite": "^8.3.5",
