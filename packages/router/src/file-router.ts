@@ -190,7 +190,7 @@ export function toFileRouter<TContext = undefined>(
   if (!modules || !files) {
     throw new Error(
       "[vynn-router] toFileRouter() must be transformed by the Vynn Vite plugin. " +
-        "Make sure vite-plugin-vynn is registered in vite.config.ts.",
+        "Make sure @vynn/vite is registered in vite.config.ts.",
     );
   }
 
