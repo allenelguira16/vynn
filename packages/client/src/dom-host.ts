@@ -421,6 +421,68 @@ export function createDOMRenderHost(
 
   const rawHTML = new WeakSet<Element>();
   const slotCursors = new WeakMap<Node, HydrationCursor>();
+  const pendingHydrationAttributes = new WeakMap<
+    Element,
+    Map<string, { namespace: string | null; localName: string; name: string }>
+  >();
+  const pendingHydrationAttributeElements = new Set<Element>();
+
+  const claimHydrationAttribute = (
+    element: Element,
+    namespace: string | null,
+    localName: string,
+  ): void => {
+    const pending = pendingHydrationAttributes.get(element);
+    if (!pending) return;
+
+    pending.delete(hydrationAttributeKey(namespace, localName));
+    if (pending.size === 0) {
+      pendingHydrationAttributes.delete(element);
+      pendingHydrationAttributeElements.delete(element);
+    }
+  };
+
+  const deferHydrationAttributeMismatch = (
+    element: Element,
+    attribute: Attr,
+  ): void => {
+    let pending = pendingHydrationAttributes.get(element);
+    if (!pending) {
+      pending = new Map();
+      pendingHydrationAttributes.set(element, pending);
+      pendingHydrationAttributeElements.add(element);
+    }
+
+    pending.set(hydrationAttributeKey(attribute.namespaceURI, attribute.localName), {
+      namespace: attribute.namespaceURI,
+      localName: attribute.localName,
+      name: attribute.name,
+    });
+  };
+
+  const flushHydrationAttributeMismatches = (): void => {
+    for (const element of pendingHydrationAttributeElements) {
+      const pending = pendingHydrationAttributes.get(element);
+      if (!pending) continue;
+
+      for (const attribute of pending.values()) {
+        const current = attribute.namespace
+          ? element.getAttributeNodeNS(attribute.namespace, attribute.localName)
+          : element.getAttributeNode(attribute.name);
+        if (!current) continue;
+
+        warnHydrationMismatch(
+          "attribute",
+          describeHydrationAttribute(attribute.name, attribute.namespace, null),
+          describeHydrationAttribute(attribute.name, attribute.namespace, current.value),
+          element,
+        );
+        element.removeAttributeNode(current);
+      }
+    }
+
+    pendingHydrationAttributeElements.clear();
+  };
   const resourceValues = options.resourceValues;
   const resources: ResourceRuntimeAdapter | undefined = resourceValues
     ? {
@@ -518,6 +580,7 @@ export function createDOMRenderHost(
     // until every first-render claim scope has either completed or disposed.
     for (const cleanup of [...deferredLazyRangeCleanups]) cleanup();
     deferredLazyRangeCleanups.clear();
+    flushHydrationAttributeMismatches();
 
     if (rootCursor) {
       removeUnexpectedNodesPreservingLazyRanges(
@@ -623,13 +686,10 @@ export function createDOMRenderHost(
       // are applied by the client property binding after the template is
       // claimed, so do not report or erase the server's initial form state.
       if (isFormStateAttribute(actual, attribute.localName)) continue;
-      warnHydrationMismatch(
-        "attribute",
-        describeHydrationAttribute(attribute.name, attribute.namespaceURI, null),
-        describeHydrationAttribute(attribute.name, attribute.namespaceURI, attribute.value),
-        actual,
-      );
-      actual.removeAttributeNode(attribute);
+      // Dynamic JSX attributes are emitted by SSR but are absent from the
+      // static template string. Give the client binding a chance to claim them
+      // before treating them as genuinely stale server markup.
+      deferHydrationAttributeMismatch(actual, attribute);
     }
 
     // Raw HTML and head resources are opaque to template reconciliation.
@@ -1423,21 +1483,43 @@ export function createDOMRenderHost(
       },
       setAttribute(element, name, value) {
         const target = asElement(element);
-        if (name.startsWith("xlink:")) target.setAttributeNS(XLINK_NAMESPACE, name, value);
-        else if (name.startsWith("xml:")) target.setAttributeNS(XML_NAMESPACE, name, value);
-        else if (name === "xmlns" || name.startsWith("xmlns:")) {
+        if (name.startsWith("xlink:")) {
+          const localName = name.slice("xlink:".length);
+          claimHydrationAttribute(target, XLINK_NAMESPACE, localName);
+          target.setAttributeNS(XLINK_NAMESPACE, name, value);
+        } else if (name.startsWith("xml:")) {
+          const localName = name.slice("xml:".length);
+          claimHydrationAttribute(target, XML_NAMESPACE, localName);
+          target.setAttributeNS(XML_NAMESPACE, name, value);
+        } else if (name === "xmlns" || name.startsWith("xmlns:")) {
+          const localName = name === "xmlns" ? "xmlns" : name.slice("xmlns:".length);
+          claimHydrationAttribute(target, XMLNS_NAMESPACE, localName);
           target.setAttributeNS(XMLNS_NAMESPACE, name, value);
-        } else target.setAttribute(name, value);
+        } else {
+          const localName = target.namespaceURI === HTML_NAMESPACE ? name.toLowerCase() : name;
+          claimHydrationAttribute(target, null, localName);
+          target.setAttribute(name, value);
+        }
       },
       removeAttribute(element, name) {
         const target = asElement(element);
         if (name.startsWith("xlink:")) {
-          target.removeAttributeNS(XLINK_NAMESPACE, name.slice("xlink:".length));
+          const localName = name.slice("xlink:".length);
+          claimHydrationAttribute(target, XLINK_NAMESPACE, localName);
+          target.removeAttributeNS(XLINK_NAMESPACE, localName);
         } else if (name.startsWith("xml:")) {
-          target.removeAttributeNS(XML_NAMESPACE, name.slice("xml:".length));
+          const localName = name.slice("xml:".length);
+          claimHydrationAttribute(target, XML_NAMESPACE, localName);
+          target.removeAttributeNS(XML_NAMESPACE, localName);
         } else if (name.startsWith("xmlns:")) {
-          target.removeAttributeNS(XMLNS_NAMESPACE, name.slice("xmlns:".length));
-        } else target.removeAttribute(name);
+          const localName = name.slice("xmlns:".length);
+          claimHydrationAttribute(target, XMLNS_NAMESPACE, localName);
+          target.removeAttributeNS(XMLNS_NAMESPACE, localName);
+        } else {
+          const localName = target.namespaceURI === HTML_NAMESPACE ? name.toLowerCase() : name;
+          claimHydrationAttribute(target, null, localName);
+          target.removeAttribute(name);
+        }
       },
       setProperty(element, name, value) {
         const target = asElement(element) as unknown as Record<string, unknown>;

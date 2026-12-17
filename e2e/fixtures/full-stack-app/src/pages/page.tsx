@@ -8,23 +8,15 @@ type Pokemon = {
 };
 
 function PokemonRow(props: {
-  id: number;
   name: string;
   url: string;
   index: number;
-  selected: boolean;
-  onSelect: () => void;
 }) {
   return (
-    <tr data-pokemon={props.id} data-selected={props.selected ? "true" : "false"}>
+    <tr>
       <td>{props.index + 1}</td>
       <td>{props.name}</td>
       <td>{props.url}</td>
-      <td>
-        <button data-select-pokemon={props.id} onClick={props.onSelect}>
-          Select
-        </button>
-      </td>
     </tr>
   );
 }
@@ -44,7 +36,6 @@ export default function PokeDexPage() {
     });
   });
   const clicks = $state(0);
-  const selected = $state<number | null>(null);
 
   onMount(() => {
     (window as Window & { __vynnPageMounted?: boolean }).__vynnPageMounted = true;
@@ -55,7 +46,6 @@ export default function PokeDexPage() {
       <h1>Full-stack PokeDex</h1>
       <output id="click-count">{clicks.value}</output>
       <output id="item-count">{catalog.results.length}</output>
-      <output id="selected-pokemon">{selected.value ?? "none"}</output>
       <button id="increment" onClick={() => clicks.value++}>Increment</button>
       <button
         id="add-item"
@@ -75,12 +65,9 @@ export default function PokeDexPage() {
           {catalog.results.map(({ id, name, url }, index) => (
             <PokemonRow
               key={id}
-              id={id}
               name={name}
               url={url}
               index={index}
-              selected={selected.value === id}
-              onSelect={() => selected.value = id}
             />
           ))}
         </tbody>

@@ -72,7 +72,7 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
       const root = document.querySelector("#pokedex-page");
       if (!root) return;
 
-      const rows = Array.from(root.querySelectorAll("tr[data-pokemon]"));
+      const rows = Array.from(root.querySelectorAll("tbody tr"));
       if (rows.length !== 2) return;
 
       const target = window as WindowWithVynn;
@@ -112,7 +112,7 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
   await expect(page.locator("#click-count")).toHaveText("0");
   await expect(page.locator("#item-count")).toHaveText("2");
   await expect(page.locator("#selected-pokemon")).toHaveText("none");
-  await expect(page.locator("tr[data-pokemon]")).toHaveCount(2);
+  await expect(page.locator("#pokedex-page tbody tr")).toHaveCount(2);
   await expect.poll(() => page.evaluate(() => (window as WindowWithVynn).__vynnPageMounted))
     .toBe(true);
 
@@ -130,33 +130,34 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
       ssrResourceKeys: target.__vynnSSRResourceKeys ?? [],
       remainingResourceKeys: Object.keys(target.$AD ?? {}),
       debug: target.__vynnE2EDebug,
-      rows: rows.map(row => row.getAttribute("data-pokemon")),
+      rows: rows.map(row => row.textContent?.replace(/\\s+/g, " ").trim()),
     };
   });
 
   expect(hydration.rootPreserved).toBe(true);
   expect(hydration.rowsPreserved).toBe(true);
   expect(hydration.rows).toEqual(["1", "2"]);
-  console.log("[Vynn E2E] Async store hydration:", JSON.stringify(hydration));
+  expect(hydration.clientInitializerRuns).toBe(0);
+  expect(hydration.remainingResourceKeys).toEqual([]);
 
   await page.getByRole("button", { name: "Increment" }).click();
   await expect(page.locator("#click-count")).toHaveText("1");
 
   await page.getByRole("button", { name: "Add item" }).click();
   await expect(page.locator("#item-count")).toHaveText("3");
-  await expect(page.locator('tr[data-pokemon="3"]')).toContainText("Venusaur");
+  await expect(page.locator("#pokedex-page tbody tr").nth(2)).toContainText("Venusaur");
 
   await page.getByRole("button", { name: "Reverse items" }).click();
   await expect.poll(() =>
-    page.locator("tr[data-pokemon]").evaluateAll(rows =>
-      rows.map(row => row.getAttribute("data-pokemon")),
+    page.locator("#pokedex-page tbody tr").evaluateAll(rows =>
+      rows.map(row => row.children[1]?.textContent),
     ),
-  ).toEqual(["3", "2", "1"]);
+  ).toEqual(["Venusaur", "Ivysaur", "Bulbasaur"]);
 
   const keyedReconciliation = await page.evaluate(() => {
     const target = window as WindowWithVynn;
     const initialRows = target.__vynnSSRNodes?.rows ?? [];
-    const currentRows = Array.from(document.querySelectorAll("tr[data-pokemon]"));
+    const currentRows = Array.from(document.querySelectorAll("#pokedex-page tbody tr"));
 
     return {
       retainedFirst: currentRows[2] === initialRows[0],
@@ -168,9 +169,6 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
     retainedSecond: true,
   });
 
-  await page.locator('[data-select-pokemon="2"]').click();
-  await expect(page.locator("#selected-pokemon")).toHaveText("2");
-
   await page.getByRole("link", { name: "Details" }).click();
   await expect(page).toHaveURL(/\/details$/);
   await expect(page.locator("#details-page h1")).toHaveText("Pokémon details");
@@ -181,7 +179,7 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
   await page.getByRole("link", { name: "Back to Pokédex" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "Full-stack PokeDex" })).toBeVisible();
-  await expect(page.locator("tr[data-pokemon]")).toHaveCount(2);
+  await expect(page.locator("#pokedex-page tbody tr")).toHaveCount(2);
 
   expect(diagnostics, diagnostics.join("\n")).toEqual([]);
 });

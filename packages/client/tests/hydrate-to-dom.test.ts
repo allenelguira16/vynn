@@ -969,6 +969,27 @@ describe("@vynn/client hydrateToDOM", () => {
     unmount();
   });
 
+  it("claims server attributes that are owned by dynamic client bindings", () => {
+    const root = document.createElement("div");
+    root.innerHTML = '<a href="/server" data-status="server">Details</a>';
+    const serverAnchor = root.querySelector("a")!;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const unmount = hydrateToDOM(() => {
+      const anchor = $template<HTMLAnchorElement>("<a>Details</a>")();
+      $attr(anchor, "href", "/client");
+      $attr(anchor, "data-status", "client");
+      return anchor;
+    }, root);
+
+    expect(root.querySelector("a")).toBe(serverAnchor);
+    expect(serverAnchor.getAttribute("href")).toBe("/client");
+    expect(serverAnchor.getAttribute("data-status")).toBe("client");
+    expect(warn).not.toHaveBeenCalled();
+
+    unmount();
+  });
+
   it("removes stale static attributes and children while reusing compatible nodes", () => {
     const root = document.createElement("div");
     root.innerHTML = '<main data-server-only="true"><span>Server label</span><aside>Stale child</aside></main>';
