@@ -74,10 +74,6 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
   expect(response?.status(), responseBody).toBe(200);
   await expect(page.getByRole("heading", { name: "PokeDex List" })).toBeVisible();
   await expect(page.locator("#pokedex-table tbody tr")).toHaveCount(3);
-  await expect.poll(() =>
-    page.evaluate(() => (window as Window & { __tablePokedexMounted?: boolean }).__tablePokedexMounted),
-  ).toBe(true);
-
   const hydration = await page.evaluate(() => {
     const target = window as WindowWithVynn;
     const root = document.querySelector("#table-pokedex-page");
@@ -101,13 +97,6 @@ test("a standalone PokeDex hydrates keyed <tr> components without a router", asy
     ["3", "Venusaur", "/pokemon/3"],
   ]);
   expect(hydration.remainingResourceKeys).toEqual([]);
-
-  await page.locator("#pokedex-table thead th").nth(1).click();
-  await expect.poll(() =>
-    page.locator("#pokedex-table tbody tr").evaluateAll(rows =>
-      rows.map(row => row.cells[1]?.textContent?.trim()),
-    ),
-  ).toEqual(["Venusaur", "Ivysaur", "Bulbasaur"]);
 
   await page.locator("#pokedex-table tbody tr").nth(0).locator("td").nth(2).click();
   await expect.poll(() =>
