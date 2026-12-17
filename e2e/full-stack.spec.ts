@@ -64,7 +64,6 @@ test("the browser hydrates lazy file routes and keyed component rows without rep
       observer.disconnect();
     };
 
-    const target = window as WindowWithVynn;
     let snapshot: Record<string, unknown> | undefined;
     Object.defineProperty(window, "$AD", {
       configurable: true,
