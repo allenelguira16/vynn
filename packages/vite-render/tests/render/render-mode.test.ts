@@ -5,7 +5,7 @@ import {
   setRenderMode,
 } from "@vynn/render/internal/render/render-mode";
 import { getOwnerContext, setOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
-import { runWithOwnerScope, runWithRootOwnerScope } from "@vynn/reactivity/lifecycle-scope";
+import { runWithOwnerScope, runWithRootOwnerScope } from "@vynn/reactivity/internal/life-cycle/owner-scope";
 
 describe("render/render-mode.ts", () => {
   it("returns null until a mode is assigned", () => {
