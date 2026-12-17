@@ -9,7 +9,7 @@ import type { ViteDevServer } from "vite";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_SERVER_FUNCTION_ENDPOINT } from "../../../../vynn-server-function/src/shared/constants.ts";
+import { DEFAULT_SERVER_FUNCTION_ENDPOINT } from "../../../../server-function/src/shared/constants.ts";
 import { serverFunctions } from "../../../src/index.ts";
 import { registerServerFunctionDevMiddleware } from "../../../src/plugins/server-functions/dev-middleware.ts";
 import {

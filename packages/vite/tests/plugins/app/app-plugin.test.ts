@@ -364,7 +364,7 @@ describe("Vynn app configuration", () => {
       consumer: "server",
       resolve: {
         conditions: ["node"],
-        noExternal: ["vynn", "vynn-router"],
+        noExternal: ["vynn", "@vynn/router"],
       },
     });
 
@@ -375,7 +375,7 @@ describe("Vynn app configuration", () => {
       "react",
       "react-dom",
       "vynn",
-      "vynn-router",
+      "@vynn/router",
     ]);
 
     const browserFirst = { resolve: { conditions: ["browser", "module"] } };
