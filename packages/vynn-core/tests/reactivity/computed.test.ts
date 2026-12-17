@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createContext } from "../../src/components/provider-context";
 import { $computed, isAsyncComputed } from "../../src/reactivity/computed";
@@ -253,13 +253,21 @@ describe("reactivity/computed.ts", () => {
   });
 
   it("retains the hydration refresh for an ownerless asynchronous computed", () => {
-    const value = $computed(() => new Promise<number>(() => {}));
+    const originalSSR = import.meta.env.SSR;
+    vi.stubEnv("SSR", true);
 
-    expect(value).toHaveProperty("refresh");
-    // On the SSR test tier, a pending async value is surfaced as a
-    // PendingReadError by isPending() after it refreshes the ownerless value.
-    expect(() => isPending(value)).toThrow();
-    expect(isPendingInternal(value)).toBe(true);
+    try {
+      const value = $computed(() => new Promise<number>(() => {}));
+
+      expect(value).toHaveProperty("refresh");
+      // isPending() surfaces a pending ownerless value as PendingReadError on
+      // the server. Set SSR explicitly because this suite resolves browser
+      // renderer exports for its DOM-oriented tests.
+      expect(() => isPending(value)).toThrow();
+      expect(isPendingInternal(value)).toBe(true);
+    } finally {
+      vi.stubEnv("SSR", originalSSR);
+    }
   });
 
   it("adds an ownerless hydration refresh when a computed later becomes async", () => {
