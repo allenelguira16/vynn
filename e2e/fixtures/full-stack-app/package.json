@@ -7,7 +7,8 @@
     "@vynn/vite": "workspace:*",
     "vynn": "workspace:*",
     "@vynn/client": "workspace:*",
-    "@vynn/server": "workspace:*"
+    "@vynn/server": "workspace:*",
+    "@vynn/render": "workspace:*"
   },
   "devDependencies": {
     "vite": "^8.4.1"
