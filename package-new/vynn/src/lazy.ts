@@ -1,6 +1,6 @@
 import { getOwner } from "@vynn/reactivity";
 import { NotReadyError } from "@vynn/reactivity/internal";
-import type { Renderable } from "@vynn/render";
+import type { Renderable, RenderNode } from "@vynn/render";
 import {
   getRenderHost,
   getRenderInvocationID,
