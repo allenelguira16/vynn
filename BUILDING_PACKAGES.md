@@ -21,9 +21,9 @@ pnpm --filter vynn build
 pnpm --filter @vynn/client build
 pnpm --filter @vynn/server build
 pnpm --filter @vynn/server-function build
-pnpm --filter vynn-router build
-pnpm --filter vynn-compiler build
-pnpm --filter vite-plugin-vynn build
+pnpm --filter @vynn/router build
+pnpm --filter @vynn/compiler build
+pnpm --filter @vynn/vite build
 ```
 
 Each package with a build config runs its local `rolldown.config.ts`. JavaScript
@@ -41,16 +41,19 @@ Rolldown and `rolldown-plugin-dts`. Type checking is a separate
 | `@vynn/client` | Browser rendering and hydration |
 | `@vynn/server` | SSR, request context, middleware, and Node adapters |
 | `@vynn/server-function` | Client RPC references, transport protocol, serialization, errors, and server handler |
-| `vynn-router` | Routing and navigation |
-| `vynn-compiler` | Compiler and server-function transforms |
-| `vite-plugin-vynn` | Vite integration |
+| `@vynn/router` | Routing and navigation |
+| `@vynn/compiler` | Compiler and server-function transforms |
+| `@vynn/vite` | Vite integration |
 
 The compiler emits renderer imports from `@vynn/render`. Browser and server
 entrypoints are imported from `@vynn/client` and `@vynn/server`; server-function
 RPC support lives in the independent `@vynn/server-function` package. These
 packages consume the shared renderer and reactivity packages. The `vynn`
 package does not own duplicate renderer, client, server, or reactive
-implementations.
+implementations. The foundational packages do not depend on the `vynn` facade.
+`@vynn/router` is an add-on that depends on the public framework API, while
+`@vynn/vite` is the top-level build integration and may compose the framework
+and its platform packages.
 
 ## Client and server compilation
 

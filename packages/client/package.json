@@ -14,11 +14,7 @@
     "README.md"
   ],
   "type": "module",
-  "sideEffects": [
-    "./src/reactivity-runtime.ts",
-    "./dist/client/reactivity-runtime.js",
-    "./dist/dev/client/reactivity-runtime.js"
-  ],
+  "sideEffects": false,
   "main": "./dist/client/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {

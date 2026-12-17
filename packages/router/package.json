@@ -43,7 +43,8 @@
   },
   "dependencies": {
     "vynn": "workspace:*",
-    "@vynn/render": "workspace:*"
+    "@vynn/render": "workspace:*",
+    "@vynn/server": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
@@ -55,7 +56,6 @@
     "rolldown": "^1.3.4",
     "rolldown-plugin-dts": "^0.30.4",
     "@vynn/client": "workspace:*",
-    "@vynn/server": "workspace:*",
     "@vynn/compiler": "workspace:*"
   },
   "devEngines": {
