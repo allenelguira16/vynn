@@ -150,6 +150,44 @@ describe("@vynn/reactivity", () => {
     expect(cleaned).toEqual([0, 1]);
   });
 
+  it("disposes sibling Owners safely when one child's cleanup disposes another", () => {
+    const parent = createOwner(null);
+    const first = createOwner(parent);
+    const second = createOwner(parent);
+
+    runWithOwner(second, () => {
+      onDestroy(() => disposeOwner(first));
+    });
+
+    expect(() => disposeOwner(parent)).not.toThrow();
+    expect(first.disposed).toBe(true);
+    expect(second.disposed).toBe(true);
+    expect(parent.children).toHaveLength(0);
+  });
+
+  it("cleans computation siblings safely when one cleanup disposes another", () => {
+    const source = $state(0);
+    const parent = createOwner();
+    const firstChildren: ReturnType<typeof createOwner>[] = [];
+
+    runWithOwner(parent, () => {
+      $renderEffect(() => {
+        source.value;
+        const computationOwner = getOwner()!;
+        const firstChild = createOwner(computationOwner);
+        firstChildren.push(firstChild);
+        const secondChild = createOwner(computationOwner);
+        runWithOwner(secondChild, () => {
+          onDestroy(() => disposeOwner(firstChild));
+        });
+      });
+    });
+
+    expect(() => { source.value = 1; }).not.toThrow();
+    expect(firstChildren[0]?.disposed).toBe(true);
+    disposeOwner(parent);
+  });
+
   it("routes effect errors to the nearest Owner error handler", () => {
     const owner = createOwner();
     const errors: unknown[] = [];

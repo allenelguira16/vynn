@@ -82,19 +82,25 @@ export function getOwnerContextMap(owner: Owner): Map<symbol, unknown> {
   return (owner.context ??= new Map());
 }
 
+function disposeOwnerChildren(owner: Owner, errors: unknown[]): void {
+  const children = owner.children;
+  if (!children?.length) return;
+
+  // A child's cleanup may dispose one of its siblings. Iterate a detached
+  // snapshot so those removals cannot shift the indexes of this traversal.
+  const ownedChildren = children.splice(0, children.length);
+  for (let index = ownedChildren.length - 1; index >= 0; index--) {
+    try { disposeOwner(ownedChildren[index]!); } catch (cause) { errors.push(cause); }
+  }
+}
+
 /**
  * Clears work created by the previous execution of a computation Owner while
  * keeping the computation node itself alive for its next run.
  */
 export function cleanupOwnerRun(owner: Owner): void {
   const errors: unknown[] = [];
-  const children = owner.children;
-  if (children) {
-    for (let index = children.length - 1; index >= 0; index--) {
-      try { disposeOwner(children[index]!); } catch (cause) { errors.push(cause); }
-    }
-    children.length = 0;
-  }
+  disposeOwnerChildren(owner, errors);
 
   const cleanups = owner.cleanups;
   if (cleanups?.length) {
@@ -121,13 +127,7 @@ export function disposeOwner(owner: Owner): void {
   owner.disposing = true;
   const errors: unknown[] = [];
 
-  const children = owner.children;
-  if (children) {
-    for (let index = children.length - 1; index >= 0; index--) {
-      try { disposeOwner(children[index]!); } catch (cause) { errors.push(cause); }
-    }
-    children.length = 0;
-  }
+  disposeOwnerChildren(owner, errors);
 
   try { owner.onDispose?.(); } catch (cause) { errors.push(cause); }
   delete owner.onDispose;
