@@ -20,7 +20,7 @@ const entryPaths = [
   "render/$for",
   "render/$if",
   "render/$insert",
-  "render/$nodes",
+  "render/child-accessor",
   "render/$on",
   "render/$scope",
   "render/$spread",
