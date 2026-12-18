@@ -1,6 +1,7 @@
 import { bindOwner, getOwner, getOwnerCleanups } from "@vynn/reactivity";
 import { $renderEffectInternal } from "@vynn/reactivity";
 import { $attr, setDOMAttributeValue, type AttributeValue } from "./$attr";
+import { addRenderEventListener, removeRenderEventListener } from "../host";
 
 type EventBinding = {
   eventName: string;
@@ -70,7 +71,7 @@ export function $spread<E extends Element, P extends Record<string, any>>(
     const binding = eventBindings.get(name);
     if (!binding) return;
 
-    element.removeEventListener(binding.eventName, binding.listener, binding.capture);
+    removeRenderEventListener(element, binding.eventName, binding.listener, binding.capture);
     eventBindings.delete(name);
   };
 
@@ -106,7 +107,7 @@ export function $spread<E extends Element, P extends Record<string, any>>(
     });
 
     eventBindings.set(name, binding);
-    element.addEventListener(binding.eventName, binding.listener, binding.capture);
+    addRenderEventListener(element, binding.eventName, binding.listener, binding.capture);
   };
 
   const clearRef = (): void => {

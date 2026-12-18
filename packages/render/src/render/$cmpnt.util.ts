@@ -1,4 +1,44 @@
 import { disposeOwner, getOwnerCleanups, type Owner } from "@vynn/reactivity";
+import { getRenderHostOrUndefined } from "../host";
+
+function getManagedNodeParent(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.parent(node) as Node | null;
+  return node.parentNode;
+}
+
+function getManagedNodeFirstChild(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
+  return node.firstChild;
+}
+
+function getManagedNodeNextSibling(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
+  return node.nextSibling;
+}
+
+function getManagedNodeKind(node: Node): string {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.kind(node);
+  switch (node.nodeType) {
+    case Node.ELEMENT_NODE: return "element";
+    case Node.TEXT_NODE: return "text";
+    case Node.COMMENT_NODE: return "comment";
+    case Node.DOCUMENT_FRAGMENT_NODE: return "fragment";
+    default: return "other";
+  }
+}
+
+function removeManagedDOMNode(node: Node): void {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) {
+    operations.remove(node);
+    return;
+  }
+  node.parentNode?.removeChild(node);
+}
 
 /**
  * Associates renderer anchors and managed slot ranges with their owning scopes.
@@ -107,7 +147,7 @@ export function hasChildOwnerScopes(element: Element): boolean {
     if (
       nodeOwners.has(node) ||
       nodeCleanups.has(node) ||
-      (node.nodeType === Node.ELEMENT_NODE &&
+      (getManagedNodeKind(node) === "element" &&
         (childOwnerScopes.get(node as Element)?.size ?? 0) > 0)
     ) {
       found = true;
@@ -288,10 +328,10 @@ function visitNodeTree(node: Node, callback: (node: Node) => void): void {
     const current = stack.pop()!;
     callback(current);
 
-    let child = current.firstChild;
+    let child = getManagedNodeFirstChild(current);
     while (child) {
       stack.push(child);
-      child = child.nextSibling;
+      child = getManagedNodeNextSibling(child);
     }
   }
 }
@@ -382,12 +422,13 @@ export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
 export function disposeDescendantNodeOwners(node: Node, scopeOwner?: Owner): void {
   const owners = new Set<Owner>();
   const cleanups = new Set<() => void>();
-  let child = node.firstChild;
+  let child = getManagedNodeFirstChild(node);
 
   while (child) {
+    const next = getManagedNodeNextSibling(child);
     collectNodeOwners(child, owners);
     collectNodeCleanups(child, cleanups);
-    child = child.nextSibling;
+    child = next;
   }
 
   if (scopeOwner) {
@@ -415,7 +456,7 @@ export function removeManagedNode(
   node: Node,
   options: ManagedNodeRemovalOptions = {},
 ): void {
-  const parent = node.parentNode;
+  const parent = getManagedNodeParent(node);
   if (!parent) return;
 
   try {
@@ -433,8 +474,8 @@ export function removeManagedNode(
     }
 
     // A nested Owner finalizer may already have removed this node.
-    if (node.parentNode === parent) {
-      parent.removeChild(node);
+    if (getManagedNodeParent(node) === parent) {
+      removeManagedDOMNode(node);
     }
   }
 }

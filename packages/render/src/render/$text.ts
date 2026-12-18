@@ -8,6 +8,7 @@ import {
 
 import { isCreatingTitleText } from "./title-text-context";
 import { createSSRText } from "./resolve-node";
+import { getRenderHostOrUndefined } from "../host";
 
 /**
  * Creates a text node for static JSX text.
@@ -16,11 +17,16 @@ import { createSSRText } from "./resolve-node";
  * text cannot be overtaken by a later dynamic child that resolves eagerly.
  */
 export function $text(value: string): JSX.Element {
+  const hostNodes = getRenderHostOrUndefined()?.nodes;
+
   if (import.meta.env.SSR) {
-    return createSSRText(value) as unknown as JSX.Element;
+    return (hostNodes ? hostNodes.createText(value) : createSSRText(value)) as unknown as JSX.Element;
   }
 
-  if (isCreatingTitleText()) return document.createTextNode(value);
+  const createText = () =>
+    (hostNodes ? hostNodes.createText(value) : document.createTextNode(value)) as Text;
+
+  if (isCreatingTitleText()) return createText();
 
   const hydrating = isHydrationClaimActive();
   const claimed = claimHydrationText();
@@ -29,5 +35,5 @@ export function $text(value: string): JSX.Element {
     return claimed;
   }
 
-  return document.createTextNode(value);
+  return createText();
 }
