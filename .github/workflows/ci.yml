@@ -59,4 +59,4 @@ jobs:
 
       - name: Test
         run: pnpm test
-        timeout-minutes: 20
+        timeout-minutes: 10

@@ -1,4 +1,4 @@
-import { $computed, $state, $store, batch, disposeOwner, getOwner, onDestroy, runWithOwner, untrack } from "vynn";
+import { $computed, $state, $store, batch, disposeOwner, getOwner, isPending, onDestroy, runWithOwner, untrack } from "vynn";
 import { setServerResponseStatus } from "@vynn/server/response";
 
 import type { RouterInstance } from "./types";
@@ -204,8 +204,14 @@ function RouteView<TContext>(props: {
   const render = () => {
     // Keep the guard decision out of an enclosing page Await boundary.
     const result = allowed
-      ? runWithOwner(null, () => allowed.value)
+      ? runWithOwner(null, () => (isPending(allowed) ? null : allowed.value))
       : ({ type: "allowed" } as const);
+
+    // Client-side pending reads must not suspend this render generation: the
+    // generation owns the guard and would otherwise dispose it before its
+    // async continuation can invoke beforeLoad. SSR still suspends through
+    // isPending() so the request waits for the guard before rendering the route.
+    if (result === null) return null;
 
     if (result.type === "redirect" && isClientRedirect(result.signal)) {
       if (scheduledRedirect !== result.signal) {
