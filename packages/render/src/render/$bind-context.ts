@@ -13,7 +13,10 @@ import {
 const childAccessorContexts = new WeakMap<Function, ReturnType<typeof getOwnerContextScope> | null>();
 
 export function bindChildAccessors<T>(value: T): T {
-  const owner = getExplicitOwnerContextScope() ?? getOwner() ?? getOwnerContextScope() ?? null;
+  // Prefer the active Owner so a nested Provider supersedes any outer
+  // explicitly captured context scope. The context lookup runtime can fall
+  // back to the explicit scope when this Owner is not part of its ancestry.
+  const owner = getOwner() ?? getExplicitOwnerContextScope() ?? getOwnerContextScope() ?? null;
 
   const visit = (child: unknown): void => {
     if (typeof child === "function") {
