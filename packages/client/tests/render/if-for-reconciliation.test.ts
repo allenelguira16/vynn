@@ -9,7 +9,6 @@ import { $cmpnt } from "@vynn/render";
 import { $for, $forItemProps } from "@vynn/render";
 import { $if } from "@vynn/render";
 import { $insert } from "@vynn/render";
-import { $nodes } from "@vynn/render";
 import { createStateValue, $state, type State } from "@vynn/reactivity";
 import type { JSX } from "@vynn/render";
 
@@ -248,7 +247,7 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(destroyed).toEqual(["child"]);
   });
 
-  it("disposes a replaced dynamic range and its component owners synchronously", () => {
+  it("disposes a conditional branch and its component owners synchronously", () => {
     const container = document.createElement("div");
     const show = $state(true);
     const destroyed: string[] = [];
@@ -262,9 +261,11 @@ describe("render conditionals and keyed list reconciliation", () => {
       section = document.createElement("section");
       $insert(
         section,
-        () => show.value
-          ? $nodes(() => Child())
-          : document.createTextNode("hidden"),
+        () => $if(
+          () => show.value,
+          () => Child(),
+          () => document.createTextNode("hidden"),
+        ),
       );
       return section;
     }, container);

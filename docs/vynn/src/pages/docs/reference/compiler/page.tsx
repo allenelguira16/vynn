@@ -262,12 +262,6 @@ export default function Document(props: { children: JSX.Element }) {
           </tr>
           <tr>
             <td>
-              <code>$nodes()</code>
-            </td>
-            <td>Maintains a dynamic node range across reactive updates and hydration.</td>
-          </tr>
-          <tr>
-            <td>
               <code>$text()</code>
             </td>
             <td>
@@ -279,7 +273,7 @@ export default function Document(props: { children: JSX.Element }) {
             <td>
               <code>$if()</code>
             </td>
-            <td>Switches between conditional branches.</td>
+            <td>Owns reactive branch rendering and its dynamic child range.</td>
           </tr>
           <tr>
             <td>

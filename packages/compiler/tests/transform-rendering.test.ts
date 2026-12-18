@@ -458,7 +458,8 @@ describe("JSX expression and rendering transforms", () => {
       "component-children-value.tsx",
     );
 
-    expect(code).toContain("_$nodes");
+    expect(code).toContain("_$if");
+    expect(code).not.toContain("_$nodes");
     expect(code).toContain("props.name");
   });
 
