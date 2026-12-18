@@ -204,13 +204,22 @@ function RouteView<TContext>(props: {
   const render = () => {
     // Keep the guard decision out of an enclosing page Await boundary.
     const result = allowed
-      ? runWithOwner(null, () => (isPending(allowed) ? null : allowed.value))
+      ? runWithOwner(null, () => {
+          try {
+            // Read the computed first so this render subscribes to its value
+            // as well as its pending flag. The computed value notification is
+            // the authoritative signal when an async guard settles.
+            return allowed.value;
+          } catch (error) {
+            // On the client, consume only the pending-read signal locally.
+            // Keep the computed dependency so its resolution re-runs this render.
+            // SSR must still propagate suspension to the async SSR boundary.
+            if (!import.meta.env.SSR && isPending(allowed)) return null;
+            throw error;
+          }
+        })
       : ({ type: "allowed" } as const);
 
-    // Client-side pending reads must not suspend this render generation: the
-    // generation owns the guard and would otherwise dispose it before its
-    // async continuation can invoke beforeLoad. SSR still suspends through
-    // isPending() so the request waits for the guard before rendering the route.
     if (result === null) return null;
 
     if (result.type === "redirect" && isClientRedirect(result.signal)) {
@@ -230,15 +239,19 @@ function RouteView<TContext>(props: {
     if (result.type !== "allowed") return null;
 
     if (parsedSearch && searchState) {
-      // Async search validation follows the same route-owned pending lifecycle
-      // as guards. Avoid throwing a client PendingReadError from this render
-      // generation, which would dispose the route before validation settles.
-      if (isPending(parsedSearch)) return null;
-
       let resolved: { values: Record<string, unknown> } | null;
 
       try {
-        resolved = runWithOwner(null, () => parsedSearch.value);
+        resolved = runWithOwner(null, () => {
+          try {
+            // Subscribe to the computed itself before consuming a client
+            // pending-read signal, ensuring the result transition re-renders.
+            return parsedSearch.value;
+          } catch (error) {
+            if (!import.meta.env.SSR && isPending(parsedSearch)) return null;
+            throw error;
+          }
+        });
       } catch (error) {
         finishRouterNavigation(props.router, props.match.node, props.depth);
         if (import.meta.env.SSR && error instanceof SearchValidationError) {
