@@ -27,7 +27,8 @@ import {
 } from "./$cmpnt.util";
 import { removeRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";
-import { getChildDOMNamespace, withDOMNamespace } from "./namespace";
+import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "./namespace";
+import { getRenderHostOrUndefined } from "../host";
 import {
   createSSRText,
   resolveNode,
@@ -37,7 +38,94 @@ import {
   type SSR_NODE,
 } from "./resolve-node";
 
+function getNodeParent(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.parent(node) as Node | null;
+  return node.parentNode;
+}
+
+function getNodeFirstChild(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
+  return node.firstChild;
+}
+
+function getNodeNextSibling(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
+  return node.nextSibling;
+}
+
+function insertNodeBefore(parent: Node, node: Node, before: Node | null): void {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (
+    operations?.isNode(parent) &&
+    operations.isNode(node) &&
+    (before === null || operations.isNode(before))
+  ) {
+    operations.insertBefore(parent, node, before);
+    return;
+  }
+  parent.insertBefore(node, before);
+}
+
+function createTextNode(value: string): Text {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  return (operations ? operations.createText(value) : document.createTextNode(value)) as Text;
+}
+
+function setTextNode(node: Text, value: string): void {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) operations.setText(node, value);
+  else node.data = value;
+}
+
+function getNodeText(node: Node): string {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.text(node);
+  return node.textContent ?? "";
+}
+
+function getElementName(node: Node): string {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.elementName(node);
+  return (node as Element).localName;
+}
+
+function getElementNamespace(node: Node): string | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.namespace(node);
+  return (node as Element).namespaceURI;
+}
+
+function isTextNode(node: Node): node is Text {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.kind(node) === "text";
+  return node.nodeType === Node.TEXT_NODE;
+}
+
 function getSSRTextContent(node: SSR_NODE): string {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) {
+    const kind = operations.kind(node);
+    if (kind === "text") return operations.text(node);
+
+    if (kind === "element" || kind === "fragment") {
+      let value = "";
+      let child = operations.firstChild(node);
+
+      while (child) {
+        value += getSSRTextContent(child as SSR_NODE);
+        child = operations.nextSibling(child);
+      }
+
+      return value;
+    }
+
+    // Comments are markers, not title text.
+    return "";
+  }
+
   if (node instanceof SSR_TEXT) return node.value;
   if (node instanceof SSR_ELEMENT) {
     return node.children.map(getSSRTextContent).join("");
@@ -59,29 +147,29 @@ function insertInitialNodes<E extends Element>(
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
 
-    if (node.parentNode === element) {
+    if (getNodeParent(node) === element) {
       previous = node;
       continue;
     }
 
     let anchor: Node | null = null;
 
-    if (previous?.parentNode === element) {
-      anchor = previous.nextSibling;
+    if (previous && getNodeParent(previous) === element) {
+      anchor = getNodeNextSibling(previous);
     } else {
       for (let j = i + 1; j < nodes.length; j++) {
-        if (nodes[j].parentNode === element) {
+        if (getNodeParent(nodes[j]!) === element) {
           anchor = nodes[j];
           break;
         }
       }
 
-      if (anchor === null && before?.parentNode === element) {
+      if (anchor === null && before && getNodeParent(before) === element) {
         anchor = before;
       }
     }
 
-    element.insertBefore(node, anchor);
+    insertNodeBefore(element, node, anchor);
     previous = node;
   }
 }
@@ -116,20 +204,38 @@ export function $insert<E extends Element>(
   if (import.meta.env.SSR) {
     const parent = element as unknown as SSR_ELEMENT;
 
-    if (parent.innerHTML !== undefined) {
+    const attributes = getRenderHostOrUndefined()?.attributes;
+    const hasRawHTML = attributes?.hasRawHTML(element) ?? parent.innerHTML !== undefined;
+
+    if (hasRawHTML) {
       throw new Error("[vynn]: An element cannot have both the `html` prop and children.");
     }
 
     const renderChild = typeof child === "function" ? child : () => child;
 
-    const childNamespace = getChildDOMNamespace(parent.namespaceURI, parent.type);
+    const operations = getRenderHostOrUndefined()?.nodes;
+    const parentNamespace = operations?.isNode(parent)
+      ? operations.namespace(parent) ?? parent.namespaceURI
+      : parent.namespaceURI;
+    const parentName = operations?.isNode(parent)
+      ? operations.elementName(parent)
+      : parent.type;
+    const childNamespace = getChildDOMNamespace(parentNamespace, parentName);
     const nodes = resolveSSRChild(() => withDOMNamespace(childNamespace, renderChild));
 
     // A title is RCDATA: comment anchors are serialized as visible text there.
     // Dynamic title content is therefore compiled as one complete text value.
-    if (parent.type === "title" && typeof before !== "string") {
+    if (parentName === "title" && typeof before !== "string") {
       const value = nodes.map(getSSRTextContent).join("");
-      if (value) parent.appendChild(createSSRText(value));
+      if (value) {
+        const text = createSSRText(value);
+        const operations = getRenderHostOrUndefined()?.nodes;
+        if (operations?.isNode(parent) && operations.isNode(text)) {
+          operations.insertBefore(parent, text, null);
+        } else {
+          parent.appendChild(text);
+        }
+      }
       return;
     }
 
@@ -139,7 +245,12 @@ export function $insert<E extends Element>(
         : (before as unknown as SSR_NODE | null);
 
     for (const node of nodes) {
-      parent.insertBefore(node, reference);
+      const operations = getRenderHostOrUndefined()?.nodes;
+      if (operations?.isNode(parent) && operations.isNode(node) && (reference === null || operations.isNode(reference))) {
+        operations.insertBefore(parent, node, reference);
+      } else {
+        parent.insertBefore(node, reference);
+      }
     }
 
     return typeof before === "string" ? (reference as unknown as Node) : undefined;
@@ -150,7 +261,7 @@ export function $insert<E extends Element>(
   }
 
   const slotStartAnchor =
-    typeof before === "string" && element.localName === "title"
+    typeof before === "string" && getElementName(element) === "title"
       ? ($claimTemplateAnchor(element, "start-" + before) as Node)
       : null;
   const providedSlotAnchor =
@@ -183,10 +294,13 @@ export function $insert<E extends Element>(
       const render = () => {
           const initialHydration = !rendered && isHydrating();
 
-          const childNamespace = getChildDOMNamespace(element.namespaceURI, element.localName);
+          const childNamespace = getChildDOMNamespace(
+            getElementNamespace(element) ?? HTML_NAMESPACE,
+            getElementName(element),
+          );
           const renderChild = typeof child === "function" ? child : () => child;
 
-          if (element.localName === "title") {
+          if (getElementName(element) === "title") {
             const newNodes = withDOMNamespace(childNamespace, () =>
               withTitleText(() => resolveNode(renderChild, false)),
             );
@@ -207,39 +321,40 @@ export function $insert<E extends Element>(
 
             if (initialHydration) {
               if (
-                slotStartAnchor?.parentNode === element &&
-                slotAnchor?.parentNode === element
+                slotStartAnchor && getNodeParent(slotStartAnchor) === element &&
+                slotAnchor && getNodeParent(slotAnchor) === element
               ) {
-                let current = slotStartAnchor.nextSibling;
+                let current = getNodeNextSibling(slotStartAnchor);
                 while (current && current !== slotAnchor) {
                   initialTitleNodes.push(current);
-                  current = current.nextSibling;
+                  current = getNodeNextSibling(current);
                 }
               } else {
-                let current = element.firstChild;
+                let current = getNodeFirstChild(element);
 
                 while (current) {
                   initialTitleNodes.push(current);
-                  current = current.nextSibling;
+                  current = getNodeNextSibling(current);
                 }
               }
             }
 
-            const textValue = newNodes.map((node) => node.textContent ?? "").join("");
+            const textValue = newNodes.map(getNodeText).join("");
             const existingText =
               oldText ??
-              oldNodes?.find((node): node is Text => node.nodeType === Node.TEXT_NODE) ??
-              initialTitleNodes.find((node): node is Text => node.nodeType === Node.TEXT_NODE);
+              oldNodes?.find(isTextNode) ??
+              initialTitleNodes.find(isTextNode);
             const retained: Node[] = [];
 
             if (textValue.length > 0) {
-              const text = existingText ?? document.createTextNode(textValue);
-              text.data = textValue;
+              const text = existingText ?? createTextNode(textValue);
+              setTextNode(text, textValue);
 
-              if (text.parentNode !== element) {
-                element.insertBefore(
+              if (getNodeParent(text) !== element) {
+                insertNodeBefore(
+                  element,
                   text,
-                  slotAnchor?.parentNode === element ? slotAnchor : null,
+                  slotAnchor && getNodeParent(slotAnchor) === element ? slotAnchor : null,
                 );
               }
 
@@ -248,12 +363,12 @@ export function $insert<E extends Element>(
 
             const retainedSet = new Set(retained);
             for (const node of [...(oldNodes ?? []), ...initialTitleNodes]) {
-              if (!retainedSet.has(node) && node.parentNode === element) {
+              if (!retainedSet.has(node) && getNodeParent(node) === element) {
                 removeRenderedNode(element, node, scopeOwner);
               }
             }
 
-            oldText = retained[0] instanceof Text ? retained[0] : undefined;
+            oldText = retained[0] && isTextNode(retained[0]) ? retained[0] : undefined;
             oldNodes = retained;
             rendered = true;
             return;
@@ -308,10 +423,10 @@ export function $insert<E extends Element>(
                 }
               }
 
-              text ??= document.createTextNode(resolved.textValue);
+              text ??= createTextNode(resolved.textValue);
             }
 
-            text.data = resolved.textValue;
+            setTextNode(text, resolved.textValue);
             if (
               currentRenderOwner &&
               !slotAnchor &&
@@ -323,15 +438,15 @@ export function $insert<E extends Element>(
 
             // Retire a previous non-scalar child before switching to this Text node.
             for (const node of oldNodes ?? []) {
-              if (node !== text && node.parentNode === element) {
+              if (node !== text && getNodeParent(node) === element) {
                 removeRenderedNode(element, node, scopeOwner);
               }
             }
             oldNodes = undefined;
 
-            if (text.parentNode !== element) {
-              const reference = slotAnchor?.parentNode === element ? slotAnchor : null;
-              element.insertBefore(text, reference);
+            if (getNodeParent(text) !== element) {
+              const reference = slotAnchor && getNodeParent(slotAnchor) === element ? slotAnchor : null;
+              insertNodeBefore(element, text, reference);
             }
 
             oldText = text;
@@ -348,9 +463,9 @@ export function $insert<E extends Element>(
             } else {
               // Preserve the original CSR insertion behavior. In CSR, nested
               // render effects may already have inserted nodes that need positioning.
-              const reference = slotAnchor?.parentNode === element ? slotAnchor : null;
+              const reference = slotAnchor && getNodeParent(slotAnchor) === element ? slotAnchor : null;
               for (const node of newNodes) {
-                element.insertBefore(node, reference);
+                insertNodeBefore(element, node, reference);
               }
             }
           } else {
@@ -360,14 +475,17 @@ export function $insert<E extends Element>(
             let lastPreviousNode: Node | undefined;
             for (let i = previousNodes.length - 1; i >= 0; i--) {
               const candidate = previousNodes[i]!;
-              if (candidate.parentNode === element) {
+              if (getNodeParent(candidate) === element) {
                 lastPreviousNode = candidate;
                 break;
               }
             }
-            let reference = slotAnchor?.parentNode === element
-              ? slotAnchor
-              : lastPreviousNode?.nextSibling ?? null;
+            let reference =
+              slotAnchor && getNodeParent(slotAnchor) === element
+                ? slotAnchor
+                : lastPreviousNode
+                  ? getNodeNextSibling(lastPreviousNode)
+                  : null;
 
             // Reconcile from right to left. insertBefore moves an existing node
             // without replacing or destroying it, so permutations keep every
@@ -376,14 +494,14 @@ export function $insert<E extends Element>(
               const nextNode = newNodes[i]!;
 
               if (
-                nextNode.parentNode === element &&
-                nextNode.nextSibling === reference
+                getNodeParent(nextNode) === element &&
+                getNodeNextSibling(nextNode) === reference
               ) {
                 reference = nextNode;
                 continue;
               }
 
-              element.insertBefore(nextNode, reference);
+              insertNodeBefore(element, nextNode, reference);
               reference = nextNode;
             }
 
@@ -393,7 +511,7 @@ export function $insert<E extends Element>(
             for (const previousNode of previousNodes) {
               if (
                 !nextSet.has(previousNode) &&
-                previousNode.parentNode === element
+                getNodeParent(previousNode) === element
               ) {
                 removeRenderedNode(element, previousNode, scopeOwner);
               }

@@ -1,4 +1,8 @@
-import { getRuntimeErrorBoundary } from "../runtime-integration";
+import {
+  beginRuntimeHydrationAttempt,
+  getRuntimeErrorBoundary,
+  rollbackRuntimeHydrationAttempt,
+} from "../runtime-integration";
 import {
   getOwner,
   runWithOwner,
@@ -131,6 +135,7 @@ function createEffect(
         }
       }
 
+      const hydrationAttempt = beginRuntimeHydrationAttempt();
       const nextCleanup = execute(computation, execution => {
         try {
           const result = runWithHydrationClaims(suppressHydration, callback);
@@ -197,6 +202,9 @@ function createEffect(
             ? generatorRun.result as EffectCleanup
             : undefined;
         } catch (cause) {
+          if (cause instanceof NotReadyError) {
+            rollbackRuntimeHydrationAttempt(hydrationAttempt);
+          }
           reportError(cause, owner ?? computation);
           return undefined;
         }

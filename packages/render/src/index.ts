@@ -1,4 +1,5 @@
 export * from "./render";
+export * from "./host";
 
 // Runtime contracts shared by the client, server, and framework facade.
 export * from "./const";

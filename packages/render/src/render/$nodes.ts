@@ -17,7 +17,34 @@ import {
   removeManagedNode,
 } from "./$cmpnt.util";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
+import { getRenderHostOrUndefined } from "../host";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
+
+function getRenderNodeParent(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.parent(node) as Node | null;
+  return node.parentNode;
+}
+
+function getRenderNodeNextSibling(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
+  return node.nextSibling;
+}
+
+function insertRenderNode(parent: Node, child: Node, before: Node | null): void {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (
+    operations &&
+    operations.isNode(parent) &&
+    operations.isNode(child) &&
+    (before === null || operations.isNode(before))
+  ) {
+    operations.insertBefore(parent, child, before);
+    return;
+  }
+  parent.insertBefore(child, before);
+}
 
 // Associates each region's start marker with its end marker.
 // This allows an outer region to clean up nodes inserted later by nested regions.
@@ -35,8 +62,15 @@ export function $nodes(
     return resolveSSRChild(renderChild) as unknown as JSX.Element;
   }
 
-  const start = existingRange?.start ?? document.createTextNode("");
-  const end = existingRange?.end ?? document.createTextNode("");
+  const hostNodes = getRenderHostOrUndefined()?.nodes;
+  const createTextNode = (value: string): Node =>
+    (hostNodes?.createText(value) ?? document.createTextNode(value)) as Node;
+  const getParent = getRenderNodeParent;
+  const getNextSibling = getRenderNodeNextSibling;
+  const insertBefore = insertRenderNode;
+
+  const start = existingRange?.start ?? createTextNode("");
+  const end = existingRange?.end ?? createTextNode("");
 
   const owner = rangeOwner ?? createOwner(getOwner(), { identity: false });
 
@@ -72,9 +106,9 @@ export function $nodes(
           return;
         }
 
-        const parent = end.parentNode;
+        const parent = getParent(end);
 
-        if (!parent || start.parentNode !== parent) {
+        if (!parent || getParent(start) !== parent) {
           return;
         }
 
@@ -83,21 +117,21 @@ export function $nodes(
         // Remove obsolete nodes through their lifecycle scope. Nested range
         // Owners remove their complete ranges when their start anchor is disposed.
         for (const node of previousNodes) {
-          if (nextSet.has(node) || node.parentNode !== parent) continue;
+          if (nextSet.has(node) || getParent(node) !== parent) continue;
           removeRenderedNode(parent, node, owner);
         }
 
         // Walk the live range and keep nodes that are already in the right order in place.
         // This is important during hydration: moving claimed SSR nodes can cause visible jitter.
-        let cursor: Node | null = start.nextSibling;
+        let cursor: Node | null = getNextSibling(start);
 
         for (const node of nextNodes) {
           if (node === cursor) {
-            cursor = cursor.nextSibling;
+            cursor = getNextSibling(cursor);
             continue;
           }
 
-          parent.insertBefore(node, cursor && cursor !== end ? cursor : end);
+          insertBefore(parent, node, cursor && cursor !== end ? cursor : end);
         }
 
         // Snapshot leftovers before disposal. A component or nested range
@@ -106,15 +140,15 @@ export function $nodes(
         const leftovers: Node[] = [];
         while (cursor && cursor !== end) {
           leftovers.push(cursor);
-          cursor = cursor.nextSibling;
+          cursor = getNextSibling(cursor);
         }
 
         for (const node of leftovers) {
-          if (node.parentNode === parent) removeRenderedNode(parent, node, owner);
+          if (getParent(node) === parent) removeRenderedNode(parent, node, owner);
         }
       };
 
-      if (end.parentNode) {
+      if (getParent(end)) {
         commit();
       } else {
         // Initial evaluation can happen before the parent inserts the markers.
@@ -126,11 +160,14 @@ export function $nodes(
   // Child Owners are disposed before this finalizer. Remove the live range
   // from its start, keeping cleanup robust when nested ranges remove siblings.
   getOwnerCleanups(owner).push(() => {
-    const parent = start.parentNode;
+    const parent = getParent(start);
 
-    if (parent && end.parentNode === parent) {
-      while (start.nextSibling && start.nextSibling !== end) {
-        removeManagedNode(start.nextSibling, { scopeOwner: owner, disposeOwners: false });
+    if (parent && getParent(end) === parent) {
+      let child = getNextSibling(start);
+      while (child && child !== end) {
+        const next = getNextSibling(child);
+        removeManagedNode(child, { scopeOwner: owner, disposeOwners: false });
+        child = next;
       }
 
       removeManagedNode(start, { scopeOwner: owner, disposeOwners: false });
@@ -154,10 +191,10 @@ export function removeRenderedNode(
   node: Node,
   scopeOwner?: Owner,
 ): void {
-  if (node.parentNode !== parent) return;
+  if (getRenderNodeParent(node) !== parent) return;
 
   const rangeEnd = rangeEndByStart.get(node);
-  if (!rangeEnd || rangeEnd.parentNode !== parent) {
+  if (!rangeEnd || getRenderNodeParent(rangeEnd) !== parent) {
     removeManagedNode(node, { scopeOwner });
     return;
   }
@@ -168,7 +205,7 @@ export function removeRenderedNode(
   while (current) {
     range.push(current);
     if (current === rangeEnd) break;
-    current = current.nextSibling;
+    current = getRenderNodeNextSibling(current);
   }
 
   if (range.at(-1) !== rangeEnd) {
@@ -197,14 +234,17 @@ export function replaceRenderedNode(
   if (previousNode === nextNode) return;
 
   const rangeEnd = rangeEndByStart.get(previousNode);
-  const lastNode = rangeEnd?.parentNode === parent ? rangeEnd : previousNode;
-  const reference = lastNode.nextSibling;
+  const lastNode = rangeEnd && getRenderNodeParent(rangeEnd) === parent
+    ? rangeEnd
+    : previousNode;
+  const reference = getRenderNodeNextSibling(lastNode);
 
   removeRenderedNode(parent, previousNode, scopeOwner);
 
 
-  parent.insertBefore(
+  insertRenderNode(
+    parent,
     nextNode,
-    reference?.parentNode === parent ? reference : null,
+    reference && getRenderNodeParent(reference) === parent ? reference : null,
   );
 }

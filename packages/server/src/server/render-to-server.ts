@@ -5,7 +5,9 @@ import { deserializeAsyncHydrationValue } from "@vynn/server-function/serializat
 import { initializeErrorBoundaryContext } from "@vynn/render";
 import { type RenderMode, setRenderMode } from "@vynn/render";
 import { getSsrModuleContext, initializeSsrModuleContext } from "@vynn/render";
-import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
+import { createOwner, disposeOwner } from "@vynn/reactivity";
+import { withRenderHost } from "@vynn/render";
+import { createSSRRenderHost } from "./render-host";
 import { resolveString } from "./render-to-server.string";
 import { resolveStream } from "./render-to-server.stream";
 import {
@@ -49,7 +51,7 @@ export function renderToServer(
     // independent root Owner and copy the request context onto that Owner.
     const owner = createOwner(null);
 
-    return runWithOwner(owner, () => {
+    return withRenderHost(owner, createSSRRenderHost(), () => {
       if (requestContext) setRequestContextOwner(requestContext);
 
       let disposeOnExit = true;

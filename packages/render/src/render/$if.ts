@@ -19,16 +19,71 @@ import {
   unregisterOwnerNode,
 } from "./$cmpnt.util";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
+import { getRenderHostOrUndefined } from "../host";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 
 /**
  * Inactive branches are disposed by default. Async boundaries may opt into
  * keeping their content alive while a fallback is displayed.
  */
+function getRenderNodeParent(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.parent(node) as Node | null;
+  return node.parentNode;
+}
+
+function getRenderNodeFirstChild(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
+  return node.firstChild;
+}
+
+function getRenderNodeNextSibling(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
+  return node.nextSibling;
+}
+
+function createRenderText(value: string): Text {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  return (operations ? operations.createText(value) : document.createTextNode(value)) as Text;
+}
+
+function createRenderFragment(): DocumentFragment {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  return (operations?.createFragment
+    ? operations.createFragment()
+    : document.createDocumentFragment()) as DocumentFragment;
+}
+
+function insertRenderNode(parent: Node, node: Node, before: Node | null = null): void {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (
+    operations &&
+    operations.isNode(parent) &&
+    operations.isNode(node) &&
+    (before === null || operations.isNode(before))
+  ) {
+    operations.insertBefore(parent, node, before);
+    return;
+  }
+  parent.insertBefore(node, before);
+}
+
+function setRenderText(node: Text, value: string): void {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) operations.setText(node, value);
+  else node.data = value;
+}
+
+function appendRenderNode(parent: Node, node: Node): void {
+  insertRenderNode(parent, node, null);
+}
+
 type IfBranch = {
   owner: Owner;
-  start: Comment;
-  end: Comment;
+  start: Text;
+  end: Text;
   fragment: DocumentFragment;
   nodes: Node[];
   shortCircuitText?: Text;
@@ -59,7 +114,7 @@ export function $if(
     ) as unknown as JSX.Element;
   }
 
-  const marker = document.createTextNode("");
+  const marker = createRenderText("");
   const owner = createOwner(getOwner(), { identity: false });
   registerOwnerNode(marker, owner);
 
@@ -82,14 +137,17 @@ export function $if(
         fragment: DocumentFragment,
         branchOwner: Owner,
       ): void {
-        const parent = start.parentNode;
+        const parent = getRenderNodeParent(start);
 
-        if (!parent || end.parentNode !== parent) {
-          while (fragment.firstChild) {
-            removeManagedNode(fragment.firstChild, {
+        if (!parent || getRenderNodeParent(end) !== parent) {
+          let child = getRenderNodeFirstChild(fragment);
+          while (child) {
+            const next = getRenderNodeNextSibling(child);
+            removeManagedNode(child, {
               scopeOwner: branchOwner,
               disposeOwners: false,
             });
+            child = next;
           }
 
           removeManagedNode(start, { scopeOwner: branchOwner, disposeOwners: false });
@@ -97,11 +155,14 @@ export function $if(
           return;
         }
 
-        while (start.nextSibling && start.nextSibling !== end) {
-          removeManagedNode(start.nextSibling, {
+        let child = getRenderNodeNextSibling(start);
+        while (child && child !== end) {
+          const next = getRenderNodeNextSibling(child);
+          removeManagedNode(child, {
             scopeOwner: branchOwner,
             disposeOwners: false,
           });
+          child = next;
         }
 
         removeManagedNode(start, { scopeOwner: branchOwner, disposeOwners: false });
@@ -120,8 +181,8 @@ export function $if(
 
         try {
           return runWithOwner(owner, () => {
-            const start = document.createTextNode("");
-            const end = document.createTextNode("");
+            const start = createRenderText("");
+            const end = createRenderText("");
 
             registerOwnerNode(start, owner);
             registerOwnerNode(end, owner);
@@ -134,7 +195,7 @@ export function $if(
               !key && !alternate && isShortCircuitText(value)
                 ? claimInitialText
                   ? (renderInNamespace(() => resolveNode(() => renderShortCircuitValue(value)))[0] as Text)
-                  : document.createTextNode(renderShortCircuitValue(value))
+                  : createRenderText(renderShortCircuitValue(value))
                 : undefined;
 
             const content = key
@@ -150,13 +211,13 @@ export function $if(
             }
 
             const nodes = [start, ...content, end];
-            const fragment = document.createDocumentFragment();
+            const fragment = createRenderFragment();
 
             // During hydration, the initial branch can contain SSR nodes that must
             // stay in their original DOM positions. A fresh CSR branch still starts
             // in a fragment, preserving the normal branch lifecycle.
             if (parkInFragment) {
-              fragment.append(...nodes);
+              for (const node of nodes) appendRenderNode(fragment, node);
             }
 
             const branch: IfBranch = {
@@ -200,12 +261,13 @@ export function $if(
           const text = renderShortCircuitValue(value);
 
           if (currentText) {
-            currentText.data = text;
+            setRenderText(currentText, text);
           } else {
-            const nextText = document.createTextNode(text);
+            const nextText = createRenderText(text);
             const endIndex = branch.nodes.indexOf(branch.end);
+            const parent = getRenderNodeParent(branch.end);
 
-            branch.end.parentNode?.insertBefore(nextText, branch.end);
+            if (parent) insertRenderNode(parent, nextText, branch.end);
 
             if (endIndex !== -1) {
               branch.nodes.splice(endIndex, 0, nextText);
@@ -231,7 +293,7 @@ export function $if(
       }
 
       function park(branch: IfBranch): void {
-        const parent = branch.start.parentNode;
+        const parent = getRenderNodeParent(branch.start);
 
         // The branch is already parked or hasn't been inserted yet.
         if (!parent || parent === branch.fragment) {
@@ -243,9 +305,9 @@ export function $if(
         let node: Node | null = branch.start;
 
         while (node) {
-          const next: Node | null = node.nextSibling;
+          const next: Node | null = getRenderNodeNextSibling(node);
 
-          branch.fragment.appendChild(node);
+          appendRenderNode(branch.fragment, node);
 
           if (node === branch.end) {
             break;
@@ -260,7 +322,7 @@ export function $if(
         // has already disposed it.
         if (branch.owner.disposed) return;
 
-        const parent = marker.parentNode;
+        const parent = getRenderNodeParent(marker);
 
         if (!parent) {
           // The containing JSX hasn't inserted the marker yet.
@@ -273,7 +335,7 @@ export function $if(
           return;
         }
 
-        parent.insertBefore(branch.fragment, marker);
+        insertRenderNode(parent, branch.fragment, marker);
       }
 
       let initialValue: unknown;

@@ -1,5 +1,7 @@
 import type { JSX } from "@vynn/render";
-import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
+import { createOwner, disposeOwner } from "@vynn/reactivity";
+import { withRenderHost } from "@vynn/render";
+import { createDOMRenderHost } from "./render-host";
 import { $cmpnt } from "@vynn/render";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "@vynn/render";
 import { resolveNode } from "@vynn/render";
@@ -59,7 +61,8 @@ export function renderToDOM(
     const owner = createOwner();
 
     try {
-      runWithOwner(owner, () => {
+      const documentRef = node instanceof Document ? node : node.ownerDocument ?? document;
+      withRenderHost(owner, createDOMRenderHost(documentRef), () => {
         // Capture the original document head so it can be restored on unmount.
         const initialDocumentHeadNodes =
           node instanceof Document ? Array.from(node.head?.childNodes ?? []) : undefined;

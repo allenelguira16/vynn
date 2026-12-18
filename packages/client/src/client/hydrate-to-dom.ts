@@ -2,7 +2,9 @@ import { EMPTY_TEXT_SSR_MARKER } from "@vynn/render";
 import { initializeAsyncHydrationRuntime } from "@vynn/reactivity";
 import { deserializeAsyncHydrationValue } from "@vynn/server-function/serialization";
 import type { JSX } from "@vynn/render";
-import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
+import { createOwner, disposeOwner } from "@vynn/reactivity";
+import { withRenderHost } from "@vynn/render";
+import { createDOMRenderHost } from "./render-host";
 import { $cmpnt } from "@vynn/render";
 import { setStaticTemplateHydrator } from "@vynn/render";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "@vynn/render";
@@ -117,10 +119,11 @@ export function hydrateToDOM(
   }
 
   if (node instanceof Document || node instanceof Element || node instanceof DocumentFragment) {
+    const documentRef = node instanceof Document ? node : node.ownerDocument ?? document;
     const owner = createOwner();
 
     try {
-      runWithOwner(owner, () => {
+      withRenderHost(owner, createDOMRenderHost(documentRef), () => {
         initializeAsyncHydrationRuntime(deserializeAsyncHydrationValue);
 
         withHydration(() => {

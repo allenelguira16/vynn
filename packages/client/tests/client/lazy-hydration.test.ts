@@ -15,7 +15,14 @@ import {
   withServerRenderedHydrationScope,
   withServerRenderedLazy,
 } from "../../src/client/hydration";
-import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
+import {
+  createOwner,
+  createStateValue,
+  disposeOwner,
+  NotReadyError,
+  runWithOwner,
+  $renderEffect,
+} from "@vynn/reactivity";
 import { onMount } from "@vynn/reactivity";
 import { $cmpnt } from "@vynn/render";
 
@@ -395,5 +402,47 @@ describe("client lazy and scoped hydration", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("rolls back hydration claims when a render effect suspends and retries", () => {
+    const root = document.createElement("main");
+    root.innerHTML =
+      "<!--l:retry--><p>First</p><p>Second</p><!--/l:retry-->";
+    const [first, second] = Array.from(root.querySelectorAll("p"));
+    const state = createStateValue(false);
+    let claimed: Array<Element | Text | undefined> = [];
+
+    withHydration(() => {
+      withServerRenderedLazy("retry", () => {
+        $renderEffect(() => {
+          const firstElement = claimHydrationElement();
+          const firstText = claimHydrationText();
+          if (!state.value) throw new NotReadyError(Promise.resolve());
+
+          claimed = [
+            firstElement,
+            firstText,
+            claimHydrationElement(),
+            claimHydrationText(),
+          ];
+        });
+      });
+    }, root);
+
+    // The first attempt consumed claims before suspension, but it must leave
+    // the boundary cursor untouched so the retry starts at the same nodes.
+    expect(claimed).toEqual([]);
+
+    state.value = true;
+
+    expect(claimed).toEqual([
+      first,
+      first.firstChild,
+      second,
+      second.firstChild,
+    ]);
+
+    withServerRenderedLazy("retry", () => finishServerRenderedLazy("retry"));
+    expect(isHydrating()).toBe(false);
   });
 });

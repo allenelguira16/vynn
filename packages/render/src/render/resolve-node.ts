@@ -9,6 +9,7 @@ import { JSX } from "../jsx-runtime";
 import { getOwner, runWithOwner } from "@vynn/reactivity";
 import { NotReadyError } from "@vynn/reactivity";
 import { getCurrentDOMNamespace, getElementNamespace, withDOMNamespace } from "./namespace";
+import { getRenderHostOrUndefined } from "../host";
 
 /**
  * Base class for every server-rendering node.
@@ -259,14 +260,21 @@ export function resolveNode(child: () => JSX.Element, claimText = true): Node[] 
   return resolveElement(child(), claimText);
 }
 
+function createClientTextNode(value: string): Text {
+  const hostNodes = getRenderHostOrUndefined()?.nodes;
+  return (hostNodes
+    ? hostNodes.createText(value)
+    : document.createTextNode(value)) as Text;
+}
+
 export function resolveElement(element: JSX.Element, claimText = true): Node[] {
   if (element === null || element === undefined || element === false) {
-    return [document.createTextNode("")];
+    return [createClientTextNode("")];
   }
 
   if (typeof element === "string" || typeof element === "number") {
     const value = String(element);
-    const text = document.createTextNode(value);
+    const text = createClientTextNode(value);
 
     if (claimText) {
       const hydrating = isHydrationClaimActive();
@@ -280,6 +288,11 @@ export function resolveElement(element: JSX.Element, claimText = true): Node[] {
     }
 
     return [text];
+  }
+
+  const hostNodes = getRenderHostOrUndefined()?.nodes;
+  if (hostNodes && hostNodes.isNode(element)) {
+    return [element as Node];
   }
 
   if (element instanceof Node) {
@@ -299,7 +312,9 @@ export function resolveElementString(element: JSX.Element): SSR_NODE[] {
   }
 
   if (typeof element === "string" || typeof element === "number") {
-    return [createSSRText(String(element))];
+    const value = String(element);
+    const hostNodes = getRenderHostOrUndefined()?.nodes;
+    return [(hostNodes ? hostNodes.createText(value) : createSSRText(value)) as unknown as SSR_NODE];
   }
 
   // Resolve functions before treating other non-array values as SSR elements.
