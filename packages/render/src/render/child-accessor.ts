@@ -160,6 +160,14 @@ export function createChildAccessorSlot(
 
   const scheduleCommit = (nextNodes: Node[]): void => {
     const currentRevision = ++revision;
+
+    // If this slot began as a scalar, its retained Text node already gives us
+    // the insertion point. Attach the boundary there and commit synchronously.
+    if (end && !getNodeParent(end) && textNode) {
+      const parent = getNodeParent(textNode);
+      if (parent) insertNodeBefore(parent, end, getNodeNextSibling(textNode));
+    }
+
     if (end && getNodeParent(end)) {
       commit(nextNodes, currentRevision);
     } else {

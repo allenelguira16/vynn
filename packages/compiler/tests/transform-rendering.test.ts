@@ -36,7 +36,7 @@ describe("JSX expression and rendering transforms", () => {
       "logical-or.tsx",
     );
 
-    expect(code).toContain("_$nodes");
+    expect(code).not.toContain("_$nodes");
     expect(code).toContain("props.fallback");
     expect(code).toContain("Fallback(");
   });

@@ -142,7 +142,7 @@ export class ListLowerer {
   /**
    * A simple component root can own its row directly. Component props are
    * emitted as lazy getters, so the component's own render bindings subscribe
-   * to the keyed item cell without a second row-level $nodes computation.
+   * to the keyed item cell without a second row-level render computation.
    *
    * Keep the conservative range path when the invocation has callback-time
    * behavior that cannot be refreshed through those getters.

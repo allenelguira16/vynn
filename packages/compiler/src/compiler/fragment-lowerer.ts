@@ -34,7 +34,6 @@ export type FragmentLowererOptions = {
   ): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
   createDynamicExpression(expression: ExpressionNode): ExpressionNode;
 };
 
@@ -93,8 +92,7 @@ export class FragmentLowerer {
       if (
         dynamicExpressions &&
         !this.options.isForExpression(transformed) &&
-        !this.options.isIfExpression(transformed) &&
-        !this.options.isNodesExpression(transformed)
+        !this.options.isIfExpression(transformed)
       ) {
         return this.options.createDynamicExpression(transformed);
       }

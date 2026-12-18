@@ -89,4 +89,78 @@ describe("render child accessors", () => {
     }
   });
 
+  it("updates scalar accessors in a retained Text node without markers", () => {
+    const parent = document.createElement("div");
+    const value = $state("before");
+    const owner = createOwner(null, { identity: false });
+
+    try {
+      runWithOwner(owner, () => {
+        $insert(parent, () => [
+          () => value.value,
+          document.createTextNode("after"),
+        ]);
+      });
+
+      const text = parent.firstChild;
+      expect(parent.childNodes).toHaveLength(2);
+      expect(text?.nodeType).toBe(Node.TEXT_NODE);
+
+      value.value = "changed";
+
+      expect(parent.firstChild).toBe(text);
+      expect(parent.childNodes).toHaveLength(2);
+      expect(parent.textContent).toBe("changedafter");
+    } finally {
+      disposeOwner(owner);
+    }
+  });
+
+  it("adds a boundary when a scalar accessor starts returning structured content", () => {
+    const parent = document.createElement("div");
+    const value = $state<string | Node>("text");
+    const owner = createOwner(null, { identity: false });
+    const strong = document.createElement("strong");
+    strong.textContent = "node";
+
+    try {
+      runWithOwner(owner, () => {
+        $insert(parent, () => [
+          () => value.value,
+          document.createTextNode("tail"),
+        ]);
+      });
+
+      expect(parent.textContent).toBe("texttail");
+
+      value.value = strong;
+      expect(parent.textContent).toBe("nodetail");
+      expect(parent.lastChild?.textContent).toBe("tail");
+
+      value.value = "again";
+      expect(parent.textContent).toBe("againtail");
+      expect(parent.lastChild?.textContent).toBe("tail");
+    } finally {
+      disposeOwner(owner);
+    }
+  });
+
+  it("removes accessor output when its parent owner is disposed", () => {
+    const parent = document.createElement("div");
+    const value = $state("mounted");
+    const owner = createOwner(null, { identity: false });
+
+    runWithOwner(owner, () => {
+      $insert(parent, () => [() => value.value]);
+    });
+
+    expect(parent.textContent).toBe("mounted");
+
+    disposeOwner(owner);
+    expect(parent.textContent).toBe("");
+
+    value.value = "after disposal";
+    expect(parent.textContent).toBe("");
+  });
+
 });
