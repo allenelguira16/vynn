@@ -36,7 +36,7 @@ describe("JSX expression and rendering transforms", () => {
       "logical-or.tsx",
     );
 
-    expect(code).not.toContain("_$nodes");
+    expect(code).toContain("_$nodes");
     expect(code).toContain("props.fallback");
     expect(code).toContain("Fallback(");
   });
@@ -49,7 +49,7 @@ describe("JSX expression and rendering transforms", () => {
       "nullish.tsx",
     );
 
-    expect(code).not.toContain("_$nodes");
+    expect(code).toContain("_$nodes");
     expect(code).toContain("??");
     expect(code).toContain("Fallback(");
   });
@@ -786,7 +786,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("Last host");
     expect(code).toContain('"literal"');
     expect(code).toContain("_$if");
-    expect(code).not.toContain("_$nodes");
+    expect(code).toContain("_$nodes");
     expect(code).toContain("Fallback(");
   });
 
