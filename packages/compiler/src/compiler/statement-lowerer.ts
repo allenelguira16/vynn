@@ -35,7 +35,13 @@ export type StatementLowererOptions = {
   createIdentifierAllocator(): StatementLowererAllocator;
   getRuntimeHelper(name: StatementRuntimeHelperName): NodeOfType<"Identifier">;
   transformExpression(expression: ExpressionNode, allocator: StatementLowererAllocator): ExpressionNode;
-  transformStatementContextExpression(expression: ExpressionNode, allocator: StatementLowererAllocator, statements: Node[], dynamicExpressions?: boolean): ExpressionNode;
+  transformStatementContextExpression(
+    expression: ExpressionNode,
+    allocator: StatementLowererAllocator,
+    statements: Node[],
+    dynamicExpressions?: boolean,
+    dynamicRanges?: boolean,
+  ): ExpressionNode;
   transformComponentVariable(declaration: Node): boolean;
   transformComponentDeclaration(node: NodeOfType<"FunctionDeclaration">): Node;
   specializedForCallbacks: WeakSet<object>;
@@ -91,6 +97,7 @@ export class StatementLowerer {
       argument,
       allocator,
       setup,
+      isJSXFragment(argument),
       isJSXFragment(argument),
     );
     setup.push(inheritSourceLocation(returnStatement(returned), statement));

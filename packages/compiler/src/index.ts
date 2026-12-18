@@ -255,8 +255,14 @@ class TransformState {
       createIdentifierAllocator: () => this.nameAllocator.createIdentifierAllocator(),
       getRuntimeHelper: (name) => this.runtimeImportManager.getRuntimeHelper(name),
       transformExpression: (expression, allocator) => this.expressionLowerer.transform(expression, allocator),
-      transformStatementContextExpression: (expression, allocator, statements, dynamicExpressions) =>
-        this.elementLowerer.transformStatementContextExpression(expression, allocator, statements, dynamicExpressions),
+      transformStatementContextExpression: (expression, allocator, statements, dynamicExpressions, dynamicRanges) =>
+        this.elementLowerer.transformStatementContextExpression(
+          expression,
+          allocator,
+          statements,
+          dynamicExpressions,
+          dynamicRanges,
+        ),
       transformComponentVariable: (declaration) => this.componentLowerer.transformComponentVariable(declaration),
       transformComponentDeclaration: (node) => this.componentLowerer.transformComponentDeclaration(node),
       specializedForCallbacks: this.specializedForCallbacks,
@@ -396,8 +402,8 @@ class TransformState {
         this.templateLowerer.lower(node, allocator, outerStatements),
       createElementStatements: (node, statements, allocator) =>
         this.hostElementLowerer.createElementStatements(node, statements, allocator),
-      transformFragment: (fragment, allocator, dynamicExpressions) =>
-        this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions),
+      transformFragment: (fragment, allocator, dynamicExpressions, dynamicRanges) =>
+        this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions, dynamicRanges),
       transformExpression: (expression, allocator) => this.expressionLowerer.transform(expression, allocator),
     });
 

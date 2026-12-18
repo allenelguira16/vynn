@@ -30,6 +30,7 @@ export type ElementLowererOptions = {
     fragment: NodeOfType<"JSXFragment">,
     allocator: ElementLowererAllocator,
     dynamicExpressions: boolean,
+    dynamicRanges?: boolean,
   ): ExpressionNode;
   transformExpression(expression: ExpressionNode, allocator: ElementLowererAllocator): ExpressionNode;
 };
@@ -47,6 +48,7 @@ export class ElementLowerer {
     allocator: ElementLowererAllocator,
     statements: Node[],
     dynamicExpressions = false,
+    dynamicRanges = false,
   ): ExpressionNode {
     if (isJSXElement(expression)) {
       if (isComponentElement(expression)) return this.options.createComponentCall(expression, allocator);
@@ -58,7 +60,7 @@ export class ElementLowerer {
     }
 
     if (isJSXFragment(expression)) {
-      return this.options.transformFragment(expression, allocator, dynamicExpressions);
+      return this.options.transformFragment(expression, allocator, dynamicExpressions, dynamicRanges);
     }
 
     return this.options.transformExpression(expression, allocator);

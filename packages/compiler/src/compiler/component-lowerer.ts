@@ -58,7 +58,13 @@ export type ComponentLowererOptions = {
   generateUidIdentifier(hint: string): NodeOfType<"Identifier">;
   getRuntimeHelper(name: ComponentRuntimeHelperName): NodeOfType<"Identifier">;
   transformComponentBody(body: NodeOfType<"BlockStatement">, allocator: ComponentLowererAllocator): void;
-  transformStatementContextExpression(expression: ExpressionNode, allocator: ComponentLowererAllocator, statements: Node[], dynamicExpressions?: boolean): ExpressionNode;
+  transformStatementContextExpression(
+    expression: ExpressionNode,
+    allocator: ComponentLowererAllocator,
+    statements: Node[],
+    dynamicExpressions?: boolean,
+    dynamicRanges?: boolean,
+  ): ExpressionNode;
   transformExpression(expression: ExpressionNode, allocator: ComponentLowererAllocator): ExpressionNode;
   createElement(node: NodeOfType<"JSXElement">, allocator: ComponentLowererAllocator, outerStatements?: Node[]): ExpressionNode;
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ComponentLowererAllocator, dynamicExpressions: boolean, dynamicRanges?: boolean): ExpressionNode;
@@ -94,6 +100,7 @@ export class ComponentLowerer {
         transformedBody,
         allocator,
         statements,
+        isJSXFragment(transformedBody),
         isJSXFragment(transformedBody),
       );
       statements.push(returnStatement(transformedExpression));

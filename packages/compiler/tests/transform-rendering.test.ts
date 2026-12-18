@@ -68,6 +68,19 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).not.toContain("_$nodes");
   });
 
+  it("lowers dynamic expressions in returned component fragments through independent ranges", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { value: string }) {
+        return <>{props.value}</>;
+      }`,
+      "fragment-return-range.tsx",
+    );
+
+    expect(code).toContain("_$if");
+    expect(code).toContain("props.value");
+    expect(code).not.toContain("_$nodes");
+  });
+
   it("lowers logical AND with JSX into a conditional boundary", () => {
     const code = transformVynnOxc(
       `function Page(props: { count: number }) {
