@@ -1,4 +1,5 @@
 import {
+  getExplicitOwnerContextScope,
   getOwner,
   getOwnerContextScope,
   runWithOwnerContext,
@@ -12,7 +13,7 @@ import {
 const childAccessorContexts = new WeakMap<Function, ReturnType<typeof getOwnerContextScope> | null>();
 
 export function bindChildAccessors<T>(value: T): T {
-  const owner = getOwner() ?? getOwnerContextScope() ?? null;
+  const owner = getExplicitOwnerContextScope() ?? getOwner() ?? getOwnerContextScope() ?? null;
 
   const visit = (child: unknown): void => {
     if (typeof child === "function") {

@@ -14,6 +14,24 @@ function getActiveOwnerContext(): Owner | null {
 }
 
 /**
+ * Returns whether the active lifecycle Owner chain already includes the
+ * separately captured Provider lookup scope.
+ */
+function hasVisitedContextOwner(
+  activeOwner: Owner | null,
+  contextOwner: Owner | null,
+): boolean {
+  let owner = activeOwner;
+
+  while (owner) {
+    if (owner === contextOwner) return true;
+    owner = owner.parent;
+  }
+
+  return false;
+}
+
+/**
  * Runs with an Owner available for context lookup without activating it as
  * the current lifecycle Owner. Computed getters use this to read inherited
  * providers while keeping getOwner() null and preventing lifecycle creation.
@@ -26,7 +44,9 @@ export function runWithOwnerContext<T>(owner: Owner | null, callback: () => T): 
 export function getNearestOwnerContext<T>(
   keys: readonly [string | symbol, string | symbol],
 ): { key: string | symbol; value: T } | undefined {
-  let owner = getOwner() ?? getActiveOwnerContext();
+  const contextOwner = getActiveOwnerContext();
+  const activeOwner = getOwner();
+  let owner = activeOwner;
 
   while (owner) {
     const context = owner.context;
@@ -40,17 +60,50 @@ export function getNearestOwnerContext<T>(
     owner = owner.parent;
   }
 
+  // A child range can own its lifecycle independently from the Provider
+  // scope captured by the accessor that created it. Search that lexical
+  // scope only when it is not already part of the lifecycle Owner chain.
+  if (!hasVisitedContextOwner(activeOwner, contextOwner)) {
+    owner = contextOwner;
+
+    while (owner) {
+      const context = owner.context;
+
+      for (const key of keys) {
+        if (context?.has(key)) {
+          return { key, value: context.get(key) as T };
+        }
+      }
+
+      owner = owner.parent;
+    }
+  }
+
   return undefined;
 }
 
 /** Reads a value from the nearest Owner that defines the key. */
 export function getOwnerContext<T>(key: string | symbol): T | undefined {
-  let owner = getOwner() ?? getActiveOwnerContext();
+  const contextOwner = getActiveOwnerContext();
+  const activeOwner = getOwner();
+  let owner = activeOwner;
 
   while (owner) {
     const context = owner.context;
     if (context?.has(key)) return context.get(key) as T;
     owner = owner.parent;
+  }
+
+  // Accessor render scopes must not shadow Provider lookup by replacing the
+  // lifecycle Owner. Fall back to the captured Provider chain when needed.
+  if (!hasVisitedContextOwner(activeOwner, contextOwner)) {
+    owner = contextOwner;
+
+    while (owner) {
+      const context = owner.context;
+      if (context?.has(key)) return context.get(key) as T;
+      owner = owner.parent;
+    }
   }
 
   return undefined;

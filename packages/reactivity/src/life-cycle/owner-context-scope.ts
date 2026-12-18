@@ -54,6 +54,12 @@ function isOverlay(scope: ScopeValue): scope is ScopeOverlay {
 }
 
 /** Current Owner used for inherited Provider/context lookups. */
+/** Explicit lookup scope installed by a Provider/context overlay, if any. */
+export function getExplicitOwnerContextScope(): Owner | null | undefined {
+  const scope = getActiveScope();
+  return scope && isOverlay(scope) ? scope.ownerContext : undefined;
+}
+
 export function getOwnerContextScope(): Owner | null | undefined {
   const scope = getActiveScope();
   if (!scope) return activeComputedOwnerResolver?.();
