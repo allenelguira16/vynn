@@ -23,9 +23,9 @@ import {
   hasRegisteredOwnerNodeOutsideScope,
   registerNodeCleanup,
   registerOwnerNode,
+  removeManagedNode,
   unregisterNodeCleanup,
 } from "./$cmpnt.util";
-import { removeRenderedNode } from "./child-accessor";
 import { hasRawHTMLContent } from "./$attr";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import { getRenderHostOrUndefined } from "../host";
@@ -364,7 +364,7 @@ export function $insert<E extends Element>(
             const retainedSet = new Set(retained);
             for (const node of [...(oldNodes ?? []), ...initialTitleNodes]) {
               if (!retainedSet.has(node) && getNodeParent(node) === element) {
-                removeRenderedNode(element, node, scopeOwner);
+                removeManagedNode(node, { scopeOwner });
               }
             }
 
@@ -439,7 +439,7 @@ export function $insert<E extends Element>(
             // Retire a previous non-scalar child before switching to this Text node.
             for (const node of oldNodes ?? []) {
               if (node !== text && getNodeParent(node) === element) {
-                removeRenderedNode(element, node, scopeOwner);
+                removeManagedNode(node, { scopeOwner });
               }
             }
             oldNodes = undefined;
@@ -513,7 +513,7 @@ export function $insert<E extends Element>(
                 !nextSet.has(previousNode) &&
                 getNodeParent(previousNode) === element
               ) {
-                removeRenderedNode(element, previousNode, scopeOwner);
+                removeManagedNode(previousNode, { scopeOwner });
               }
             }
           }
@@ -573,11 +573,11 @@ export function $insert<E extends Element>(
 
     try {
       for (const node of oldNodes ?? []) {
-        removeRenderedNode(element, node, scopeOwner);
+        removeManagedNode(node, { scopeOwner });
       }
 
       if (oldText) {
-        removeRenderedNode(element, oldText, scopeOwner);
+        removeManagedNode(oldText, { scopeOwner });
       }
 
       oldNodes = undefined;

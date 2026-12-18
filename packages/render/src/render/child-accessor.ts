@@ -249,32 +249,3 @@ export function createChildAccessorSlot(
 
   return end ? [...outputNodes, end] : outputNodes;
 }
-
-/** Removes one managed node and any renderer Owners anchored below it. */
-export function removeRenderedNode(
-  parent: Node,
-  node: Node,
-  scopeOwner?: Owner,
-): void {
-  if (getNodeParent(node) !== parent) return;
-  removeManagedNode(node, { scopeOwner });
-}
-
-/** Replaces one managed node while preserving its following sibling. */
-export function replaceRenderedNode(
-  parent: Node,
-  previousNode: Node,
-  nextNode: Node,
-  scopeOwner?: Owner,
-): void {
-  if (previousNode === nextNode || getNodeParent(previousNode) !== parent) return;
-
-  const nextSibling = getNodeNextSibling(previousNode);
-  removeRenderedNode(parent, previousNode, scopeOwner);
-
-  insertNodeBefore(
-    parent,
-    nextNode,
-    nextSibling && getNodeParent(nextSibling) === parent ? nextSibling : null,
-  );
-}
