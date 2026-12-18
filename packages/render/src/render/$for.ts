@@ -5,17 +5,21 @@ import {
   disposeOwner,
   disposeOwners,
   getOwner,
+  getOwnerCleanups,
   runWithOwner,
   setOwnerDisposeCallback,
   type Owner,
 } from "@vynn/reactivity";
 import { $computed } from "@vynn/reactivity";
+import { $renderEffectInternal } from "@vynn/reactivity";
 import { notify, track, type Source } from "@vynn/reactivity";
 import { untrack } from "@vynn/reactivity";
 import { createStateValue, type State } from "@vynn/reactivity";
 import { markRef } from "@vynn/reactivity";
-import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
-import { $nodes } from "./$nodes";
+import { hasRegisteredOwnerNode, registerOwnerNode, removeManagedNode } from "./$cmpnt.util";
+import { createChildAccessorSlot } from "./child-accessor";
+import { getRenderHostOrUndefined } from "../host";
+import { resolveElement, resolveSSRChild } from "./resolve-node";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
@@ -148,6 +152,148 @@ function releaseForRow(owner: Owner): void {
 
 // Map uses SameValueZero, while explicit list keys use Object.is semantics.
 // Keep -0 and +0 distinct without penalizing the common identity path.
+
+function getForNodeParent(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.parent(node) as Node | null;
+  return node.parentNode;
+}
+
+function getForNodeNextSibling(node: Node): Node | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
+  return node.nextSibling;
+}
+
+function insertForNode(parent: Node, node: Node, before: Node | null): void {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (
+    operations &&
+    operations.isNode(parent) &&
+    operations.isNode(node) &&
+    (before === null || operations.isNode(before))
+  ) {
+    operations.insertBefore(parent, node, before);
+    return;
+  }
+  parent.insertBefore(node, before);
+}
+
+function createForText(): Text {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  return (operations ? operations.createText("") : document.createTextNode("")) as Text;
+}
+
+/**
+ * A list owns its structural range and row reconciliation. Row rendering and
+ * nested child accessors keep their own lifecycle scopes below this owner.
+ */
+function createForListRange(
+  read: () => JSX.Element,
+  owner: Owner,
+): JSX.Element {
+  const start = createForText();
+  const end = createForText();
+  registerOwnerNode(start, owner);
+  registerOwnerNode(end, owner);
+
+  let latestNodes: Node[] = [];
+  let revision = 0;
+  let disposed = false;
+
+  runWithOwner(owner, () =>
+    $renderEffectInternal(() => {
+      const nextNodes = resolveElement(read());
+      latestNodes = nextNodes;
+
+      for (const node of nextNodes) {
+        if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);
+      }
+
+      const currentRevision = ++revision;
+      const commit = (): void => {
+        if (disposed || owner.disposed || currentRevision !== revision) return;
+
+        const parent = getForNodeParent(end);
+        if (!parent || getForNodeParent(start) !== parent) return;
+
+        let reference: Node = end;
+
+        // Reconcile from right to left so existing keyed rows can move without
+        // recreating their DOM or row Owners.
+        for (let index = nextNodes.length - 1; index >= 0; index--) {
+          const node = nextNodes[index]!;
+
+          if (
+            getForNodeParent(node) === parent &&
+            getForNodeNextSibling(node) === reference
+          ) {
+            reference = node;
+            continue;
+          }
+
+          insertForNode(parent, node, reference);
+          reference = node;
+        }
+
+        const nextSet = new Set(nextNodes);
+        const leftovers: Node[] = [];
+        let current = getForNodeNextSibling(start);
+
+        while (current && current !== end) {
+          if (!nextSet.has(current)) leftovers.push(current);
+          current = getForNodeNextSibling(current);
+        }
+
+        // Snapshot before disposal because a nested row cleanup can remove
+        // more than one sibling from the live range.
+        for (const node of leftovers) {
+          if (getForNodeParent(node) === parent) {
+            removeManagedNode(node, { scopeOwner: owner });
+          }
+        }
+      };
+
+      if (getForNodeParent(start) && getForNodeParent(start) === getForNodeParent(end)) {
+        commit();
+      } else {
+        queueMicrotask(commit);
+      }
+    }),
+  );
+
+  getOwnerCleanups(owner).push(() => {
+    disposed = true;
+    revision++;
+
+    const parent = getForNodeParent(start);
+    if (parent && getForNodeParent(end) === parent) {
+      const leftovers: Node[] = [];
+      let current = getForNodeNextSibling(start);
+
+      while (current && current !== end) {
+        leftovers.push(current);
+        current = getForNodeNextSibling(current);
+      }
+
+      for (const node of leftovers) {
+        if (getForNodeParent(node) === parent) {
+          removeManagedNode(node, { scopeOwner: owner, disposeOwners: false });
+        }
+      }
+    }
+
+    if (getForNodeParent(start)) {
+      removeManagedNode(start, { scopeOwner: owner, disposeOwners: false });
+    }
+    if (getForNodeParent(end)) {
+      removeManagedNode(end, { scopeOwner: owner, disposeOwners: false });
+    }
+  });
+
+  return [start, ...latestNodes, end];
+}
+
 const negativeZeroIdentity = Symbol("vynn.for.negative-zero");
 
 function normalizeIdentity(identity: unknown): unknown {
@@ -204,11 +350,11 @@ export function $for<T>(
     index: number | State<number>,
     owner: Owner,
   ): JSX.Element =>
-    $nodes(() => {
-      // A positional row keeps its slot and updates the item's accessor.
-      // Explicitly keyed rows keep their owner when they move to another slot.
-      return renderEach(item, index);
-    }, undefined, owner);
+    createChildAccessorSlot(
+      () => renderEach(item, index),
+      resolveElement,
+      owner,
+    );
 
   const createRow = (
     item: T,
@@ -279,7 +425,7 @@ export function $for<T>(
   };
 
   if (import.meta.env.SSR) {
-    return $nodes(() => {
+    return resolveSSRChild(() => {
       const values = items();
 
       return values.map((item, index) => {
@@ -287,7 +433,7 @@ export function $for<T>(
         const indexValue = keyed && trackIndex ? createStateValue(index) : index;
         return renderEach(itemValue, indexValue);
       });
-    });
+    }) as unknown as JSX.Element;
   }
 
   const listOwner = createOwner(parentOwner, { identity: false });
@@ -622,7 +768,7 @@ export function $for<T>(
   };
 
   const value = runWithOwner(listOwner, () => $computed(getListValue));
-  return $nodes(() => value.value, undefined, listOwner);
+  return createForListRange(() => value.value, listOwner);
 }
 
 export function isEqual(a: unknown, b: unknown): boolean {

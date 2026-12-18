@@ -9,7 +9,7 @@ import { JSX } from "../jsx-runtime";
 import { getOwner, runWithOwner } from "@vynn/reactivity";
 import { NotReadyError } from "@vynn/reactivity";
 import { getCurrentDOMNamespace, getElementNamespace, withDOMNamespace } from "./namespace";
-import { $nodes } from "./$nodes";
+import { createChildAccessorSlot } from "./child-accessor";
 import { runChildAccessor } from "./$bind-context";
 import { isCreatingTitleText } from "./title-text-context";
 import { getRenderHostOrUndefined } from "../host";
@@ -304,10 +304,15 @@ export function resolveElement(element: JSX.Element, claimText = true): Node[] {
 
   if (typeof element === "function") {
     const accessor = element as unknown as () => JSX.Element;
-    const child = isCreatingTitleText()
-      ? runChildAccessor(accessor)
-      : $nodes(() => runChildAccessor(accessor));
-    return resolveElement(child, claimText);
+
+    if (isCreatingTitleText()) {
+      return resolveElement(runChildAccessor(accessor), claimText);
+    }
+
+    return createChildAccessorSlot(
+      accessor,
+      (value) => resolveElement(value, claimText),
+    ) as Node[];
   }
 
   return element.flatMap((child) => resolveElement(child, claimText));
