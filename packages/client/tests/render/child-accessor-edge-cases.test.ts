@@ -63,7 +63,6 @@ describe("render child accessor edge cases", () => {
   });
 
   it("invalidates an outdated initial structured-child commit", async () => {
-    const container = document.createElement("div");
     const initial = document.createElement("strong");
     const latest = document.createElement("strong");
     initial.textContent = "Initial";
