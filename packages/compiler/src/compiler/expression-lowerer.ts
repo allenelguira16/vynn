@@ -122,10 +122,9 @@ export class ExpressionLowerer {
   /**
    * Creates a compiler-managed conditional boundary.
    *
-   * Branches stay lazy. Scalar branches need their own dynamic range so
-   * reactive values keep updating while that branch is active. Existing
-   * control-flow helpers retain their own lifecycle and must not be wrapped
-   * by another $nodes call.
+   * Branches stay lazy. The selected branch owns its own render effect and
+   * generation Owner, so scalar values update without a generic $nodes range.
+   * Existing structural helpers retain their own lifecycle.
    */
   private createIfExpression(
     test: ExpressionNode,
@@ -164,9 +163,9 @@ export class ExpressionLowerer {
         }
       }
 
-      // Unknown scalar expressions may depend on reactive state, so keep
-      // them inside a dynamic range when their branch is active.
-      return this.createDynamicRangeExpression(expression);
+      // Unknown scalar expressions may depend on reactive state. Pass
+      // them as accessors; $if owns the selected branch's render effect.
+      return this.createDynamicExpression(expression);
     };
 
     const args = [

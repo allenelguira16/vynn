@@ -54,6 +54,24 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("Fallback(");
   });
 
+  it("lowers reactive scalar conditional branches without $nodes", () => {
+    const code = transformVynnOxc(
+      `function Page(props: {
+        visible: boolean;
+        primary: string;
+        fallback: string;
+      }) {
+        return <p>{props.visible ? props.primary : props.fallback}</p>;
+      }`,
+      "conditional-scalar-slots.tsx",
+    );
+
+    expect(code).toContain("_$if");
+    expect(code).toContain("props.primary");
+    expect(code).toContain("props.fallback");
+    expect(code).not.toContain("_$nodes");
+  });
+
   it("lowers logical AND with JSX into a conditional boundary", () => {
     const code = transformVynnOxc(
       `function Page(props: { count: number }) {

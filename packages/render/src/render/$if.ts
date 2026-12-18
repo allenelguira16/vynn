@@ -14,10 +14,20 @@ import {
 } from "@vynn/reactivity";
 import {
   hasRegisteredOwnerNode,
+  hasRegisteredOwnerNodeInScope,
+  hasRegisteredOwnerNodeOutsideScope,
   registerOwnerNode,
   removeManagedNode,
   unregisterOwnerNode,
 } from "./$cmpnt.util";
+import {
+  getRenderNodeNextSibling,
+  getRenderNodeParent,
+  insertRenderNode,
+  reconcileNodeRange,
+  registerNodeRange,
+  removeNodeRange,
+} from "./node-range";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 import { getRenderHostOrUndefined } from "../host";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
@@ -26,24 +36,6 @@ import { resolveNode, resolveSSRChild } from "./resolve-node";
  * Inactive branches are disposed by default. Async boundaries may opt into
  * keeping their content alive while a fallback is displayed.
  */
-function getRenderNodeParent(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.parent(node) as Node | null;
-  return node.parentNode;
-}
-
-function getRenderNodeFirstChild(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
-  return node.firstChild;
-}
-
-function getRenderNodeNextSibling(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
-  return node.nextSibling;
-}
-
 function createRenderText(value: string): Text {
   const operations = getRenderHostOrUndefined()?.nodes;
   return (operations ? operations.createText(value) : document.createTextNode(value)) as Text;
@@ -54,20 +46,6 @@ function createRenderFragment(): DocumentFragment {
   return (operations?.createFragment
     ? operations.createFragment()
     : document.createDocumentFragment()) as DocumentFragment;
-}
-
-function insertRenderNode(parent: Node, node: Node, before: Node | null = null): void {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (
-    operations &&
-    operations.isNode(parent) &&
-    operations.isNode(node) &&
-    (before === null || operations.isNode(before))
-  ) {
-    operations.insertBefore(parent, node, before);
-    return;
-  }
-  parent.insertBefore(node, before);
 }
 
 function setRenderText(node: Text, value: string): void {
@@ -131,44 +109,6 @@ export function $if(
         return String(value);
       }
 
-      function removeBranchRange(
-        start: Node,
-        end: Node,
-        fragment: DocumentFragment,
-        branchOwner: Owner,
-      ): void {
-        const parent = getRenderNodeParent(start);
-
-        if (!parent || getRenderNodeParent(end) !== parent) {
-          let child = getRenderNodeFirstChild(fragment);
-          while (child) {
-            const next = getRenderNodeNextSibling(child);
-            removeManagedNode(child, {
-              scopeOwner: branchOwner,
-              disposeOwners: false,
-            });
-            child = next;
-          }
-
-          removeManagedNode(start, { scopeOwner: branchOwner, disposeOwners: false });
-          removeManagedNode(end, { scopeOwner: branchOwner, disposeOwners: false });
-          return;
-        }
-
-        let child = getRenderNodeNextSibling(start);
-        while (child && child !== end) {
-          const next = getRenderNodeNextSibling(child);
-          removeManagedNode(child, {
-            scopeOwner: branchOwner,
-            disposeOwners: false,
-          });
-          child = next;
-        }
-
-        removeManagedNode(start, { scopeOwner: branchOwner, disposeOwners: false });
-        removeManagedNode(end, { scopeOwner: branchOwner, disposeOwners: false });
-      }
-
       function createBranch(
         key: boolean,
         value: unknown,
@@ -177,15 +117,16 @@ export function $if(
       ): IfBranch {
         // Conditional scopes are transparent to hydration identity. They own
         // branch effects/components without shifting descendant owner IDs.
-        const owner = createOwner(getOwner(), { identity: false });
+        const branchOwner = createOwner(getOwner(), { identity: false });
 
         try {
-          return runWithOwner(owner, () => {
+          return runWithOwner(branchOwner, () => {
             const start = createRenderText("");
             const end = createRenderText("");
 
-            registerOwnerNode(start, owner);
-            registerOwnerNode(end, owner);
+            registerOwnerNode(start, branchOwner);
+            registerOwnerNode(end, branchOwner);
+            registerNodeRange(start, end);
 
             // With no alternate callback, the false branch represents the original
             // left operand of an && expression. Only strings/numbers create text.
@@ -198,19 +139,9 @@ export function $if(
                   : createRenderText(renderShortCircuitValue(value))
                 : undefined;
 
-            const content = key
-              ? renderInNamespace(() => resolveNode(consequent))
-              : alternate
-                ? renderInNamespace(() => resolveNode(alternate))
-                : shortCircuitText
-                  ? [shortCircuitText]
-                  : [];
-
-            for (const node of content) {
-              if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);
-            }
-
-            const nodes = [start, ...content, end];
+            const nodes = shortCircuitText
+              ? [start, shortCircuitText, end]
+              : [start, end];
             const fragment = createRenderFragment();
 
             // During hydration, the initial branch can contain SSR nodes that must
@@ -221,7 +152,7 @@ export function $if(
             }
 
             const branch: IfBranch = {
-              owner,
+              owner: branchOwner,
               start,
               end,
               fragment,
@@ -231,17 +162,77 @@ export function $if(
 
             // Disposing the branch also removes its complete DOM range. This runs
             // after descendant owners and branch effects have been cleaned up.
-            getOwnerCleanups(owner).push(() => {
+            getOwnerCleanups(branchOwner).push(() => {
               if (branches?.get(key) === branch) branches.delete(key);
-              removeBranchRange(start, end, fragment, owner);
+              removeNodeRange(start, end, branchOwner);
             });
             branches?.set(key, branch);
+
+            if (shortCircuitText && !hasRegisteredOwnerNode(shortCircuitText)) {
+              registerOwnerNode(shortCircuitText, branchOwner);
+            }
+
+            // The branch owns the reactive expression. Its render generation
+            // owns anything created while evaluating that expression, allowing
+            // replaced components and lifecycle callbacks to be disposed without
+            // destroying the branch itself.
+            if (key || alternate) {
+              let renderOwner: Owner | undefined;
+
+              $renderEffectInternal(() => {
+                const previousRenderOwner = renderOwner;
+                const nextRenderOwner = createOwner(branchOwner, { identity: false });
+                let nextNodes: Node[];
+
+                try {
+                  nextNodes = runWithOwner(nextRenderOwner, () =>
+                    renderInNamespace(() =>
+                      resolveNode(key ? consequent : alternate!),
+                    ),
+                  );
+                } catch (error) {
+                  try {
+                    disposeOwner(nextRenderOwner);
+                  } catch (cleanupError) {
+                    throw new AggregateError(
+                      [error, cleanupError],
+                      "[Vynn] A conditional branch render failed and its generation cleanup also failed.",
+                    );
+                  }
+
+                  throw error;
+                }
+
+                for (const node of nextNodes) {
+                  if (
+                    !hasRegisteredOwnerNodeInScope(node, nextRenderOwner) &&
+                    !hasRegisteredOwnerNodeOutsideScope(node, previousRenderOwner)
+                  ) {
+                    registerOwnerNode(node, nextRenderOwner);
+                  }
+                }
+
+                branch.nodes.splice(0, branch.nodes.length, start, ...nextNodes, end);
+                renderOwner = nextRenderOwner;
+
+                if (
+                  getRenderNodeParent(start) &&
+                  getRenderNodeParent(start) === getRenderNodeParent(end)
+                ) {
+                  reconcileNodeRange(start, end, nextNodes, branchOwner);
+                }
+
+                if (previousRenderOwner && !previousRenderOwner.disposed) {
+                  disposeOwner(previousRenderOwner);
+                }
+              });
+            }
 
             return branch;
           });
         } catch (error) {
           try {
-            disposeOwner(owner);
+            disposeOwner(branchOwner);
           } catch (cleanupError) {
             throw new AggregateError(
               [error, cleanupError],

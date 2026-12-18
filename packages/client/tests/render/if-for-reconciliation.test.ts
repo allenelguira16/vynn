@@ -77,6 +77,112 @@ describe("render conditionals and keyed list reconciliation", () => {
     unmount();
   });
 
+  it("updates a reactive scalar while the consequent branch remains active", () => {
+    const container = document.createElement("div");
+    const visible = $state(true);
+    const value = $state("first");
+    let section!: HTMLElement;
+
+    const unmount = renderToDOM(() => {
+      section = document.createElement("section");
+      $insert(
+        section,
+        () => $if(
+          () => visible.value,
+          () => () => value.value,
+          () => "hidden",
+        ),
+      );
+      return section;
+    }, container);
+
+    expect(section.textContent).toBe("first");
+
+    value.value = "second";
+    expect(section.textContent).toBe("second");
+
+    visible.value = false;
+    expect(section.textContent).toBe("hidden");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("updates a reactive scalar in the alternate branch", () => {
+    const container = document.createElement("div");
+    const visible = $state(false);
+    const value = $state("alternate one");
+    let section!: HTMLElement;
+
+    const unmount = renderToDOM(() => {
+      section = document.createElement("section");
+      $insert(
+        section,
+        () => $if(
+          () => visible.value,
+          () => "visible",
+          () => () => value.value,
+        ),
+      );
+      return section;
+    }, container);
+
+    expect(section.textContent).toBe("alternate one");
+
+    value.value = "alternate two";
+    expect(section.textContent).toBe("alternate two");
+
+    visible.value = true;
+    expect(section.textContent).toBe("visible");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("disposes the previous render generation when a scalar branch rerenders a component", () => {
+    const container = document.createElement("div");
+    const generation = $state(1);
+    const destroyed: number[] = [];
+    let section!: HTMLElement;
+
+    const Child = $cmpnt(() => {
+      const current = generation.value;
+      onDestroy(() => destroyed.push(current));
+      const span = document.createElement("span");
+      span.textContent = String(current);
+      return span;
+    });
+
+    const unmount = renderToDOM(() => {
+      section = document.createElement("section");
+      $insert(
+        section,
+        () => $if(
+          () => true,
+          () => () => {
+            generation.value;
+            return Child();
+          },
+        ),
+      );
+      return section;
+    }, container);
+
+    const first = section.querySelector("span");
+    expect(first?.textContent).toBe("1");
+
+    generation.value = 2;
+
+    const second = section.querySelector("span");
+    expect(second).not.toBe(first);
+    expect(second?.textContent).toBe("2");
+    expect(destroyed).toEqual([1]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual([1, 2]);
+  });
+
   it("keeps a branch's DOM nodes alive when keepAlive is enabled", () => {
     const container = document.createElement("div");
     const visible = $state(true);
