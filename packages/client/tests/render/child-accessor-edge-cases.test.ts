@@ -69,17 +69,17 @@ describe("render child accessor edge cases", () => {
     initial.textContent = "Initial";
     latest.textContent = "Latest";
 
-    const value = $state<Node>(initial);
+    const showLatest = $state(false);
     const owner = createOwner(null, { identity: false });
     const root = document.createElement("main");
 
     const nodes = runWithOwner(owner, () =>
-      resolveNode(() => [() => value.value]),
+      resolveNode(() => [() => showLatest.value ? latest : initial]),
     );
 
     // The first and second accessor evaluations happen before their nodes
     // have a parent. The later commit must supersede the queued initial one.
-    value.value = latest;
+    showLatest.value = true;
     root.append(...nodes);
 
     await Promise.resolve();
