@@ -432,6 +432,21 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("true");
   });
 
+  it("keeps component child expressions as rendered values", () => {
+    const code = transformVynnOxc(
+      `function Card(props) {
+        return <div>{props.children}</div>;
+      }
+      function Page(props: { name: string }) {
+        return <Card>{props.name}</Card>;
+      }`,
+      "component-children-value.tsx",
+    );
+
+    expect(code).toContain("_$nodes");
+    expect(code).toContain("props.name");
+  });
+
   it("creates a render generation for component children slots", () => {
     const code = transformVynnOxc(
       `function Card(props) {
@@ -825,7 +840,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("Last host");
     expect(code).toContain('"literal"');
     expect(code).toContain("_$if");
-    expect(code).not.toContain("_$nodes");
+    expect(code).toContain("_$nodes");
     expect(code).toContain("Fallback(");
   });
 

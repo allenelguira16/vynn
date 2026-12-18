@@ -93,7 +93,7 @@ export class ExpressionLowerer {
     return arrowFunctionExpression([], expression);
   }
 
-  private createDynamicRangeExpression(expression: ExpressionNode): ExpressionNode {
+  createDynamicRangeExpression(expression: ExpressionNode): ExpressionNode {
     return callExpression(this.options.getRuntimeHelper("$nodes"), [
       arrowFunctionExpression([], expression),
     ]);

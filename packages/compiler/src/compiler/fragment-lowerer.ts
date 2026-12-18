@@ -36,6 +36,7 @@ export type FragmentLowererOptions = {
   isIfExpression(expression: Node): boolean;
   isNodesExpression(expression: Node): boolean;
   createDynamicExpression(expression: ExpressionNode): ExpressionNode;
+  createDynamicRangeExpression(expression: ExpressionNode): ExpressionNode;
 };
 
 /**
@@ -50,11 +51,13 @@ export class FragmentLowerer {
     fragment: NodeOfType<"JSXFragment">,
     allocator: FragmentLowererAllocator,
     dynamicExpressions = false,
+    dynamicRanges = false,
   ): ExpressionNode {
     const children = this.transformChildren(
       fragment.children,
       allocator,
       dynamicExpressions,
+      dynamicRanges,
     );
 
     return children.length === 1 ? children[0] : arrayExpression(children);
@@ -64,18 +67,19 @@ export class FragmentLowerer {
     children: Node[],
     allocator: FragmentLowererAllocator,
     dynamicExpressions: boolean,
+    dynamicRanges: boolean,
   ): ExpressionNode[] {
     const expressions: ExpressionNode[] = [];
 
     for (const child of children) {
       if (isJSXFragment(child)) {
         expressions.push(
-          ...this.transformChildren(child.children, allocator, dynamicExpressions),
+          ...this.transformChildren(child.children, allocator, dynamicExpressions, dynamicRanges),
         );
         continue;
       }
 
-      const expression = this.transformChild(child, allocator, dynamicExpressions);
+      const expression = this.transformChild(child, allocator, dynamicExpressions, dynamicRanges);
       if (expression) expressions.push(expression);
     }
 
@@ -86,6 +90,7 @@ export class FragmentLowerer {
     child: Node,
     allocator: FragmentLowererAllocator,
     dynamicExpressions: boolean,
+    dynamicRanges: boolean,
   ): ExpressionNode | null {
     if (isJSXElement(child)) {
       return isComponentElement(child)
@@ -117,7 +122,9 @@ export class FragmentLowerer {
         !this.options.isIfExpression(transformed) &&
         !this.options.isNodesExpression(transformed)
       ) {
-        return this.options.createDynamicExpression(transformed);
+        return dynamicRanges
+          ? this.options.createDynamicRangeExpression(transformed)
+          : this.options.createDynamicExpression(transformed);
       }
 
       return transformed;

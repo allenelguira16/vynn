@@ -60,11 +60,11 @@ export type ComponentLowererOptions = {
   transformStatementContextExpression(expression: ExpressionNode, allocator: ComponentLowererAllocator, statements: Node[], dynamicExpressions?: boolean): ExpressionNode;
   transformExpression(expression: ExpressionNode, allocator: ComponentLowererAllocator): ExpressionNode;
   createElement(node: NodeOfType<"JSXElement">, allocator: ComponentLowererAllocator, outerStatements?: Node[]): ExpressionNode;
-  transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ComponentLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
+  transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ComponentLowererAllocator, dynamicExpressions: boolean, dynamicRanges?: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
   isNodesExpression(expression: Node): boolean;
-  createDynamicExpression(expression: ExpressionNode): ExpressionNode;
+  createDynamicRangeExpression(expression: ExpressionNode): ExpressionNode;
   throwLocatedError(node: Node | null | undefined, message: string): never;
 };
 export class ComponentLowerer {
@@ -355,7 +355,7 @@ export class ComponentLowerer {
           this.options.isIfExpression(transformed) ||
           this.options.isNodesExpression(transformed)
             ? transformed
-            : this.options.createDynamicExpression(transformed);
+            : this.options.createDynamicRangeExpression(transformed);
         children.push(hasLaterHostElement[index] ? captureChild(value) : value);
         continue;
       }
@@ -381,7 +381,7 @@ export class ComponentLowerer {
       }
 
       if (isJSXFragment(child)) {
-        const fragment = this.options.transformFragment(child, allocator, true);
+        const fragment = this.options.transformFragment(child, allocator, true, true);
         children.push(hasLaterHostElement[index] ? captureChild(fragment) : fragment);
       }
     }

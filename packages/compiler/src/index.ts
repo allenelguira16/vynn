@@ -207,8 +207,8 @@ class TransformState {
         this.expressionLowerer.transform(expression, allocator),
       createComponentCall: (node, allocator) => this.elementLowerer.createComponentCall(node, allocator),
       createElement: (node, allocator) => this.elementLowerer.createElement(node, allocator),
-      transformFragment: (fragment, allocator, dynamicExpressions) =>
-        this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions),
+      transformFragment: (fragment, allocator, dynamicExpressions, dynamicRanges) =>
+        this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions, dynamicRanges),
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
       isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
@@ -250,7 +250,8 @@ class TransformState {
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
       isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
-      createDynamicExpression: (expression) => this.expressionLowerer.createDynamicExpression(expression),
+      createDynamicRangeExpression: (expression) => this.expressionLowerer.createDynamicRangeExpression(expression),
+      createDynamicRangeExpression: (expression) => this.expressionLowerer.createDynamicRangeExpression(expression),
     });
     this.statementLowerer = new StatementLowerer({
       filename: this.filename,
