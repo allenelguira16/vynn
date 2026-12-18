@@ -1,4 +1,5 @@
 import {
+  getExplicitOwnerContextScope,
   getOwner,
   getOwnerContextScope,
   runWithOwnerContext,
@@ -10,8 +11,11 @@ import {
  * so parent slots and structural render generations keep cleanup ownership.
  */
 export function $bindContext<T>(getter: () => T): () => T {
-  const activeContextOwner = getOwnerContextScope();
-  const owner = activeContextOwner === undefined ? getOwner() : activeContextOwner;
+  const explicitContextOwner = getExplicitOwnerContextScope();
+  const activeOwner = getOwner();
+  const owner = explicitContextOwner !== undefined
+    ? explicitContextOwner
+    : activeOwner ?? getOwnerContextScope();
 
   return () => runWithOwnerContext(owner, getter);
 }
