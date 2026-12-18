@@ -57,6 +57,46 @@ jobs:
         run: pnpm lint
         timeout-minutes: 5
 
-      - name: Test
-        run: pnpm test:ci
+
+  test:
+    name: Test / ${{ matrix.package }}
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        package:
+          - "@vynn/client"
+          - "@vynn/compiler"
+          - "@vynn/reactivity"
+          - "@vynn/render"
+          - "@vynn/router"
+          - "@vynn/server-function"
+          - "@vynn/server"
+          - "@vynn/vite"
+          - "vynn"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
         timeout-minutes: 10
+
+      - name: Build packages
+        run: pnpm build
+        timeout-minutes: 10
+
+      - name: Test ${{ matrix.package }}
+        run: pnpm --filter "${{ matrix.package }}" exec vitest run --maxWorkers=1
+        timeout-minutes: 5

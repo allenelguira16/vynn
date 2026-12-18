@@ -8,7 +8,6 @@
     "lint": "oxlint",
     "format": "oxfmt",
     "test": "pnpm -r --workspace-concurrency=1 --no-sort --if-present test",
-    "test:ci": "pnpm -r --filter=\"./packages/*\" --workspace-concurrency=4 --no-sort exec vitest run --maxWorkers=1",
     "bench": "pnpm --filter=\"./benchmarking\" bench",
     "profile:memory": "pnpm --filter=./benchmarking/runtime profile:memory",
     "bench:reactivity": "pnpm --filter=./benchmarking/runtime bench:reactivity",
