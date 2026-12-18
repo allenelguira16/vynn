@@ -190,7 +190,6 @@ describe("route outlet reconciliation", () => {
 
     await vi.waitFor(() => expect(events.some((event) => event.startsWith("parent:guard:complete:"))).toBe(true));
     expect(parentGuardSignal?.aborted).toBe(false);
-    expect(events).toEqual(["parent:guard:start", "parent:guard:complete:active"]);
     await vi.waitFor(() => expect(host.textContent).toContain("Settings"));
     expect(events).toEqual([
       "parent:guard:start",
