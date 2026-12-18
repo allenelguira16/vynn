@@ -142,8 +142,8 @@ export const Catch = $cmpnt(function Catch(props: {
 
   return () => {
     // The resolver gives this accessor its own reactive child-slot Owner.
-    // Keep that Owner for error reporting, while explicitly executing the
-    // replaceable view under this Catch boundary's runtime Owner.
+    // Keep the slot Owner available for error reporting, while explicitly
+    // resolving the replaceable view under this Catch boundary's runtime Owner.
     const renderOwner = getOwner();
 
     return runWithOwner(runtimeOwner, () => {
@@ -157,12 +157,14 @@ export const Catch = $cmpnt(function Catch(props: {
 
       return runWithOwner(viewOwner, () => {
         if (!error.value) {
-          return props.children;
+          // Resolve children while viewOwner is active. Returning the accessor
+          // directly would defer its child slot creation until after this Owner
+          // scope is restored, so nested effects would miss this Catch boundary.
+          return resolveNode(() => props.children) as unknown as JSX.Element;
         }
 
-        // Fallbacks belong to the parent error boundary. Keep it on both the
-        // replaceable view Owner and the accessor-slot Owner. The latter is
-        // where reportError() looks after a fallback throws.
+        // Fallbacks belong to the parent error boundary. Install it on the
+        // replaceable view Owner before resolving the fallback subtree.
         enterErrorBoundary(parentErrorBoundary);
         runWithOwner(renderOwner, () => enterErrorBoundary(parentErrorBoundary));
 
