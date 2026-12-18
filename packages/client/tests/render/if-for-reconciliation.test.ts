@@ -11,6 +11,7 @@ import { $if } from "@vynn/render";
 import { $insert } from "@vynn/render";
 import { $nodes } from "@vynn/render";
 import { createStateValue, $state, type State } from "@vynn/reactivity";
+import type { JSX } from "@vynn/render";
 
 type Item = { id: string; label: string };
 
@@ -89,7 +90,7 @@ describe("render conditionals and keyed list reconciliation", () => {
         section,
         () => $if(
           () => visible.value,
-          () => () => value.value,
+          () => (() => value.value) as unknown as JSX.Element,
           () => "hidden",
         ),
       );
@@ -121,7 +122,7 @@ describe("render conditionals and keyed list reconciliation", () => {
         () => $if(
           () => visible.value,
           () => "visible",
-          () => () => value.value,
+          () => (() => value.value) as unknown as JSX.Element,
         ),
       );
       return section;
@@ -159,10 +160,10 @@ describe("render conditionals and keyed list reconciliation", () => {
         section,
         () => $if(
           () => true,
-          () => () => {
+          () => (() => {
             generation.value;
             return Child();
-          },
+          }) as unknown as JSX.Element,
         ),
       );
       return section;
