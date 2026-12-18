@@ -138,7 +138,7 @@ export class ExpressionLowerer {
         this.options.containsJSX(source)
       ) {
         // JSX, lists, conditionals and existing dynamic ranges already
-        // produce renderable nodes; another $nodes wrapper is redundant.
+        // produce renderable nodes; another structural child wrapper is redundant.
         return expression;
       }
 
