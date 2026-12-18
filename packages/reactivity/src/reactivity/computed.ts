@@ -18,6 +18,7 @@ import {
   bindOwner,
   getOwner,
   runWithOwner,
+  setOwnerDisposeCallback,
   type Owner,
 } from "../life-cycle/owner";
 import {
@@ -95,6 +96,12 @@ type ComputedNode<T> = Computation & Source & Computed<T> & {
 
 function getComputedOwner<T>(computation: ComputedNode<T>): Owner | null {
   return computation.parent ?? computation.computedOwner ?? null;
+}
+
+function clearComputedContextOwner(owner: Owner): void {
+  const computation = owner as ComputedNode<unknown>;
+  delete computation.contextOwner;
+  delete computation.hasContextOwner;
 }
 
 /**
@@ -808,6 +815,7 @@ export function $computed<T>(
   if (explicitContextOwner !== undefined) {
     computation.contextOwner = explicitContextOwner;
     computation.hasContextOwner = true;
+    setOwnerDisposeCallback(computation, clearComputedContextOwner, false);
   }
 
   // The shared prototype supplies the common false/empty defaults. Materialize

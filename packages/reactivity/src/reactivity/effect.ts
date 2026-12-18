@@ -144,7 +144,7 @@ function createEffect(
         try {
           untrack(() => runWithCapturedContext(previousCleanup));
         } catch (cause) {
-          reportError(cause, owner ?? computation);
+          runWithCapturedContext(() => reportError(cause, owner ?? computation));
         }
       }
 
@@ -220,7 +220,7 @@ function createEffect(
           if (cause instanceof NotReadyError) {
             rollbackRuntimeHydrationAttempt(hydrationAttempt);
           }
-          reportError(cause, owner ?? computation);
+          runWithCapturedContext(() => reportError(cause, owner ?? computation));
           return undefined;
         }
       });
