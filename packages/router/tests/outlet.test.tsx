@@ -105,16 +105,18 @@ describe("route outlet reconciliation", () => {
   it("runs nested route guards from parent to child before rendering each route", async () => {
     const events: string[] = [];
     let finishParentGuard!: () => void;
+    let parentGuardSignal: AbortSignal | undefined;
 
     const routes: Route[] = [
       {
         path: "/account",
-        beforeLoad: async () => {
+        beforeLoad: async ({ signal }) => {
+          parentGuardSignal = signal;
           events.push("parent:guard:start");
           await new Promise<void>((resolve) => {
             finishParentGuard = resolve;
           });
-          events.push("parent:guard:complete");
+          events.push(signal.aborted ? "parent:guard:complete:aborted" : "parent:guard:complete:active");
         },
         component: (props) => {
           events.push("parent:render");
@@ -151,10 +153,12 @@ describe("route outlet reconciliation", () => {
 
     finishParentGuard();
 
+    await vi.waitFor(() => expect(events.some((event) => event.startsWith("parent:guard:complete:"))).toBe(true));
+    expect(parentGuardSignal?.aborted).toBe(false);
     await vi.waitFor(() => expect(host.textContent).toContain("Settings"));
     expect(events).toEqual([
       "parent:guard:start",
-      "parent:guard:complete",
+      "parent:guard:complete:active",
       "parent:render",
       "child:guard",
       "child:render",
