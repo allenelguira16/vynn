@@ -301,7 +301,7 @@ export function $if(
         }
 
         // Walk the live range, not branch.nodes.
-        // Nested $nodes may have inserted siblings after that array was created.
+        // Nested child accessor slots may have inserted siblings after that array was created.
         let node: Node | null = branch.start;
 
         while (node) {
