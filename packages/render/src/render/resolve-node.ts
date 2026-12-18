@@ -9,6 +9,9 @@ import { JSX } from "../jsx-runtime";
 import { getOwner, runWithOwner } from "@vynn/reactivity";
 import { NotReadyError } from "@vynn/reactivity";
 import { getCurrentDOMNamespace, getElementNamespace, withDOMNamespace } from "./namespace";
+import { $nodes } from "./$nodes";
+import { runChildAccessor } from "./$bind-context";
+import { isCreatingTitleText } from "./title-text-context";
 import { getRenderHostOrUndefined } from "../host";
 
 /**
@@ -300,7 +303,11 @@ export function resolveElement(element: JSX.Element, claimText = true): Node[] {
   }
 
   if (typeof element === "function") {
-    return resolveElement((element as unknown as () => JSX.Element)(), claimText);
+    const accessor = element as unknown as () => JSX.Element;
+    const child = isCreatingTitleText()
+      ? runChildAccessor(accessor)
+      : $nodes(() => runChildAccessor(accessor));
+    return resolveElement(child, claimText);
   }
 
   return element.flatMap((child) => resolveElement(child, claimText));
@@ -319,7 +326,7 @@ export function resolveElementString(element: JSX.Element): SSR_NODE[] {
 
   // Resolve functions before treating other non-array values as SSR elements.
   if (typeof element === "function") {
-    return resolveElementString((element as unknown as () => JSX.Element)());
+    return resolveElementString(runChildAccessor(element as unknown as () => JSX.Element));
   }
 
   if (!Array.isArray(element)) {
