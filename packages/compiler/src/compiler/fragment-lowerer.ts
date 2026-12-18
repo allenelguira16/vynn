@@ -40,7 +40,7 @@ export type FragmentLowererOptions = {
 /**
  * Lowers JSX fragments into arrays of child expressions. Fragment wrappers
  * are erased, nested fragments are flattened, and expression children retain
- * the same dynamic-range rules used by the surrounding JSX context.
+ * the same child-accessor rules used by the surrounding JSX context.
  */
 export class FragmentLowerer {
   constructor(private readonly options: FragmentLowererOptions) {}

@@ -154,7 +154,7 @@ export class ExpressionLowerer {
       }
 
       // Unknown scalar expressions may depend on reactive state, so keep
-      // them inside a dynamic range when their branch is active.
+      // them inside a child accessor while their branch is active.
       return this.createDynamicExpression(expression);
     };
 

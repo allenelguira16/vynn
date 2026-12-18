@@ -18,7 +18,7 @@ describe("render child accessors", () => {
           componentRuns++;
           return [
             document.createTextNode("before"),
-            () => value.value,
+            () => structured.value ? strong : "text",
             document.createTextNode("after"),
           ];
         });
@@ -118,7 +118,7 @@ describe("render child accessors", () => {
 
   it("adds a boundary when a scalar accessor starts returning structured content", () => {
     const parent = document.createElement("div");
-    const value = $state<string | Node>("text");
+    const structured = $state(false);
     const owner = createOwner(null, { identity: false });
     const strong = document.createElement("strong");
     strong.textContent = "node";
@@ -133,11 +133,11 @@ describe("render child accessors", () => {
 
       expect(parent.textContent).toBe("texttail");
 
-      value.value = strong;
+      structured.value = true;
       expect(parent.textContent).toBe("nodetail");
       expect(parent.lastChild?.textContent).toBe("tail");
 
-      value.value = "again";
+      structured.value = false;
       expect(parent.textContent).toBe("againtail");
       expect(parent.lastChild?.textContent).toBe("tail");
     } finally {
@@ -161,6 +161,44 @@ describe("render child accessors", () => {
 
     value.value = "after disposal";
     expect(parent.textContent).toBe("");
+  });
+
+  it("updates only the accessor whose dependencies changed", () => {
+    const parent = document.createElement("div");
+    const first = $state("first");
+    const second = $state("second");
+    const owner = createOwner(null, { identity: false });
+    let firstReads = 0;
+    let secondReads = 0;
+    let parentRuns = 0;
+
+    try {
+      runWithOwner(owner, () => {
+        $insert(parent, () => {
+          parentRuns++;
+          return [
+            () => {
+              firstReads++;
+              return first.value;
+            },
+            () => {
+              secondReads++;
+              return second.value;
+            },
+          ];
+        });
+      });
+
+      expect(parent.textContent).toBe("firstsecond");
+      expect([firstReads, secondReads, parentRuns]).toEqual([1, 1, 1]);
+
+      first.value = "updated";
+
+      expect(parent.textContent).toBe("updatedsecond");
+      expect([firstReads, secondReads, parentRuns]).toEqual([2, 1, 1]);
+    } finally {
+      disposeOwner(owner);
+    }
   });
 
 });

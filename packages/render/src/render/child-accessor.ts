@@ -94,10 +94,10 @@ function scalarText(
 export function createChildAccessorSlot(
   accessor: () => JSX.Element,
   resolve: ChildResolver,
-  rangeOwner?: Owner,
+  slotOwner?: Owner,
 ): JSX.Element {
   const namespace = getCurrentDOMNamespace();
-  const owner = rangeOwner ?? createOwner(getOwner(), { identity: false });
+  const owner = slotOwner ?? createOwner(getOwner(), { identity: false });
   const ownedNodes = new Set<Node>();
 
   let outputNodes: Node[] = [];
