@@ -63,9 +63,7 @@ function isTextNode(node: Node | undefined): node is Text {
   return node.nodeType === Node.TEXT_NODE;
 }
 
-function isScalarChild(
-  value: unknown,
-): value is string | number | null | undefined | false {
+function isScalarChild(value: unknown): value is string | number | null | undefined | false {
   return (
     value === null ||
     value === undefined ||
@@ -75,20 +73,16 @@ function isScalarChild(
   );
 }
 
-function scalarText(
-  value: string | number | null | undefined | false,
-): string {
-  return typeof value === "string" || typeof value === "number"
-    ? String(value)
-    : "";
+function scalarText(value: string | number | null | undefined | false): string {
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
 }
 
 /**
- * Creates an independent reactive slot for a JSX child accessor.
+ * Creates an independently reactive JSX child slot.
  *
- * Scalar children retain one Text node and do not need range markers. When an
- * accessor first produces structured content, it receives a stable start/end
- * range so parent slots and nested renderers can preserve its identity.
+ * A slot owns stable boundaries from its first render. This lets parent
+ * insertion and reconciliation retain its identity while the child switches
+ * between text, arrays, components, and other structured output.
  */
 export function createChildAccessorSlot(
   accessor: () => JSX.Element,
@@ -97,52 +91,65 @@ export function createChildAccessorSlot(
 ): JSX.Element {
   const namespace = getCurrentDOMNamespace();
   const owner = slotOwner ?? createOwner(getOwner(), { identity: false });
-  const ownedNodes = new Set<Node>();
+  const start = createTextNode();
+  const end = createTextNode();
 
   let outputNodes: Node[] = [];
   let renderedNodes: Node[] = [];
-  // Nodes from evaluations whose first insertion is still queued remain part
-  // of this slot until the newest commit has reconciled the mounted range.
+  // A render may update before its parent inserts this range. Keep all
+  // intermediate results until the latest queued commit reconciles it.
   let pendingNodes = new Set<Node>();
   let textNode: Text | undefined;
-  let start: Text | undefined;
-  let end: Text | undefined;
   let revision = 0;
   let disposed = false;
   let initialized = false;
 
+  registerOwnerNode(start, owner);
+  registerOwnerNode(end, owner);
+
   const ownNode = (node: Node): void => {
-    ownedNodes.add(node);
     if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);
   };
 
   const commit = (nextNodes: Node[], currentRevision: number): void => {
-    if (disposed || owner.disposed || currentRevision !== revision || !end) return;
+    if (disposed || owner.disposed || currentRevision !== revision) return;
 
     const parent = getNodeParent(end);
-    if (!parent || getNodeParent(start!) !== parent) return;
+    if (!parent || getNodeParent(start) !== parent) return;
 
     const nextSet = new Set(nextNodes);
     const previousNodes = new Set([...renderedNodes, ...pendingNodes]);
+
     for (const previousNode of previousNodes) {
       if (nextSet.has(previousNode) || getNodeParent(previousNode) !== parent) continue;
       removeManagedNode(previousNode, { scopeOwner: owner });
     }
 
-    let reference: Node = end;
-    for (let index = nextNodes.length - 1; index >= 0; index--) {
-      const node = nextNodes[index]!;
+    // Reconcile from the left edge of the slot, preserving nodes already in
+    // their expected position and moving reused keyed nodes when necessary.
+    let cursor: Node | null = getNodeNextSibling(start);
 
-      if (
-        getNodeParent(node) === parent &&
-        getNodeNextSibling(node) === reference
-      ) {
-        reference = node;
+    for (const node of nextNodes) {
+      if (node === cursor) {
+        cursor = getNodeNextSibling(cursor);
         continue;
       }
 
-      insertNodeBefore(parent, node, reference);
-      reference = node;
+      insertNodeBefore(parent, node, cursor && cursor !== end ? cursor : end);
+    }
+
+    // Nested renderers may add siblings that are not in the returned array.
+    // Remove every leftover inside this slot, without touching adjacent slots.
+    const leftovers: Node[] = [];
+    while (cursor && cursor !== end) {
+      leftovers.push(cursor);
+      cursor = getNodeNextSibling(cursor);
+    }
+
+    for (const node of leftovers) {
+      if (!nextSet.has(node) && getNodeParent(node) === parent) {
+        removeManagedNode(node, { scopeOwner: owner });
+      }
     }
 
     renderedNodes = nextNodes;
@@ -157,7 +164,7 @@ export function createChildAccessorSlot(
     for (const node of nextNodes) pendingNodes.add(node);
     const currentRevision = ++revision;
 
-    if (start && end && getNodeParent(start) && getNodeParent(start) === getNodeParent(end)) {
+    if (getNodeParent(start) && getNodeParent(start) === getNodeParent(end)) {
       commit(nextNodes, currentRevision);
     } else {
       queueMicrotask(() => commit(nextNodes, currentRevision));
@@ -168,59 +175,24 @@ export function createChildAccessorSlot(
     $renderEffectInternal(() => {
       const value = withDOMNamespace(namespace, () => runChildAccessor(accessor));
 
-      if (isScalarChild(value)) {
-        const text = scalarText(value);
-
-        if (!initialized) {
-          // Resolve the initial primitive through the normal resolver so it
-          // participates in the active hydration text-claiming session.
-          const initialNodes = resolve(value);
-          for (const node of initialNodes) ownNode(node);
-
-          outputNodes = initialNodes;
-          renderedNodes = initialNodes;
-          textNode = isTextNode(initialNodes[0]) ? initialNodes[0] : undefined;
-          initialized = true;
-          return;
-        }
-
-        const nextText = textNode ?? createTextNode();
-        setTextNode(nextText, text);
-        ownNode(nextText);
-        textNode = nextText;
-        outputNodes = [nextText];
-
-        // Keep scalar-only bindings as a single Text node. If this slot has
-        // already rendered structured content, reconcile the text before end.
-        if (end) scheduleCommit(outputNodes);
-        else renderedNodes = outputNodes;
-        initialized = true;
+      if (isScalarChild(value) && initialized && textNode) {
+        // Text-only updates reuse the same Text node. The stable range remains
+        // visible to parents, so this is a local update rather than a rerender.
+        setTextNode(textNode, scalarText(value));
+        outputNodes = [textNode];
         return;
       }
 
       const nextNodes = resolve(value);
       for (const node of nextNodes) ownNode(node);
 
-      if (!start || !end) {
-        start = createTextNode();
-        end = createTextNode();
-        ownNode(start);
-        ownNode(end);
-
-        // A scalar slot can become structured after its original Text node
-        // has already been inserted. Wrap that exact position with boundaries
-        // before reconciling the new output.
-        if (textNode) {
-          const parent = getNodeParent(textNode);
-          if (parent) {
-            insertNodeBefore(parent, start, textNode);
-            insertNodeBefore(parent, end, getNodeNextSibling(textNode));
-          }
-        }
-      }
-
       outputNodes = nextNodes;
       initialized = true;
+      textNode =
+        isScalarChild(value) && isTextNode(nextNodes[0])
+          ? nextNodes[0]
+          : undefined;
+
       scheduleCommit(nextNodes);
     }),
   );
@@ -229,28 +201,30 @@ export function createChildAccessorSlot(
     disposed = true;
     revision++;
 
-    // Include pending as well as committed output because an accessor may
-    // update again before its queued first insertion has been committed.
-    const nodes = new Set<Node>([
-      ...ownedNodes,
-      ...renderedNodes,
-      ...outputNodes,
-    ]);
+    const parent = getNodeParent(start);
+    if (parent && getNodeParent(end) === parent) {
+      const leftovers: Node[] = [];
+      let current = getNodeNextSibling(start);
 
-    for (const node of nodes) {
-      if (node === start || node === end) continue;
-      if (getNodeParent(node)) {
-        removeManagedNode(node, { scopeOwner: owner });
+      while (current && current !== end) {
+        leftovers.push(current);
+        current = getNodeNextSibling(current);
+      }
+
+      for (const node of leftovers) {
+        if (getNodeParent(node) === parent) {
+          removeManagedNode(node, { scopeOwner: owner, disposeOwners: false });
+        }
       }
     }
 
-    if (start && getNodeParent(start)) {
+    if (getNodeParent(start)) {
       removeManagedNode(start, { scopeOwner: owner, disposeOwners: false });
     }
-    if (end && getNodeParent(end)) {
+    if (getNodeParent(end)) {
       removeManagedNode(end, { scopeOwner: owner, disposeOwners: false });
     }
   });
 
-  return start && end ? [start, ...outputNodes, end] : outputNodes;
+  return [start, ...outputNodes, end];
 }

@@ -89,7 +89,7 @@ describe("render child accessors", () => {
     }
   });
 
-  it("updates scalar accessors in a retained Text node without markers", () => {
+  it("updates scalar accessors in a retained Text node inside stable boundaries", () => {
     const parent = document.createElement("div");
     const value = $state("before");
     const owner = createOwner(null, { identity: false });
@@ -102,21 +102,25 @@ describe("render child accessors", () => {
         ]);
       });
 
-      const text = parent.firstChild;
-      expect(parent.childNodes).toHaveLength(2);
+      const start = parent.firstChild;
+      const text = parent.childNodes[1];
+      const end = parent.childNodes[2];
+      expect(parent.childNodes).toHaveLength(4);
       expect(text?.nodeType).toBe(Node.TEXT_NODE);
 
       value.value = "changed";
 
-      expect(parent.firstChild).toBe(text);
-      expect(parent.childNodes).toHaveLength(2);
+      expect(parent.firstChild).toBe(start);
+      expect(parent.childNodes[1]).toBe(text);
+      expect(parent.childNodes[2]).toBe(end);
+      expect(parent.childNodes).toHaveLength(4);
       expect(parent.textContent).toBe("changedafter");
     } finally {
       disposeOwner(owner);
     }
   });
 
-  it("adds a boundary when a scalar accessor starts returning structured content", () => {
+  it("reconciles scalar and structured values inside the same child slot", () => {
     const parent = document.createElement("div");
     const state = $state("text");
     const owner = createOwner(null, { identity: false });

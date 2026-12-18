@@ -7,7 +7,7 @@ import { $state, createOwner, disposeOwner, runWithOwner } from "@vynn/reactivit
 import { $insert, resolveNode } from "@vynn/render";
 
 describe("render child accessor edge cases", () => {
-  it("updates a scalar accessor in place without allocating range markers", () => {
+  it("updates a scalar accessor in place inside stable slot boundaries", () => {
     const container = document.createElement("div");
     const value = $state("Before");
     let root!: HTMLElement;
@@ -18,14 +18,18 @@ describe("render child accessor edge cases", () => {
       return root;
     }, container);
 
-    const text = root.firstChild;
-    expect(root.childNodes).toHaveLength(1);
+    const start = root.firstChild;
+    const text = root.childNodes[1];
+    const end = root.childNodes[2];
+    expect(root.childNodes).toHaveLength(3);
     expect(root.textContent).toBe("Before");
 
     value.value = "After";
 
-    expect(root.firstChild).toBe(text);
-    expect(root.childNodes).toHaveLength(1);
+    expect(root.firstChild).toBe(start);
+    expect(root.childNodes[1]).toBe(text);
+    expect(root.childNodes[2]).toBe(end);
+    expect(root.childNodes).toHaveLength(3);
     expect(root.textContent).toBe("After");
 
     unmount();
