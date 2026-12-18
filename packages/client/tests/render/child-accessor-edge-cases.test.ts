@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+
+import { describe, expect, it } from "vitest";
+
+import { renderToDOM } from "@vynn/client";
+import { $state, createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
+import { $insert, resolveNode } from "@vynn/render";
+
+describe("render child accessor edge cases", () => {
+  it("updates a scalar accessor in place without allocating range markers", () => {
+    const container = document.createElement("div");
+    const value = $state("Before");
+    let root!: HTMLElement;
+
+    const unmount = renderToDOM(() => {
+      root = document.createElement("main");
+      $insert(root, () => [() => value.value]);
+      return root;
+    }, container);
+
+    const text = root.firstChild;
+    expect(root.childNodes).toHaveLength(1);
+    expect(root.textContent).toBe("Before");
+
+    value.value = "After";
+
+    expect(root.firstChild).toBe(text);
+    expect(root.childNodes).toHaveLength(1);
+    expect(root.textContent).toBe("After");
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("disposes a nested child accessor when its containing child changes", () => {
+    const container = document.createElement("div");
+    const visible = $state(true);
+    const nestedValue = $state("Nested content");
+    let root!: HTMLElement;
+
+    const unmount = renderToDOM(() => {
+      root = document.createElement("main");
+      $insert(
+        root,
+        () => visible.value
+          ? [() => nestedValue.value]
+          : document.createTextNode("Hidden content"),
+      );
+      return root;
+    }, container);
+
+    expect(root.textContent).toBe("Nested content");
+
+    visible.value = false;
+
+    expect(root.textContent).toBe("Hidden content");
+
+    nestedValue.value = "Updated while detached";
+    expect(root.textContent).toBe("Hidden content");
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("invalidates an outdated initial structured-child commit", async () => {
+    const container = document.createElement("div");
+    const initial = document.createElement("strong");
+    const latest = document.createElement("strong");
+    initial.textContent = "Initial";
+    latest.textContent = "Latest";
+
+    const value = $state<Node>(initial);
+    const owner = createOwner(null, { identity: false });
+    const root = document.createElement("main");
+
+    const nodes = runWithOwner(owner, () =>
+      resolveNode(() => [() => value.value]),
+    );
+
+    // The first and second accessor evaluations happen before their nodes
+    // have a parent. The later commit must supersede the queued initial one.
+    value.value = latest;
+    root.append(...nodes);
+
+    await Promise.resolve();
+
+    expect(root.textContent).toBe("Latest");
+    expect(root.querySelector("strong")).toBe(latest);
+    expect(initial.parentNode).toBeNull();
+
+    disposeOwner(owner);
+    expect(root.childNodes).toHaveLength(0);
+  });
+});
