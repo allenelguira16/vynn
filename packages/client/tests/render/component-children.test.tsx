@@ -18,7 +18,9 @@ describe("component children slots", () => {
     const StableChild = $cmpnt(() => {
       childCreated++;
       onDestroy(() => childDestroyed++);
-      return document.createElement("strong");
+      const strong = document.createElement("strong");
+      strong.textContent = "Stable child";
+      return strong;
     });
 
     const Card = $cmpnt((props: { children?: JSX.Element }) => {
@@ -41,13 +43,13 @@ describe("component children slots", () => {
     expect(Array.isArray(children)).toBe(true);
     expect(Array.isArray(children[0])).toBe(true);
     expect(typeof children[0]).not.toBe("function");
-    expect(container.textContent).toBe("First");
+    expect(container.textContent).toBe("FirstStable child");
     expect(childCreated).toBe(1);
     expect(childDestroyed).toBe(0);
 
     value.value = "Second";
 
-    expect(container.textContent).toBe("Second");
+    expect(container.textContent).toBe("SecondStable child");
     expect(childCreated).toBe(1);
     expect(childDestroyed).toBe(0);
 
