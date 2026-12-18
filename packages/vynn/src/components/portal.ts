@@ -1,7 +1,6 @@
 import { onMount } from "@vynn/reactivity";
 import { allocateOwnerIdentityID, getOwner, runWithOwner, type Owner } from "@vynn/reactivity";
 import { removeManagedNode } from "@vynn/render";
-import { removeRenderedNode } from "@vynn/render";
 import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "@vynn/render";
 import { $cmpnt, $insert } from "@vynn/render";
 import { createSSRComment, SSR_ELEMENT } from "@vynn/render";
@@ -61,7 +60,9 @@ function clearPortalContents(start: Node, end: Node, owner: Owner): void {
   // A nested range can detach several portal siblings. Re-read the start
   // anchor after each removal instead of retaining a stale nextSibling.
   while (start.nextSibling && start.nextSibling !== end) {
-    removeRenderedNode(parent, start.nextSibling, owner);
+    const child = start.nextSibling;
+    if (!child || child === end) break;
+    removeManagedNode(child, { scopeOwner: owner });
   }
 }
 

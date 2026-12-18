@@ -4,6 +4,7 @@ export { $cmpnt } from "./$cmpnt";
 export { $for, $forItemProps, isEqual } from "./$for";
 export { $if } from "./$if";
 export { $insert } from "./$insert";
+export { createLazyRange } from "./lazy-range";
 export { $text } from "./$text";
 export { $on } from "./$on";
 export { $spread } from "./$spread";

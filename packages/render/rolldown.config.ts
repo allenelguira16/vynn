@@ -28,6 +28,7 @@ const entryPaths = [
   "render/$text",
   "render/attribute-name",
   "render/index",
+  "render/lazy-range",
   "render/namespace",
   "render/render-mode",
   "render/resolve-node",
