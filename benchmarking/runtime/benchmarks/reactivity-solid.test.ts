@@ -16,13 +16,13 @@ import {
   getActiveOwner,
   runWithComputedOwnerExecution,
   runWithOwnerExecution,
-} from "@vynn/reactivity/internal/life-cycle/owner-execution";
-import type { Owner } from "@vynn/reactivity/lifecycle";
+} from "@vynn/reactivity";
+import type { Owner } from "@vynn/reactivity";
 import {
   createComputedComputation,
   executeInitialComputation,
   getActiveComputedOwnerScope,
-} from "@vynn/reactivity/internal/reactivity/graph";
+} from "@vynn/reactivity";
 
 type Root<T> = {
   value: T;

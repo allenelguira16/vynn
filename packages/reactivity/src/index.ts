@@ -22,3 +22,9 @@ export { initializeAsyncHydrationRuntime } from "./resource/hydration";
 export * from "./runtime-integration";
 export { runWithOwnerScope } from "./life-cycle/owner-scope";
 export * from "./components/lazy-metadata";
+export * from "./life-cycle/owner-execution";
+export {
+  createComputedComputation,
+  executeInitialComputation,
+  getActiveComputedOwnerScope,
+} from "./reactivity/graph";
