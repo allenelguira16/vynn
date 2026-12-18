@@ -240,7 +240,7 @@ export function createSSRDeferred(
  */
 export function resolveSSRChild(child: () => JSX.Element): SSR_NODE[] {
   try {
-    return resolveElementString(child());
+    return resolveNode(child) as unknown as SSR_NODE[];
   } catch (error) {
     if (!(error instanceof NotReadyError)) throw error;
 
@@ -254,7 +254,7 @@ export function resolveSSRChild(child: () => JSX.Element): SSR_NODE[] {
  */
 export function resolveNode(child: () => JSX.Element, claimText = true): Node[] {
   if (import.meta.env.SSR) {
-    return resolveSSRChild(child) as unknown as Node[];
+    return resolveElementString(child()) as unknown as Node[];
   }
 
   return resolveElement(child(), claimText);
