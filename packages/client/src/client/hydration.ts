@@ -24,7 +24,7 @@ import {
 import { installDynamicTemplateHydration } from "@vynn/render";
 
 import { removeInternalRangeMarkers } from "@vynn/render";
-import { getNearestOwnerContext, setOwnerContext } from "@vynn/reactivity";
+import { configureReactivityRuntime, getNearestOwnerContext, setOwnerContext } from "@vynn/reactivity";
 import {
   type Owner,
   createOwner,
@@ -823,4 +823,12 @@ installHydrationRuntime({
   getServerRenderedHydrationScopeRange,
   finishServerRenderedLazy,
   runAfterHydration,
+});
+
+configureReactivityRuntime({
+  beginHydrationAttempt: () =>
+    isHydrationClaimActive() ? beginHydrationClaim() : undefined,
+  rollbackHydrationAttempt: (snapshot) => {
+    if (snapshot) rollbackHydrationClaim(snapshot as HydrationClaimSnapshot);
+  },
 });

@@ -9,6 +9,7 @@ import { $renderEffectInternal } from "@vynn/reactivity";
 import { assertSafeAttributeName } from "./attribute-name";
 import { assertSafeURLAttribute } from "./safe-url";
 import { HTML_NAMESPACE, SVG_NAMESPACE } from "./namespace";
+import { getRenderHostOrUndefined } from "../host";
 import {
   disposeChildOwnerScopes,
   disposeDescendantNodeOwners,
@@ -27,6 +28,27 @@ const rawHTMLContentElements = new WeakSet<Element>();
 
 export function hasRawHTMLContent(element: Element): boolean {
   return rawHTMLContentElements.has(element);
+}
+
+function getAttributeElementNamespace(element: Element): string | null {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(element)) return operations.namespace(element);
+  return element.namespaceURI;
+}
+
+function getAttributeElementName(element: Element): string {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(element)) return operations.elementName(element);
+  return element.localName;
+}
+
+function isHTMLAttributeElement(element: Element): boolean {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.isNode(element)) {
+    return operations.kind(element) === "element" &&
+      operations.namespace(element) === HTML_NAMESPACE;
+  }
+  return typeof HTMLElement !== "undefined" && element instanceof HTMLElement;
 }
 
 const XLINK_NAMESPACE = "http://www.w3.org/1999/xlink";
@@ -188,8 +210,11 @@ function getAttributeNamespace(name: string): string | null {
 
 function setDOMAttribute(element: Element, name: string, value: string): void {
   const namespace = getAttributeNamespace(name);
+  const operations = getRenderHostOrUndefined()?.attributes;
 
-  if (namespace) {
+  if (operations) {
+    operations.set(element, name, value, namespace);
+  } else if (namespace) {
     element.setAttributeNS(namespace, name, value);
   } else {
     element.setAttribute(name, value);
@@ -198,13 +223,28 @@ function setDOMAttribute(element: Element, name: string, value: string): void {
 
 function removeDOMAttribute(element: Element, name: string): void {
   const namespace = getAttributeNamespace(name);
+  const operations = getRenderHostOrUndefined()?.attributes;
 
-  if (namespace) {
+  if (operations) {
+    operations.remove(element, name, namespace);
+  } else if (namespace) {
     const separator = name.indexOf(":");
     element.removeAttributeNS(namespace, separator === -1 ? name : name.slice(separator + 1));
   } else {
     element.removeAttribute(name);
   }
+}
+
+function setDOMProperty(element: Element, name: string, value: unknown): void {
+  const operations = getRenderHostOrUndefined()?.attributes;
+  if (operations) operations.setProperty(element, name, value);
+  else Reflect.set(element, name, value);
+}
+
+function toggleDOMAttribute(element: Element, name: string, enabled: boolean): void {
+  const operations = getRenderHostOrUndefined()?.attributes;
+  if (operations) operations.toggle(element, name, enabled);
+  else element.toggleAttribute(name, enabled);
 }
 
 /** Converts a style prop into a CSS declaration string for SSR and hydration. */
@@ -244,67 +284,81 @@ export function setDOMAttributeValue<E extends Element>(
   next: AttributeValue,
 ): void {
   assertSafeAttributeName(name);
-  if (next != null) assertSafeURLAttribute(name, String(next), element.localName);
+  if (next != null) assertSafeURLAttribute(name, String(next), getAttributeElementName(element));
 
   if (import.meta.env.SSR) {
     const node = element as unknown as SSR_ELEMENT;
+    const operations = getRenderHostOrUndefined()?.attributes;
 
     if (name === "html") {
       if (next == null) {
-        delete node.innerHTML;
+        if (operations) operations.setHTML(element, null);
+        else delete node.innerHTML;
       } else {
-        if (node.children.length > 0) {
+        const hasChildren = operations
+          ? operations.hasChildren(element)
+          : node.children.length > 0;
+        if (hasChildren) {
           throw new Error("[vynn]: An element cannot have both the html prop and children.");
         }
 
-        node.innerHTML = String(next);
+        if (operations) operations.setHTML(element, String(next));
+        else node.innerHTML = String(next);
       }
       return;
     }
 
     if (propertiesWithoutAttributes.has(name)) return;
 
-    const key = getAttributeName(node.namespaceURI, name);
+    const key = getAttributeName(getAttributeElementNamespace(element), name);
 
     if (next == null) {
-      delete node.attributes[key];
+      if (operations) operations.remove(element, key);
+      else delete node.attributes[key];
     } else if (key === "style") {
-      node.attributes[key] = serializeStyleValue(next);
+      if (operations) operations.set(element, key, serializeStyleValue(next));
+      else node.attributes[key] = serializeStyleValue(next);
     } else if (
-      node.namespaceURI === HTML_NAMESPACE &&
+      getAttributeElementNamespace(element) === HTML_NAMESPACE &&
       booleanAttributes.has(key.toLowerCase()) &&
       typeof next === "boolean"
     ) {
-      if (next) {
-        node.attributes[key] = "";
-      } else {
-        delete node.attributes[key];
-      }
+      if (operations) operations.toggle(element, key, next);
+      else if (next) node.attributes[key] = "";
+      else delete node.attributes[key];
     } else {
-      node.attributes[key] = String(next);
+      if (operations) operations.set(element, key, String(next));
+      else node.attributes[key] = String(next);
     }
     return;
   }
 
   if (name === "html") {
+    const operations = getRenderHostOrUndefined()?.attributes;
+    const hasChildren = operations
+      ? operations.hasChildren(element)
+      : element.firstChild !== null;
+
     if (
       next != null &&
       !rawHTMLContentElements.has(element) &&
       !isHydrationClaimActive() &&
       !hasChildOwnerScopes(element) &&
-      element.firstChild !== null
+      hasChildren
     ) {
       throw new Error("[vynn]: An element cannot have both the html prop and children.");
     }
 
     const html = next == null ? "" : String(next);
+    const currentHTML = operations ? operations.getHTML(element) : element.innerHTML;
 
-    if (element.innerHTML !== html) {
+    if (currentHTML !== html) {
       try {
         disposeChildOwnerScopes(element);
         disposeDescendantNodeOwners(element);
       } finally {
-        element.innerHTML = html;
+        if (operations) operations.setHTML(element, next == null ? null : html);
+        else element.innerHTML = html;
       }
     }
 
@@ -316,8 +370,8 @@ export function setDOMAttributeValue<E extends Element>(
     return;
   }
 
-  const attributeName = getAttributeName(element.namespaceURI, name);
-  const isHtmlElement = element.namespaceURI === HTML_NAMESPACE && element instanceof HTMLElement;
+  const attributeName = getAttributeName(getAttributeElementNamespace(element), name);
+  const isHtmlElement = getAttributeElementNamespace(element) === HTML_NAMESPACE && isHTMLAttributeElement(element);
 
   if (name === "style") {
     const styleValue = serializeStyleValue(next);
@@ -331,7 +385,7 @@ export function setDOMAttributeValue<E extends Element>(
   }
 
   if (isHtmlElement && properties.has(name)) {
-    Reflect.set(element, name, next);
+    setDOMProperty(element, name, next);
 
     if (next == null || propertiesWithoutAttributes.has(name)) {
       removeDOMAttribute(element, attributeName);
@@ -339,7 +393,7 @@ export function setDOMAttributeValue<E extends Element>(
       booleanAttributes.has(attributeName.toLowerCase()) &&
       typeof next === "boolean"
     ) {
-      element.toggleAttribute(attributeName, next);
+      toggleDOMAttribute(element, attributeName, next);
     } else {
       setDOMAttribute(element, attributeName, String(next));
     }
@@ -356,7 +410,7 @@ export function setDOMAttributeValue<E extends Element>(
     booleanAttributes.has(attributeName.toLowerCase()) &&
     typeof next === "boolean"
   ) {
-    (element as HTMLElement).toggleAttribute(attributeName, next);
+    toggleDOMAttribute(element, attributeName, next);
     return;
   }
 
@@ -390,9 +444,8 @@ export function $attr<E extends Element>(
       initial = false;
 
       if (hydrating && name !== "html") {
-        const isHtmlElement =
-          element.namespaceURI === HTML_NAMESPACE && element instanceof HTMLElement;
-        const attributeName = getAttributeName(element.namespaceURI, name);
+        const isHtmlElement = isHTMLAttributeElement(element);
+        const attributeName = getAttributeName(getAttributeElementNamespace(element), name);
         const isHtmlBooleanAttribute =
           isHtmlElement && booleanAttributes.has(attributeName.toLowerCase());
         const expectedValue =

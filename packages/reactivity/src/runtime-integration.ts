@@ -9,6 +9,10 @@ export type ReactivityRuntimeIntegration = {
   getAsyncBoundary?: () => ((promise: Promise<unknown>) => void) | undefined;
   areHydrationClaimsDisabled?: () => boolean;
   withHydrationClaimsDisabled?: <T>(callback: () => T) => T;
+  /** Capture the active renderer hydration cursor before a render-effect attempt. */
+  beginHydrationAttempt?: () => unknown;
+  /** Restore the captured cursor when a render-effect attempt suspends. */
+  rollbackHydrationAttempt?: (snapshot: unknown) => void;
 };
 
 let integration: ReactivityRuntimeIntegration | undefined;
@@ -42,4 +46,14 @@ export function withRuntimeHydrationClaimsDisabled<T>(
   return integration?.withHydrationClaimsDisabled
     ? integration.withHydrationClaimsDisabled(callback)
     : callback();
+}
+
+/** Capture an optional host hydration cursor for the next render-effect attempt. */
+export function beginRuntimeHydrationAttempt(): unknown {
+  return integration?.beginHydrationAttempt?.();
+}
+
+/** Restore a host hydration cursor after a suspended render-effect attempt. */
+export function rollbackRuntimeHydrationAttempt(snapshot: unknown): void {
+  if (snapshot !== undefined) integration?.rollbackHydrationAttempt?.(snapshot);
 }
