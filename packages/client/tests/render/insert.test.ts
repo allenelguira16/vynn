@@ -42,6 +42,30 @@ describe("render/$insert.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("evaluates nested child accessors in the parent slot", () => {
+    const container = document.createElement("div");
+    const value = $state("first");
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, (() => (() => value.value)) as unknown as () => JSX.Element);
+      return element;
+    }, container);
+
+    const text = element.firstChild;
+    expect(text).toBeInstanceOf(Text);
+    expect(text?.textContent).toBe("first");
+
+    value.value = "second";
+
+    expect(element.firstChild).toBe(text);
+    expect(text?.textContent).toBe("second");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("uses a graph node without allocating a render Owner for scalar slots", () => {
     const container = document.createElement("div");
     const value = $state("first");

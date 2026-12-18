@@ -90,6 +90,10 @@ export class ExpressionLowerer {
   constructor(private readonly options: ExpressionLowererOptions) {}
 
   createDynamicExpression(expression: ExpressionNode): ExpressionNode {
+    return arrowFunctionExpression([], expression);
+  }
+
+  private createDynamicRangeExpression(expression: ExpressionNode): ExpressionNode {
     return callExpression(this.options.getRuntimeHelper("$nodes"), [
       arrowFunctionExpression([], expression),
     ]);
@@ -112,7 +116,7 @@ export class ExpressionLowerer {
       ),
     ]);
 
-    return callExpression(this.options.getRuntimeHelper("$nodes"), [arrowFunctionExpression([], body)]);
+    return arrowFunctionExpression([], body);
   }
 
   /**
@@ -162,7 +166,7 @@ export class ExpressionLowerer {
 
       // Unknown scalar expressions may depend on reactive state, so keep
       // them inside a dynamic range when their branch is active.
-      return this.createDynamicExpression(expression);
+      return this.createDynamicRangeExpression(expression);
     };
 
     const args = [

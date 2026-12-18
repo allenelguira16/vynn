@@ -5,11 +5,13 @@ import {
   disposeOwner,
   disposeOwners,
   getOwner,
+  getOwnerCleanups,
   runWithOwner,
   setOwnerDisposeCallback,
   type Owner,
 } from "@vynn/reactivity";
 import { $computed } from "@vynn/reactivity";
+import { $renderEffectInternal } from "@vynn/reactivity";
 import { notify, track, type Source } from "@vynn/reactivity";
 import { untrack } from "@vynn/reactivity";
 import { createStateValue, type State } from "@vynn/reactivity";
@@ -17,6 +19,14 @@ import { markRef } from "@vynn/reactivity";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
 import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
+import { getRenderHostOrUndefined } from "../host";
+import {
+  getRenderNodeParent,
+  reconcileNodeRange,
+  registerNodeRange,
+  removeNodeRange,
+} from "./node-range";
+import { resolveNode, resolveSSRChild } from "./resolve-node";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
 const FOR_ITEM_STATE = Symbol("vynn.for.item-state");
@@ -279,7 +289,7 @@ export function $for<T>(
   };
 
   if (import.meta.env.SSR) {
-    return $nodes(() => {
+    return resolveSSRChild(() => {
       const values = items();
 
       return values.map((item, index) => {
@@ -287,7 +297,7 @@ export function $for<T>(
         const indexValue = keyed && trackIndex ? createStateValue(index) : index;
         return renderEach(itemValue, indexValue);
       });
-    });
+    }) as unknown as JSX.Element;
   }
 
   const listOwner = createOwner(parentOwner, { identity: false });
@@ -621,8 +631,41 @@ export function $for<T>(
     return result;
   };
 
+  const start = (getRenderHostOrUndefined()?.nodes.createText("") ?? document.createTextNode("")) as Node;
+  const end = (getRenderHostOrUndefined()?.nodes.createText("") ?? document.createTextNode("")) as Node;
+
+  registerOwnerNode(start, listOwner);
+  registerOwnerNode(end, listOwner);
+  registerNodeRange(start, end);
+
+  let renderedNodes: Node[] = [];
+  let revision = 0;
   const value = runWithOwner(listOwner, () => $computed(getListValue));
-  return $nodes(() => value.value, undefined, listOwner);
+
+  runWithOwner(listOwner, () =>
+    $renderEffectInternal(() => {
+      // The list effect owns this dependency. Its parent sees only the stable
+      // range, so keyed row Owners are not recreated with parent generations.
+      const nextNodes = resolveNode(() => value.value as unknown as JSX.Element);
+      for (const node of nextNodes) {
+        if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, listOwner);
+      }
+
+      renderedNodes = nextNodes;
+      const currentRevision = ++revision;
+      const commit = () => {
+        if (listOwner.disposed || currentRevision !== revision) return;
+        reconcileNodeRange(start, end, nextNodes, listOwner);
+      };
+
+      if (getRenderNodeParent(end)) commit();
+      else if (currentRevision > 1) queueMicrotask(commit);
+    }),
+  );
+
+  getOwnerCleanups(listOwner).push(() => removeNodeRange(start, end, listOwner));
+
+  return [start, ...renderedNodes, end] as unknown as JSX.Element;
 }
 
 export function isEqual(a: unknown, b: unknown): boolean {

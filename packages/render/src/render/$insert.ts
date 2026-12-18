@@ -25,7 +25,7 @@ import {
   registerOwnerNode,
   unregisterNodeCleanup,
 } from "./$cmpnt.util";
-import { removeRenderedNode } from "./$nodes";
+import { removeRenderedNode } from "./node-range";
 import { hasRawHTMLContent } from "./$attr";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import { getRenderHostOrUndefined } from "../host";
@@ -375,7 +375,10 @@ export function $insert<E extends Element>(
           }
 
           const resolved = withDOMNamespace(childNamespace, () => {
-            const value = renderChild();
+            let value = renderChild();
+            while (typeof value === "function") {
+              value = (value as unknown as () => JSX.Element)();
+            }
 
             // Match resolveElement's primitive semantics, but avoid creating a
             // temporary Text node and singleton Node[] for the common text case.
