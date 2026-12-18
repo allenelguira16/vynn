@@ -1,5 +1,4 @@
 import type { JSX } from "../jsx-runtime";
-import type { Owner } from "@vynn/reactivity";
 import type { SSR_ERROR_BOUNDARY, SSR_NODE } from "@vynn/render";
 
 import {
@@ -12,14 +11,13 @@ import {
 
 import {
   createOwner,
-  disposeOwner,
   enterOwnerIDTracker,
   getOwner,
   reserveOwnerIDReservations,
   runWithOwner,
 } from "@vynn/reactivity";
 import { $state } from "@vynn/reactivity";
-import { $cmpnt, $nodes } from "@vynn/render";
+import { $cmpnt, $if } from "@vynn/render";
 import { createSSRErrorBoundary, resolveNode } from "@vynn/render";
 
 export type CatchSSRState =
@@ -133,50 +131,27 @@ export const Catch = $cmpnt(function Catch(props: {
   return runWithOwner(runtimeOwner, () => {
     enterErrorBoundary(handleError);
 
-  let viewOwner: Owner | undefined;
-
-  if (ssrData?.status === "fallback") {
-    reserveOwnerIDReservations(ssrData.ownerIDs);
-    error.value = new Error(ssrData.message);
-  }
-
-  return $nodes(() => {
-    // $nodes owns the render effect with a separate range Owner. Error
-    // reporting happens from that Owner, not from its parent render scope.
-    const renderOwner = getOwner();
-
-    if (viewOwner) {
-      disposeOwner(viewOwner);
-      viewOwner = undefined;
+    if (ssrData?.status === "fallback") {
+      reserveOwnerIDReservations(ssrData.ownerIDs);
+      error.value = new Error(ssrData.message);
     }
-    // This replaceable view scope exists only on the client and must not
-    // consume a hydration ID that the server never allocated.
-    viewOwner ??= createOwner(undefined, { identity: false });
 
-    return runWithOwner(viewOwner, () => {
-      if (!error.value) {
-        return props.children;
-      }
-
-      // Fallbacks belong to the parent error boundary. Keep it on both the
-      // replaceable view Owner and the $nodes render-effect Owner. The latter
-      // is where reportError() looks after a fallback throws.
-      enterErrorBoundary(parentErrorBoundary);
-      runWithOwner(renderOwner, () => enterErrorBoundary(parentErrorBoundary));
-
-      // Resolve the fallback before restoring this Catch boundary. Otherwise
-      // nested components created by the fallback would inherit the wrong
-      // boundary, and a thrown fallback could be caught by itself again.
-      const fallback = resolveNode(() =>
-        props.fallback?.(error.value!, () => (error.value = undefined)),
-      );
-
-      // On success, future child failures belong to this Catch again. If
-      // fallback resolution throws, leave the parent boundary installed so
-      // the render effect can bubble that error outward.
-      runWithOwner(renderOwner, () => enterErrorBoundary(handleError));
-      return fallback as unknown as JSX.Element;
-    });
-  });
+    return $if(
+      () => !error.value,
+      () => props.children,
+      () =>
+        props.fallback?.(
+          error.value!,
+          () => (error.value = undefined),
+        ) ?? null,
+      {
+        // $if owns the fallback branch effect. Route fallback failures to the
+        // parent Catch by placing its boundary on that effect's Owner before
+        // the fallback is evaluated. Descendants inherit it from this scope.
+        onBranchOwner: (branchOwner, active) => {
+          if (!active) enterErrorBoundary(parentErrorBoundary);
+        },
+      },
+    );
   });
 });

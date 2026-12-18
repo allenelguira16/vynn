@@ -71,7 +71,11 @@ export function $if(
   condition: () => unknown,
   consequent: () => JSX.Element,
   alternate?: () => JSX.Element,
-  options: { keepAlive?: boolean } = {},
+  options: {
+    keepAlive?: boolean;
+    /** @internal Configures the error/context scope owned by each branch. */
+    onBranchOwner?: (owner: Owner, active: boolean) => void;
+  } = {},
 ): JSX.Element {
   const namespace = getCurrentDOMNamespace();
   const renderInNamespace = <T>(callback: () => T): T => withDOMNamespace(namespace, callback);
@@ -121,6 +125,8 @@ export function $if(
 
         try {
           return runWithOwner(branchOwner, () => {
+            options.onBranchOwner?.(branchOwner, key);
+
             const start = createRenderText("");
             const end = createRenderText("");
 
