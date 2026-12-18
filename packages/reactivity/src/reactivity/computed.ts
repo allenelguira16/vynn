@@ -21,6 +21,7 @@ import {
   type Owner,
 } from "../life-cycle/owner";
 import {
+  getExplicitOwnerContextScope,
   runWithComputedOwnerScopes,
   setActiveComputedOwnerResolver,
 } from "../life-cycle/owner-context-scope";
@@ -66,7 +67,9 @@ export type ComputedOptions<T> = {
 };
 
 type ComputedNode<T> = Computation & Source & Computed<T> & {
-  /** Original context scope; retained for generator cleanup after disposal. */
+  /** Original context scope captured when this computed was created. */
+  contextOwner?: Owner | null;
+  hasContextOwner?: boolean;
   /** Retained only for async continuations that outlive their parent Owner. */
   computedOwner?: Owner | null;
   getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>;
@@ -147,10 +150,12 @@ function invokeActiveComputedGetter(): unknown {
 
 function invokeActiveComputedWithOwnerScopes(): unknown {
   const computation = activeComputedExecution!;
+  const owner = getComputedOwner(computation);
   return runWithComputedOwnerScopes(
-    getComputedOwner(computation),
+    owner,
     computation,
     invokeActiveComputedGetter,
+    computation.hasContextOwner ? computation.contextOwner! : owner,
   );
 }
 
@@ -797,6 +802,12 @@ export function $computed<T>(
   ) as ComputedNode<T>;
 
   computation.getter = getter;
+
+  const explicitContextOwner = getExplicitOwnerContextScope();
+  if (explicitContextOwner !== undefined) {
+    computation.contextOwner = explicitContextOwner;
+    computation.hasContextOwner = true;
+  }
 
   // The shared prototype supplies the common false/empty defaults. Materialize
   // only the uncommon true/async state on this instance.

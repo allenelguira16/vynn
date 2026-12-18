@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createContext } from "../../src/components/provider-context";
 import { $bindContext } from "@vynn/render";
+import { $computed, createStateValue } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
@@ -137,6 +138,36 @@ describe("components/provider-context.ts", () => {
 
     disposeOwner(slotRoot);
     disposeOwner(outerRoot);
+  });
+
+  it("preserves Provider context for a computed created inside a bound accessor", () => {
+    const [Provider, useContext] = createContext<string>();
+    const providerRoot = createOwner(null);
+    const slotRoot = createOwner(null);
+    const revision = createStateValue("first");
+    let createComputed!: () => void;
+    let computed!: { value: string };
+
+    runWithOwner(providerRoot, () => {
+      Provider({
+        value: "provided",
+        get children() {
+          createComputed = $bindContext(() => {
+            computed = $computed(() => `${useContext()}: ${revision.value}`);
+          });
+          return null;
+        },
+      });
+    });
+
+    runWithOwner(slotRoot, createComputed);
+    expect(computed.value).toBe("provided: first");
+
+    revision.value = "second";
+    expect(computed.value).toBe("provided: second");
+
+    disposeOwner(slotRoot);
+    disposeOwner(providerRoot);
   });
 
   it("preserves the captured provider when a bound accessor creates another bound accessor", () => {

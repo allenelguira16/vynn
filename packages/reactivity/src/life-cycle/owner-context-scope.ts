@@ -63,6 +63,12 @@ export function getOwnerContextScope(): Owner | null | undefined {
     : getComputedScopeOwner(scope);
 }
 
+/** Explicit lookup scope installed by a Provider/context overlay, if any. */
+export function getExplicitOwnerContextScope(): Owner | null | undefined {
+  const scope = getActiveScope();
+  return scope && isOverlay(scope) ? scope.ownerContext : undefined;
+}
+
 /** Current render-root Owner used by nested async resource reads. */
 export function getResourceReadOwnerScope(): Owner | null | undefined {
   const scope = getActiveScope();
@@ -112,39 +118,44 @@ export function runWithComputedOwnerScopes<T>(
   owner: Owner | null,
   computation: ComputedOwnerScope,
   callback: () => T,
+  contextOwner: Owner | null = owner,
 ): T {
   const current = getActiveScope();
 
-  // An ownerless computed already runs with a null lifecycle Owner. When no
-  // inherited context scope exists, the default Provider/resource lookups
-  // resolve to null without installing a temporary ComputedNode scope.
-  if (current === undefined && owner === null) return callback();
+  // An ownerless computed with no captured Provider scope already has the
+  // correct null context and resource scopes. A captured context Owner must
+  // remain available even though the computation itself has no lifecycle Owner.
+  if (current === undefined && owner === null && contextOwner === null) return callback();
 
   // The graph marks a computed as running for the full getter execution.
   // Use that local state instead of calling back into the graph just to
   // confirm the active computation. Provider/resource accessors still resolve
   // the Owner lazily through activeComputedOwnerResolver when they are read.
-  if (current === undefined && computation.running === true) {
+  if (current === undefined && computation.running === true && contextOwner === owner) {
     return callback();
   }
 
   if (
     current &&
-    getOwnerContextScope() === owner &&
+    getOwnerContextScope() === contextOwner &&
     getResourceReadOwnerScope() === owner
   ) {
     return callback();
   }
 
-  if (getComputedScopeOwner(computation) === owner) {
+  if (
+    getComputedScopeOwner(computation) === owner &&
+    contextOwner === owner
+  ) {
     return runScope(computation, callback);
   }
 
-  // The computed node's parent may differ from the explicitly captured Owner.
-  // Keep that Owner in a transient overlay for this synchronous getter.
+  // Provider lookup and resource ownership are independent for a computed
+  // created inside a deferred accessor. Keep the captured Provider scope while
+  // retaining the computation's original resource Owner.
   return runScope({
     [OWNER_SCOPE_KIND]: true,
-    ownerContext: owner,
+    ownerContext: contextOwner,
     resourceReadOwner: owner,
   }, callback);
 }
