@@ -148,7 +148,7 @@ export const Catch = $cmpnt(function Catch(props: {
         // $if owns the fallback branch effect. Route fallback failures to the
         // parent Catch by placing its boundary on that effect's Owner before
         // the fallback is evaluated. Descendants inherit it from this scope.
-        onBranchOwner: (branchOwner, active) => {
+        onBranchOwner: (_branchOwner, active) => {
           if (!active) enterErrorBoundary(parentErrorBoundary);
         },
       },
