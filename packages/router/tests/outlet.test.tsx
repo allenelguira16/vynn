@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { onDestroy } from "vynn";
+import { $computed, isPending, onDestroy, runWithOwner } from "vynn";
 import { renderToDOM } from "@vynn/client";
 
 import { createMemoryHistory } from "../src/history";
@@ -57,6 +57,41 @@ afterEach(() => {
 });
 
 describe("route outlet reconciliation", () => {
+  it("rerenders a fragment when an async computed settles inside a null-Owner read", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+
+    function AsyncValue() {
+      const value = $computed(async () => {
+        await pending;
+        return "Ready";
+      });
+
+      return (
+        <>
+          {runWithOwner(null, () => {
+            try {
+              return value.value;
+            } catch (error) {
+              if (isPending(value)) return "Pending";
+              throw error;
+            }
+          })}
+        </>
+      );
+    }
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    unmount = renderToDOM(() => <AsyncValue />, host);
+
+    expect(host.textContent).toBe("Pending");
+    finish();
+    await vi.waitFor(() => expect(host.textContent).toBe("Ready"));
+  });
+
   it("keeps a parent layout mounted while switching between child routes", () => {
     let layoutRenders = 0;
     const layout: Route["component"] = (props) => {
