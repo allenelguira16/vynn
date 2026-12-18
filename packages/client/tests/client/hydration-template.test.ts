@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { hydrateToDOM } from "../../src/client/hydrate-to-dom";
 import { renderToDOM } from "../../src/client/render-to-dom";
-import { $staticTemplate } from "@vynn/render/internal/render/$template";
+import { $staticTemplate } from "@vynn/render";
 
 describe("client template hydration", () => {
   it("reuses a matching server-rendered static template", () => {

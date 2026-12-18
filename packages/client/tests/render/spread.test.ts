@@ -3,9 +3,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { getOwner } from "@vynn/reactivity/lifecycle";
-import { $spread } from "@vynn/render/internal/render/$spread";
-import { $state } from "@vynn/reactivity/internal/reactivity/state";
+import { getOwner } from "@vynn/reactivity";
+import { $spread } from "@vynn/render";
+import { $state } from "@vynn/reactivity";
 
 type SpreadProps = Record<string, unknown>;
 

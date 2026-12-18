@@ -12,6 +12,8 @@ export {
   getNearestOwnerContext,
   getOwnerContext,
   setOwnerContext,
+  setRootOwnerContext,
+  modifyOwnerContext,
 } from "./context/owner-context";
 export { $renderEffectInternal } from "./reactivity/effect";
 export { notify, track, type Source } from "./reactivity/graph";
@@ -20,7 +22,7 @@ export { markRef } from "./reactivity/ref";
 export { NotReadyError } from "./reactivity/async/not-ready-error";
 export { initializeAsyncHydrationRuntime } from "./resource/hydration";
 export * from "./runtime-integration";
-export { runWithOwnerScope } from "./life-cycle/owner-scope";
+export { runWithOwnerScope, runWithRootOwnerScope } from "./life-cycle/owner-scope";
 export * from "./components/lazy-metadata";
 export * from "./life-cycle/owner-execution";
 export {

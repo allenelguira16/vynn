@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createOwner, disposeOwner } from "@vynn/reactivity/lifecycle";
+import { createOwner, disposeOwner } from "@vynn/reactivity";
 import {
   hasRegisteredOwnerNode,
   hasRegisteredOwnerNodeInScope,
@@ -10,7 +10,7 @@ import {
   registerOwnerNode,
   rootNodes,
   unregisterOwnerNode,
-} from "@vynn/render/internal/render/$cmpnt.util";
+} from "@vynn/render";
 
 describe("render owner node registry", () => {
   it("stores and releases a single owner-node association", () => {

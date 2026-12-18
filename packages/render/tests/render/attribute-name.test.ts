@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assertSafeAttributeName } from "@vynn/render/internal/render/attribute-name";
+import { assertSafeAttributeName } from "@vynn/render";
 
 describe("render/attribute-name.ts", () => {
   it.each([

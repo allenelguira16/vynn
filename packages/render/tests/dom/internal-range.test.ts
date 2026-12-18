@@ -5,11 +5,11 @@ import { describe, expect, it } from "vitest";
 import {
   INTERNAL_RANGE_END_MARKER,
   INTERNAL_RANGE_START_MARKER,
-} from "@vynn/render/internal/const";
+} from "@vynn/render";
 import {
   isWithinInternalRange,
   removeInternalRangeMarkers,
-} from "@vynn/render/internal/dom/internal-range";
+} from "@vynn/render";
 
 describe("dom/internal-range.ts", () => {
   it("recognizes nodes between a pair of internal range markers", () => {

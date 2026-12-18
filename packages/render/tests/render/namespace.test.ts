@@ -7,7 +7,7 @@ import {
   HTML_NAMESPACE,
   SVG_NAMESPACE,
   withDOMNamespace,
-} from "@vynn/render/internal/render/namespace";
+} from "@vynn/render";
 
 describe("render/namespace.ts", () => {
   it("enters SVG for an svg root and inherits it for descendants", () => {

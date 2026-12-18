@@ -3,12 +3,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { $attr } from "@vynn/render/internal/render/$attr";
-import { $for } from "@vynn/render/internal/render/$for";
-import { $if } from "@vynn/render/internal/render/$if";
-import { $insert } from "@vynn/render/internal/render/$insert";
-import { $on } from "@vynn/render/internal/render/$on";
-import { $state } from "@vynn/reactivity/internal/reactivity/state";
+import { $attr } from "@vynn/render";
+import { $for } from "@vynn/render";
+import { $if } from "@vynn/render";
+import { $insert } from "@vynn/render";
+import { $on } from "@vynn/render";
+import { $state } from "@vynn/reactivity";
 
 describe("render/dom-rendering.ts", () => {
   it("updates reactive attributes when their source changes", () => {

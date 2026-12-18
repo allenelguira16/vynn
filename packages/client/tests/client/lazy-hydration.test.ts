@@ -15,9 +15,9 @@ import {
   withServerRenderedHydrationScope,
   withServerRenderedLazy,
 } from "../../src/client/hydration";
-import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/lifecycle";
-import { onMount } from "@vynn/reactivity/lifecycle";
-import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
+import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
+import { onMount } from "@vynn/reactivity";
+import { $cmpnt } from "@vynn/render";
 
 describe("client lazy and scoped hydration", () => {
   it("hydrates sibling lazy boundaries independently and in either order", () => {

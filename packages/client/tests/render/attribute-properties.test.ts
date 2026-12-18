@@ -3,11 +3,11 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { onDestroy } from "@vynn/reactivity/lifecycle";
-import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
-import { $insert } from "@vynn/render/internal/render/$insert";
-import { $state } from "@vynn/reactivity/internal/reactivity/state";
-import { $attr, hasRawHTMLContent, serializeStyleValue, setDOMAttributeValue } from "@vynn/render/internal/render/$attr";
+import { onDestroy } from "@vynn/reactivity";
+import { $cmpnt } from "@vynn/render";
+import { $insert } from "@vynn/render";
+import { $state } from "@vynn/reactivity";
+import { $attr, hasRawHTMLContent, serializeStyleValue, setDOMAttributeValue } from "@vynn/render";
 
 describe("render/$attr.ts form controls and raw HTML", () => {
   it("keeps checked and selected properties in sync after user interaction", () => {

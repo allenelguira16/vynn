@@ -3,19 +3,19 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { $insert } from "@vynn/render/internal/render/$insert";
-import { setDOMAttributeValue } from "@vynn/render/internal/render/$attr";
-import { onDestroy } from "@vynn/reactivity/lifecycle";
+import { $insert } from "@vynn/render";
+import { setDOMAttributeValue } from "@vynn/render";
+import { onDestroy } from "@vynn/reactivity";
 import {
   disposeNodeOwners,
   hasRegisteredNodeCleanup,
   hasRegisteredOwnerNode,
   removeManagedNode,
-} from "@vynn/render/internal/render/$cmpnt.util";
-import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
-import { $state } from "@vynn/reactivity/internal/reactivity/state";
-import { getOwner } from "@vynn/reactivity/lifecycle";
-import type { JSX } from "@vynn/render/internal/types/jsx";
+} from "@vynn/render";
+import { $cmpnt } from "@vynn/render";
+import { $state } from "@vynn/reactivity";
+import { getOwner } from "@vynn/reactivity";
+import type { JSX } from "@vynn/render";
 
 describe("render/$insert.ts", () => {
   it("updates scalar text in place and retains the same Text node", () => {

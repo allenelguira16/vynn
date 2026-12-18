@@ -3,10 +3,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { onDestroy } from "@vynn/reactivity/lifecycle";
-import { $for, isEqual } from "@vynn/render/internal/render/$for";
-import { $insert } from "@vynn/render/internal/render/$insert";
-import { $state } from "@vynn/reactivity/internal/reactivity/state";
+import { onDestroy } from "@vynn/reactivity";
+import { $for, isEqual } from "@vynn/render";
+import { $insert } from "@vynn/render";
+import { $state } from "@vynn/reactivity";
 
 type Item = { id: string; label: string };
 

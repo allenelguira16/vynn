@@ -3,9 +3,9 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { $state } from "@vynn/reactivity/internal/reactivity/state";
-import { $insert } from "@vynn/render/internal/render/$insert";
-import { $nodes } from "@vynn/render/internal/render/$nodes";
+import { $state } from "@vynn/reactivity";
+import { $insert } from "@vynn/render";
+import { $nodes } from "@vynn/render";
 
 describe("render/$nodes.ts range behavior", () => {
   it("updates nested range content while preserving its boundary markers", () => {

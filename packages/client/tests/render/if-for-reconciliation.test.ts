@@ -3,14 +3,14 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { onDestroy } from "@vynn/reactivity/lifecycle";
-import { getOwner } from "@vynn/reactivity/lifecycle";
-import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
-import { $for, $forItemProps } from "@vynn/render/internal/render/$for";
-import { $if } from "@vynn/render/internal/render/$if";
-import { $insert } from "@vynn/render/internal/render/$insert";
-import { $nodes } from "@vynn/render/internal/render/$nodes";
-import { createStateValue, $state, type State } from "@vynn/reactivity/internal/reactivity/state";
+import { onDestroy } from "@vynn/reactivity";
+import { getOwner } from "@vynn/reactivity";
+import { $cmpnt } from "@vynn/render";
+import { $for, $forItemProps } from "@vynn/render";
+import { $if } from "@vynn/render";
+import { $insert } from "@vynn/render";
+import { $nodes } from "@vynn/render";
+import { createStateValue, $state, type State } from "@vynn/reactivity";
 
 type Item = { id: string; label: string };
 

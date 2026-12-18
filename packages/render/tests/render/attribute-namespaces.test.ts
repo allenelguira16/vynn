@@ -2,8 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { setDOMAttributeValue } from "@vynn/render/internal/render/$attr";
-import { SVG_NAMESPACE } from "@vynn/render/internal/render/namespace";
+import { setDOMAttributeValue } from "@vynn/render";
+import { SVG_NAMESPACE } from "@vynn/render";
 
 const XLINK_NAMESPACE = "http://www.w3.org/1999/xlink";
 const XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace";

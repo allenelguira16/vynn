@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   getRenderMode,
   setRenderMode,
-} from "@vynn/render/internal/render/render-mode";
-import { getOwnerContext, setOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
-import { runWithOwnerScope, runWithRootOwnerScope } from "@vynn/reactivity/internal/life-cycle/owner-scope";
+} from "@vynn/render";
+import { getOwnerContext, setOwnerContext } from "@vynn/reactivity";
+import { runWithOwnerScope, runWithRootOwnerScope } from "@vynn/reactivity";
 
 describe("render/render-mode.ts", () => {
   it("returns null until a mode is assigned", () => {

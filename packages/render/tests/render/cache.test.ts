@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { $cache } from "@vynn/render/internal/render/$cache";
+import { $cache } from "@vynn/render";
 
 describe("render/$cache.ts", () => {
   it("evaluates a cached getter once and reuses its result", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assertSafeURLAttribute } from "@vynn/render/internal/render/safe-url";
+import { assertSafeURLAttribute } from "@vynn/render";
 
 describe("render/safe-url.ts", () => {
   it.each([

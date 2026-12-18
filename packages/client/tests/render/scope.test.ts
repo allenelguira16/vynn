@@ -3,8 +3,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { onDestroy } from "@vynn/reactivity/lifecycle";
-import { $scope } from "@vynn/render/internal/render/$scope";
+import { onDestroy } from "@vynn/reactivity";
+import { $scope } from "@vynn/render";
 
 describe("render/$scope.ts", () => {
   it("disposes scoped descendants when the scope's DOM range is unmounted", () => {

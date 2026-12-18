@@ -3,8 +3,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { onDestroy } from "@vynn/reactivity/lifecycle";
-import { $on } from "@vynn/render/internal/render/$on";
+import { onDestroy } from "@vynn/reactivity";
+import { $on } from "@vynn/render";
 
 describe("render/$on.ts event handling", () => {
   it("runs capture listeners before descendant bubble listeners", () => {

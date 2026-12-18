@@ -2,9 +2,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createOwner, runWithOwner } from "@vynn/reactivity/lifecycle";
-import { $text } from "@vynn/render/internal/render/$text";
-import { isCreatingTitleText, withTitleText } from "@vynn/render/internal/render/title-text-context";
+import { createOwner, runWithOwner } from "@vynn/reactivity";
+import { $text } from "@vynn/render";
+import { isCreatingTitleText, withTitleText } from "@vynn/render";
 
 describe("render/$text.ts", () => {
   it("creates a text node for ordinary client text", () => {

@@ -3,9 +3,9 @@
 import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
-import { $insert } from "@vynn/render/internal/render/$insert";
-import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $staticTemplate, $template } from "@vynn/render/internal/render/$template";
-import { $state } from "@vynn/reactivity/internal/reactivity/state";
+import { $insert } from "@vynn/render";
+import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $staticTemplate, $template } from "@vynn/render";
+import { $state } from "@vynn/reactivity";
 
 describe("render/$template.ts", () => {
   it("creates independent instances from a static template", () => {
