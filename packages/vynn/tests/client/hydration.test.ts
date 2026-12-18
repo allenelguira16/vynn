@@ -3,12 +3,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { hydrateToDOM } from "@vynn/client";
-import { isHydrating } from "@vynn/client/internal/hydration";
+import { isHydrating } from "@vynn/client";
 import { Await } from "vynn";
 import { lazy } from "vynn";
 import type { JSX } from "vynn";
-import { onDestroy } from "@vynn/reactivity/lifecycle";
-import { $text } from "@vynn/render/internal/render/$text";
+import { onDestroy } from "@vynn/reactivity";
+import { $text } from "@vynn/render";
 
 describe("client/hydration.ts", () => {
   it("reuses and synchronizes a server-rendered text node", () => {

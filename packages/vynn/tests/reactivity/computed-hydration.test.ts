@@ -2,10 +2,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ASYNC_DATA_SSR_KEY } from "@vynn/render/internal/const";
-import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/internal/life-cycle/owner";
-import { $computed } from "@vynn/reactivity/internal/reactivity/computed";
-import { initializeAsyncHydrationRuntime } from "@vynn/reactivity/internal/resource/hydration";
+import { ASYNC_DATA_SSR_KEY } from "@vynn/render";
+import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
+import { $computed } from "@vynn/reactivity";
+import { initializeAsyncHydrationRuntime } from "@vynn/reactivity";
 import { deserializeAsyncHydrationValue, serializeAsyncHydrationValue } from "@vynn/server-function/serialization";
 
 function setHydrationValues(values: Record<string, unknown>): void {

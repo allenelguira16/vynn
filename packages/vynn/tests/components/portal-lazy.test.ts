@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { lazy } from "../../src/components/lazy";
 import { Portal } from "../../src/components/portal";
-import { getOwner } from "@vynn/reactivity/internal/life-cycle/owner";
-import { onDestroy } from "@vynn/reactivity/lifecycle";
-import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
+import { getOwner } from "@vynn/reactivity";
+import { onDestroy } from "@vynn/reactivity";
+import { $cmpnt } from "@vynn/render";
 import { renderToDOM } from "@vynn/client";
 import type { JSX } from "../../src/types/jsx";
 

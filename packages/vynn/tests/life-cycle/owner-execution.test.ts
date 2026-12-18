@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { createComputation } from "@vynn/reactivity/internal/reactivity/graph";
-import { $effect } from "@vynn/reactivity/internal/reactivity/effect";
-import { $computed } from "@vynn/reactivity/internal/reactivity/computed";
+import { createComputation } from "@vynn/reactivity";
+import { $effect } from "@vynn/reactivity";
+import { $computed } from "@vynn/reactivity";
 
 import {
   bindOwner,
@@ -12,7 +12,7 @@ import {
   getOwner,
   getOwnerCleanups,
   runWithOwner,
-} from "@vynn/reactivity/internal/life-cycle/owner";
+} from "@vynn/reactivity";
 
 describe("Owner execution context", () => {
   it("uses an ownerless computation as its own detached root Owner", () => {

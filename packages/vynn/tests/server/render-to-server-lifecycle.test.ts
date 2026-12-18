@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { Catch } from "vynn";
 
-import { getOwner } from "@vynn/reactivity/lifecycle";
-import { onDestroy } from "@vynn/reactivity/lifecycle";
-import { $state } from "@vynn/reactivity/reactivity";
+import { getOwner } from "@vynn/reactivity";
+import { onDestroy } from "@vynn/reactivity";
+import { $state } from "@vynn/reactivity";
 import { renderToServer } from "@vynn/server";
 import {
   createSSRAsync,
   createSSRDeferred,
   createSSRText,
-} from "@vynn/render/internal/render/resolve-node";
+} from "@vynn/render";
 import type { JSX } from "vynn";
 
 function createDeferred() {

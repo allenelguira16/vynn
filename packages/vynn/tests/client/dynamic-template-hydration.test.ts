@@ -4,10 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { hydrateToDOM } from "@vynn/client";
 import type { JSX } from "vynn/jsx-runtime";
-import { $state } from "@vynn/reactivity/reactivity";
-import { $finishTemplate, $template } from "@vynn/render/internal/render/$template";
-import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
-import { $insert } from "@vynn/render/internal/render/$insert";
+import { $state } from "@vynn/reactivity";
+import { $finishTemplate, $template } from "@vynn/render";
+import { $cmpnt } from "@vynn/render";
+import { $insert } from "@vynn/render";
 
 describe("client dynamic template hydration", () => {
   it("reuses server nodes across multiple interleaved template slots", () => {

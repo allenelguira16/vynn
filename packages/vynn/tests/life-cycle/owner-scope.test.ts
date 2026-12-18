@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { getOwnerContext, setOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
+import { getOwnerContext, setOwnerContext } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
   getOwner,
   runWithOwner,
   type Owner,
-} from "@vynn/reactivity/internal/life-cycle/owner";
+} from "@vynn/reactivity";
 import {
   runWithOwnerScope,
   runWithRootOwnerScope,
-} from "@vynn/reactivity/internal/life-cycle/owner-scope";
+} from "@vynn/reactivity";
 
 describe("Owner scopes", () => {
   it("creates a transparent child Owner and disposes it after synchronous work", () => {

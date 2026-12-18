@@ -2,20 +2,20 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { $computed } from "@vynn/reactivity/internal/reactivity/computed";
-import { $effect } from "@vynn/reactivity/internal/reactivity/effect";
-import { $state } from "@vynn/reactivity/internal/reactivity/state";
-import { $store } from "@vynn/reactivity/internal/reactivity/store";
-import { ASYNC_DATA_SSR_KEY } from "@vynn/render/internal/const";
-import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/internal/life-cycle/owner";
+import { $computed } from "@vynn/reactivity";
+import { $effect } from "@vynn/reactivity";
+import { $state } from "@vynn/reactivity";
+import { $store } from "@vynn/reactivity";
+import { ASYNC_DATA_SSR_KEY } from "@vynn/render";
+import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
 import {
   hasAsyncResourceValue,
   initializeAsyncRuntime,
   peekAsyncResourceID,
   setAsyncHydrationProbe,
   setAsyncValueDeserializer,
-} from "@vynn/reactivity/internal/resource/registry";
-import { withFakeAsyncApis } from "@vynn/reactivity/internal/resource/fake-async";
+} from "@vynn/reactivity";
+import { withFakeAsyncApis } from "@vynn/reactivity";
 
 function createGate() {
   let resolve!: () => void;

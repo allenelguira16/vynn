@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { onDestroy } from "@vynn/reactivity/lifecycle";
+import { onDestroy } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
   runWithOwner,
-} from "@vynn/reactivity/internal/life-cycle/owner";
-import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
+} from "@vynn/reactivity";
+import { $cmpnt } from "@vynn/render";
 
 describe("life-cycle/on-destroy.ts", () => {
   it("runs the callback when its owner is disposed", () => {

@@ -4,8 +4,8 @@ import {
   getSsrModuleContext,
   initializeSsrModuleContext,
   registerSsrModule,
-} from "@vynn/render/internal/context/ssr-modules";
-import { createOwner, runWithOwner } from "@vynn/reactivity/internal/life-cycle/owner";
+} from "@vynn/render";
+import { createOwner, runWithOwner } from "@vynn/reactivity";
 
 describe("context/ssr-modules.ts", () => {
   it("collects module IDs across descendant owners", () => {

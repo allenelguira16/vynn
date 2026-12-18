@@ -9,7 +9,7 @@ import {
   createOwner,
   disposeOwner,
   runWithOwner,
-} from "@vynn/reactivity/internal/life-cycle/owner";
+} from "@vynn/reactivity";
 
 describe("context/async-boundary.ts", () => {
   it("has no active boundary by default", () => {

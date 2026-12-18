@@ -5,7 +5,7 @@ import {
   createOwner,
   disposeOwner,
   runWithOwner,
-} from "@vynn/reactivity/internal/life-cycle/owner";
+} from "@vynn/reactivity";
 
 describe("components/provider-context.ts", () => {
   it("provides values only inside each provider scope", () => {

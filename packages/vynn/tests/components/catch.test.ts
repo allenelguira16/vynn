@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { Catch } from "vynn";
 import { renderToDOM } from "@vynn/client";
-import { $state } from "@vynn/reactivity/internal/reactivity/state";
+import { $state } from "@vynn/reactivity";
 import type { JSX } from "../../src/types/jsx";
 
 describe("components/catch.ts", () => {
