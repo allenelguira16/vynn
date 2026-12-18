@@ -44,6 +44,11 @@ function getNodeParent(node: Node): Node | null {
   return node.parentNode;
 }
 
+function removeSlotNode(parent: Node, node: Node, scopeOwner?: Owner): void {
+  if (getNodeParent(node) !== parent) return;
+  removeManagedNode(node, { scopeOwner });
+}
+
 function getNodeFirstChild(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
   if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
@@ -513,7 +518,7 @@ export function $insert<E extends Element>(
                 !nextSet.has(previousNode) &&
                 getNodeParent(previousNode) === element
               ) {
-                removeManagedNode(previousNode, { scopeOwner });
+                removeSlotNode(element, previousNode, scopeOwner);
               }
             }
           }
@@ -577,7 +582,7 @@ export function $insert<E extends Element>(
       }
 
       if (oldText) {
-        removeManagedNode(oldText, { scopeOwner });
+        removeSlotNode(element, oldText, scopeOwner);
       }
 
       oldNodes = undefined;
