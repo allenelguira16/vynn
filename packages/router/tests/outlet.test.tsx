@@ -21,18 +21,39 @@ function createTrackedRouter<TContext = undefined>(
 }
 
 afterEach(() => {
-  unmount?.();
+  const cleanupErrors: unknown[] = [];
+
+  try {
+    unmount?.();
+  } catch (error) {
+    cleanupErrors.push(error);
+  }
   unmount = undefined;
 
   for (const router of activeRouters) {
-    router.dispose();
+    try {
+      router.dispose();
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
   }
   activeRouters.clear();
 
-  restoreScrollIntoView?.();
+  try {
+    restoreScrollIntoView?.();
+  } catch (error) {
+    cleanupErrors.push(error);
+  }
   restoreScrollIntoView = undefined;
 
   document.body.replaceChildren();
+
+  if (cleanupErrors.length === 1) {
+    throw cleanupErrors[0];
+  }
+  if (cleanupErrors.length > 1) {
+    throw new AggregateError(cleanupErrors, "Router test cleanup failed.");
+  }
 });
 
 describe("route outlet reconciliation", () => {

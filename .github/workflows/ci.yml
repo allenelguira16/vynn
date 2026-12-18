@@ -98,5 +98,5 @@ jobs:
         timeout-minutes: 10
 
       - name: Test ${{ matrix.package }}
-        run: pnpm --filter "${{ matrix.package }}" exec vitest run --maxWorkers=1
-        timeout-minutes: 5
+        run: pnpm --filter "${{ matrix.package }}" exec vitest run --maxWorkers=1 --reporter=verbose --bail=1
+        timeout-minutes: 2
