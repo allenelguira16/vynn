@@ -56,7 +56,7 @@ describe("render/dom-rendering.ts", () => {
     expect(container.textContent).toBe("outsideprefixsecondsuffix");
 
     unmount();
-    expect(container.childNodes).toEqual([existing]);
+    expect(Array.from(container.childNodes)).toEqual([existing]);
   });
 
   it("removes event listeners when the rendered owner is disposed", () => {

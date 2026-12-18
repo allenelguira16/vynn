@@ -459,7 +459,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("props.children");
-    expect(code).toMatch(/_\$insert\([^;]*props\.children[^;]*,\s*void 0,\s*true\)/);
+    expect(code).toContain('_$insert(_root, () => props.children, "0", true)');
   });
 
   it("normalizes static aliases and boolean attributes in regular element setup", () => {
