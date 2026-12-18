@@ -51,7 +51,7 @@ export type ExpressionLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
 };
 
-export type ExpressionRuntimeHelperName = "$nodes" | "$if";
+export type ExpressionRuntimeHelperName = "$if";
 
 export type ExpressionLowererOptions = {
   generatedForExpressions: WeakSet<object>;
@@ -90,9 +90,7 @@ export class ExpressionLowerer {
   constructor(private readonly options: ExpressionLowererOptions) {}
 
   createDynamicExpression(expression: ExpressionNode): ExpressionNode {
-    return callExpression(this.options.getRuntimeHelper("$nodes"), [
-      arrowFunctionExpression([], expression),
-    ]);
+    return arrowFunctionExpression([], expression);
   }
 
   private createRenderableDynamicExpression(expression: ExpressionNode): ExpressionNode {

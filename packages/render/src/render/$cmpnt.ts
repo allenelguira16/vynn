@@ -4,6 +4,7 @@ import { runAfterHydration } from "../client/hydration-runtime";
 import { bindOwner, getOwner, getOwnerCleanups } from "@vynn/reactivity";
 import { untrack } from "@vynn/reactivity";
 import { isRootNode, rootNodes } from "./$cmpnt.util";
+import { bindChildAccessors } from "./$bind-context";
 
 /**
  * Wraps a component so each invocation runs without tracking reads made by
@@ -23,7 +24,7 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
     try {
       const result = untrack(() => Component(props));
       completed = true;
-      return result;
+      return bindChildAccessors(result);
     } finally {
       const mounts = owner?.mount;
 

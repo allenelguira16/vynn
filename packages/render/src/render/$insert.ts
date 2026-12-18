@@ -25,7 +25,8 @@ import {
   registerOwnerNode,
   unregisterNodeCleanup,
 } from "./$cmpnt.util";
-import { removeRenderedNode } from "./$nodes";
+import { $nodes, removeRenderedNode } from "./$nodes";
+import { runChildAccessor } from "./$bind-context";
 import { hasRawHTMLContent } from "./$attr";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import { getRenderHostOrUndefined } from "../host";
@@ -134,6 +135,34 @@ function getSSRTextContent(node: SSR_NODE): string {
 }
 
 /**
+ * Resolve arrays of JSX children while giving every accessor its own reactive
+ * range. This keeps reads from a fragment child out of the parent component's
+ * insertion effect, without requiring a compiler-emitted $nodes() wrapper.
+ *
+ * On the server accessors are resolved directly so SSR keeps its flat node
+ * representation. On the client $nodes owns each accessor's update lifecycle.
+ */
+function resolveDynamicChildSlots(value: JSX.Element, reactive: boolean): JSX.Element {
+  if (typeof value === "function") {
+    const accessor = value as () => JSX.Element;
+
+    if (!reactive) {
+      return resolveDynamicChildSlots(runChildAccessor(accessor), false);
+    }
+
+    return $nodes(() =>
+      resolveDynamicChildSlots(runChildAccessor(accessor), true),
+    );
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((child) => resolveDynamicChildSlots(child, reactive));
+  }
+
+  return value;
+}
+
+/**
  * Inserts missing nodes around hydrated nodes without moving nodes that are
  * already in their correct parent.
  */
@@ -221,7 +250,9 @@ export function $insert<E extends Element>(
       ? operations.elementName(parent)
       : parent.type;
     const childNamespace = getChildDOMNamespace(parentNamespace, parentName);
-    const nodes = resolveSSRChild(() => withDOMNamespace(childNamespace, renderChild));
+    const nodes = resolveSSRChild(() =>
+      withDOMNamespace(childNamespace, () => resolveDynamicChildSlots(renderChild(), false)),
+    );
 
     // A title is RCDATA: comment anchors are serialized as visible text there.
     // Dynamic title content is therefore compiled as one complete text value.
@@ -302,7 +333,9 @@ export function $insert<E extends Element>(
 
           if (getElementName(element) === "title") {
             const newNodes = withDOMNamespace(childNamespace, () =>
-              withTitleText(() => resolveNode(renderChild, false)),
+              withTitleText(() =>
+                resolveNode(() => resolveDynamicChildSlots(renderChild(), false), false),
+              ),
             );
             if (currentRenderOwner && !slotAnchor) {
               for (const node of newNodes) {
@@ -396,7 +429,10 @@ export function $insert<E extends Element>(
               };
             }
 
-            return { kind: "nodes" as const, nodes: resolveNode(() => value) };
+            return {
+              kind: "nodes" as const,
+              nodes: resolveNode(() => resolveDynamicChildSlots(value, true)),
+            };
           });
 
           if (resolved.kind === "nodes" && currentRenderOwner && !slotAnchor) {

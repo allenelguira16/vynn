@@ -36,7 +36,7 @@ describe("JSX expression and rendering transforms", () => {
       "logical-or.tsx",
     );
 
-    expect(code).toContain("_$nodes");
+    expect(code).not.toContain("_$nodes");
     expect(code).toContain("props.fallback");
     expect(code).toContain("Fallback(");
   });
@@ -49,7 +49,7 @@ describe("JSX expression and rendering transforms", () => {
       "nullish.tsx",
     );
 
-    expect(code).toContain("_$nodes");
+    expect(code).not.toContain("_$nodes");
     expect(code).toContain("??");
     expect(code).toContain("Fallback(");
   });
@@ -75,7 +75,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$staticTemplate");
-    expect(code).toContain("_$nodes");
+    expect(code).not.toContain("_$nodes");
     expect(code).toContain("props.name");
   });
 
@@ -786,7 +786,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("Last host");
     expect(code).toContain('"literal"');
     expect(code).toContain("_$if");
-    expect(code).toContain("_$nodes");
+    expect(code).not.toContain("_$nodes");
     expect(code).toContain("Fallback(");
   });
 
@@ -803,4 +803,17 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("middle");
     expect(code).toContain(" last");
   });
+  it("emits plain accessors for dynamic children in returned fragments", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { value: string }) {
+        return <>{props.value}</>;
+      }`,
+      "fragment-child-accessor.tsx",
+    );
+
+    expect(code).toContain("() => props.value");
+    expect(code).not.toContain("_$nodes");
+    expect(code).not.toContain("_$if");
+  });
+
 });
