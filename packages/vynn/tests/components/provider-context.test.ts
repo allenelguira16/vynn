@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+// @vitest-environment jsdom
+
+import { $cmpnt, resolveNode, type JSX } from "@vynn/render";
+
 import { createContext } from "../../src/components/provider-context";
 import {
   createOwner,
@@ -130,4 +134,67 @@ describe("components/provider-context.ts", () => {
 
     disposeOwner(owner);
   });
+
+  it("preserves Provider context through nested component child accessors", () => {
+    const [Provider, useContext] = createContext<string>();
+    const Input = $cmpnt(() => useContext());
+    const Wrapper = $cmpnt((props: { children: JSX.Element }) => [
+      document.createTextNode(" "),
+      () => props.children,
+    ]);
+    const Form = $cmpnt((props: { value: string; children: JSX.Element }) =>
+      Provider({
+        get value() {
+          return props.value;
+        },
+        get children() {
+          return () => props.children;
+        },
+      }),
+    );
+    const Template = $cmpnt((props: { children: JSX.Element }) => [
+      () => props.children,
+    ]);
+    const Contexts = $cmpnt(() =>
+      Template({
+        get children() {
+          return [
+            Form({
+              get value() {
+                return "first";
+              },
+              get children() {
+                return Input({});
+              },
+            }),
+            Form({
+              get value() {
+                return "second";
+              },
+              get children() {
+                return Wrapper({
+                  get children() {
+                    return Input({});
+                  },
+                });
+              },
+            }),
+          ];
+        },
+      }),
+    );
+
+    const owner = createOwner(null);
+    const container = document.createElement("div");
+
+    try {
+      const nodes = runWithOwner(owner, () => resolveNode(() => Contexts()));
+      container.append(...nodes);
+
+      expect(container.textContent).toBe("first second");
+    } finally {
+      disposeOwner(owner);
+    }
+  });
+
 });
