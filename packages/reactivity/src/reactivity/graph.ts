@@ -619,6 +619,10 @@ function releaseIfUnobservedStoreSource(
 export function cleanup(computation: Computation, deferStoreSources = false): void {
   const dependencies = computation.dependencies;
   const secondDependency = computation.secondDependency;
+  const contextScopedComputation = computation as Computation & {
+    contextOwner?: Owner | null;
+    hasContextOwner?: boolean;
+  };
   if (!dependencies) return;
 
   if (dependencies instanceof Set) {
@@ -975,6 +979,10 @@ function disposeComputationGraph(owner: Owner): void {
     if (dependencies) removeObserver(dependencies, computation);
     computation.dependencies = undefined;
     computation.dependencySet = undefined;
+    if (contextScopedComputation.hasContextOwner) {
+      delete contextScopedComputation.contextOwner;
+      delete contextScopedComputation.hasContextOwner;
+    }
     computation.callback = DISPOSED_COMPUTATION_CALLBACK;
     return;
   }
@@ -985,6 +993,14 @@ function disposeComputationGraph(owner: Owner): void {
     try {
       cleanup(computation);
     } finally {
+      // Context-bound computed values retain their Provider lookup Owner
+      // independently from their resource Owner. Release that reference here
+      // without forcing a generic Owner finalizer into the lifecycle tree.
+      if (contextScopedComputation.hasContextOwner) {
+        delete contextScopedComputation.contextOwner;
+        delete contextScopedComputation.hasContextOwner;
+      }
+
       // Released computations can outlive their Owner through a retained stop
       // handle. Drop the user callback so it cannot retain the rendered tree.
       computation.callback = DISPOSED_COMPUTATION_CALLBACK;
