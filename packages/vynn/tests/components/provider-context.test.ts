@@ -38,6 +38,42 @@ describe("components/provider-context.ts", () => {
     disposeOwner(owner);
   });
 
+  it("re-enters the Provider Owner when lazy children are evaluated", () => {
+    const [Provider, useContext] = createContext<string>();
+    const owner = createOwner(null);
+    let childReads = 0;
+
+    const children = runWithOwner(owner, () =>
+      Provider({
+        value: "deferred",
+        get children() {
+          return () => {
+            childReads++;
+            return useContext();
+          };
+        },
+      }),
+    );
+
+    expect(typeof children).toBe("function");
+    expect(childReads).toBe(0);
+
+    if (typeof children !== "function") {
+      throw new Error("Expected Provider to preserve its lazy child accessor");
+    }
+
+    // The Provider call has already returned, so this verifies that the
+    // accessor restores the Provider Owner rather than relying on the caller.
+    expect(children()).toBe("deferred");
+    expect(childReads).toBe(1);
+
+    expect(() => runWithOwner(owner, useContext)).toThrow(
+      "Context used without wrapping it in its Provider",
+    );
+
+    disposeOwner(owner);
+  });
+
   it("restores the outer provider after a nested provider returns", () => {
     const [Provider, useContext] = createContext<string>();
     const owner = createOwner(null);

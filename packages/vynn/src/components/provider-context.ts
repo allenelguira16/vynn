@@ -1,5 +1,10 @@
-import { getOwnerContext, setOwnerContext } from "@vynn/reactivity";
-import { createOwner, getOwner, runWithOwner } from "@vynn/reactivity";
+import {
+  createOwner,
+  getOwner,
+  getOwnerContext,
+  runWithOwner,
+  setOwnerContext,
+} from "@vynn/reactivity";
 import { JSX } from "../types/jsx";
 
 /**
@@ -19,7 +24,13 @@ export function createContext<T>() {
 
     return runWithOwner(owner, () => {
       setOwnerContext(id, { value: props.value });
-      return props.children;
+
+      // Component children are lowered to lazy accessors. Keep them lazy, but
+      // re-enter this Provider's Owner when the renderer evaluates them later.
+      const children = props.children;
+      return typeof children === "function"
+        ? () => runWithOwner(owner, children)
+        : children;
     });
   }
 
