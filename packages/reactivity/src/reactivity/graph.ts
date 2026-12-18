@@ -619,10 +619,6 @@ function releaseIfUnobservedStoreSource(
 export function cleanup(computation: Computation, deferStoreSources = false): void {
   const dependencies = computation.dependencies;
   const secondDependency = computation.secondDependency;
-  const contextScopedComputation = computation as Computation & {
-    contextOwner?: Owner | null;
-    hasContextOwner?: boolean;
-  };
   if (!dependencies) return;
 
   if (dependencies instanceof Set) {
@@ -966,6 +962,10 @@ function disposeComputationGraph(owner: Owner): void {
 
   const dependencies = computation.dependencies;
   const secondDependency = computation.secondDependency;
+  const contextScopedComputation = computation as Computation & {
+    contextOwner?: Owner | null;
+    hasContextOwner?: boolean;
+  };
 
   // Most synchronous computeds have zero or one ordinary state dependency.
   // They have no store-unobserved hook or async cancellation to run, so avoid
