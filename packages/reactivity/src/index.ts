@@ -20,3 +20,5 @@ export { markRef } from "./reactivity/ref";
 export { NotReadyError } from "./reactivity/async/not-ready-error";
 export { initializeAsyncHydrationRuntime } from "./resource/hydration";
 export * from "./runtime-integration";
+export { runWithOwnerScope } from "./life-cycle/owner-scope";
+export * from "./components/lazy-metadata";

@@ -1,4 +1,4 @@
-import { createOwner, getOwner, runWithOwner, type Owner } from "@vynn/reactivity/internal/life-cycle/owner";
+import { createOwner, getOwner, runWithOwner, type Owner } from "@vynn/reactivity";
 
 /**
  * Optional client hydration services.

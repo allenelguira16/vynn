@@ -1,1 +1,6 @@
-export * from "@vynn/reactivity/internal/components/lazy-metadata";
+export {
+  registerPromiseFromLazy,
+  isPromiseFromLazy,
+  regsterAsyncGetterFromLazy,
+  isAsyncGetterFromLazy,
+} from "@vynn/reactivity";

@@ -4,15 +4,15 @@ import {
   finishServerRenderedLazy,
   getServerRenderedLazyRange,
   withServerRenderedLazy,
-} from "@vynn/render/internal/client/hydration-runtime";
-import { LAZY_END_SSR_MARKER, LAZY_START_SSR_MARKER } from "@vynn/render/internal/const";
+} from "@vynn/render";
+import { LAZY_END_SSR_MARKER, LAZY_START_SSR_MARKER } from "@vynn/render";
 
-import { createOwner, disposeOwner, getOwner, runWithOwner } from "@vynn/reactivity/internal/life-cycle/owner";
+import { createOwner, disposeOwner, getOwner, runWithOwner } from "@vynn/reactivity";
 import { regsterAsyncGetterFromLazy } from "./lazy-metadata";
-import { registerSsrModule } from "@vynn/render/internal/context/ssr-modules";
-import { $computed } from "@vynn/reactivity/internal/reactivity/computed";
+import { registerSsrModule } from "@vynn/render";
+import { $computed } from "@vynn/reactivity";
 import { $cmpnt, $nodes } from "@vynn/render";
-import { createSSRComment } from "@vynn/render/internal/render/resolve-node";
+import { createSSRComment } from "@vynn/render";
 
 type AnyComponent = (props: never) => JSX.Element;
 

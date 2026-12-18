@@ -1,10 +1,10 @@
-import { onMount } from "@vynn/reactivity/lifecycle";
-import { allocateOwnerIdentityID, getOwner, runWithOwner, type Owner } from "@vynn/reactivity/internal/life-cycle/owner";
-import { removeManagedNode } from "@vynn/render/internal/render/$cmpnt.util";
-import { removeRenderedNode } from "@vynn/render/internal/render/$nodes";
-import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "@vynn/render/internal/const";
+import { onMount } from "@vynn/reactivity";
+import { allocateOwnerIdentityID, getOwner, runWithOwner, type Owner } from "@vynn/reactivity";
+import { removeManagedNode } from "@vynn/render";
+import { removeRenderedNode } from "@vynn/render";
+import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "@vynn/render";
 import { $cmpnt, $insert } from "@vynn/render";
-import { createSSRComment, SSR_ELEMENT } from "@vynn/render/internal/render/resolve-node";
+import { createSSRComment, SSR_ELEMENT } from "@vynn/render";
 import { JSX } from "../types/jsx";
 import { PropsWithChildren } from "../types/props";
 

@@ -1,4 +1,4 @@
-import { getOwnerContext, setOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
+import { getOwnerContext, setOwnerContext } from "@vynn/reactivity";
 
 export type AsyncBoundary<T = unknown> = (promise: Promise<T>) => void;
 

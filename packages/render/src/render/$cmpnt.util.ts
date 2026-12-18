@@ -1,4 +1,4 @@
-import { disposeOwner, getOwnerCleanups, type Owner } from "@vynn/reactivity/internal/life-cycle/owner";
+import { disposeOwner, getOwnerCleanups, type Owner } from "@vynn/reactivity";
 
 /**
  * Associates renderer anchors and managed slot ranges with their owning scopes.
