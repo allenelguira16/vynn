@@ -7,7 +7,6 @@ import {
   getOwner,
   getOwnerCleanups,
   runWithOwner,
-  type Owner,
 } from "@vynn/reactivity";
 import {
   hasRegisteredOwnerNode,
