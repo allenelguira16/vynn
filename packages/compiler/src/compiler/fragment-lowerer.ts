@@ -1,6 +1,8 @@
 import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
 import {
   arrayExpression,
+  arrowFunctionExpression,
+  booleanLiteral,
   callExpression,
   isComponentElement,
   isExpression,
@@ -19,7 +21,7 @@ export type FragmentLowererAllocator = {
 };
 
 export type FragmentLowererOptions = {
-  getRuntimeHelper(name: "$text" | "$bindContext"): NodeOfType<"Identifier">;
+  getRuntimeHelper(name: "$text" | "$bindContext" | "$if"): NodeOfType<"Identifier">;
   createComponentCall(
     node: NodeOfType<"JSXElement">,
     allocator: FragmentLowererAllocator,
@@ -34,9 +36,7 @@ export type FragmentLowererOptions = {
   ): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
   createDynamicExpression(expression: ExpressionNode): ExpressionNode;
-  createDynamicRangeExpression(expression: ExpressionNode): ExpressionNode;
 };
 
 /**
@@ -119,11 +119,13 @@ export class FragmentLowerer {
       if (
         dynamicExpressions &&
         !this.options.isForExpression(transformed) &&
-        !this.options.isIfExpression(transformed) &&
-        !this.options.isNodesExpression(transformed)
+        !this.options.isIfExpression(transformed)
       ) {
         return dynamicRanges
-          ? this.options.createDynamicRangeExpression(transformed)
+          ? callExpression(this.options.getRuntimeHelper("$if"), [
+              arrowFunctionExpression([], booleanLiteral(true)),
+              arrowFunctionExpression([], transformed),
+            ])
           : this.options.createDynamicExpression(transformed);
       }
 

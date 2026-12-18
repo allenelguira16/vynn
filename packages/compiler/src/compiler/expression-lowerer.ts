@@ -51,7 +51,7 @@ export type ExpressionLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
 };
 
-export type ExpressionRuntimeHelperName = "$nodes" | "$if" | "$bindContext";
+export type ExpressionRuntimeHelperName = "$if" | "$bindContext";
 
 export type ExpressionLowererOptions = {
   generatedForExpressions: WeakSet<object>;
@@ -73,7 +73,6 @@ export type ExpressionLowererOptions = {
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ExpressionLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
   transformForCallbackItemParameter(parameters: Node[], body: Node): Node;
   transformBlockStatement(block: NodeOfType<"BlockStatement">, allocator: ExpressionLowererAllocator): NodeOfType<"BlockStatement">;
   withForCallback<T>(parameters: Node[], callback: () => T, keyed?: boolean): T;
@@ -94,12 +93,6 @@ export class ExpressionLowerer {
     // Capture their lexical Provider lookup scope without changing the active
     // lifecycle Owner used by the slot's render generation.
     return callExpression(this.options.getRuntimeHelper("$bindContext"), [
-      arrowFunctionExpression([], expression),
-    ]);
-  }
-
-  createDynamicRangeExpression(expression: ExpressionNode): ExpressionNode {
-    return callExpression(this.options.getRuntimeHelper("$nodes"), [
       arrowFunctionExpression([], expression),
     ]);
   }
@@ -128,7 +121,7 @@ export class ExpressionLowerer {
    * Creates a compiler-managed conditional boundary.
    *
    * Branches stay lazy. The selected branch owns its own render effect and
-   * generation Owner, so scalar values update without a generic $nodes range.
+   * generation Owner, so scalar values update without a generic child range.
    * Existing structural helpers retain their own lifecycle.
    */
   private createIfExpression(
@@ -142,7 +135,6 @@ export class ExpressionLowerer {
       if (
         this.options.isForExpression(expression) ||
         this.options.isIfExpression(expression) ||
-        this.options.isNodesExpression(expression) ||
         this.options.containsJSX(source)
       ) {
         // JSX, lists, conditionals and existing dynamic ranges already

@@ -14,7 +14,6 @@ import {
 
 export type RuntimeHelperName =
   | "$bindContext"
-  | "$nodes"
   | "$scope"
   | "$text"
   | "$template"
@@ -93,10 +92,6 @@ export class RuntimeImportManager {
 
   isIfExpression(expression: Node): boolean {
     return this.isRuntimeHelperCall(expression, "$if");
-  }
-
-  isNodesExpression(expression: Node): boolean {
-    return this.isRuntimeHelperCall(expression, "$nodes");
   }
 
   injectRuntimeImports(): void {

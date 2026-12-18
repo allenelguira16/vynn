@@ -1,6 +1,7 @@
 import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
 import {
   arrayExpression,
+  arrowFunctionExpression,
   assignmentExpression,
   binaryExpression,
   blockStatement,
@@ -48,7 +49,7 @@ import type { ComponentPropsLowerer } from "./component-props-lowerer.ts";
 export type ComponentLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
 };
-export type ComponentRuntimeHelperName = "$cmpnt";
+export type ComponentRuntimeHelperName = "$cmpnt" | "$if";
 export type ComponentLowererOptions = {
   filename: string;
   componentPropsLowerer: ComponentPropsLowerer;
@@ -63,8 +64,6 @@ export type ComponentLowererOptions = {
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ComponentLowererAllocator, dynamicExpressions: boolean, dynamicRanges?: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
-  createDynamicRangeExpression(expression: ExpressionNode): ExpressionNode;
   throwLocatedError(node: Node | null | undefined, message: string): never;
 };
 export class ComponentLowerer {
@@ -352,10 +351,12 @@ export class ComponentLowerer {
         const value =
           isStringLiteral(expression) ||
           this.options.isForExpression(transformed) ||
-          this.options.isIfExpression(transformed) ||
-          this.options.isNodesExpression(transformed)
+          this.options.isIfExpression(transformed)
             ? transformed
-            : this.options.createDynamicRangeExpression(transformed);
+            : callExpression(this.options.getRuntimeHelper("$if"), [
+                arrowFunctionExpression([], booleanLiteral(true)),
+                arrowFunctionExpression([], transformed),
+              ]);
         children.push(hasLaterHostElement[index] ? captureChild(value) : value);
         continue;
       }
