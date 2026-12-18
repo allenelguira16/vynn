@@ -1,17 +1,22 @@
 import type { JSX } from "../types/jsx";
 
 import {
+  createLazyRange,
   finishServerRenderedLazy,
   getServerRenderedLazyRange,
+  getCurrentDOMNamespace,
+  LAZY_END_SSR_MARKER,
+  LAZY_START_SSR_MARKER,
+  resolveSSRChild,
+  withDOMNamespace,
   withServerRenderedLazy,
 } from "@vynn/render";
-import { LAZY_END_SSR_MARKER, LAZY_START_SSR_MARKER } from "@vynn/render";
 
 import { createOwner, disposeOwner, getOwner, runWithOwner } from "@vynn/reactivity";
 import { regsterAsyncGetterFromLazy } from "./lazy-metadata";
 import { registerSsrModule } from "@vynn/render";
 import { $computed } from "@vynn/reactivity";
-import { $cmpnt, $nodes } from "@vynn/render";
+import { $cmpnt } from "@vynn/render";
 import { createSSRComment } from "@vynn/render";
 
 type AnyComponent = (props: never) => JSX.Element;
@@ -98,11 +103,14 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
         regsterAsyncGetterFromLazy(loadComponent);
         const component = $computed(loadComponent);
 
-        return $nodes(() => [
-          createSSRComment(`${LAZY_START_SSR_MARKER}:${lazyID}`),
-          component.value(props),
-          createSSRComment(`${LAZY_END_SSR_MARKER}:${lazyID}`),
-        ] as JSX.Element);
+        const namespace = getCurrentDOMNamespace();
+        return resolveSSRChild(() =>
+          withDOMNamespace(namespace, () => [
+            createSSRComment(`${LAZY_START_SSR_MARKER}:${lazyID}`),
+            component.value(props),
+            createSSRComment(`${LAZY_END_SSR_MARKER}:${lazyID}`),
+          ] as JSX.Element),
+        ) as unknown as JSX.Element;
       }
 
       const existingRange = getServerRenderedLazyRange(lazyID);
@@ -119,11 +127,11 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
       const component = $computed(loadComponent);
 
       return withServerRenderedLazy(lazyID, () =>
-        $nodes(() => {
-          const rendered = component.value(props);
-          finishServerRenderedLazy(lazyID);
-          return rendered;
-        }, existingRange),
+        createLazyRange(
+          () => component.value(props),
+          existingRange,
+          () => finishServerRenderedLazy(lazyID),
+        ),
       );
     });
   });
