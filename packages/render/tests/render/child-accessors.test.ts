@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { $state, createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
-import { $insert } from "@vynn/render";
+import { $insert, resolveNode } from "@vynn/render";
 
 describe("render child accessors", () => {
   it("updates an accessor in a returned child array independently", () => {
@@ -64,4 +64,29 @@ describe("render child accessors", () => {
       disposeOwner(owner);
     }
   });
+  it("resolves root fragment accessors into independent ranges", () => {
+    const parent = document.createElement("div");
+    const value = $state("root-first");
+    const owner = createOwner(null, { identity: false });
+    let appRuns = 0;
+
+    try {
+      const nodes = runWithOwner(owner, () => resolveNode(() => {
+        appRuns++;
+        return [() => value.value];
+      }));
+      parent.append(...nodes);
+
+      expect(parent.textContent).toBe("root-first");
+      expect(appRuns).toBe(1);
+
+      value.value = "root-second";
+
+      expect(parent.textContent).toBe("root-second");
+      expect(appRuns).toBe(1);
+    } finally {
+      disposeOwner(owner);
+    }
+  });
+
 });
