@@ -384,6 +384,30 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("option");
   });
 
+  it("lowers fallback-element fragments into independent parent child slots", () => {
+    const code = transformVynnOxc(
+      `function Profile(props: { label: string }) {
+        return <textarea>
+          <>
+            First
+            <>
+              {props.label}
+              Last
+            </>
+          </>
+        </textarea>;
+      }`,
+      "fragment-child-slots.tsx",
+    );
+
+    // The unsupported textarea template uses the host-element path. Its
+    // three fragment children become three independent insertions.
+    const insertions = code.match(/_\$insert\(/g) ?? [];
+
+    expect(insertions).toHaveLength(3);
+    expect(code).toContain("props.label");
+  });
+
   it("omits render-generation owners for simple scalar child expressions", () => {
     const code = transformVynnOxc(
       `function Row(props) {

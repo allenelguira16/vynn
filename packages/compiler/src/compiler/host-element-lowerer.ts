@@ -133,36 +133,46 @@ export class HostElementLowerer {
     statements: Node[],
     allocator: HostElementLowererAllocator,
   ): void {
-    for (const child of children) {
+    const transformChild = (child: Node): void => {
+      // A fragment is only a grouping construct. Lower its children directly
+      // into this parent so each child gets its own insertion slot.
+      if (isJSXFragment(child)) {
+        for (const nestedChild of child.children) transformChild(nestedChild);
+        return;
+      }
+
       if (isJSXText(child)) {
         const text = normalizeJSXText(child.value);
-        if (text)
+        if (text) {
           statements.push(
             expressionStatement(this.createInsert(elementId, stringLiteral(text))),
           );
-        continue;
+        }
+        return;
       }
+
       if (isJSXExpressionContainer(child)) {
         const expression = child.expression;
-        if (isJSXEmptyExpression(expression) || !isExpression(expression)) continue;
+        if (isJSXEmptyExpression(expression) || !isExpression(expression)) return;
+
         const childExpression = isStringLiteral(expression)
           ? stringLiteral(expression.value)
           : this.options.transformEmbeddedExpression(expression, allocator);
+
         statements.push(expressionStatement(this.createInsert(elementId, childExpression)));
-        continue;
+        return;
       }
+
       if (isJSXElement(child)) {
         const childExpression = isComponentElement(child)
           ? this.options.createComponentCall(child, allocator)
           : this.options.createElement(child, allocator);
+
         statements.push(expressionStatement(this.createInsert(elementId, childExpression)));
-        continue;
       }
-      if (isJSXFragment(child)) {
-        const fragment = this.options.transformFragment(child, allocator, false);
-        statements.push(expressionStatement(this.createInsert(elementId, fragment)));
-      }
-    }
+    };
+
+    for (const child of children) transformChild(child);
   }
 
 

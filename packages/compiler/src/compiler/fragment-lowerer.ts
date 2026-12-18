@@ -51,14 +51,35 @@ export class FragmentLowerer {
     allocator: FragmentLowererAllocator,
     dynamicExpressions = false,
   ): ExpressionNode {
-    const children: ExpressionNode[] = [];
-
-    for (const child of fragment.children) {
-      const expression = this.transformChild(child, allocator, dynamicExpressions);
-      if (expression) children.push(expression);
-    }
+    const children = this.transformChildren(
+      fragment.children,
+      allocator,
+      dynamicExpressions,
+    );
 
     return children.length === 1 ? children[0] : arrayExpression(children);
+  }
+
+  private transformChildren(
+    children: Node[],
+    allocator: FragmentLowererAllocator,
+    dynamicExpressions: boolean,
+  ): ExpressionNode[] {
+    const expressions: ExpressionNode[] = [];
+
+    for (const child of children) {
+      if (isJSXFragment(child)) {
+        expressions.push(
+          ...this.transformChildren(child.children, allocator, dynamicExpressions),
+        );
+        continue;
+      }
+
+      const expression = this.transformChild(child, allocator, dynamicExpressions);
+      if (expression) expressions.push(expression);
+    }
+
+    return expressions;
   }
 
   private transformChild(
@@ -100,10 +121,6 @@ export class FragmentLowerer {
       }
 
       return transformed;
-    }
-
-    if (isJSXFragment(child)) {
-      return this.transform(child, allocator, dynamicExpressions);
     }
 
     return null;
