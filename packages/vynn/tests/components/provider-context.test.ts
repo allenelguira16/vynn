@@ -139,6 +139,31 @@ describe("components/provider-context.ts", () => {
     disposeOwner(outerRoot);
   });
 
+  it("preserves the captured provider when a bound accessor creates another bound accessor", () => {
+    const [Provider, useContext] = createContext<string>();
+    const providerRoot = createOwner(null);
+    const slotRoot = createOwner(null);
+    const unrelatedRoot = createOwner(null);
+    let createNestedAccessor!: () => () => string;
+
+    runWithOwner(providerRoot, () => {
+      Provider({
+        value: "outer",
+        get children() {
+          createNestedAccessor = $bindContext(() => $bindContext(useContext));
+          return null;
+        },
+      });
+    });
+
+    const nestedAccessor = runWithOwner(slotRoot, createNestedAccessor);
+    expect(runWithOwner(unrelatedRoot, nestedAccessor)).toBe("outer");
+
+    disposeOwner(unrelatedRoot);
+    disposeOwner(slotRoot);
+    disposeOwner(providerRoot);
+  });
+
   it("throws when there is no matching provider", () => {
     const [, useContext] = createContext<string>();
     const owner = createOwner(null);

@@ -1,4 +1,8 @@
-import { getOwner, runWithOwnerContext } from "@vynn/reactivity";
+import {
+  getOwner,
+  getOwnerContextScope,
+  runWithOwnerContext,
+} from "@vynn/reactivity";
 
 /**
  * Binds a deferred render accessor to the Provider lookup scope in which the
@@ -6,6 +10,8 @@ import { getOwner, runWithOwnerContext } from "@vynn/reactivity";
  * so parent slots and structural render generations keep cleanup ownership.
  */
 export function $bindContext<T>(getter: () => T): () => T {
-  const owner = getOwner();
+  const activeContextOwner = getOwnerContextScope();
+  const owner = activeContextOwner === undefined ? getOwner() : activeContextOwner;
+
   return () => runWithOwnerContext(owner, getter);
 }
