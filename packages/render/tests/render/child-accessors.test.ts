@@ -18,7 +18,7 @@ describe("render child accessors", () => {
           componentRuns++;
           return [
             document.createTextNode("before"),
-            () => structured.value ? strong : "text",
+            () => value.value,
             document.createTextNode("after"),
           ];
         });
@@ -118,7 +118,7 @@ describe("render child accessors", () => {
 
   it("adds a boundary when a scalar accessor starts returning structured content", () => {
     const parent = document.createElement("div");
-    const structured = $state(false);
+    const state = $state("text");
     const owner = createOwner(null, { identity: false });
     const strong = document.createElement("strong");
     strong.textContent = "node";
@@ -126,18 +126,18 @@ describe("render child accessors", () => {
     try {
       runWithOwner(owner, () => {
         $insert(parent, () => [
-          () => value.value,
+          () => state.value === "node" ? strong : state.value,
           document.createTextNode("tail"),
         ]);
       });
 
       expect(parent.textContent).toBe("texttail");
 
-      structured.value = true;
+      state.value = "node";
       expect(parent.textContent).toBe("nodetail");
       expect(parent.lastChild?.textContent).toBe("tail");
 
-      structured.value = false;
+      state.value = "again";
       expect(parent.textContent).toBe("againtail");
       expect(parent.lastChild?.textContent).toBe("tail");
     } finally {
