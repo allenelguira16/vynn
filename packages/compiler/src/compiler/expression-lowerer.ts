@@ -51,7 +51,7 @@ export type ExpressionLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
 };
 
-export type ExpressionRuntimeHelperName = "$if";
+export type ExpressionRuntimeHelperName = "$nodes" | "$if";
 
 export type ExpressionLowererOptions = {
   generatedForExpressions: WeakSet<object>;
