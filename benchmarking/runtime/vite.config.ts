@@ -1,11 +1,12 @@
 import { fileURLToPath } from "node:url";
 
-import { transformVynnOxcWithMap } from "../../packages/vynn-compiler/src/index.ts";
+import { transformVynnOxcWithMap } from "@vynn/compiler";
 import type { Plugin, Rolldown } from "vite";
 import { defineConfig } from "vite";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
-const vynnCoreSource = new URL("../../packages/vynn-core/src/", import.meta.url);
+const vynnCoreSource = new URL("../../packages/vynn/src/", import.meta.url);
+const vynnRenderSource = new URL("../../packages/render/src/", import.meta.url);
 
 function vynnMemoryProfilerJsxPlugin(): Plugin {
   return {
@@ -32,8 +33,8 @@ export default defineConfig({
   resolve: {
     alias: [
       {
-        find: /^vynn\/render$/,
-        replacement: fileURLToPath(new URL("render/index.ts", vynnCoreSource)),
+        find: /^@vynn\/render$/,
+        replacement: fileURLToPath(new URL("index.ts", vynnRenderSource)),
       },
       {
         find: /^vynn$/,

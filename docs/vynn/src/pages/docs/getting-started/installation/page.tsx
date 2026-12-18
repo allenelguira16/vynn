@@ -95,23 +95,23 @@ export default defineConfig({
         <code>vynn</code>: reactive primitives, components, context, lifecycle APIs, and types.
       </li>
       <li>
-        <code>vynn/client</code>: browser rendering and hydration helpers.
+        <code>@vynn/client</code>: browser rendering and hydration helpers.
       </li>
       <li>
-        <code>vynn/server</code>: server rendering and server-side request helpers.
+        <code>@vynn/server</code>: server rendering and server-side request helpers.
       </li>
       <li>
-        <code>vynn/server/node</code>: adapters for Node HTTP servers.
+        <code>@@vynn/server/node</code>: adapters for Node HTTP servers.
       </li>
       <li>
-        <code>vynn/server-functions/client</code> and <code>vynn/server-functions/server</code>:
+        <code>@@vynn/client/server-functions</code> and <code>@@vynn/server/server-functions</code>:
         lower-level server-function runtimes.
       </li>
       <li>
         <code>vynn/jsx-runtime</code>: JSX types used by TypeScript tooling.
       </li>
       <li>
-        <code>vynn/render</code>: low-level helpers used by generated compiler output, not normal
+        <code>@vynn/render</code>: low-level helpers used by generated compiler output, not normal
         application code.
       </li>
     </ul>

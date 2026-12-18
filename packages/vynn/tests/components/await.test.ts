@@ -1,0 +1,187 @@
+// @vitest-environment jsdom
+
+import { describe, expect, it } from "vitest";
+
+import { Await } from "../../src/components/await";
+import { renderToDOM } from "@vynn/client";
+import { $insert } from "@vynn/render";
+import { $state } from "@vynn/reactivity";
+import type { JSX } from "../../src/types/jsx";
+
+async function flushUpdates(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+describe("components/await.ts", () => {
+  it("renders its children when they do not suspend", () => {
+    const container = document.createElement("div");
+
+    const unmount = renderToDOM(
+      () => Await({
+        fallback: "Loading",
+        children: document.createTextNode("Ready"),
+      }),
+      container,
+    );
+
+    expect(container.textContent).toBe("Ready");
+
+    unmount();
+    expect(container.textContent).toBe("");
+  });
+
+  it("shows the fallback until an async state value resolves", async () => {
+    const container = document.createElement("div");
+    let resolveValue!: (value: string) => void;
+
+    const pendingValue = new Promise<string>((resolve) => {
+      resolveValue = resolve;
+    });
+
+    const unmount = renderToDOM(() => {
+      const value = $state(() => pendingValue);
+      const children = (() => {
+        const output = document.createElement("span");
+        $insert(output, () => value.value);
+        return output;
+      }) as unknown as JSX.Element;
+
+      return Await({
+        fallback: "Loading",
+        children,
+      });
+    }, container);
+
+    expect(container.textContent).toBe("Loading");
+
+    resolveValue("Loaded");
+    await pendingValue;
+    await flushUpdates();
+
+    expect(container.textContent).toBe("Loaded");
+
+    unmount();
+  });
+
+  it("shows the inner fallback for a pending nested Await", async () => {
+    const container = document.createElement("div");
+    let resolveInner!: (value: string) => void;
+    const innerPromise = new Promise<string>(resolve => {
+      resolveInner = resolve;
+    });
+
+    const unmount = renderToDOM(() => {
+      const innerValue = $state(() => innerPromise);
+      const innerChildren = (() => {
+        const output = document.createElement("span");
+        $insert(output, () => innerValue.value);
+        return output;
+      }) as unknown as JSX.Element;
+
+      const outerChildren = (() => Await({
+        fallback: "Inner loading",
+        children: innerChildren,
+      })) as unknown as JSX.Element;
+
+      return Await({
+        fallback: "Outer loading",
+        children: outerChildren,
+      });
+    }, container);
+
+    expect(container.textContent).toBe("Inner loading");
+
+    resolveInner("Inner ready");
+    await innerPromise;
+    await flushUpdates();
+
+    expect(container.textContent).toBe("Inner ready");
+    unmount();
+  });
+
+  it("keeps resolved content visible during a refresh unless suspense is enabled", async () => {
+    const container = document.createElement("div");
+    const revision = $state(0);
+    const resolvers: Array<(value: string) => void> = [];
+
+    const unmount = renderToDOM(() => {
+      const value = $state(() => {
+        const current = revision.value;
+        return new Promise<string>(resolve => {
+          resolvers[current] = resolve;
+        });
+      });
+
+      const children = (() => {
+        const output = document.createElement("span");
+        $insert(output, () => value.value);
+        return output;
+      }) as unknown as JSX.Element;
+
+      return Await({
+        fallback: "Loading",
+        children,
+      });
+    }, container);
+
+    expect(container.textContent).toBe("Loading");
+
+    resolvers[0]("First result");
+    await flushUpdates();
+    expect(container.textContent).toBe("First result");
+
+    revision.value = 1;
+    expect(container.textContent).toBe("First result");
+
+    resolvers[1]("Second result");
+    await flushUpdates();
+    expect(container.textContent).toBe("Second result");
+
+    unmount();
+  });
+
+  it("shows the fallback again on refresh when suspense is enabled", async () => {
+    const container = document.createElement("div");
+    const revision = $state(0);
+    const resolvers: Array<(value: string) => void> = [];
+
+    const unmount = renderToDOM(() => {
+      const value = $state(() => {
+        const current = revision.value;
+        return new Promise<string>(resolve => {
+          resolvers[current] = resolve;
+        });
+      });
+
+      const children = (() => {
+        const output = document.createElement("span");
+        $insert(output, () => value.value);
+        return output;
+      }) as unknown as JSX.Element;
+
+      return Await({
+        fallback: "Loading",
+        suspense: true,
+        children,
+      });
+    }, container);
+
+    expect(container.textContent).toBe("Loading");
+
+    resolvers[0]("First result");
+    await flushUpdates();
+    expect(container.textContent).toBe("First result");
+
+    revision.value = 1;
+    expect(container.textContent).toBe("Loading");
+
+    resolvers[1]("Second result");
+    await flushUpdates();
+    expect(container.textContent).toBe("Second result");
+
+    unmount();
+  });
+
+});

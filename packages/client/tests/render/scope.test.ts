@@ -1,0 +1,36 @@
+// @vitest-environment jsdom
+
+import { describe, expect, it, vi } from "vitest";
+
+import { renderToDOM } from "@vynn/client";
+import { onDestroy } from "@vynn/reactivity";
+import { $scope } from "@vynn/render";
+
+describe("render/$scope.ts", () => {
+  it("disposes scoped descendants when the scope's DOM range is unmounted", () => {
+    const container = document.createElement("main");
+    const onDispose = vi.fn();
+
+    const unmount = renderToDOM(
+      () =>
+        $scope(() => {
+          onDestroy(onDispose);
+          return document.createTextNode("Scoped content");
+        }),
+      container,
+    );
+
+    expect(container.textContent).toBe("Scoped content");
+
+    unmount();
+
+    expect(onDispose).toHaveBeenCalledOnce();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("renders transparently when no owner is active", () => {
+    const node = document.createTextNode("Unowned content");
+
+    expect($scope(() => node)).toBe(node);
+  });
+});

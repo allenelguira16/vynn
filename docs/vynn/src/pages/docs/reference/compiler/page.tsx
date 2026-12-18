@@ -58,7 +58,7 @@ const CompilerPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import {\n  $cmpnt as _$cmpnt,\n  $template as _$template,\n  $insert as _$insert,\n} from "vynn/render";\n\nconst _tmpl = _$template("<h1>Hello <!--$v0--></h1>");\n\nconst Greeting = _$cmpnt(function Greeting(props: { name: string }) {\n  const el1 = _tmpl();\n  _$insert(el1, () => props.name, "0");\n  return el1;\n});\n\nconst App = _$cmpnt(function App() {\n  return Greeting({\n    get name() {\n      return "Ada";\n    },\n  });\n});'
+        'import {\n  $cmpnt as _$cmpnt,\n  $template as _$template,\n  $insert as _$insert,\n} from "@vynn/render";\n\nconst _tmpl = _$template("<h1>Hello <!--$v0--></h1>");\n\nconst Greeting = _$cmpnt(function Greeting(props: { name: string }) {\n  const el1 = _tmpl();\n  _$insert(el1, () => props.name, "0");\n  return el1;\n});\n\nconst App = _$cmpnt(function App() {\n  return Greeting({\n    get name() {\n      return "Ada";\n    },\n  });\n});'
       }
     />
     <p>
@@ -97,7 +97,7 @@ const CompilerPage = () => (
       </li>
       <li>
         <strong>Runtime imports are added automatically.</strong> The compiler imports only the
-        helpers needed by that module from <code>vynn/render</code>. These helpers handle element
+        helpers needed by that module from <code>@vynn/render</code>. These helpers handle element
         creation, insertion, events, attributes, dynamic ranges, and component ownership.
       </li>
     </ol>
@@ -187,7 +187,7 @@ export default function Document(props: { children: JSX.Element }) {
     </p>
     <h2>Run the transform before other JSX transforms</h2>
     <p>
-      The transform lowers Vynn JSX into runtime calls imported from <code>vynn/render</code>. Make
+      The transform lowers Vynn JSX into runtime calls imported from <code>@vynn/render</code>. Make
       sure the runtime package is available to the generated module, and run the Vynn transform
       before any other plugin that would lower JSX. Do not run a second JSX transform on the same
       source.
@@ -197,9 +197,9 @@ export default function Document(props: { children: JSX.Element }) {
       When JSX is present, the compiler parses the module, lowers Vynn-specific JSX behavior, and
       prints the transformed module with source-map support.
     </p>
-    <h2>What is in vynn/render?</h2>
+    <h2>What is in @vynn/render?</h2>
     <p>
-      The compiler lowers JSX into small calls from <code>vynn/render</code>. The entry point is
+      The compiler lowers JSX into small calls from <code>@vynn/render</code>. The entry point is
       exported so transformed modules can import it, but these helpers are implementation-level
       building blocks. Application components should normally use JSX and the public APIs from
       <code>vynn</code> instead of calling the helpers directly.

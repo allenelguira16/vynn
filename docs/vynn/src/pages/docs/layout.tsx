@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from "vynn";
 
-import { Link } from "vynn-router";
+import { Link } from "@vynn/router";
 
 const sections = [
   {
