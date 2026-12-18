@@ -15,7 +15,7 @@ export function $bindContext<T>(getter: () => T): () => T {
   const activeOwner = getOwner();
   const owner = explicitContextOwner !== undefined
     ? explicitContextOwner
-    : activeOwner ?? getOwnerContextScope();
+    : activeOwner ?? getOwnerContextScope() ?? null;
 
   return () => runWithOwnerContext(owner, getter);
 }
