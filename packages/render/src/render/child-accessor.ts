@@ -102,6 +102,9 @@ export function createChildAccessorSlot(
 
   let outputNodes: Node[] = [];
   let renderedNodes: Node[] = [];
+  // Nodes from evaluations whose first insertion is still queued remain part
+  // of this slot until the newest commit has reconciled the mounted range.
+  let pendingNodes = new Set<Node>();
   let textNode: Text | undefined;
   let end: Text | undefined;
   let revision = 0;
@@ -130,7 +133,8 @@ export function createChildAccessorSlot(
     if (!parent) return;
 
     const nextSet = new Set(nextNodes);
-    for (const previousNode of renderedNodes) {
+    const previousNodes = new Set([...renderedNodes, ...pendingNodes]);
+    for (const previousNode of previousNodes) {
       if (nextSet.has(previousNode) || getNodeParent(previousNode) !== parent) continue;
       removeManagedNode(previousNode, { scopeOwner: owner });
     }
@@ -152,6 +156,7 @@ export function createChildAccessorSlot(
     }
 
     renderedNodes = nextNodes;
+    pendingNodes = new Set(nextNodes);
     textNode =
       nextNodes.length === 1 && isTextNode(nextNodes[0])
         ? nextNodes[0]
@@ -159,6 +164,7 @@ export function createChildAccessorSlot(
   };
 
   const scheduleCommit = (nextNodes: Node[]): void => {
+    for (const node of nextNodes) pendingNodes.add(node);
     const currentRevision = ++revision;
 
     // If this slot began as a scalar, its retained Text node already gives us
