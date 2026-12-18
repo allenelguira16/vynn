@@ -46,7 +46,7 @@ function getNodeParent(node: Node): Node | null {
 
 function removeSlotNode(parent: Node, node: Node, scopeOwner?: Owner): void {
   if (getNodeParent(node) !== parent) return;
-  removeManagedNode(node, { scopeOwner });
+    removeManagedNode(node, { scopeOwner });
 }
 
 function getNodeFirstChild(node: Node): Node | null {
@@ -369,7 +369,7 @@ export function $insert<E extends Element>(
             const retainedSet = new Set(retained);
             for (const node of [...(oldNodes ?? []), ...initialTitleNodes]) {
               if (!retainedSet.has(node) && getNodeParent(node) === element) {
-                removeManagedNode(node, { scopeOwner });
+                removeSlotNode(element, node, scopeOwner);
               }
             }
 
@@ -444,7 +444,7 @@ export function $insert<E extends Element>(
             // Retire a previous non-scalar child before switching to this Text node.
             for (const node of oldNodes ?? []) {
               if (node !== text && getNodeParent(node) === element) {
-                removeManagedNode(node, { scopeOwner });
+                removeSlotNode(element, node, scopeOwner);
               }
             }
             oldNodes = undefined;
@@ -578,7 +578,7 @@ export function $insert<E extends Element>(
 
     try {
       for (const node of oldNodes ?? []) {
-        removeManagedNode(node, { scopeOwner });
+        removeSlotNode(element, node, scopeOwner);
       }
 
       if (oldText) {
