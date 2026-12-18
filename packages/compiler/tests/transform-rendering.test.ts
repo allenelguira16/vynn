@@ -432,6 +432,21 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("true");
   });
 
+  it("creates a render generation for component children slots", () => {
+    const code = transformVynnOxc(
+      `function Card(props) {
+        return <div>{props.children}</div>;
+      }
+      function Page() {
+        return <Card><Child /></Card>;
+      }`,
+      "component-children-slot-owner.tsx",
+    );
+
+    expect(code).toContain("props.children");
+    expect(code).toMatch(/_\$insert\([^;]*props\.children[^;]*,\s*void 0,\s*true\)/);
+  });
+
   it("normalizes static aliases and boolean attributes in regular element setup", () => {
     const code = transformVynnOxc(
       `function Input() {

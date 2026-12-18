@@ -320,6 +320,24 @@ export class HostElementLowerer {
     let requiresOwner = false;
 
     const visit = (node: Node): void => {
+      // A component's children getter may produce components and lifecycle
+      // registrations even though the source expression is only a member read.
+      // Give that insertion slot a render generation Owner.
+      if (
+        (isIdentifier(node) && node.name === "children") ||
+        (node.type === "MemberExpression" &&
+          !node.computed &&
+          isIdentifier(node.property) &&
+          node.property.name === "children") ||
+        (node.type === "MemberExpression" &&
+          node.computed &&
+          isLiteralString(node.property) &&
+          node.property.value === "children")
+      ) {
+        requiresOwner = true;
+        return;
+      }
+
       if (
         isCallExpression(node) ||
         isArrowFunctionExpression(node) ||
