@@ -179,8 +179,9 @@ function executeActiveComputedGetter<T>(
   // Generator support is uncommon. Only this continuation path needs to look
   // up and explicitly restore the captured Owner between yields.
   const owner = getComputedOwner(computation);
+  const contextOwner = computation.hasContextOwner ? computation.contextOwner! : owner;
   const runInContext = <Value>(callback: () => Value): Value => {
-    const run = () => runWithComputedOwnerScopes(owner, computation, callback);
+    const run = () => runWithComputedOwnerScopes(owner, computation, callback, contextOwner);
     return getOwner() === null ? run() : runWithOwner(null, run);
   };
 
