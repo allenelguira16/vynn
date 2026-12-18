@@ -1,0 +1,238 @@
+import { getRuntimeErrorBoundary } from "../runtime-integration";
+import {
+  getOwner,
+  runWithOwner,
+  setOwnerDisposeCallback,
+  type Owner,
+} from "../life-cycle/owner";
+import {
+  areRuntimeHydrationClaimsDisabled,
+  withRuntimeHydrationClaimsDisabled,
+} from "../runtime-integration";
+import { NotReadyError } from "../reactivity/async/not-ready-error";
+import {
+  assertNotInComputedGetter,
+  batch,
+  createComputation,
+  execute,
+  runComputation,
+  untrack,
+  isPromiseLike,
+  type Computation,
+} from "./graph";
+import { isReactiveGenerator, runReactiveGenerator } from "./async/generator";
+
+type EffectCleanup = () => void;
+type SyncEffectCallback = () => void | EffectCleanup;
+type EffectCallback = () =>
+  | void
+  | EffectCleanup
+  | Generator<unknown, void | EffectCleanup, unknown>;
+
+function reportError(error: unknown, owner: ReturnType<typeof getOwner>): void {
+  if (error instanceof NotReadyError) return;
+
+  const boundary = runWithOwner(owner, getRuntimeErrorBoundary);
+  if (error instanceof Error && boundary) {
+    boundary(error);
+    return;
+  }
+
+  throw error;
+}
+
+function runWithHydrationClaims<T>(suppress: boolean, callback: () => T): T {
+  return suppress ? withRuntimeHydrationClaimsDisabled(callback) : callback();
+}
+
+const EFFECT_CLEANUP = Symbol("vynn.effect-cleanup");
+const EFFECT_SUPPRESS_HYDRATION = Symbol("vynn.effect-suppress-hydration");
+
+type EffectComputation = Computation & {
+  [EFFECT_CLEANUP]?: EffectCleanup;
+  [EFFECT_SUPPRESS_HYDRATION]?: boolean;
+};
+
+/** Shared finalizer: computations without a cleanup allocate no callback closure. */
+function finalizeEffectCleanup(owner: Owner): void {
+  const computation = owner as EffectComputation;
+  const cleanup = computation[EFFECT_CLEANUP];
+  const suppressHydration = computation[EFFECT_SUPPRESS_HYDRATION] === true;
+  delete computation[EFFECT_CLEANUP];
+  delete computation[EFFECT_SUPPRESS_HYDRATION];
+
+  if (!cleanup) return;
+
+  const cleanupOwner = computation.parent ?? computation;
+
+  try {
+    runWithOwner(cleanupOwner, () =>
+      runWithHydrationClaims(suppressHydration, () => untrack(cleanup)),
+    );
+  } catch (cause) {
+    runWithOwner(cleanupOwner, () => reportError(cause, cleanupOwner));
+  }
+}
+
+function setEffectCleanup(
+  computation: Computation,
+  cleanup: void | EffectCleanup,
+  suppressHydration: boolean,
+): void {
+  const effect = computation as EffectComputation;
+
+  if (typeof cleanup === "function") {
+    effect[EFFECT_CLEANUP] = cleanup;
+    effect[EFFECT_SUPPRESS_HYDRATION] = suppressHydration;
+    setOwnerDisposeCallback(computation, finalizeEffectCleanup, false);
+  } else {
+    delete effect[EFFECT_CLEANUP];
+    delete effect[EFFECT_SUPPRESS_HYDRATION];
+    setOwnerDisposeCallback(computation, undefined);
+  }
+}
+
+function createEffect(
+  callback: EffectCallback,
+  priority: 1 | 2,
+  returnStop = true,
+): (() => void) | void {
+  assertNotInComputedGetter(priority === 1 ? "$renderEffect" : "$effect");
+
+  const owner = getOwner();
+
+  if (owner?.disposed) {
+    throw new Error("[vynn]: Cannot create an effect inside a disposed owner.");
+  }
+
+  // JSX created by user effects is detached work rather than part of the
+  // component's SSR output. Carry this flag into nested render effects so
+  // deferred bindings cannot consume the component's hydration claims later.
+  const suppressHydration = priority === 2 || areRuntimeHydrationClaimsDisabled();
+
+  let cancelGenerator: (() => void) | undefined;
+  let computation!: Computation;
+
+  computation = createComputation(() => {
+    batch(() => {
+      cancelGenerator?.();
+      cancelGenerator = undefined;
+      computation.onDispose = undefined;
+
+      const effect = computation as EffectComputation;
+      const previousCleanup = effect[EFFECT_CLEANUP];
+      setEffectCleanup(computation, undefined, suppressHydration);
+
+      if (previousCleanup) {
+        try {
+          untrack(previousCleanup);
+        } catch (cause) {
+          reportError(cause, owner ?? computation);
+        }
+      }
+
+      const nextCleanup = execute(computation, execution => {
+        try {
+          const result = runWithHydrationClaims(suppressHydration, callback);
+          if (!isReactiveGenerator(result)) return result;
+
+          if (priority === 1) {
+            throw new TypeError(
+              "[vynn]: $renderEffect() must remain synchronous and cannot use a generator.",
+            );
+          }
+
+          const generatorRun = runReactiveGenerator(
+            result,
+            execution,
+            callback => runWithHydrationClaims(suppressHydration, callback),
+            () =>
+              !computation.disposed &&
+              computation.runID === execution.runID,
+          );
+          cancelGenerator = generatorRun.cancel;
+          computation.onDispose = () => {
+            cancelGenerator?.();
+            cancelGenerator = undefined;
+          };
+
+          if (isPromiseLike(generatorRun.result)) {
+            void Promise.resolve(generatorRun.result).then(
+              nextCleanup => {
+                if (
+                  computation.disposed ||
+                  computation.runID !== execution.runID
+                ) {
+                  return;
+                }
+
+                setEffectCleanup(
+                  computation,
+                  typeof nextCleanup === "function"
+                    ? nextCleanup as EffectCleanup
+                    : undefined,
+                  suppressHydration,
+                );
+              },
+              cause => {
+                if (
+                  computation.disposed ||
+                  computation.runID !== execution.runID
+                ) {
+                  return;
+                }
+
+                runWithOwner(owner ?? computation, () => reportError(cause, owner ?? computation));
+              },
+            ).catch(cause => {
+              queueMicrotask(() => {
+                throw cause;
+              });
+            });
+
+            return undefined;
+          }
+
+          return typeof generatorRun.result === "function"
+            ? generatorRun.result as EffectCleanup
+            : undefined;
+        } catch (cause) {
+          reportError(cause, owner ?? computation);
+          return undefined;
+        }
+      });
+      setEffectCleanup(computation, nextCleanup, suppressHydration);
+    });
+  }, priority, owner ?? undefined, false, true, true);
+
+  // The graph node is already attached directly to the parent's child list.
+  // No wrapper Owner or secondary cleanup entry is needed.
+  try {
+    runComputation(computation);
+  } catch (cause) {
+    computation.dispose();
+    throw cause;
+  }
+
+  return returnStop ? () => computation.dispose() : undefined;
+}
+
+export function $renderEffect(callback: SyncEffectCallback): () => void {
+  return createEffect(callback, 1) as () => void;
+}
+
+/**
+ * Internal render binding for work owned by the current lifecycle scope.
+ * The owner tree disposes the computation directly, so no stop closure is
+ * needed or retained by the caller.
+ */
+export function $renderEffectInternal(callback: SyncEffectCallback): void {
+  createEffect(callback, 1, false);
+}
+
+/** Runs after derived computations and renderer effects. */
+export function $effect(callback: EffectCallback): () => void {
+  return createEffect(callback, 2) as () => void;
+}
+
+export { batch, transaction, untrack } from "./graph";

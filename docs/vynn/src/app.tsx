@@ -1,6 +1,6 @@
 import "./main.css";
 import { onDestroy } from "vynn";
-import { createRouter, Router, toFileRouter } from "vynn-router";
+import { createRouter, Router, toFileRouter } from "@vynn/router";
 
 export const App = (props: { url: string }) => {
   const router = createRouter({

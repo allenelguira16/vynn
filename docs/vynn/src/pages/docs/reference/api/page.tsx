@@ -241,7 +241,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/client</code>
+              <code>@vynn/client</code>
             </td>
             <td>
               <code>renderToDOM()</code>, <code>hydrateToDOM()</code>
@@ -250,7 +250,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/server</code>
+              <code>@vynn/server</code>
             </td>
             <td>
               <code>renderToServer()</code>, <code>SsrRenderResult</code>,{" "}
@@ -258,25 +258,17 @@ const ApiReferencePage = () => (
               <code>VynnRequestHandler</code>,{" "}
               <code>getRequestContext()</code>,{" "}
               <code>RequestContext</code>,<code>RequestContextLocals</code>,{" "}
-              <code>ServerFunctionCookieOptions</code>,<code>injectSsrPreloadLinks()</code>,{" "}
-              <code>renderSsrPreloadLinks()</code>,<code>SsrClientManifest</code>,{" "}
-              <code>SsrPreloadLinkOptions</code>,<code>createServerFunctionHandler()</code>,{" "}
-              <code>createServerReference()</code>,<code>getServerFunctionImplementation()</code>,{" "}
-              <code>ServerFunctionError</code>,<code>registerServerFunctionCodec()</code>,
-              <code>serializeServerFunctionValue()</code>,
-              <code>deserializeServerFunctionValue()</code>,<code>ServerFunctionCodec</code>,{" "}
-              <code>ServerFunctionHandlerOptions</code>,<code>ServerFunctionImplementation</code>,{" "}
-              <code>ServerFunctionResolver</code>,<code>ServerFunctionErrorData</code>,{" "}
-              <code>ServerFunctionErrorOptions</code>
+              <code>ServerFunctionCookieOptions</code>,<code>serverFunctionContextAdapter</code>,{" "}
+              <code>injectSsrPreloadLinks()</code>,<code>renderSsrPreloadLinks()</code>,{" "}
+              <code>SsrClientManifest</code>,<code>SsrPreloadLinkOptions</code>
             </td>
             <td>
-              SSR rendering, Fetch request middleware composition, and document asset preloading,
-              request context, and server-function hosting.
+              SSR rendering, Fetch request middleware composition, document asset preloading, and request-scoped context.
             </td>
           </tr>
           <tr>
             <td>
-              <code>vynn/server/node</code>
+              <code>@@vynn/server/node</code>
             </td>
             <td>
               <code>createListener()</code>, <code>toWebRequest()</code>,{" "}
@@ -288,7 +280,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/server-functions/client</code>
+              <code>@vynn/server-function/client</code>
             </td>
             <td>
               <code>createServerReference()</code>, <code>invokeServerFunction()</code>,
@@ -303,7 +295,7 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/server-functions/server</code>
+              <code>@vynn/server-function/server</code>
             </td>
             <td>
               <code>createServerFunctionHandler()</code>, <code>createServerReference()</code>,
@@ -319,7 +311,17 @@ const ApiReferencePage = () => (
           </tr>
           <tr>
             <td>
-              <code>vynn/render</code>
+              <code>@vynn/server-function/serialization</code>
+            </td>
+            <td>
+              <code>registerServerFunctionCodec()</code>, <code>serializeServerFunctionValue()</code>,
+              <code>deserializeServerFunctionValue()</code>, <code>ServerFunctionCodec</code>
+            </td>
+            <td>Shared codec registry and tagged serializer used by RPC payloads and async resource hydration.</td>
+          </tr>
+          <tr>
+            <td>
+              <code>@vynn/render</code>
             </td>
             <td>
               <code>$attr</code>, <code>$cache</code>, <code>$child</code>, <code>$cmpnt</code>,
@@ -346,7 +348,7 @@ const ApiReferencePage = () => (
       </li>
       <li>
         <a href="/docs/reference/compiler">Compiler and build tooling</a> explains the{" "}
-        <code>vynn/render</code> runtime exports and why application code should normally use JSX
+        <code>@vynn/render</code> runtime exports and why application code should normally use JSX
         instead.
       </li>
     </ul>

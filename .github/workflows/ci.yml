@@ -46,7 +46,7 @@ jobs:
         timeout-minutes: 10
 
       - name: Check packages
-        run: pnpm -r --if-present check
+        run: pnpm -r --no-sort --if-present check
         timeout-minutes: 10
 
       - name: Build documentation

@@ -8,7 +8,12 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temp = mkdtempSync(join(tmpdir(), "vynn-package-smoke-"));
 const packages: string[] = [
+  "packages/vynn-reactivity",
   "packages/vynn-core",
+  "packages/vite-render",
+  "packages/vite-client",
+  "packages/vite-server",
+  "packages/vynn-server-function",
   "packages/vynn-router",
   "packages/vynn-compiler",
   "packages/vite-plugin",
@@ -78,10 +83,14 @@ import assert from "node:assert/strict";
 
 const core = await import("vynn");
 const jsxRuntime = await import("vynn/jsx-runtime");
-const render = await import("vynn/render");
-const client = await import("vynn/client");
-const server = await import("vynn/server");
-const node = await import("vynn/server/node");
+const render = await import("@vynn/render");
+const reactivity = await import("@vynn/reactivity");
+const client = await import("@vynn/client");
+const server = await import("@vynn/server");
+const serverFunctionClient = await import("@vynn/server-function/client");
+const serverFunctionServer = await import("@vynn/server-function/server");
+const serverFunctionSerialization = await import("@vynn/server-function/serialization");
+const node = await import("@vynn/server/node");
 const router = await import("vynn-router");
 const compiler = await import("vynn-compiler");
 const compilerServer = await import("vynn-compiler/server-functions");
@@ -90,8 +99,15 @@ const plugin = await import("vite-plugin-vynn");
 assert.equal(typeof core.$state, "function");
 assert.ok(jsxRuntime);
 assert.equal(typeof render.$insert, "function");
+assert.equal(typeof reactivity.$state, "function");
 assert.equal(typeof client.hydrateToDOM, "function");
 assert.equal(typeof server.renderToServer, "function");
+assert.equal(typeof serverFunctionClient.createServerReference, "function");
+assert.equal(typeof serverFunctionClient.invokeServerFunction, "function");
+assert.equal(typeof serverFunctionServer.createServerFunctionHandler, "function");
+assert.equal(typeof serverFunctionServer.ServerFunctionError, "function");
+assert.equal(typeof serverFunctionSerialization.serializeServerFunctionValue, "function");
+assert.equal(typeof serverFunctionSerialization.deserializeServerFunctionValue, "function");
 const serverRendered = await server.renderToServer(
   () => render.$cmpnt(() => "Server package rendered without DOM")(),
   "string",
@@ -123,8 +139,8 @@ assert.ok(transformed.length > 0);
   writeFileSync(
     join(browserProject, "main.js"),
     `import { $state } from "vynn";
-import { $insert } from "vynn/render";
-import { hydrateToDOM } from "vynn/client";
+import { $insert } from "@vynn/render";
+import { hydrateToDOM } from "@vynn/client";
 
 const count = $state(0);
 globalThis.__vynnBrowserBuild = [$insert, hydrateToDOM, count.value];
@@ -159,6 +175,12 @@ globalThis.__vynnBrowserBuild = [$insert, hydrateToDOM, count.value];
   writeFileSync(
     join(temp, "consumer.tsx"),
     `import { $state, type RenderMode } from "vynn";
+import { renderToDOM } from "@vynn/client";
+import { renderToServer } from "@vynn/server";
+import { createServerFunctionHandler, ServerFunctionError } from "@vynn/server-function/server";
+import { invokeServerFunction } from "@vynn/server-function/client";
+import { serializeServerFunctionValue } from "@vynn/server-function/serialization";
+import { createListener } from "@vynn/server/node";
 import { createRouter } from "vynn-router";
 import { transformVynnOxc } from "vynn-compiler";
 import vynn from "vite-plugin-vynn";
@@ -171,6 +193,13 @@ const transformed = transformVynnOxc("const View = () => <div />;", "view.tsx");
 const plugins = vynn({ ssr: true, ssrMode: mode });
 
 void App;
+void renderToDOM;
+void renderToServer;
+void createServerFunctionHandler();
+void new ServerFunctionError("Not found");
+void invokeServerFunction;
+void serializeServerFunctionValue;
+void createListener;
 void routerFactory;
 void transformed;
 void plugins;

@@ -1,4 +1,4 @@
-import { batch, $store } from "vynn";
+import { batch, $store } from "@vynn/reactivity";
 
 type Row = {
   id: number;
