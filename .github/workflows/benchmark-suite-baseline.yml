@@ -48,4 +48,5 @@ jobs:
             benchmarking/ssr/.baselines/*.json
             benchmarking/compiler/.baselines/*.json
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 14
