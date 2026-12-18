@@ -57,13 +57,14 @@ describe("JSX expression and rendering transforms", () => {
   it("lowers reactive scalar conditional branches without $nodes", () => {
     const code = transformVynnOxc(
       `function Page(props: { visible: boolean; value: string }) {
-        return <p>{props.visible && props.value}</p>;
+        return <p>{props.visible ? props.value : <Fallback />}</p>;
       }`,
       "conditional-scalar-slots.tsx",
     );
 
     expect(code).toContain("_$if");
     expect(code).toContain("props.value");
+    expect(code).toContain("Fallback(");
     expect(code).not.toContain("_$nodes");
   });
 
