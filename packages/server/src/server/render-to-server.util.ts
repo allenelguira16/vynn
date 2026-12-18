@@ -6,21 +6,21 @@ import {
   ERROR_BOUNDARY_END_SSR_MARKER,
   TEXT_SSR_SEPARATOR,
   RAW_HTML_SSR_ATTRIBUTE,
-} from "@vynn/render/internal/const";
-import { getAsyncResourceValues } from "@vynn/reactivity/internal/resource/registry";
-import { getErrorBoundaryValues } from "@vynn/render/internal/context/error-boundary-context";
-import { assertSafeAttributeName } from "@vynn/render/internal/render/attribute-name";
-import { assertSafeURLAttribute } from "@vynn/render/internal/render/safe-url";
+} from "@vynn/render";
+import { getAsyncResourceValues } from "@vynn/reactivity";
+import { getErrorBoundaryValues } from "@vynn/render";
+import { assertSafeAttributeName } from "@vynn/render";
+import { assertSafeURLAttribute } from "@vynn/render";
 import {
   SSR_COMMENT,
   SSR_ELEMENT,
   SSR_ERROR_BOUNDARY,
   type SSR_NODE,
   SSR_TEXT,
-} from "@vynn/render/internal/render/resolve-node";
+} from "@vynn/render";
 import { serializeAsyncHydrationValue } from "@vynn/server-function/serialization";
 import { renderNonceAttribute } from "./render-script";
-import { getOwner, runWithOwner, type Owner } from "@vynn/reactivity/lifecycle";
+import { getOwner, runWithOwner, type Owner } from "@vynn/reactivity";
 import { escapeHtml } from "./escape-html";
 
 const voidElements = new Set([

@@ -9,13 +9,13 @@ import {
 import {
   allocateAsyncResourceID,
   writeAsyncResourceValue,
-} from "@vynn/reactivity/internal/resource/registry";
+} from "@vynn/reactivity";
 import {
   createSSRAsync,
   createSSRNode,
   createSSRText,
-} from "@vynn/render/internal/render/resolve-node";
-import type { JSX } from "@vynn/render/internal/types/jsx";
+} from "@vynn/render";
+import type { JSX } from "@vynn/render";
 
 describe("server/render-to-server.ts", () => {
   it("renders elements and escapes text and attribute values in string mode", async () => {

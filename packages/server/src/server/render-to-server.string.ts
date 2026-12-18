@@ -1,6 +1,6 @@
-import type { JSX } from "@vynn/render/internal/types/jsx";
+import type { JSX } from "@vynn/render";
 
-import { runWithOwner, type Owner } from "@vynn/reactivity/lifecycle";
+import { runWithOwner, type Owner } from "@vynn/reactivity";
 import {
   SSR_ASYNC,
   SSR_COMMENT,
@@ -10,7 +10,7 @@ import {
   type SSR_NODE,
   SSR_TEXT,
   resolveNode,
-} from "@vynn/render/internal/render/resolve-node";
+} from "@vynn/render";
 import {
   flattenSSRNodes,
   joinHTMLElements,

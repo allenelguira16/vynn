@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { createSSRErrorBoundary, createSSRDeferred, createSSRText } from "@vynn/render/internal/render/resolve-node";
+import { createSSRErrorBoundary, createSSRDeferred, createSSRText } from "@vynn/render";
 import { renderToServer } from "../../src/server/render-to-server";
-import type { JSX } from "@vynn/render/internal/types/jsx";
+import type { JSX } from "@vynn/render";
 
 describe("server async rendering edge cases", () => {
   it("continues after a rejected non-blocking deferred dependency", async () => {

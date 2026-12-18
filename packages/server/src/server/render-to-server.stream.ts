@@ -1,4 +1,4 @@
-import type { JSX } from "@vynn/render/internal/types/jsx";
+import type { JSX } from "@vynn/render";
 
 import {
   APPLY_PATCH_SSR_KEY,
@@ -7,8 +7,8 @@ import {
   ERROR_BOUNDARY_START_SSR_MARKER,
   ERROR_BOUNDARY_END_SSR_MARKER,
   APPLY_ERROR_BOUNDARY_PATCH_SSR_KEY,
-} from "@vynn/render/internal/const";
-import { getOwner, runWithOwner } from "@vynn/reactivity/lifecycle";
+} from "@vynn/render";
+import { getOwner, runWithOwner } from "@vynn/reactivity";
 import {
   SSR_ASYNC,
   SSR_COMMENT,
@@ -18,7 +18,7 @@ import {
   type SSR_NODE,
   SSR_TEXT,
   resolveNode,
-} from "@vynn/render/internal/render/resolve-node";
+} from "@vynn/render";
 import { renderNonceAttribute } from "./render-script";
 import {
   flattenSSRNodes,

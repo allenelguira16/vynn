@@ -7,14 +7,14 @@ import {
   $sibling,
   $staticTemplate,
   $template,
-} from "@vynn/render/internal/render/$template";
+} from "@vynn/render";
 import {
   SSR_COMMENT,
   SSR_ELEMENT,
   type SSR_NODE,
-} from "@vynn/render/internal/render/resolve-node";
+} from "@vynn/render";
 import { renderToServer } from "../../src/server/render-to-server";
-import type { JSX } from "@vynn/render/internal/types/jsx";
+import type { JSX } from "@vynn/render";
 
 describe("server template factories", () => {
   it("serializes parsed static markup with decoded attributes and nested elements", async () => {

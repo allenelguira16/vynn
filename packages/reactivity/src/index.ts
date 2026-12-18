@@ -29,4 +29,4 @@ export {
   createComputedComputation,
   executeInitialComputation,
   getActiveComputedOwnerScope,
-} from "./reactivity/graph";
+} from "./reactivity/graph";export * from "./resource/registry";

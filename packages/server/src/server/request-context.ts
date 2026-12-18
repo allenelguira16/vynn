@@ -1,5 +1,5 @@
-import { getOwnerContext, setOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
-import { runWithOwnerScope } from "@vynn/reactivity/internal/life-cycle/owner-scope";
+import { getOwnerContext, setOwnerContext } from "@vynn/reactivity";
+import { runWithOwnerScope } from "@vynn/reactivity";
 import { setServerResponseStatusWriter } from "./response";
 
 export type ServerFunctionCookieOptions = {

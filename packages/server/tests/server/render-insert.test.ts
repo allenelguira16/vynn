@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { $insert } from "@vynn/render/internal/render/$insert";
+import { $insert } from "@vynn/render";
 import {
   createSSRComment,
   createSSRNode,
   SSR_TEXT,
-} from "@vynn/render/internal/render/resolve-node";
+} from "@vynn/render";
 import { renderToServer } from "../../src/server/render-to-server";
-import type { JSX } from "@vynn/render/internal/types/jsx";
+import type { JSX } from "@vynn/render";
 
 describe("server render/$insert.ts", () => {
   it("renders title children as a single RCDATA text node", async () => {
