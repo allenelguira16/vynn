@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createContext } from "../../src/components/provider-context";
+import { $bindContext } from "@vynn/render";
 import {
   createOwner,
   disposeOwner,
@@ -82,6 +83,60 @@ describe("components/provider-context.ts", () => {
 
     expect(runWithOwner(descendant, useContext)).toBe("shared");
     disposeOwner(parent);
+  });
+
+  it("preserves a lexical provider when a fragment accessor runs in another slot Owner", () => {
+    const [Provider, useContext] = createContext<string>();
+    const providerRoot = createOwner(null);
+    const slotRoot = createOwner(null);
+    let readContext!: () => string;
+
+    runWithOwner(providerRoot, () => {
+      Provider({
+        value: "provided",
+        get children() {
+          readContext = $bindContext(useContext);
+          return null;
+        },
+      });
+    });
+
+    expect(runWithOwner(slotRoot, readContext)).toBe("provided");
+
+    disposeOwner(slotRoot);
+    disposeOwner(providerRoot);
+  });
+
+  it("prefers a nearer provider over a bound outer provider", () => {
+    const [Provider, useContext] = createContext<string>();
+    const outerRoot = createOwner(null);
+    const slotRoot = createOwner(null);
+    let readContext!: () => string;
+
+    runWithOwner(outerRoot, () => {
+      Provider({
+        value: "outer",
+        get children() {
+          readContext = $bindContext(useContext);
+          return null;
+        },
+      });
+    });
+
+    runWithOwner(slotRoot, () => {
+      Provider({
+        value: "inner",
+        get children() {
+          expect(readContext()).toBe("inner");
+          return null;
+        },
+      });
+    });
+
+    expect(runWithOwner(slotRoot, readContext)).toBe("outer");
+
+    disposeOwner(slotRoot);
+    disposeOwner(outerRoot);
   });
 
   it("throws when there is no matching provider", () => {

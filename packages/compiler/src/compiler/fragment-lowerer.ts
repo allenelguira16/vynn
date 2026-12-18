@@ -19,7 +19,7 @@ export type FragmentLowererAllocator = {
 };
 
 export type FragmentLowererOptions = {
-  getRuntimeHelper(name: "$text"): NodeOfType<"Identifier">;
+  getRuntimeHelper(name: "$text" | "$bindContext"): NodeOfType<"Identifier">;
   createComponentCall(
     node: NodeOfType<"JSXElement">,
     allocator: FragmentLowererAllocator,

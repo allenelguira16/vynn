@@ -13,6 +13,7 @@ import {
 } from "../ast.ts";
 
 export type RuntimeHelperName =
+  | "$bindContext"
   | "$nodes"
   | "$scope"
   | "$text"

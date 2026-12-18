@@ -90,7 +90,12 @@ export class ExpressionLowerer {
   constructor(private readonly options: ExpressionLowererOptions) {}
 
   createDynamicExpression(expression: ExpressionNode): ExpressionNode {
-    return arrowFunctionExpression([], expression);
+    // Fragment accessors may be evaluated later by an ancestor child slot.
+    // Capture their lexical Provider lookup scope without changing the active
+    // lifecycle Owner used by the slot's render generation.
+    return callExpression(this.options.getRuntimeHelper("$bindContext"), [
+      arrowFunctionExpression([], expression),
+    ]);
   }
 
   createDynamicRangeExpression(expression: ExpressionNode): ExpressionNode {

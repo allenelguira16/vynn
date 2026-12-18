@@ -22,11 +22,32 @@ export function runWithOwnerContext<T>(owner: Owner | null, callback: () => T): 
   return runWithOwnerContextScope(owner, callback);
 }
 
+/**
+ * Finds a context in the active lifecycle Owner chain first, then falls back
+ * to an explicitly captured Provider scope. The fallback is intentionally
+ * separate from lifecycle ownership: dynamically rendered output can inherit
+ * lexical Provider values without moving its render-generation Owner.
+ */
+function hasVisitedContextOwner(
+  activeOwner: Owner | null,
+  contextOwner: Owner | null,
+): boolean {
+  let owner = activeOwner;
+
+  while (owner) {
+    if (owner === contextOwner) return true;
+    owner = owner.parent;
+  }
+
+  return false;
+}
+
 /** Finds the closest owner that defines either context key. */
 export function getNearestOwnerContext<T>(
   keys: readonly [string | symbol, string | symbol],
 ): { key: string | symbol; value: T } | undefined {
-  let owner = getOwner() ?? getActiveOwnerContext();
+  const contextOwner = getActiveOwnerContext();
+  let owner = getOwner();
 
   while (owner) {
     const context = owner.context;
@@ -40,17 +61,43 @@ export function getNearestOwnerContext<T>(
     owner = owner.parent;
   }
 
+  if (!hasVisitedContextOwner(getOwner(), contextOwner)) {
+    owner = contextOwner;
+    while (owner) {
+      const context = owner.context;
+
+      for (const key of keys) {
+        if (context?.has(key)) {
+          return { key, value: context.get(key) as T };
+        }
+      }
+
+      owner = owner.parent;
+    }
+  }
+
   return undefined;
 }
 
 /** Reads a value from the nearest Owner that defines the key. */
 export function getOwnerContext<T>(key: string | symbol): T | undefined {
-  let owner = getOwner() ?? getActiveOwnerContext();
+  const contextOwner = getActiveOwnerContext();
+  const activeOwner = getOwner();
+  let owner = activeOwner;
 
   while (owner) {
     const context = owner.context;
     if (context?.has(key)) return context.get(key) as T;
     owner = owner.parent;
+  }
+
+  if (!hasVisitedContextOwner(activeOwner, contextOwner)) {
+    owner = contextOwner;
+    while (owner) {
+      const context = owner.context;
+      if (context?.has(key)) return context.get(key) as T;
+      owner = owner.parent;
+    }
   }
 
   return undefined;

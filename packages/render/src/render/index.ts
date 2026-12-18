@@ -1,4 +1,5 @@
 export { $attr, hasRawHTMLContent, serializeStyleValue, setDOMAttributeValue } from "./$attr";
+export { $bindContext } from "./$bind-context";
 export { $cache } from "./$cache";
 export { $cmpnt } from "./$cmpnt";
 export { $for, $forItemProps, isEqual } from "./$for";

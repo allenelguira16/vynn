@@ -91,6 +91,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$staticTemplate");
     expect(code).not.toContain("_$nodes");
     expect(code).toContain("props.name");
+    expect(code).toContain("_$bindContext");
   });
 
   it("recognizes JSX returned from a block-bodied map callback", () => {
