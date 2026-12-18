@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createContext } from "../../src/components/provider-context";
 import { $bindContext } from "@vynn/render";
-import { $computed, createStateValue } from "@vynn/reactivity";
+import { $computed, $renderEffect, createStateValue } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
@@ -165,6 +165,38 @@ describe("components/provider-context.ts", () => {
 
     revision.value = "second";
     expect(computed.value).toBe("provided: second");
+
+    disposeOwner(slotRoot);
+    disposeOwner(providerRoot);
+  });
+
+  it("preserves Provider context for an effect created inside a bound accessor", () => {
+    const [Provider, useContext] = createContext<string>();
+    const providerRoot = createOwner(null);
+    const slotRoot = createOwner(null);
+    const revision = createStateValue("first");
+    const observed: string[] = [];
+    let createEffect!: () => void;
+
+    runWithOwner(providerRoot, () => {
+      Provider({
+        value: "provided",
+        get children() {
+          createEffect = $bindContext(() => {
+            $renderEffect(() => {
+              observed.push(`${useContext()}: ${revision.value}`);
+            });
+          });
+          return null;
+        },
+      });
+    });
+
+    runWithOwner(slotRoot, createEffect);
+    expect(observed).toEqual(["provided: first"]);
+
+    revision.value = "second";
+    expect(observed).toEqual(["provided: first", "provided: second"]);
 
     disposeOwner(slotRoot);
     disposeOwner(providerRoot);

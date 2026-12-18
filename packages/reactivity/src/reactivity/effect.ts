@@ -10,6 +10,10 @@ import {
   type Owner,
 } from "../life-cycle/owner";
 import {
+  getExplicitOwnerContextScope,
+  runWithOwnerContextScope,
+} from "../life-cycle/owner-context-scope";
+import {
   areRuntimeHydrationClaimsDisabled,
   withRuntimeHydrationClaimsDisabled,
 } from "../runtime-integration";
@@ -113,6 +117,15 @@ function createEffect(
   // component's SSR output. Carry this flag into nested render effects so
   // deferred bindings cannot consume the component's hydration claims later.
   const suppressHydration = priority === 2 || areRuntimeHydrationClaimsDisabled();
+  const contextOwner = getExplicitOwnerContextScope();
+
+  const runWithCapturedContext = <T>(callback: () => T): T =>
+    contextOwner === undefined
+      ? callback()
+      : runWithOwnerContextScope(contextOwner, callback);
+
+  const runEffectCallback = <T>(callback: () => T): T =>
+    runWithCapturedContext(() => runWithHydrationClaims(suppressHydration, callback));
 
   let cancelGenerator: (() => void) | undefined;
   let computation!: Computation;
@@ -129,7 +142,7 @@ function createEffect(
 
       if (previousCleanup) {
         try {
-          untrack(previousCleanup);
+          untrack(() => runWithCapturedContext(previousCleanup));
         } catch (cause) {
           reportError(cause, owner ?? computation);
         }
@@ -138,7 +151,7 @@ function createEffect(
       const hydrationAttempt = beginRuntimeHydrationAttempt();
       const nextCleanup = execute(computation, execution => {
         try {
-          const result = runWithHydrationClaims(suppressHydration, callback);
+          const result = runEffectCallback(callback);
           if (!isReactiveGenerator(result)) return result;
 
           if (priority === 1) {
@@ -150,7 +163,7 @@ function createEffect(
           const generatorRun = runReactiveGenerator(
             result,
             execution,
-            callback => runWithHydrationClaims(suppressHydration, callback),
+            runEffectCallback,
             () =>
               !computation.disposed &&
               computation.runID === execution.runID,
@@ -187,7 +200,9 @@ function createEffect(
                   return;
                 }
 
-                runWithOwner(owner ?? computation, () => reportError(cause, owner ?? computation));
+                runWithOwner(owner ?? computation, () =>
+                  runWithCapturedContext(() => reportError(cause, owner ?? computation)),
+                );
               },
             ).catch(cause => {
               queueMicrotask(() => {
