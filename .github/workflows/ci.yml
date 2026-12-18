@@ -58,5 +58,5 @@ jobs:
         timeout-minutes: 5
 
       - name: Test
-        run: pnpm test
+        run: pnpm test:ci
         timeout-minutes: 10

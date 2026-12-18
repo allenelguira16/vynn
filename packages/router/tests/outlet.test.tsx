@@ -318,7 +318,6 @@ describe("route outlet reconciliation", () => {
 
     await vi.waitFor(() => expect(host.querySelector("#delayed-target")).not.toBeNull());
     await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledOnce());
-
   });
 
   it("renders the configured not-found component when no route matches", () => {
