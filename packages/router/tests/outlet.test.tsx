@@ -144,6 +144,46 @@ describe("route outlet reconciliation", () => {
     router.dispose();
   });
 
+  it("keeps the route mounted while async search validation is pending", async () => {
+    let validationStarted = false;
+    let finishValidation!: () => void;
+
+    const router = createTrackedRouter({
+      routes: [
+        {
+          path: "/search",
+          search: {
+            "~standard": {
+              version: 1,
+              vendor: "test",
+              validate: () =>
+                new Promise((resolve) => {
+                  validationStarted = true;
+                  finishValidation = () => resolve({ value: { query: "vynn" } });
+                }),
+            },
+          },
+          component: () => <p>Search</p>,
+        },
+      ],
+      history: createMemoryHistory({ initialEntries: ["/search?query=vynn"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    unmount = renderToDOM(() => <Router router={router} />, host);
+
+    await vi.waitFor(() => expect(validationStarted).toBe(true));
+    expect(host.textContent).not.toContain("Search");
+    expect(router.state.navigation.status).toBe("pending");
+
+    finishValidation();
+
+    await vi.waitFor(() => expect(host.textContent).toContain("Search"));
+    expect(router.state.navigation.status).toBe("idle");
+    expect(router.state.navigation.location).toBeNull();
+  });
+
   it("stays pending across a lazy preload and the destination route guard", async () => {
     let finishPreload!: () => void;
     let finishGuard!: () => void;

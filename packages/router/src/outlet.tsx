@@ -230,6 +230,11 @@ function RouteView<TContext>(props: {
     if (result.type !== "allowed") return null;
 
     if (parsedSearch && searchState) {
+      // Async search validation follows the same route-owned pending lifecycle
+      // as guards. Avoid throwing a client PendingReadError from this render
+      // generation, which would dispose the route before validation settles.
+      if (isPending(parsedSearch)) return null;
+
       let resolved: { values: Record<string, unknown> } | null;
 
       try {
