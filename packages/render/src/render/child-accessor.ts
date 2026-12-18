@@ -86,10 +86,9 @@ function scalarText(
 /**
  * Creates an independent reactive slot for a JSX child accessor.
  *
- * Scalar children retain one Text node and do not need range markers. A
- * trailing boundary is allocated lazily only if the accessor produces
- * structured content, allowing that content to be reconciled independently
- * from adjacent siblings.
+ * Scalar children retain one Text node and do not need range markers. When an
+ * accessor first produces structured content, it receives a stable start/end
+ * range so parent slots and nested renderers can preserve its identity.
  */
 export function createChildAccessorSlot(
   accessor: () => JSX.Element,
@@ -106,6 +105,7 @@ export function createChildAccessorSlot(
   // of this slot until the newest commit has reconciled the mounted range.
   let pendingNodes = new Set<Node>();
   let textNode: Text | undefined;
+  let start: Text | undefined;
   let end: Text | undefined;
   let revision = 0;
   let disposed = false;
@@ -119,18 +119,8 @@ export function createChildAccessorSlot(
   const commit = (nextNodes: Node[], currentRevision: number): void => {
     if (disposed || owner.disposed || currentRevision !== revision || !end) return;
 
-    let parent = getNodeParent(end);
-
-    // When a scalar slot becomes structured after insertion, place its new
-    // trailing boundary immediately after the retained text node first.
-    if (!parent && textNode) {
-      parent = getNodeParent(textNode);
-      if (parent) insertNodeBefore(parent, end, getNodeNextSibling(textNode));
-    }
-
-    // Initial output is inserted by the caller. A queued commit runs after it
-    // has placed the returned child nodes and trailing boundary.
-    if (!parent) return;
+    const parent = getNodeParent(end);
+    if (!parent || getNodeParent(start!) !== parent) return;
 
     const nextSet = new Set(nextNodes);
     const previousNodes = new Set([...renderedNodes, ...pendingNodes]);
@@ -167,14 +157,7 @@ export function createChildAccessorSlot(
     for (const node of nextNodes) pendingNodes.add(node);
     const currentRevision = ++revision;
 
-    // If this slot began as a scalar, its retained Text node already gives us
-    // the insertion point. Attach the boundary there and commit synchronously.
-    if (end && !getNodeParent(end) && textNode) {
-      const parent = getNodeParent(textNode);
-      if (parent) insertNodeBefore(parent, end, getNodeNextSibling(textNode));
-    }
-
-    if (end && getNodeParent(end)) {
+    if (start && end && getNodeParent(start) && getNodeParent(start) === getNodeParent(end)) {
       commit(nextNodes, currentRevision);
     } else {
       queueMicrotask(() => commit(nextNodes, currentRevision));
@@ -218,9 +201,22 @@ export function createChildAccessorSlot(
       const nextNodes = resolve(value);
       for (const node of nextNodes) ownNode(node);
 
-      if (!end) {
+      if (!start || !end) {
+        start = createTextNode();
         end = createTextNode();
+        ownNode(start);
         ownNode(end);
+
+        // A scalar slot can become structured after its original Text node
+        // has already been inserted. Wrap that exact position with boundaries
+        // before reconciling the new output.
+        if (textNode) {
+          const parent = getNodeParent(textNode);
+          if (parent) {
+            insertNodeBefore(parent, start, textNode);
+            insertNodeBefore(parent, end, getNodeNextSibling(textNode));
+          }
+        }
       }
 
       outputNodes = nextNodes;
@@ -242,16 +238,19 @@ export function createChildAccessorSlot(
     ]);
 
     for (const node of nodes) {
-      if (node === end) continue;
+      if (node === start || node === end) continue;
       if (getNodeParent(node)) {
         removeManagedNode(node, { scopeOwner: owner });
       }
     }
 
+    if (start && getNodeParent(start)) {
+      removeManagedNode(start, { scopeOwner: owner, disposeOwners: false });
+    }
     if (end && getNodeParent(end)) {
       removeManagedNode(end, { scopeOwner: owner, disposeOwners: false });
     }
   });
 
-  return end ? [...outputNodes, end] : outputNodes;
+  return start && end ? [start, ...outputNodes, end] : outputNodes;
 }
