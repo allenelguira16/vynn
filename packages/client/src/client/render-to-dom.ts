@@ -3,6 +3,7 @@ import { createOwner, disposeOwner } from "@vynn/reactivity";
 import { withRenderHost } from "@vynn/render";
 import { createDOMRenderHost } from "./render-host";
 import { $cmpnt } from "@vynn/render";
+import { $insert } from "@vynn/render";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "@vynn/render";
 import { resolveNode } from "@vynn/render";
 
@@ -67,16 +68,13 @@ export function renderToDOM(
         const initialDocumentHeadNodes =
           node instanceof Document ? Array.from(node.head?.childNodes ?? []) : undefined;
 
-        const app = withDOMNamespace(
-          node instanceof Element
-            ? getChildDOMNamespace(node.namespaceURI, node.localName)
-            : HTML_NAMESPACE,
-          () => resolveNode($cmpnt(App)),
-        );
-        const nodes = app;
-        mountedNodes = nodes;
-
         if (node instanceof Document) {
+          const nodes = withDOMNamespace(
+            HTML_NAMESPACE,
+            () => resolveNode($cmpnt(App)),
+          );
+          mountedNodes = nodes;
+
           const documentNode = node;
           const root = nodes[0];
 
@@ -124,8 +122,19 @@ export function renderToDOM(
 
           // Keep pre-existing shell nodes before authored app content.
           nextBody.prepend(...preservedBodyNodes);
+        } else if (node instanceof Element) {
+          withDOMNamespace(
+            getChildDOMNamespace(node.namespaceURI, node.localName),
+            () => $insert(node, $cmpnt(App)),
+          );
         } else {
-          node.append(...nodes);
+          // DocumentFragment mounts retain eager ownership because appending
+          // the fragment moves its children out of the fragment itself.
+          mountedNodes = withDOMNamespace(
+            HTML_NAMESPACE,
+            () => resolveNode($cmpnt(App)),
+          );
+          node.append(...mountedNodes);
         }
       });
     } catch (error) {

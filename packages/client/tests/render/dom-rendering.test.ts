@@ -9,6 +9,7 @@ import { $if } from "@vynn/render";
 import { $insert } from "@vynn/render";
 import { $on } from "@vynn/render";
 import { $state } from "@vynn/reactivity";
+import type { JSX } from "@vynn/render";
 
 describe("render/dom-rendering.ts", () => {
   it("updates reactive attributes when their source changes", () => {
@@ -32,6 +33,30 @@ describe("render/dom-rendering.ts", () => {
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("updates dynamic fragment roots through the parent-owned root slot", () => {
+    const container = document.createElement("div");
+    const existing = document.createElement("aside");
+    existing.textContent = "outside";
+    container.append(existing);
+
+    const value = $state("first");
+    const App = (() => [
+      document.createTextNode("prefix"),
+      () => value.value,
+      document.createTextNode("suffix"),
+    ]) as unknown as () => JSX.Element;
+
+    const unmount = renderToDOM(App, container);
+
+    expect(container.textContent).toBe("outsideprefixfirstsuffix");
+
+    value.value = "second";
+    expect(container.textContent).toBe("outsideprefixsecondsuffix");
+
+    unmount();
+    expect(container.childNodes).toEqual([existing]);
   });
 
   it("removes event listeners when the rendered owner is disposed", () => {

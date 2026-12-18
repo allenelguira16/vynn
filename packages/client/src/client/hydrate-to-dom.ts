@@ -6,6 +6,7 @@ import { createOwner, disposeOwner } from "@vynn/reactivity";
 import { withRenderHost } from "@vynn/render";
 import { createDOMRenderHost } from "./render-host";
 import { $cmpnt } from "@vynn/render";
+import { $insert } from "@vynn/render";
 import { setStaticTemplateHydrator } from "@vynn/render";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "@vynn/render";
 import { resolveNode } from "@vynn/render";
@@ -127,12 +128,17 @@ export function hydrateToDOM(
         initializeAsyncHydrationRuntime(deserializeAsyncHydrationValue);
 
         withHydration(() => {
-          mountedNodes = withDOMNamespace(
-            node instanceof Element
-              ? getChildDOMNamespace(node.namespaceURI, node.localName)
-              : HTML_NAMESPACE,
-            () => resolveNode($cmpnt(App)),
-          );
+          if (node instanceof Element) {
+            withDOMNamespace(
+              getChildDOMNamespace(node.namespaceURI, node.localName),
+              () => $insert(node, $cmpnt(App)),
+            );
+          } else {
+            mountedNodes = withDOMNamespace(
+              HTML_NAMESPACE,
+              () => resolveNode($cmpnt(App)),
+            );
+          }
         }, node);
 
       });
