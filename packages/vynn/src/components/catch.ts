@@ -16,7 +16,7 @@ import {
   reserveOwnerIDReservations,
   runWithOwner,
 } from "@vynn/reactivity";
-import { $state } from "@vynn/reactivity";
+import { $state, untrack } from "@vynn/reactivity";
 import { $cmpnt, $if } from "@vynn/render";
 import { createSSRErrorBoundary, resolveNode } from "@vynn/render";
 
@@ -139,11 +139,18 @@ export const Catch = $cmpnt(function Catch(props: {
     return $if(
       () => !error.value,
       () => props.children,
-      () =>
-        props.fallback?.(
-          error.value!,
-          () => (error.value = undefined),
-        ) ?? null,
+      () => {
+        // The branch selector owns the error dependency. Tracking it again
+        // inside the fallback effect could rerender the old fallback with an
+        // undefined error during reset before the selector switches branches.
+        const currentError = untrack(() => error.value);
+        return currentError
+          ? props.fallback?.(
+              currentError,
+              () => (error.value = undefined),
+            ) ?? null
+          : null;
+      },
       {
         // $if owns the fallback branch effect. Route fallback failures to the
         // parent Catch by placing its boundary on that effect's Owner before
