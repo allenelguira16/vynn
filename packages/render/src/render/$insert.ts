@@ -9,7 +9,7 @@ import {
 import { $claimTemplateAnchor } from "./$template";
 import { withTitleText } from "./title-text-context";
 
-import { $renderEffect } from "@vynn/reactivity/internal/reactivity/effect";
+import { $renderEffect } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
@@ -17,7 +17,7 @@ import {
   getOwnerCleanups,
   runWithOwner,
   type Owner,
-} from "@vynn/reactivity/internal/life-cycle/owner";
+} from "@vynn/reactivity";
 import {
   hasRegisteredOwnerNodeInScope,
   hasRegisteredOwnerNodeOutsideScope,

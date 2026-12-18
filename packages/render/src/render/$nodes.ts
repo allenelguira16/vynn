@@ -2,14 +2,14 @@ import type { ServerRenderedLazyRange } from "../client/hydration-runtime";
 import type { JSX } from "../jsx-runtime";
 
 
-import { $renderEffectInternal } from "@vynn/reactivity/internal/reactivity/effect";
+import { $renderEffectInternal } from "@vynn/reactivity";
 import {
   createOwner,
   getOwner,
   getOwnerCleanups,
   runWithOwner,
   type Owner,
-} from "@vynn/reactivity/internal/life-cycle/owner";
+} from "@vynn/reactivity";
 import {
   disposeNodeOwners,
   hasRegisteredOwnerNode,

@@ -52,16 +52,6 @@
       "browser": "./dist/client/life-cycle/index.js",
       "node": "./dist/server/life-cycle/index.js",
       "import": "./dist/server/life-cycle/index.js"
-    },
-    "./internal/*": {
-      "types": "./dist/types/*.d.ts",
-      "development": {
-        "browser": "./dist/dev/client/*.js",
-        "node": "./dist/dev/server/*.js"
-      },
-      "browser": "./dist/client/*.js",
-      "node": "./dist/server/*.js",
-      "import": "./dist/server/*.js"
     }
   },
   "scripts": {

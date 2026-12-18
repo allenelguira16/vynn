@@ -10,7 +10,7 @@ import {
   getOwner,
   getOwnerCleanups,
   runWithOwner,
-} from "@vynn/reactivity/internal/life-cycle/owner";
+} from "@vynn/reactivity";
 import {
   getServerRenderedHydrationScopeRange,
   withServerRenderedHydrationScope,

@@ -1,11 +1,11 @@
-import { configureReactivityRuntime } from "@vynn/reactivity/internal/runtime-integration";
-import { configureRenderRuntime } from "@vynn/render/internal/runtime-integration";
-import { getErrorBoundary } from "@vynn/render/internal/context/error-boundary-context";
+import { configureReactivityRuntime } from "@vynn/reactivity";
+import { configureRenderRuntime } from "@vynn/render";
+import { getErrorBoundary } from "@vynn/render";
 import { getAsyncBoundary } from "./context/async-boundary";
 import {
   areHydrationClaimsDisabled,
   withHydrationClaimsDisabled,
-} from "@vynn/render/internal/client/hydration-runtime";
+} from "@vynn/render";
 
 configureRenderRuntime({ getErrorBoundary });
 

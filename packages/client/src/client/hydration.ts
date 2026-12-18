@@ -10,7 +10,7 @@ import {
   PORTAL_START_SSR_MARKER,
   RAW_HTML_SSR_ATTRIBUTE,
   TEXT_SSR_SEPARATOR,
-} from "@vynn/render/internal/const";
+} from "@vynn/render";
 
 import {
   diagnoseHydrationAttribute,
@@ -20,17 +20,17 @@ import {
 import {
   areHydrationClaimsDisabled,
   installHydrationRuntime,
-} from "@vynn/render/internal/client/hydration-runtime";
-import { installDynamicTemplateHydration } from "@vynn/render/internal/render/$template";
+} from "@vynn/render";
+import { installDynamicTemplateHydration } from "@vynn/render";
 
-import { removeInternalRangeMarkers } from "@vynn/render/internal/dom/internal-range";
-import { getNearestOwnerContext, setOwnerContext } from "@vynn/reactivity/internal/context/owner-context";
+import { removeInternalRangeMarkers } from "@vynn/render";
+import { getNearestOwnerContext, setOwnerContext } from "@vynn/reactivity";
 import {
   type Owner,
   createOwner,
   getOwner,
   runWithOwner,
-} from "@vynn/reactivity/lifecycle";
+} from "@vynn/reactivity";
 
 let serverRenderedElements: Element[] = [];
 let serverRenderedTexts: Text[] = [];

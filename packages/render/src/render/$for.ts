@@ -8,12 +8,12 @@ import {
   runWithOwner,
   setOwnerDisposeCallback,
   type Owner,
-} from "@vynn/reactivity/internal/life-cycle/owner";
-import { $computed } from "@vynn/reactivity/internal/reactivity/computed";
-import { notify, track, type Source } from "@vynn/reactivity/internal/reactivity/graph";
-import { untrack } from "@vynn/reactivity/internal/reactivity/effect";
-import { createStateValue, type State } from "@vynn/reactivity/internal/reactivity/state";
-import { markRef } from "@vynn/reactivity/internal/reactivity/ref";
+} from "@vynn/reactivity";
+import { $computed } from "@vynn/reactivity";
+import { notify, track, type Source } from "@vynn/reactivity";
+import { untrack } from "@vynn/reactivity";
+import { createStateValue, type State } from "@vynn/reactivity";
+import { markRef } from "@vynn/reactivity";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
 import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";

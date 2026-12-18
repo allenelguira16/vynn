@@ -1,8 +1,8 @@
-import { getOwner } from "@vynn/reactivity/internal/life-cycle/owner";
+import { getOwner } from "@vynn/reactivity";
 import {
   getOwnerContext,
   setOwnerContext,
-} from "@vynn/reactivity/internal/context/owner-context";
+} from "@vynn/reactivity";
 
 const SSR_MODULES = Symbol.for("vynn.ssr-modules");
 

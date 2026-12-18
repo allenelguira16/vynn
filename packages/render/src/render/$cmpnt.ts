@@ -1,8 +1,8 @@
 import type { JSX } from "../jsx-runtime";
 
 import { runAfterHydration } from "../client/hydration-runtime";
-import { bindOwner, getOwner, getOwnerCleanups } from "@vynn/reactivity/internal/life-cycle/owner";
-import { untrack } from "@vynn/reactivity/internal/reactivity/effect";
+import { bindOwner, getOwner, getOwnerCleanups } from "@vynn/reactivity";
+import { untrack } from "@vynn/reactivity";
 import { isRootNode, rootNodes } from "./$cmpnt.util";
 
 /**

@@ -1,8 +1,8 @@
-import type { JSX } from "@vynn/render/internal/types/jsx";
-import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity/lifecycle";
-import { $cmpnt } from "@vynn/render/internal/render/$cmpnt";
-import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "@vynn/render/internal/render/namespace";
-import { resolveNode } from "@vynn/render/internal/render/resolve-node";
+import type { JSX } from "@vynn/render";
+import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
+import { $cmpnt } from "@vynn/render";
+import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "@vynn/render";
+import { resolveNode } from "@vynn/render";
 
 function preserveDocumentResources(
   previousHead: HTMLHeadElement | null,

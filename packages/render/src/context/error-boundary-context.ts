@@ -1,11 +1,11 @@
 import { ERROR_BOUNDARY_DATA_SSR_KEY } from "../const";
-import { getOwner } from "@vynn/reactivity/internal/life-cycle/owner";
+import { getOwner } from "@vynn/reactivity";
 import {
   getOwnerContext,
   modifyOwnerContext,
   setOwnerContext,
   setRootOwnerContext,
-} from "@vynn/reactivity/internal/context/owner-context";
+} from "@vynn/reactivity";
 
 export type ErrorBoundary = (error: Error) => void;
 

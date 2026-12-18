@@ -17,7 +17,7 @@ export {
   transaction,
   untrack,
   type Async,
-} from "@vynn/reactivity/reactivity";
+} from "@vynn/reactivity";
 
 export {
   onMount,
@@ -29,7 +29,7 @@ export {
   captureOwner,
   bindOwner,
   type Owner,
-} from "@vynn/reactivity/lifecycle";
+} from "@vynn/reactivity";
 
 export { createContext } from "./components/provider-context";
 
