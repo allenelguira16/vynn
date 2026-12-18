@@ -435,6 +435,33 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(destroyed).toEqual(["position-1", "position-2", "position-0"]);
   });
 
+  it("updates scalar row children when their item changes", () => {
+    const container = document.createElement("div");
+    const items = $state(["one", "two"]);
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item) => (() => item.value) as unknown as JSX.Element,
+        ),
+      );
+      return list;
+    }, container);
+
+    expect(list.textContent).toBe("onetwo");
+
+    items.value = ["first", "second"];
+
+    expect(list.textContent).toBe("firstsecond");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("moves keyed component rows without disposing their row owners", () => {
     const container = document.createElement("div");
     const items = $state<Item[]>([

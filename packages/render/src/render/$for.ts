@@ -17,7 +17,6 @@ import { untrack } from "@vynn/reactivity";
 import { createStateValue, type State } from "@vynn/reactivity";
 import { markRef } from "@vynn/reactivity";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
-import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 import { getRenderHostOrUndefined } from "../host";
 import {
@@ -213,12 +212,46 @@ export function $for<T>(
     item: T | State<T>,
     index: number | State<number>,
     owner: Owner,
-  ): JSX.Element =>
-    $nodes(() => {
-      // A positional row keeps its slot and updates the item's accessor.
-      // Explicitly keyed rows keep their owner when they move to another slot.
-      return renderEach(item, index);
-    }, undefined, owner);
+  ): JSX.Element => {
+    const hostNodes = getRenderHostOrUndefined()?.nodes;
+    const createTextNode = () =>
+      (hostNodes?.createText("") ?? document.createTextNode("")) as Node;
+    const start = createTextNode();
+    const end = createTextNode();
+
+    registerNodeRange(start, end);
+    registerOwnerNode(start, owner);
+    registerOwnerNode(end, owner);
+
+    let nodes: Node[] = [];
+    let revision = 0;
+
+    runWithOwner(owner, () =>
+      $renderEffectInternal(() => {
+        // A positional row keeps its slot and updates the item's accessor.
+        // Explicitly keyed rows keep their owner when they move to another slot.
+        const nextNodes = resolveNode(() => renderEach(item, index));
+
+        for (const node of nextNodes) {
+          if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);
+        }
+
+        nodes = nextNodes;
+        const currentRevision = ++revision;
+        const commit = () => {
+          if (owner.disposed || currentRevision !== revision) return;
+          reconcileNodeRange(start, end, nextNodes, owner);
+        };
+
+        if (getRenderNodeParent(end)) commit();
+        else queueMicrotask(commit);
+      }),
+    );
+
+    getOwnerCleanups(owner).push(() => removeNodeRange(start, end, owner));
+
+    return [start, ...nodes, end] as JSX.Element;
+  };
 
   const createRow = (
     item: T,
