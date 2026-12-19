@@ -568,9 +568,11 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
         if (child.disposed) continue;
 
         const disposeGraph = child.disposeGraph;
+        const childHasFinalizer = (child as OwnerWithFinalizer)[OWNER_FINALIZER] !== undefined;
         if (
           disposeGraph &&
-          child.hasLifecycleWork !== true
+          child.hasLifecycleWork !== true &&
+          !childHasFinalizer
         ) {
           // Inline the graph-only teardown for this hot loop. Computations
           // normally have no nested lifecycle work, but fall back to the full
