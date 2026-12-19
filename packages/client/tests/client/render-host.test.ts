@@ -299,7 +299,7 @@ describe("@vynn/client RenderHost", () => {
         () => items.value,
         (item) => {
           const row = document.createElement("li");
-          $insert(row, () => item.value.value, "0", false);
+          $insert(row, () => item.value.value, null, false);
           return row;
         },
         (item) => item.id,
