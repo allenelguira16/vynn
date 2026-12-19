@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -348,7 +349,7 @@ describe("Vynn app configuration", () => {
     });
   });
 
-  it("preserves existing SSR noExternal settings and adds Vynn runtime packages", () => {
+  it("keeps the complete SSR runtime in one module graph", () => {
     const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
     const configEnvironment = plugin.configEnvironment as (
       name: string,
@@ -358,24 +359,37 @@ describe("Vynn app configuration", () => {
       },
     ) => void;
 
+    const runtimePackages = [
+      "vynn",
+      "@vynn/router",
+      "@vynn/reactivity",
+      "@vynn/render",
+      "@vynn/server",
+      "@vynn/server-function",
+    ];
+
     const missing = {};
     configEnvironment.call(plugin, "ssr", missing);
     expect(missing).toEqual({
       consumer: "server",
       resolve: {
         conditions: ["node"],
-        noExternal: ["vynn", "@vynn/router"],
+        noExternal: runtimePackages,
       },
     });
 
-    const existing = { resolve: { noExternal: ["react", "react-dom"] } };
+    const existing = { resolve: { noExternal: ["react", "react-dom", "@vynn/render"] } };
     configEnvironment.call(plugin, "ssr", existing);
     expect(existing.resolve?.conditions).toEqual(["node"]);
     expect(existing.resolve?.noExternal).toEqual([
       "react",
       "react-dom",
+      "@vynn/render",
       "vynn",
       "@vynn/router",
+      "@vynn/reactivity",
+      "@vynn/server",
+      "@vynn/server-function",
     ]);
 
     const browserFirst = { resolve: { conditions: ["browser", "module"] } };
@@ -389,6 +403,39 @@ describe("Vynn app configuration", () => {
     const client = {};
     configEnvironment.call(plugin, "client", client);
     expect(client).toEqual({});
+
+    const clientRenderedWithServerFunctions = vynnAppPlugin({
+      ssr: false,
+      ssrMode: "stream",
+      serverFunctions: {},
+    });
+    const csrServerEnvironment = {
+      resolve: { conditions: ["browser", "module"] },
+    };
+    (clientRenderedWithServerFunctions.configEnvironment as typeof configEnvironment).call(
+      clientRenderedWithServerFunctions,
+      "ssr",
+      csrServerEnvironment,
+    );
+    expect(csrServerEnvironment).toEqual({
+      consumer: "server",
+      resolve: {
+        conditions: ["node", "module"],
+        noExternal: ["vynn", "@vynn/router"],
+      },
+    });
+
+    const csrWithoutServerFunctions = vynnAppPlugin({
+      ssr: false,
+      ssrMode: "stream",
+    });
+    const untouchedServerEnvironment = { resolve: { conditions: ["browser"] } };
+    (csrWithoutServerFunctions.configEnvironment as typeof configEnvironment).call(
+      csrWithoutServerFunctions,
+      "ssr",
+      untouchedServerEnvironment,
+    );
+    expect(untouchedServerEnvironment).toEqual({ resolve: { conditions: ["browser"] } });
   });
 });
 
@@ -784,6 +831,47 @@ describe("Vynn app development request handling", () => {
 });
 
 describe("Vynn app preview request handling", () => {
+  it("serves SSR fallback documents and preserves their 404 status in preview", async () => {
+    const root = createProject();
+    const serverOutput = join(root, "dist", "server");
+    mkdirSync(serverOutput, { recursive: true });
+    writeFileSync(join(serverOutput, "package.json"), JSON.stringify({ type: "module" }), "utf8");
+    writeFileSync(
+      join(serverOutput, "index.js"),
+      `export async function handleRequest(request) {
+        const path = new URL(request.url).pathname;
+        return new Response(
+          "<!doctype html><html><head></head><body><main>Not found fallback: " + path + "</main></body></html>",
+          { status: 404, headers: { "content-type": "text/html; charset=utf-8" } }
+        );
+      }`,
+      "utf8",
+    );
+
+    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
+    resolvePluginConfig(plugin, createResolvedConfig(root));
+
+    let middleware: AppMiddleware | undefined;
+    const hook = plugin.configurePreviewServer as (
+      server: PreviewServer,
+    ) => void | (() => void);
+    hook.call(plugin, {
+      config: { preview: { headers: {} } },
+      middlewares: {
+        use(callback: AppMiddleware) {
+          middleware = callback;
+        },
+      },
+    } as unknown as PreviewServer)?.();
+
+    const result = await callMiddleware(middleware!, "/missing");
+    expect(result.kind).toBe("response");
+    if (result.kind !== "response") return;
+
+    expect(result.response.statusCode).toBe(404);
+    expect(result.response.body).toContain("Not found fallback: /missing");
+  });
+
   it("dispatches built SSR documents and server-function requests through the preview handler", async () => {
     const root = createProject();
     const serverOutput = join(root, "dist", "server");
@@ -828,6 +916,100 @@ describe("Vynn app preview request handling", () => {
       expect(rpc.response.body).toBe("/base/rpc");
       expect(rpc.response.headers.get("x-preview")).toBe("yes");
     }
+  });
+
+  it("writes the initial SSR preview stream chunk before the source stream finishes", async () => {
+    const root = createProject();
+    const serverOutput = join(root, "dist", "server");
+    mkdirSync(serverOutput, { recursive: true });
+    writeFileSync(join(serverOutput, "package.json"), JSON.stringify({ type: "module" }), "utf8");
+    writeFileSync(
+      join(serverOutput, "index.js"),
+      `let finish;
+      export function finishStream() { finish?.(); }
+      export async function handleRequest() {
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("first"));
+            finish = () => {
+              controller.enqueue(new TextEncoder().encode("second"));
+              controller.close();
+            };
+          }
+        }));
+      }`,
+      "utf8",
+    );
+
+    const plugin = vynnAppPlugin({ ssr: true, ssrMode: "stream" });
+    resolvePluginConfig(
+      plugin,
+      createResolvedConfig(root, {
+        command: "build",
+        build: { ssr: true, outDir: "dist/server" },
+        environments: {
+          client: { build: { outDir: "dist/client" } },
+          ssr: { build: { outDir: "dist/server" } },
+        },
+      }),
+    );
+
+    let middleware: AppMiddleware | undefined;
+    const hook = plugin.configurePreviewServer as (
+      server: PreviewServer,
+    ) => void | (() => void);
+    hook.call(plugin, {
+      config: { preview: { headers: {} } },
+      middlewares: {
+        use(callback: AppMiddleware) {
+          middleware = callback;
+        },
+      },
+    } as unknown as PreviewServer)?.();
+
+    const chunks: string[] = [];
+    let resolveFirstWrite!: (value: string) => void;
+    const firstWrite = new Promise<string>((resolve) => {
+      resolveFirstWrite = resolve;
+    });
+    let resolveEnd!: () => void;
+    const ended = new Promise<void>((resolve) => {
+      resolveEnd = resolve;
+    });
+    const response = Object.assign(new EventEmitter(), {
+      statusCode: 0,
+      headersSent: false,
+      destroyed: false,
+      writableEnded: false,
+      setHeader: vi.fn(),
+      removeHeader: vi.fn(),
+      write(chunk: string | Uint8Array) {
+        const value = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString();
+        chunks.push(value);
+        this.headersSent = true;
+        if (chunks.length === 1) resolveFirstWrite(value);
+        return true;
+      },
+      end() {
+        this.writableEnded = true;
+        resolveEnd();
+      },
+      destroy: vi.fn(),
+    });
+    const request = createIncomingRequest("/", "text/html", "GET");
+    middleware?.(request, response as unknown as ServerResponse, (error) => {
+      if (error) throw error;
+    });
+
+    // The first response write must occur while the SSR body is still open.
+    await expect(firstWrite).resolves.toBe("first");
+    const builtHandler = (await import(pathToFileURL(join(serverOutput, "index.js")).href)) as {
+      finishStream(): void;
+    };
+    builtHandler.finishStream();
+    await ended;
+
+    expect(chunks.join("")).toBe("firstsecond");
   });
 
   it("reports a missing built SSR handler through the preview middleware", async () => {

@@ -34,32 +34,87 @@ import {
 
 const SCRIPT_EXTENSION_RE = /\.(?:[cm]?[jt]sx?)$/i;
 
-export function createServerFunctionManifestCode(moduleIds: readonly string[]): string {
-  const imports = [...new Set(moduleIds)]
-    .map((moduleId) => moduleId.replace(/\\/g, "/"))
-    .map((moduleId) => "import " + JSON.stringify(moduleId) + ";");
+export function createServerFunctionManifestCode(
+  references: readonly ServerFunctionReference[],
+): string {
+  const uniqueReferences = [...new Map(references.map((reference) => [reference.id, reference])).values()];
+  const moduleIds = [...new Set(uniqueReferences.map((reference) => reference.moduleId))];
+  const moduleIndexes = new Map(moduleIds.map((moduleId, index) => [moduleId, index]));
+  const imports = moduleIds.map(
+    (moduleId, index) =>
+      "import * as __vynnServerModule" +
+      index +
+      " from " +
+      JSON.stringify(moduleId.replace(/\\/g, "/")) +
+      ";",
+  );
+  const entries = uniqueReferences.map((reference) => {
+    const moduleIndex = moduleIndexes.get(reference.moduleId);
+    if (moduleIndex === undefined) {
+      throw new Error("[Vynn use server] Could not map a server-function module.");
+    }
+    return (
+      "  [" +
+      JSON.stringify(reference.id) +
+      ", __vynnServerModule" +
+      moduleIndex +
+      "[" +
+      JSON.stringify(reference.exportName) +
+      "]],"
+    );
+  });
 
-  return [...imports, "export {};", ""].join("\n");
+  return [
+    ...imports,
+    "const __vynnServerFunctions = new Map([",
+    ...entries,
+    "]);",
+    "export function resolveServerFunction(id) {",
+    "  const implementation = __vynnServerFunctions.get(id);",
+    '  return typeof implementation === "function" ? implementation : undefined;',
+    "}",
+    "",
+  ].join("\n");
 }
 
-function readPersistedServerFunctionModules(manifestPath: string, root: string): string[] {
+function readPersistedServerFunctionReferences(
+  manifestPath: string,
+  root: string,
+): ServerFunctionReference[] {
   if (!existsSync(manifestPath)) return [];
 
   try {
     const parsed = JSON.parse(readFileSync(manifestPath, "utf8")) as {
       version?: number;
-      modules?: unknown;
+      functions?: unknown;
     };
     if (
-      !Array.isArray(parsed.modules) ||
-      parsed.modules.some((moduleId) => typeof moduleId !== "string")
+      parsed.version !== 2 ||
+      !Array.isArray(parsed.functions) ||
+      parsed.functions.some((reference) => {
+        if (!reference || typeof reference !== "object") return true;
+        const value = reference as Record<string, unknown>;
+        return (
+          typeof value.id !== "string" ||
+          typeof value.moduleId !== "string" ||
+          typeof value.exportName !== "string"
+        );
+      })
     ) {
-      throw new TypeError("The manifest must contain a string array named modules.");
+      throw new TypeError(
+        "The manifest must contain version 2 and a functions array with id, moduleId, and exportName strings.",
+      );
     }
 
-    return [...new Set(parsed.modules as string[])].map((moduleId) =>
-      resolve(root, moduleId).replace(/\\/g, "/"),
-    );
+    return [...new Map(
+      (parsed.functions as ServerFunctionReference[]).map((reference) => [
+        reference.id,
+        {
+          ...reference,
+          moduleId: resolve(root, reference.moduleId).replace(/\\/g, "/"),
+        },
+      ]),
+    ).values()];
   } catch (error) {
     throw new Error(
       "[Vynn use server] Could not read the server-function manifest at " +
@@ -274,19 +329,38 @@ export function serverFunctionsPlugin(
           environments?: Record<string, { build?: { outDir?: string } }>;
         }
       ).environments;
-      const configuredOutDir = config.build.outDir || "dist";
+      const configuredOutDir = resolve(config.root, config.build.outDir || "dist");
       const defaultClientOutDir =
         basename(configuredOutDir) === "client"
           ? configuredOutDir
           : resolve(dirname(configuredOutDir), "client");
-      clientOutDir = resolve(
-        config.root,
-        environments?.client?.build?.outDir ?? defaultClientOutDir,
-      );
-      serverFunctionsOutDir = resolve(
-        config.root,
-        environments?.ssr?.build?.outDir ?? resolve(dirname(clientOutDir), "server"),
-      );
+      const environmentClientOutDir = environments?.client?.build?.outDir
+        ? resolve(config.root, environments.client.build.outDir)
+        : undefined;
+      // The standalone CSR RPC bundle is built with build.ssr and outDir=dist/server.
+      // Vite 8's implicit client environment inherits that top-level outDir, even
+      // though the original browser build and its server-function metadata live in
+      // dist/client. Treat that inherited value as a default, not an explicit
+      // client output directory.
+      const inheritsSsrOutDir =
+        Boolean(config.build.ssr) &&
+        environmentClientOutDir === configuredOutDir &&
+        basename(configuredOutDir) !== "client";
+      clientOutDir = inheritsSsrOutDir
+        ? defaultClientOutDir
+        : environmentClientOutDir ?? defaultClientOutDir;
+      // Vite's default SSR environment inherits the top-level build.outDir.
+      // In CSR preview that is dist/client, but the standalone RPC bundle is
+      // emitted beside it in dist/server. Only honor a distinct SSR output
+      // directory when the app actually configured one.
+      const configuredSsrOutDir = environments?.ssr?.build?.outDir
+        ? resolve(config.root, environments.ssr.build.outDir)
+        : undefined;
+      const defaultServerFunctionsOutDir = resolve(dirname(clientOutDir), "server");
+      serverFunctionsOutDir =
+        configuredSsrOutDir && configuredSsrOutDir !== clientOutDir
+          ? configuredSsrOutDir
+          : defaultServerFunctionsOutDir;
     },
 
     resolveId(id) {
@@ -300,16 +374,18 @@ export function serverFunctionsPlugin(
     load(id) {
       if (id === RESOLVED_CLIENT_RUNTIME_ID) return makeClientRuntime(resolvedEndpoint);
       if (id === RESOLVED_SERVER_RUNTIME_ID)
-        return makeServerRuntime(resolvedEndpoint, {
-          maxRequestBytes,
-          allowedOrigins,
-          exposeErrors: options.exposeErrors ?? isDevelopment,
-          development: isDevelopment,
-        });
+        return makeServerRuntime(
+          resolvedEndpoint,
+          {
+            maxRequestBytes,
+            allowedOrigins,
+            exposeErrors: options.exposeErrors ?? isDevelopment,
+            development: isDevelopment,
+          },
+          isBuild,
+        );
       if (id === RESOLVED_SERVER_FUNCTIONS_API_ID) {
-        const lines = [
-          "import " + JSON.stringify(SERVER_FUNCTIONS_MANIFEST_ID) + ";",
-        ];
+        const lines: string[] = [];
 
         if (middlewareFile && !hasIntegratedSsrApp) {
           lines.push(
@@ -318,8 +394,8 @@ export function serverFunctionsPlugin(
               ";",
             "import * as middlewareModule from " + JSON.stringify(middlewareFile) + ";",
             'import { createMiddlewareHandler } from "@vynn/server";',
-            "const middleware = middlewareModule.default ?? middlewareModule.middleware;",
-            'if (middleware === undefined) throw new TypeError("[Vynn] src/middleware.ts must default-export a middleware function or array.");',
+            "const middleware = Reflect.get(middlewareModule, \"default\") ?? Reflect.get(middlewareModule, \"middleware\");",
+            'if (middleware === undefined) throw new TypeError("[Vynn] src/middleware.ts must export a middleware function or array as a default or named export.");',
             "const middlewareHandler = createMiddlewareHandler(middleware, handleServerFunctionRequestCore);",
             "const middlewareEndpoint = " + JSON.stringify(resolvedEndpoint) + ";",
             "export const handleServerFunctionRequest = (request) => new URL(request.url).pathname === middlewareEndpoint ? middlewareHandler(request) : handleServerFunctionRequestCore(request);",
@@ -335,15 +411,22 @@ export function serverFunctionsPlugin(
         return lines.join("\n");
       }
       if (id === RESOLVED_SERVER_FUNCTIONS_MANIFEST_ID) {
-        if (!isBuild) return "export {};";
-        const modules = new Set<string>(refsByTarget.client.keys());
-        for (const moduleId of readPersistedServerFunctionModules(
+        if (!isBuild) return "export function resolveServerFunction() { return undefined; }";
+
+        const referencesById = new Map<string, ServerFunctionReference>();
+        for (const moduleReferences of refsByTarget.client.values()) {
+          for (const reference of moduleReferences) {
+            referencesById.set(reference.id, reference);
+          }
+        }
+        for (const reference of readPersistedServerFunctionReferences(
           resolve(clientOutDir, SERVER_FUNCTIONS_MANIFEST_FILE),
           projectRoot,
         )) {
-          modules.add(moduleId);
+          referencesById.set(reference.id, reference);
         }
-        return createServerFunctionManifestCode([...modules]);
+
+        return createServerFunctionManifestCode([...referencesById.values()]);
       }
       return null;
     },
@@ -517,15 +600,19 @@ export function serverFunctionsPlugin(
       const isClientBuild = consumer === "client" || (consumer == null && !isSsrBuild);
       if (!isClientBuild) return;
 
-      const modules = [...refsByTarget.client.keys()]
-        .map((moduleId) => relative(projectRoot, moduleId).replace(/\\/g, "/"))
-        .sort();
+      const functions = [...refsByTarget.client.values()]
+        .flat()
+        .map((reference) => ({
+          ...reference,
+          moduleId: relative(projectRoot, reference.moduleId).replace(/\\/g, "/"),
+        }))
+        .sort((left, right) => left.id.localeCompare(right.id));
       const outDir = outputOptions.dir ? resolve(outputOptions.dir) : clientOutDir;
       const manifestPath = resolve(outDir, SERVER_FUNCTIONS_MANIFEST_FILE);
       await mkdir(dirname(manifestPath), { recursive: true });
       await writeFile(
         manifestPath,
-        JSON.stringify({ version: 1, modules }, null, 2) + "\n",
+        JSON.stringify({ version: 2, functions }, null, 2) + "\n",
         "utf8",
       );
     },

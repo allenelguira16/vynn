@@ -27,6 +27,10 @@
   "type": "module",
   "sideEffects": [
     "./src/reactivity-runtime.ts",
+    "./dist/client/index.js",
+    "./dist/server/index.js",
+    "./dist/dev/client/index.js",
+    "./dist/dev/server/index.js",
     "./dist/client/reactivity-runtime.js",
     "./dist/server/reactivity-runtime.js",
     "./dist/dev/client/reactivity-runtime.js",

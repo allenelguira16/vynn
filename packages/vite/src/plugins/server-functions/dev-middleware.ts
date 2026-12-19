@@ -121,10 +121,10 @@ export function registerServerFunctionDevMiddleware(
       if (!middlewareModuleId) return handler;
 
       const middlewareModule = await importSsr(middlewareModuleId);
-      const middleware = middlewareModule.default ?? middlewareModule.middleware;
+      const middleware = Reflect.get(middlewareModule, "default") ?? Reflect.get(middlewareModule, "middleware");
       if (middleware === undefined) {
         throw new TypeError(
-          "[Vynn] src/middleware.ts must default-export a middleware function or array.",
+          "[Vynn] src/middleware.ts must export a middleware function or array as a default or named export.",
         );
       }
 

@@ -237,6 +237,103 @@ describe("SSR handler module source", () => {
     expect(responseHeaders).toBeLessThan(responseStatus);
   });
 
+  it("streams document chunks on demand instead of draining the SSR body", async () => {
+    const code = createSsrHandlerCode({
+      clientEntryUrl: "/client.js",
+      css: [],
+      base: "/",
+      dev: false,
+      serverFunctions: false,
+      ssrManifest: null,
+    });
+    const start = code.indexOf("function withDocument(");
+    const end = code.indexOf("async function handleRequestCore", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+
+    const createWithDocument = new Function(
+      "CSS_ASSETS",
+      "SSR_MANIFEST",
+      "BASE",
+      "IS_DEV",
+      "CLIENT_ENTRY_URL",
+      "renderSsrPreloadLinks",
+      "injectSsrPreloadLinks",
+      "escapeAttribute",
+      "nonceAttribute",
+      "wrapInternalRange",
+      "createHeadAssets",
+      code.slice(start, end) + "\nreturn withDocument;",
+    ) as (...args: unknown[]) => (
+      body: ReadableStream<Uint8Array>,
+      devCssLinks: unknown[],
+      moduleIds: string[],
+      nonce?: string,
+    ) => ReadableStream<Uint8Array>;
+
+    const withDocument = createWithDocument(
+      [],
+      null,
+      "/",
+      false,
+      "/client.js",
+      () => "",
+      (links: string) => links,
+      (value: string) => value,
+      () => "",
+      (value: string) => value,
+      () => "",
+    );
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const chunks = [
+      "<!doctype html><script>window.__vynnApplySsrPatch=function(){};</script><html><head><title>stream</title></head><body><!--f:0--><p>Loading profile</p><!--/f:0--> first body content",
+      '<template data-patch="0"><p>Profile ready</p></template><script>window.__vynnApplySsrPatch(0);</script>',
+      " second body chunk content",
+      "</body></html>",
+    ];
+    let upstreamReads = 0;
+    const upstream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          upstreamReads++;
+          const chunk = chunks.shift();
+          if (chunk === undefined) {
+            controller.close();
+            return;
+          }
+          controller.enqueue(encoder.encode(chunk));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+
+    const reader = withDocument(upstream, [], [], undefined).getReader();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+    expect(decoder.decode(first.value)).toContain("</head>");
+    expect(decoder.decode(first.value)).toContain("Loading profile");
+    expect(decoder.decode(first.value)).not.toContain("Profile ready");
+    expect(upstreamReads).toBe(1);
+
+    let html = decoder.decode(first.value);
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      html += decoder.decode(result.value);
+    }
+
+    expect(html).toContain("first body content");
+    expect(html).toContain("Loading profile");
+    expect(html).toContain("<!--f:0-->");
+    expect(html).toContain("<!--/f:0-->");
+    expect(html).toContain('<template data-patch="0"><p>Profile ready</p></template>');
+    expect(html).toContain("window.__vynnApplySsrPatch(0)");
+    expect(html).toContain("second body chunk content");
+    expect(html).toContain('src="/client.js"');
+    expect(html.endsWith("</body></html>")).toBe(true);
+  });
+
   it("composes middleware and server functions when enabled", () => {
     const code = createSsrHandlerCode({
       clientEntryUrl: "/client.js",

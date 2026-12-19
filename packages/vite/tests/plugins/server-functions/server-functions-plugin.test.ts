@@ -110,34 +110,81 @@ describe("standalone server-function Vite integration", () => {
     expect(handlerOptions).toMatchObject({ resolveWithCaptures: true });
   });
 
-  it("generates a deduplicated static-import manifest for server-function modules", () => {
+  it("generates a deduplicated resolver manifest for extracted server exports", () => {
     const code = createServerFunctionManifestCode([
-      "/app/src/actions/users.ts",
-      "/app/src/actions/posts.ts",
-      "/app/src/actions/users.ts",
+      {
+        id: "vynn_aaaaaaaaaaaaaaaaaaaa",
+        moduleId: "/app/src/actions/users.ts",
+        exportName: "__vynn_server_fn_user",
+      },
+      {
+        id: "vynn_bbbbbbbbbbbbbbbbbbbb",
+        moduleId: "/app/src/actions/posts.ts",
+        exportName: "__vynn_server_fn_post",
+      },
+      {
+        id: "vynn_cccccccccccccccccccc",
+        moduleId: "/app/src/actions/users.ts",
+        exportName: "__vynn_server_fn_admin",
+      },
     ]);
 
-    expect(code).toContain('import "/app/src/actions/users.ts";');
-    expect(code).toContain('import "/app/src/actions/posts.ts";');
-    expect(code.match(/import /g)).toHaveLength(2);
-    expect(code).toContain("export {};");
+    expect(code).toContain('import * as __vynnServerModule0 from "/app/src/actions/users.ts";');
+    expect(code).toContain('import * as __vynnServerModule1 from "/app/src/actions/posts.ts";');
+    expect(code).toContain('__vynnServerModule0["__vynn_server_fn_user"]');
+    expect(code).toContain('__vynnServerModule1["__vynn_server_fn_post"]');
+    expect(code).toContain('__vynnServerModule0["__vynn_server_fn_admin"]');
+    expect(code.match(/import \* as/g)).toHaveLength(2);
+    expect(code).toContain("export function resolveServerFunction(id)");
   });
 
-  it("uses runtime-registered implementations instead of emitted function chunks", () => {
-    const code = makeServerRuntime("/rpc", {
+  it("resolves extracted server exports from the generated production manifest", async () => {
+    const root = createServerFunctionsProject({
+      "src/actions.mjs": [
+        "export function __vynn_server_fn_action(captures, value) {",
+        "  return [...captures, value].join(\":\");",
+        "}",
+      ].join("\n"),
+    });
+    const id = "vynn_aaaaaaaaaaaaaaaaaaaa";
+    const code = createServerFunctionManifestCode([
+      {
+        id,
+        moduleId: join(root, "src", "actions.mjs"),
+        exportName: "__vynn_server_fn_action",
+      },
+    ]);
+    const manifestPath = join(root, "server-functions-manifest.mjs");
+    writeFileSync(manifestPath, code, "utf8");
+
+    const manifest = (await import(pathToFileURL(manifestPath).href)) as {
+      resolveServerFunction(id: string): ((captures: unknown[], value: string) => string) | undefined;
+    };
+    const implementation = manifest.resolveServerFunction(id);
+
+    expect(implementation).toBeTypeOf("function");
+    expect(implementation?.(["captured"], "invoked")).toBe("captured:invoked");
+    expect(manifest.resolveServerFunction("vynn_bbbbbbbbbbbbbbbbbbbb")).toBeUndefined();
+  });
+
+  it("uses runtime-registered implementations in dev and manifest resolvers in production", () => {
+    const options = {
       maxRequestBytes: 1024,
       allowedOrigins: ["https://trusted.test"],
       exposeErrors: false,
       development: false,
-    });
+    };
+    const development = makeServerRuntime("/rpc", options);
+    const production = makeServerRuntime("/rpc", options, true);
 
-    expect(code).toContain('from "@vynn/server-function/server"');
-    expect(code).toContain("createServerFunctionHandler");
-    expect(code).toContain("createVynnServerReference(implementation, id, getCaptures, serverFunctionContextAdapter)");
-    expect(code).toContain("resolveWithCaptures: true");
-    expect(code).not.toContain("resolveImplementation");
-    expect(code).not.toContain("new URL(path, import.meta.url)");
-    expect(code).not.toContain("Invalid Vynn server-function entry chunk");
+    expect(development).toContain('from "@vynn/server-function/server"');
+    expect(development).toContain("createServerFunctionHandler");
+    expect(development).toContain("resolveWithCaptures: true");
+    expect(development).not.toContain("resolveServerFunction");
+    expect(production).toContain('await import("virtual:vynn/server-functions/manifest")');
+    expect(production).toContain("return resolveServerFunction(id)");
+    expect(production).toContain("createVynnServerReference(implementation, id, getCaptures, serverFunctionContextAdapter)");
+    expect(production).not.toContain("new URL(path, import.meta.url)");
   });
 
 
@@ -377,7 +424,14 @@ describe("server-function virtual modules and transforms", () => {
     expect(load(RESOLVED_CLIENT_RUNTIME_ID)).toContain('endpoint: "/base/rpc"');
     expect(load(RESOLVED_SERVER_RUNTIME_ID)).toContain('const endpoint = "/base/rpc";');
     expect(load(RESOLVED_SERVER_FUNCTIONS_API_ID)).toContain("createMiddlewareHandler");
-    expect(load(RESOLVED_SERVER_FUNCTIONS_MANIFEST_ID)).toBe("export {};" + String.fromCharCode(10));
+    const serverFunctionsApi = load(RESOLVED_SERVER_FUNCTIONS_API_ID);
+    expect(serverFunctionsApi).toContain(
+      'Reflect.get(middlewareModule, "default") ?? Reflect.get(middlewareModule, "middleware")',
+    );
+    expect(serverFunctionsApi).not.toContain("middlewareModule.default");
+    expect(serverFunctionsApi).not.toContain("middlewareModule.middleware");
+
+    expect(load(RESOLVED_SERVER_FUNCTIONS_MANIFEST_ID)).toContain("export function resolveServerFunction(id)");
 
     const unknown = load("\0not-a-vynn-module");
     expect(unknown).toBeNull();
@@ -459,10 +513,12 @@ describe("server-function virtual modules and transforms", () => {
   it("returns an empty manifest in development and imports transformed modules in builds", async () => {
     const root = createServerFunctionsProject();
     const plugin = serverFunctionsPlugin();
-    resolveServerFunctionsConfig(plugin, root);
+    resolveServerFunctionsConfig(plugin, root, { command: "serve" });
 
     const load = plugin.load as (id: string) => string | null;
-    expect(load(RESOLVED_SERVER_FUNCTIONS_MANIFEST_ID)).toBe("export {};" + String.fromCharCode(10));
+    expect(load(RESOLVED_SERVER_FUNCTIONS_MANIFEST_ID)).toBe(
+      "export function resolveServerFunction() { return undefined; }",
+    );
 
     const transform = plugin.transform as (
       this: { environment: { config: { consumer: string } }; error(message: string): never },
@@ -502,7 +558,78 @@ describe("server-function virtual modules and transforms", () => {
     const manifest = (buildPlugin.load as (id: string) => string | null)(
       RESOLVED_SERVER_FUNCTIONS_MANIFEST_ID,
     );
-    expect(manifest).toContain('import "' + join(root, "src", "actions.ts").replaceAll("\\", "/") + '";');
+    expect(manifest).toContain('import * as __vynnServerModule0 from "' + join(root, "src", "actions.ts").replaceAll("\\", "/") + '";');
+    expect(manifest).toContain("resolveServerFunction");
+  });
+
+  it("resolves the client manifest when a standalone SSR build inherits the server outDir", async () => {
+    const root = createServerFunctionsProject();
+    const id = "vynn_aaaaaaaaaaaaaaaaaaaa";
+    const modulePath = join(root, "src", "actions.mjs");
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(
+      modulePath,
+      [
+        "export function __vynn_server_fn_action(captures, value) {",
+        "  return [...captures, value].join(\":\");",
+        "}",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const clientManifestPath = join(root, "dist", "client", SERVER_FUNCTIONS_MANIFEST_FILE);
+    mkdirSync(join(clientManifestPath, ".."), { recursive: true });
+    writeFileSync(
+      clientManifestPath,
+      JSON.stringify({
+        version: 2,
+        functions: [{
+          id,
+          moduleId: "src/actions.mjs",
+          exportName: "__vynn_server_fn_action",
+        }],
+      }),
+      "utf8",
+    );
+
+    const plugin = serverFunctionsPlugin();
+    resolveServerFunctionsConfig(plugin, root, {
+      // This mirrors Vite's standalone SSR sub-build from CSR closeBundle().
+      build: {
+        ssr: join(root, ".vynn-server-functions", "entry.ts"),
+        outDir: "dist/server",
+        rolldownOptions: { input: join(root, ".vynn-server-functions", "entry.ts") },
+      },
+      // Vite's implicit client environment inherits the SSR build's outDir.
+      environments: {
+        client: { build: { outDir: "dist/server" } },
+        ssr: { build: { outDir: "dist/server" } },
+      },
+    });
+
+    const load = plugin.load as (id: string) => string | null;
+    const resolverCode = load(RESOLVED_SERVER_FUNCTIONS_MANIFEST_ID);
+    if (!resolverCode) throw new Error("Server-function resolver manifest was not generated.");
+    expect(resolverCode).toContain(
+      'import * as __vynnServerModule0 from "' + modulePath.replaceAll("\\", "/") + '";',
+    );
+    expect(resolverCode).toContain(
+      '["' + id + '", __vynnServerModule0["__vynn_server_fn_action"]]',
+    );
+
+    const resolverPath = join(root, "dist", "server", "assets", "manifest.mjs");
+    mkdirSync(join(resolverPath, ".."), { recursive: true });
+    writeFileSync(resolverPath, resolverCode, "utf8");
+    const resolver = (await import(pathToFileURL(resolverPath).href)) as {
+      resolveServerFunction(functionId: string):
+        | ((captures: unknown[], value: string) => string)
+        | undefined;
+    };
+
+    expect(resolver.resolveServerFunction(id)?.(["captured"], "argument")).toBe(
+      "captured:argument",
+    );
+    expect(resolver.resolveServerFunction("vynn_bbbbbbbbbbbbbbbbbbbb")).toBeUndefined();
   });
 
   it("writes relative server-function metadata from the client bundle", async () => {
@@ -548,11 +675,19 @@ describe("server-function virtual modules and transforms", () => {
         join(root, "dist", "client", SERVER_FUNCTIONS_MANIFEST_FILE),
         "utf8",
       ),
-    ) as { version: number; modules: string[] };
+    ) as {
+      version: number;
+      functions: Array<{ id: string; moduleId: string; exportName: string }>;
+    };
 
+    const [reference] = plugin.getServerFunctions();
     expect(manifest).toEqual({
-      version: 1,
-      modules: ["src/actions.ts"],
+      version: 2,
+      functions: [{
+        id: reference.id,
+        moduleId: "src/actions.ts",
+        exportName: reference.exportName,
+      }],
     });
   });
 
@@ -561,7 +696,7 @@ describe("server-function virtual modules and transforms", () => {
     mkdirSync(join(root, "dist", "client", ".vite"), { recursive: true });
     writeFileSync(
       join(root, "dist", "client", SERVER_FUNCTIONS_MANIFEST_FILE),
-      JSON.stringify({ modules: [42] }),
+      JSON.stringify({ version: 2, functions: [42] }),
       "utf8",
     );
 
@@ -743,9 +878,14 @@ describe("server-function bundle metadata hooks", () => {
     );
 
     const manifestPath = join(root, "dist", "client", SERVER_FUNCTIONS_MANIFEST_FILE);
+    const [reference] = plugin.getServerFunctions();
     expect(JSON.parse(readFileSync(manifestPath, "utf8"))).toEqual({
-      version: 1,
-      modules: ["src/actions.ts"],
+      version: 2,
+      functions: [{
+        id: reference.id,
+        moduleId: "src/actions.ts",
+        exportName: reference.exportName,
+      }],
     });
   });
 
@@ -753,7 +893,7 @@ describe("server-function bundle metadata hooks", () => {
     const root = createServerFunctionsProject();
     const manifestPath = join(root, "dist", "client", SERVER_FUNCTIONS_MANIFEST_FILE);
     mkdirSync(join(manifestPath, ".."), { recursive: true });
-    writeFileSync(manifestPath, JSON.stringify({ version: 1, modules: [] }), "utf8");
+    writeFileSync(manifestPath, JSON.stringify({ version: 2, functions: [] }), "utf8");
 
     const plugin = serverFunctionsPlugin();
     resolveServerFunctionsConfig(plugin, root);
@@ -791,7 +931,7 @@ describe("server-function bundle metadata hooks", () => {
     const root = createServerFunctionsProject();
     const manifestPath = join(root, "dist", "client", SERVER_FUNCTIONS_MANIFEST_FILE);
     mkdirSync(join(manifestPath, ".."), { recursive: true });
-    writeFileSync(manifestPath, JSON.stringify({ version: 1, modules: [] }), "utf8");
+    writeFileSync(manifestPath, JSON.stringify({ version: 2, functions: [] }), "utf8");
 
     const plugin = serverFunctionsPlugin();
     resolveServerFunctionsConfig(plugin, root);
@@ -1055,6 +1195,68 @@ describe("server-function Vite lifecycle hooks", () => {
       requestedUrl: string;
     };
     expect(new URL(handler.requestedUrl).pathname).toBe("/base/rpc");
+  });
+
+  it("loads the standalone RPC bundle from dist/server during CSR preview", async () => {
+    const root = createServerFunctionsProject();
+    const serverOutput = join(root, "dist", "server");
+    mkdirSync(serverOutput, { recursive: true });
+    writeFileSync(
+      join(serverOutput, "package.json"),
+      JSON.stringify({ type: "module" }),
+      "utf8",
+    );
+    writeFileSync(
+      join(serverOutput, "server.js"),
+      `export async function handleServerFunctionRequest() { return null; }`,
+      "utf8",
+    );
+
+    const plugin = serverFunctionsPlugin({ endpoint: "/rpc" });
+    resolveServerFunctionsConfig(plugin, root, {
+      // This is the CSR preview config generated by Vynn.
+      build: { ssr: false, outDir: "dist/client" },
+      environments: {
+        client: { build: { outDir: "dist/client" } },
+        // Vite's implicit SSR environment inherits this outDir unless given
+        // an explicit server build directory.
+        ssr: { build: { outDir: "dist/client" } },
+      },
+    });
+
+    type PreviewMiddleware = (
+      request: IncomingMessage,
+      response: ServerResponse,
+      next: (error?: Error) => void,
+    ) => void;
+    let middleware: PreviewMiddleware | undefined;
+    const hook = plugin.configurePreviewServer as (
+      server: unknown,
+    ) => (() => void) | undefined;
+    hook.call(plugin, {
+      config: { preview: { headers: {} } },
+      middlewares: {
+        use(callback: PreviewMiddleware) {
+          middleware = callback;
+        },
+      },
+    })?.();
+
+    if (!middleware) throw new Error("Preview middleware was not registered.");
+    const request = {
+      url: "/rpc",
+      method: "GET",
+      headers: { host: "app.test" },
+      socket: { encrypted: false },
+    } as unknown as IncomingMessage;
+    const response = {
+      destroyed: false,
+      writableEnded: false,
+    } as ServerResponse;
+    const error = await new Promise<Error | undefined>((resolve) => {
+      middleware!(request, response, resolve);
+    });
+    expect(error).toBeUndefined();
   });
 
   it("passes unrelated preview requests through and reports a missing standalone bundle", async () => {

@@ -1,10 +1,16 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { EventEmitter } from "node:events";
+import { Readable } from "node:stream";
 import type { ViteDevServer } from "vite";
 
 import { describe, expect, it, vi } from "vitest";
 
 import { registerServerFunctionDevMiddleware } from "../../../src/plugins/server-functions/dev-middleware.ts";
+import { createServerFunctionHandler } from "../../../../server-function/src/server/handler.ts";
+import {
+  deserializeServerFunctionValue,
+  serializeServerFunctionValue,
+} from "../../../../server-function/src/shared/serialization.ts";
 
 type Middleware = (
   request: IncomingMessage,
@@ -118,6 +124,7 @@ function createResponse(): TestResponse {
 async function dispatch(
   middleware: Middleware,
   url: string,
+  request: IncomingMessage = createRequest(url),
 ): Promise<
   | { kind: "response"; response: TestResponse }
   | { kind: "next"; error?: Error; response: TestResponse }
@@ -128,7 +135,7 @@ async function dispatch(
     resolveNext = resolve;
   });
 
-  middleware(createRequest(url), response, (error) => resolveNext(error));
+  middleware(request, response, (error) => resolveNext(error));
 
   const result = await Promise.race([
     response.ended.then(() => ({ kind: "response" as const, response })),
@@ -232,6 +239,86 @@ describe("server-function development middleware", () => {
     expect(imports).toEqual(["@vynn/server-function/server", "@vynn/server", reference.moduleId]);
   });
 
+
+  it("executes a CSR-transformed server function through the real RPC handler", async () => {
+    const id = "vynn_0123456789abcdefabcd";
+    const captures = [{ userId: 42 }];
+    const args = ["argument"];
+    const implementation = (receivedCaptures: typeof captures, value: string) => ({
+      userId: receivedCaptures[0].userId,
+      value,
+    });
+    const contextAdapter = {
+      getCurrentRequestContext: () => undefined,
+      isContextForRequest: (context: { request: Request }, request: Request) =>
+        context.request === request,
+      createContext: ({ request, functionId, signal }: {
+        request: Request;
+        functionId: string;
+        signal: AbortSignal;
+      }) => ({
+        request,
+        functionId,
+        signal,
+        response: { status: 201, headers: new Headers({ "x-server-function": "handled" }) },
+      }),
+      runWithContext: <T>(_context: unknown, callback: () => T) => callback(),
+      runWithInvocation: <T>(_functionId: string, callback: () => T) => callback(),
+      getResponse: (context: { response: { status: number; headers: Headers } }) =>
+        context.response,
+    };
+    const runner = {
+      async import(moduleId: string) {
+        if (moduleId === "@vynn/server-function/server") {
+          return { createServerFunctionHandler };
+        }
+        if (moduleId === "@vynn/server") {
+          return { serverFunctionContextAdapter: contextAdapter };
+        }
+        if (moduleId === reference.moduleId) {
+          return { runAction: implementation };
+        }
+        throw new Error("Unexpected module import: " + moduleId);
+      },
+    };
+    const { server, getMiddleware } = createServer(runner);
+    registerServerFunctionDevMiddleware(server, {
+      endpoint: "/rpc",
+      allowedOrigins: [],
+      isDevelopment: true,
+      refsById: new Map([[id, { ...reference, id }]]),
+    });
+
+    const body = JSON.stringify({
+      version: 1,
+      id,
+      args: serializeServerFunctionValue(args),
+      captures: serializeServerFunctionValue(captures),
+    });
+    const request = Object.assign(Readable.from([Buffer.from(body)]), {
+      url: "/rpc",
+      method: "POST",
+      headers: {
+        host: "app.test",
+        origin: "http://app.test",
+        "content-type": "application/json",
+      },
+      socket: { encrypted: false },
+    }) as unknown as IncomingMessage;
+
+    const response = expectResponse(await dispatch(getMiddleware()!, "/rpc", request));
+    expect(response.statusCode).toBe(201);
+    expect(response.headers.get("x-server-function")).toBe("handled");
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://app.test");
+
+    const payload = JSON.parse(response.body) as { version: number; ok: boolean; value: unknown };
+    expect(payload.version).toBe(1);
+    expect(payload.ok).toBe(true);
+    expect(deserializeServerFunctionValue(payload.value)).toEqual({
+      userId: 42,
+      value: "argument",
+    });
+  });
 
   it("does not forward handler errors after the client disconnects", async () => {
     let rejectRuntime!: (reason?: unknown) => void;
@@ -451,7 +538,7 @@ describe("server-function development middleware", () => {
     expect(noExport.kind).toBe("next");
     if (noExport.kind === "next") {
       expect(noExport.error).toBeInstanceOf(TypeError);
-      expect(noExport.error?.message).toContain("must default-export a middleware");
+      expect(noExport.error?.message).toContain("must export a middleware function or array");
     }
 
     const missingComposer = createServer({

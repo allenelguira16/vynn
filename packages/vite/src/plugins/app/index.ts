@@ -242,7 +242,9 @@ export function vynnAppPlugin({
     },
 
     configEnvironment(name, environmentConfig) {
-      if (name !== "ssr" || !ssr) return;
+      // Server functions execute in Vite's SSR module runner even when the app
+      // renders entirely on the client. Keep that environment on Node exports.
+      if (name !== "ssr" || (!ssr && !serverFunctions)) return;
 
       environmentConfig.consumer = "server";
       environmentConfig.resolve ??= {};
@@ -258,12 +260,29 @@ export function vynnAppPlugin({
         ),
       ];
 
-      // Keep Vynn's framework runtime in the same SSR module graph. This is
-      // important for owner/context identity when Vynn is workspace-linked.
+      // Keep the complete Vynn SSR runtime in one module graph. The framework,
+      // reactivity integration, render-node constructors, and server renderer
+      // share request-local owners and async-boundary state. Externalizing any
+      // of them independently can create a second runtime instance in preview
+      // builds, causing PendingReadError to miss the active Await boundary.
+      const runtimePackages = [
+        "vynn",
+        "@vynn/router",
+        ...(ssr
+          ? [
+              "@vynn/reactivity",
+              "@vynn/render",
+              "@vynn/server",
+              "@vynn/server-function",
+            ]
+          : []),
+      ];
       const current = environmentConfig.resolve.noExternal;
       if (current !== true) {
         const noExternal = current == null ? [] : Array.isArray(current) ? current : [current];
-        environmentConfig.resolve.noExternal = [...noExternal, "vynn", "@vynn/router"];
+        environmentConfig.resolve.noExternal = [
+          ...new Set([...noExternal, ...runtimePackages]),
+        ];
       }
     },
 
