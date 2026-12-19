@@ -258,6 +258,30 @@ describe("@vynn/client RenderHost", () => {
     expect(root.childNodes).toHaveLength(0);
   });
 
+  it("uses the render-effect finalizer instead of a parent cleanup entry", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const marker = document.createComment("$v0");
+    root.append(marker);
+    const value = createStateValue("before");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => value.value, "0", false);
+    });
+
+    expect(root.textContent).toBe("before");
+    expect(owner.cleanups).toBeUndefined();
+
+    value.value = "updated";
+    expect(root.textContent).toBe("updated");
+    disposeOwner(owner);
+
+    expect(root.childNodes).toHaveLength(0);
+    value.value = "after disposal";
+    expect(root.textContent).toBe("");
+  });
+
   it("skips structural identity checks for native DOM slot insertion", () => {
     const owner = createOwner(null);
     const host = createDOMRenderHost(document);

@@ -14,8 +14,8 @@ import {
   createOwner,
   disposeOwner,
   getOwner,
-  getOwnerCleanups,
   runWithOwner,
+  setOwnerFinalizer,
   type Owner,
 } from "@vynn/reactivity";
 import {
@@ -585,12 +585,6 @@ export function $insert<E extends Element>(
     disposed = true;
     unregisterNodeCleanup(cleanupTarget, cleanup);
 
-    const cleanups = scopeOwner.cleanups;
-    if (cleanups) {
-      const index = cleanups.indexOf(cleanup);
-      if (index !== -1) cleanups.splice(index, 1);
-    }
-
     const currentRenderOwner = renderOwner;
     renderOwner = undefined;
 
@@ -638,7 +632,7 @@ export function $insert<E extends Element>(
     }
   };
 
-  getOwnerCleanups(scopeOwner).push(cleanup);
+  setOwnerFinalizer(renderEffect, cleanup);
   registerNodeCleanup(cleanupTarget, cleanup);
 
   return typeof before === "string" ? providedSlotAnchor! : cleanup;

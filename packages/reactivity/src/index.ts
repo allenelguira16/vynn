@@ -7,6 +7,7 @@ export {
   disposeOwners,
   getOwnerCleanups,
   setOwnerDisposeCallback,
+  setOwnerFinalizer,
 } from "./life-cycle/owner";
 export {
   getNearestOwnerContext,

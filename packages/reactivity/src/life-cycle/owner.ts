@@ -70,9 +70,15 @@ const ownerIDTrackers = new WeakMap<Owner, OwnerIDTracker[]>();
 
 const OWNER_DISPOSE_CALLBACK = Symbol("vynn.owner-dispose-callback");
 const OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT = Symbol("vynn.owner-dispose-callback-owner-context");
+const OWNER_FINALIZER = Symbol("vynn.owner-finalizer");
+const OWNER_FINALIZER_OWNER_CONTEXT = Symbol("vynn.owner-finalizer-owner-context");
 type OwnerWithDisposeCallback = Owner & {
   [OWNER_DISPOSE_CALLBACK]?: (owner: Owner) => void;
   [OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT]?: false;
+};
+type OwnerWithFinalizer = Owner & {
+  [OWNER_FINALIZER]?: (owner: Owner) => void;
+  [OWNER_FINALIZER_OWNER_CONTEXT]?: false;
 };
 
 /**
@@ -95,6 +101,25 @@ export function setOwnerDisposeCallback(
   } else {
     delete target[OWNER_DISPOSE_CALLBACK];
     delete target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT];
+  }
+}
+
+/** Registers a finalizer independent of an effect's own cleanup callback. */
+export function setOwnerFinalizer(
+  owner: Owner,
+  callback: ((owner: Owner) => void) | undefined,
+  runInOwnerContext = true,
+): void {
+  const target = owner as OwnerWithFinalizer;
+
+  if (callback) {
+    owner.hasLifecycleWork = true;
+    target[OWNER_FINALIZER] = callback;
+    if (runInOwnerContext) delete target[OWNER_FINALIZER_OWNER_CONTEXT];
+    else target[OWNER_FINALIZER_OWNER_CONTEXT] = false;
+  } else {
+    delete target[OWNER_FINALIZER];
+    delete target[OWNER_FINALIZER_OWNER_CONTEXT];
   }
 }
 
@@ -639,6 +664,21 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
     try {
       if (runInOwnerContext) runWithOwner(owner, () => disposeCallback(owner));
       else disposeCallback(owner);
+    } catch (error) {
+      (errors ??= []).push(error);
+    }
+  }
+
+  const finalizerTarget = owner as OwnerWithFinalizer;
+  const finalizer = finalizerTarget[OWNER_FINALIZER];
+  if (finalizer) {
+    const runInOwnerContext = finalizerTarget[OWNER_FINALIZER_OWNER_CONTEXT] !== false;
+    delete finalizerTarget[OWNER_FINALIZER];
+    delete finalizerTarget[OWNER_FINALIZER_OWNER_CONTEXT];
+
+    try {
+      if (runInOwnerContext) runWithOwner(owner, () => finalizer(owner));
+      else finalizer(owner);
     } catch (error) {
       (errors ??= []).push(error);
     }
