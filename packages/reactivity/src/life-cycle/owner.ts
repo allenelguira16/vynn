@@ -65,14 +65,33 @@ type OwnerIDTracker = Map<string, number>;
 
 const ROOT_OWNER_ID = "0";
 
+const transparentOwnerPrototype = Object.create(Object.prototype, {
+  identityOwner: {
+    configurable: true,
+    get(this: Owner): Owner | null {
+      let parent = this.parent;
+      while (parent && !Object.prototype.hasOwnProperty.call(parent, "identityOwner")) {
+        parent = parent.parent;
+      }
+      return parent?.identityOwner ?? null;
+    },
+  },
+}) as Owner;
+
 const ownerIDReservations = new WeakMap<Owner, OwnerIDReservations>();
 const ownerIDTrackers = new WeakMap<Owner, OwnerIDTracker[]>();
 
 const OWNER_DISPOSE_CALLBACK = Symbol("vynn.owner-dispose-callback");
 const OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT = Symbol("vynn.owner-dispose-callback-owner-context");
+const OWNER_FINALIZER = Symbol("vynn.owner-finalizer");
+const OWNER_FINALIZER_OWNER_CONTEXT = Symbol("vynn.owner-finalizer-owner-context");
 type OwnerWithDisposeCallback = Owner & {
   [OWNER_DISPOSE_CALLBACK]?: (owner: Owner) => void;
   [OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT]?: false;
+};
+type OwnerWithFinalizer = Owner & {
+  [OWNER_FINALIZER]?: (owner: Owner) => void;
+  [OWNER_FINALIZER_OWNER_CONTEXT]?: false;
 };
 
 /**
@@ -95,6 +114,24 @@ export function setOwnerDisposeCallback(
   } else {
     delete target[OWNER_DISPOSE_CALLBACK];
     delete target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT];
+  }
+}
+
+/** Registers a finalizer independent of an effect's own cleanup callback. */
+export function setOwnerFinalizer(
+  owner: Owner,
+  callback: ((owner: Owner) => void) | undefined,
+  runInOwnerContext = true,
+): void {
+  const target = owner as OwnerWithFinalizer;
+
+  if (callback) {
+    target[OWNER_FINALIZER] = callback;
+    if (runInOwnerContext) delete target[OWNER_FINALIZER_OWNER_CONTEXT];
+    else target[OWNER_FINALIZER_OWNER_CONTEXT] = false;
+  } else {
+    delete target[OWNER_FINALIZER];
+    delete target[OWNER_FINALIZER_OWNER_CONTEXT];
   }
 }
 
@@ -236,7 +273,7 @@ export function getOwnerIdentityID(owner: Owner | null): string | undefined {
 export function allocateOwnerIdentityID(owner = getOwner()): string | undefined {
   if (!owner) return undefined;
 
-  const identityOwner = owner.identityOwner ?? owner;
+  const identityOwner = getOwnerIdentityOwner(owner) ?? owner;
   const parentID = getOwnerIdentityID(identityOwner);
   if (parentID === undefined) return undefined;
 
@@ -290,7 +327,7 @@ export function reserveOwnerIDReservations(reservations?: Record<string, number>
 
   const owner = getOwner();
   const registry = getOwnerIDReservations(owner);
-  const activeIdentityOwner = owner?.identityOwner ?? null;
+  const activeIdentityOwner = getOwnerIdentityOwner(owner);
   const activeIdentityOwnerID = getOwnerIdentityID(activeIdentityOwner);
 
   for (const [id, next] of Object.entries(reservations)) {
@@ -357,10 +394,9 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
   }
 
   const reservations = getOwnerIDReservations(parent);
-  const owner: Owner = {
-    parent,
-    identityOwner: null,
-  };
+  const owner: Owner = hasIdentity
+    ? { parent, identityOwner: null }
+    : Object.assign(Object.create(transparentOwnerPrototype) as Owner, { parent });
 
   // Transparent scopes do not allocate or own hydration identities. Keep
   // those fields off their instances instead of storing undefined/zero slots.
@@ -369,7 +405,7 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
     owner.nodeCount = reservations?.get(id) ?? 0;
   }
 
-  owner.identityOwner = hasIdentity ? owner : identityParent;
+  if (hasIdentity) owner.identityOwner = owner;
 
   if (parent === null && hasIdentity) {
     ownerIDReservations.set(owner, new Map<string, number>());
@@ -448,10 +484,12 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
   const graphHasCancellation = (owner as Owner & {
     onDispose?: () => void;
   }).onDispose !== undefined;
+  const graphHasFinalizer = (owner as OwnerWithFinalizer)[OWNER_FINALIZER] !== undefined;
 
   if (
     graphDisposer &&
-    owner.hasLifecycleWork !== true
+    owner.hasLifecycleWork !== true &&
+    !graphHasFinalizer
   ) {
     owner.disposed = true;
     // A synchronous graph node has no lifecycle callback to re-enter its
@@ -480,7 +518,7 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
     }
 
     owner.parent = null;
-    if ("identityOwner" in owner) owner.identityOwner = null;
+    if (Object.prototype.hasOwnProperty.call(owner, "identityOwner")) owner.identityOwner = null;
     if ("context" in owner) owner.context = undefined;
     if (graphHasCancellation) owner.disposing = false;
 
@@ -530,9 +568,11 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
         if (child.disposed) continue;
 
         const disposeGraph = child.disposeGraph;
+        const childHasFinalizer = (child as OwnerWithFinalizer)[OWNER_FINALIZER] !== undefined;
         if (
           disposeGraph &&
-          child.hasLifecycleWork !== true
+          child.hasLifecycleWork !== true &&
+          !childHasFinalizer
         ) {
           // Inline the graph-only teardown for this hot loop. Computations
           // normally have no nested lifecycle work, but fall back to the full
@@ -644,6 +684,21 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
     }
   }
 
+  const finalizerTarget = owner as OwnerWithFinalizer;
+  const finalizer = finalizerTarget[OWNER_FINALIZER];
+  if (finalizer) {
+    const runInOwnerContext = finalizerTarget[OWNER_FINALIZER_OWNER_CONTEXT] !== false;
+    delete finalizerTarget[OWNER_FINALIZER];
+    delete finalizerTarget[OWNER_FINALIZER_OWNER_CONTEXT];
+
+    try {
+      if (runInOwnerContext) runWithOwner(owner, () => finalizer(owner));
+      else finalizer(owner);
+    } catch (error) {
+      (errors ??= []).push(error);
+    }
+  }
+
   if (detachParent) {
     const siblings = owner.parent?.children;
     if (siblings) {
@@ -661,7 +716,7 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
   }
 
   owner.parent = null;
-  owner.identityOwner = null;
+  if (Object.prototype.hasOwnProperty.call(owner, "identityOwner")) owner.identityOwner = null;
   owner.context = undefined;
   owner.disposing = false;
 

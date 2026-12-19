@@ -7,6 +7,7 @@ export {
   disposeOwners,
   getOwnerCleanups,
   setOwnerDisposeCallback,
+  setOwnerFinalizer,
 } from "./life-cycle/owner";
 export {
   getNearestOwnerContext,
@@ -16,7 +17,7 @@ export {
   modifyOwnerContext,
   runWithOwnerContext,
 } from "./context/owner-context";
-export { $renderEffectInternal } from "./reactivity/effect";
+export { $renderEffectInternal, $renderEffectHandle } from "./reactivity/effect";
 export { notify, track, type Source } from "./reactivity/graph";
 export { createStateValue } from "./reactivity/state";
 export { markRef } from "./reactivity/ref";

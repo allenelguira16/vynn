@@ -100,7 +100,8 @@ function createEffect(
   callback: EffectCallback,
   priority: 1 | 2,
   returnStop = true,
-): (() => void) | void {
+  returnComputation = false,
+): (() => void) | Computation | void {
   assertNotInComputedGetter(priority === 1 ? "$renderEffect" : "$effect");
 
   const owner = getOwner();
@@ -222,6 +223,7 @@ function createEffect(
     throw cause;
   }
 
+  if (returnComputation) return computation;
   return returnStop ? () => computation.dispose() : undefined;
 }
 
@@ -236,6 +238,11 @@ export function $renderEffect(callback: SyncEffectCallback): () => void {
  */
 export function $renderEffectInternal(callback: SyncEffectCallback): void {
   createEffect(callback, 1, false);
+}
+
+/** Internal render effect that returns its existing lifecycle computation. */
+export function $renderEffectHandle(callback: SyncEffectCallback): Computation {
+  return createEffect(callback, 1, false, true) as Computation;
 }
 
 /** Runs after derived computations and renderer effects. */

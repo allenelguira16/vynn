@@ -9,13 +9,13 @@ import {
 import { $claimTemplateAnchor } from "./$template";
 import { withTitleText } from "./title-text-context";
 
-import { $renderEffect } from "@vynn/reactivity";
+import { $renderEffectHandle } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
   getOwner,
-  getOwnerCleanups,
   runWithOwner,
+  setOwnerFinalizer,
   type Owner,
 } from "@vynn/reactivity";
 import {
@@ -40,24 +40,31 @@ import {
 
 function getNodeParent(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.parent(node) as Node | null;
   if (operations?.isNode(node)) return operations.parent(node) as Node | null;
   return node.parentNode;
 }
 
 function getNodeFirstChild(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.firstChild(node) as Node | null;
   if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
   return node.firstChild;
 }
 
 function getNodeNextSibling(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.nextSibling(node) as Node | null;
   if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
   return node.nextSibling;
 }
 
 function insertNodeBefore(parent: Node, node: Node, before: Node | null): void {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) {
+    operations.insertBefore(parent, node, before);
+    return;
+  }
   if (
     operations?.isNode(parent) &&
     operations.isNode(node) &&
@@ -76,30 +83,35 @@ function createTextNode(value: string): Text {
 
 function setTextNode(node: Text, value: string): void {
   const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) operations.setText(node, value);
+  if (operations?.nativeDOM) operations.setText(node, value);
+  else if (operations?.isNode(node)) operations.setText(node, value);
   else node.data = value;
 }
 
 function getNodeText(node: Node): string {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.text(node);
   if (operations?.isNode(node)) return operations.text(node);
   return node.textContent ?? "";
 }
 
 function getElementName(node: Node): string {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.elementName(node);
   if (operations?.isNode(node)) return operations.elementName(node);
   return (node as Element).localName;
 }
 
 function getElementNamespace(node: Node): string | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.namespace(node);
   if (operations?.isNode(node)) return operations.namespace(node);
   return (node as Element).namespaceURI;
 }
 
 function isTextNode(node: Node): node is Text {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.kind(node) === "text";
   if (operations?.isNode(node)) return operations.kind(node) === "text";
   return node.nodeType === Node.TEXT_NODE;
 }
@@ -270,7 +282,13 @@ export function $insert<E extends Element>(
       : before;
   // Give unanchored dynamic slots a concrete DOM association. The title
   // element is special: text/comment markers would alter its RCDATA contents.
-  const slotAnchor = providedSlotAnchor;
+  let slotAnchor = providedSlotAnchor;
+  // A trailing dynamic slot has no following sibling to protect. Its marker
+  // can be removed after the first successful render, using the parent end as
+  // the implicit right boundary instead. Keep internal markers for adjacent
+  // slots and all <title> markers.
+  const canReleaseTerminalSlotAnchor =
+    typeof before === "string" && getElementName(element) !== "title";
   // Primitive text bindings use a single retained Text reference. The
   // generic Node[] path is created only when a child actually renders a
   // fragment, element, or component.
@@ -284,8 +302,8 @@ export function $insert<E extends Element>(
 
   let renderOwner: Owner | undefined;
 
-  const stopRenderEffect = runWithOwner(scopeOwner, () =>
-    $renderEffect(() => {
+  const renderEffect = runWithOwner(scopeOwner, () =>
+    $renderEffectHandle(() => {
       const previousRenderOwner = renderOwner;
       const currentRenderOwner = requiresRenderOwner
         ? createOwner(scopeOwner, { identity: false })
@@ -451,6 +469,16 @@ export function $insert<E extends Element>(
 
             oldText = text;
             rendered = true;
+            if (
+              canReleaseTerminalSlotAnchor &&
+              slotAnchor &&
+              getNodeParent(slotAnchor) === element &&
+              getNodeNextSibling(slotAnchor) === null
+            ) {
+              const terminalAnchor = slotAnchor;
+              slotAnchor = null;
+              removeRenderedNode(element, terminalAnchor, scopeOwner);
+            }
             return;
           }
 
@@ -521,6 +549,16 @@ export function $insert<E extends Element>(
           oldNodes = newNodes;
           oldText = undefined;
           rendered = true;
+          if (
+            canReleaseTerminalSlotAnchor &&
+            slotAnchor &&
+            getNodeParent(slotAnchor) === element &&
+            getNodeNextSibling(slotAnchor) === null
+          ) {
+            const terminalAnchor = slotAnchor;
+            slotAnchor = null;
+            removeRenderedNode(element, terminalAnchor, scopeOwner);
+          }
       };
 
       try {
@@ -539,29 +577,24 @@ export function $insert<E extends Element>(
     }),
   );
 
-  let disposed = false;
   const cleanupTarget = slotAnchor ?? element;
 
   const cleanup = () => {
-    if (disposed) return;
-    disposed = true;
-    unregisterNodeCleanup(cleanupTarget, cleanup);
-
-    const cleanups = scopeOwner.cleanups;
-    if (cleanups) {
-      const index = cleanups.indexOf(cleanup);
-      if (index !== -1) cleanups.splice(index, 1);
+    // Node removals enter through this callback before the computation is
+    // disposed. Parent disposal enters through the Owner finalizer while the
+    // computation is already in its disposing phase. Use that lifecycle state
+    // for re-entrancy instead of retaining a separate boolean per slot.
+    if (!renderEffect.disposing) {
+      if (!renderEffect.disposed) renderEffect.dispose();
+      return;
     }
+
+    unregisterNodeCleanup(cleanupTarget, cleanup);
 
     const currentRenderOwner = renderOwner;
     renderOwner = undefined;
 
     const errors: unknown[] = [];
-    try {
-      stopRenderEffect();
-    } catch (error) {
-      errors.push(error);
-    }
 
     if (currentRenderOwner) {
       try {
@@ -600,8 +633,8 @@ export function $insert<E extends Element>(
     }
   };
 
-  getOwnerCleanups(scopeOwner).push(cleanup);
+  setOwnerFinalizer(renderEffect, cleanup);
   registerNodeCleanup(cleanupTarget, cleanup);
 
-  return typeof before === "string" ? slotAnchor! : cleanup;
+  return typeof before === "string" ? providedSlotAnchor! : cleanup;
 }

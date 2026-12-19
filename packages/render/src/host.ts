@@ -1,4 +1,5 @@
 import {
+  getOwner,
   getOwnerContext,
   getOwnerContextMap,
   runWithOwner,
@@ -11,6 +12,8 @@ export type RenderElement = RenderNode;
 export type RenderNodeKind = "element" | "text" | "comment" | "fragment" | "other";
 
 export interface RenderNodeOperations {
+  /** True when every node is a native DOM Node and native DOM methods are safe. */
+  readonly nativeDOM?: true;
   isNode(value: unknown): value is RenderNode;
   kind(node: RenderNode): RenderNodeKind;
   createElement(tagName: string, namespace?: string): RenderElement;
@@ -94,6 +97,23 @@ export interface RenderHost {
 }
 
 const RENDER_HOST_CONTEXT = Symbol("vynn.render.host");
+const renderRootHosts = new WeakMap<Owner, RenderHost>();
+const resolvedRenderHosts = new WeakMap<Owner, RenderHost>();
+
+/** Invalidates inherited host lookups when a nested render root is installed. */
+function invalidateResolvedRenderHosts(owner: Owner): void {
+  const stack: Owner[] = [owner];
+
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    resolvedRenderHosts.delete(current);
+
+    const children = current.children;
+    if (children) {
+      for (const child of children) stack.push(child);
+    }
+  }
+}
 
 /**
  * Binds one platform host to a render root Owner. The binding is stored on the
@@ -109,27 +129,61 @@ export function withRenderHost<Value>(
   }
 
   const context = getOwnerContextMap(owner);
-  const previous = context.get(RENDER_HOST_CONTEXT) as RenderHost | undefined;
+  const previous =
+    renderRootHosts.get(owner) ??
+    (context.get(RENDER_HOST_CONTEXT) as RenderHost | undefined);
   if (previous !== undefined && previous !== host) {
     throw new Error("[vynn/render]: A render root Owner cannot be rebound to a different host.");
   }
 
   context.set(RENDER_HOST_CONTEXT, host);
+  renderRootHosts.set(owner, host);
+  invalidateResolvedRenderHosts(owner);
   return runWithOwner(owner, callback);
 }
 
 /** Returns the host inherited by the currently executing Owner. */
 export function getRenderHost(): RenderHost {
-  const host = getOwnerContext<RenderHost>(RENDER_HOST_CONTEXT);
+  const host = getRenderHostOrUndefined();
   if (!host) {
     throw new Error("[vynn/render]: No RenderHost is installed for the active Owner.");
   }
   return host;
 }
 
-/** Returns the active host when rendering is running inside an installed root. */
+/**
+ * Returns the host inherited by the active Owner. Render roots bind their
+ * host once, so cache the resolved host per Owner instead of searching every
+ * context Map for each DOM helper operation.
+ *
+ * Context-only execution (for example a computed getter) keeps using the
+ * generic Owner-context lookup because it has no active lifecycle Owner.
+ */
 export function getRenderHostOrUndefined(): RenderHost | undefined {
-  return getOwnerContext<RenderHost>(RENDER_HOST_CONTEXT);
+  const owner = getOwner();
+
+  if (!owner) {
+    return getOwnerContext<RenderHost>(RENDER_HOST_CONTEXT);
+  }
+
+  // During disposal, the Owner context remains valid until its cleanup phase
+  // finishes. After disposal, do not expose the cached host from a dead scope.
+  if (owner.disposed && !owner.disposing) return undefined;
+
+  const cached = resolvedRenderHosts.get(owner);
+  if (cached) return cached;
+
+  let current: Owner | null = owner;
+  while (current) {
+    const host = renderRootHosts.get(current);
+    if (host) {
+      resolvedRenderHosts.set(owner, host);
+      return host;
+    }
+    current = current.parent;
+  }
+
+  return undefined;
 }
 
 /** Adds a listener through the active host, retaining the legacy DOM fallback. */

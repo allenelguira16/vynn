@@ -291,7 +291,9 @@ export function resolveElement(element: JSX.Element, claimText = true): Node[] {
   }
 
   const hostNodes = getRenderHostOrUndefined()?.nodes;
-  if (hostNodes && hostNodes.isNode(element)) {
+  if (hostNodes?.nativeDOM) {
+    if (typeof Node !== "undefined" && element instanceof Node) return [element];
+  } else if (hostNodes?.isNode(element)) {
     return [element as Node];
   }
 

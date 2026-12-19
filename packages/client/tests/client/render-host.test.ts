@@ -26,6 +26,7 @@ import { createDOMRenderHost } from "../../src/client/render-host";
 describe("@vynn/client RenderHost", () => {
   it("implements node creation, traversal, insertion and removal", () => {
     const host = createDOMRenderHost(document);
+    expect(host.nodes.nativeDOM).toBe(true);
     const parent = host.nodes.createElement("main");
     const text = host.nodes.createText("hello");
     const comment = host.nodes.createComment("anchor");
@@ -255,6 +256,93 @@ describe("@vynn/client RenderHost", () => {
     disposeOwner(owner);
     expect(remove).toHaveBeenCalled();
     expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("uses the render-effect finalizer instead of a parent cleanup entry", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const marker = document.createComment("$v0");
+    root.append(marker);
+    const value = createStateValue("before");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => value.value, "0", false);
+    });
+
+    expect(root.textContent).toBe("before");
+    expect(owner.cleanups).toBeUndefined();
+    expect(owner.children).toHaveLength(1);
+    expect(owner.children![0]!.hasLifecycleWork).toBeUndefined();
+
+    value.value = "updated";
+    expect(root.textContent).toBe("updated");
+    disposeOwner(owner);
+
+    expect(root.childNodes).toHaveLength(0);
+    value.value = "after disposal";
+    expect(root.textContent).toBe("");
+  });
+
+  it("skips structural identity checks for native DOM slot insertion", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("main");
+    const isNode = vi.spyOn(host.nodes, "isNode");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => "native DOM fast path");
+    });
+
+    expect(root.textContent).toBe("native DOM fast path");
+    expect(isNode).not.toHaveBeenCalled();
+
+    disposeOwner(owner);
+  });
+
+  it("removes a trailing dynamic slot marker after the first render", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const marker = document.createComment("$v0");
+    root.append(marker);
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => "terminal slot", "0", false);
+    });
+
+    expect(root.textContent).toBe("terminal slot");
+    expect(root.childNodes).toHaveLength(1);
+    expect(root.firstChild).toBeInstanceOf(Text);
+    expect(marker.parentNode).toBeNull();
+
+    disposeOwner(owner);
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("keeps an internal slot marker between adjacent dynamic slots", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const firstMarker = document.createComment("$v0");
+    const lastMarker = document.createComment("$v1");
+    root.append(firstMarker, lastMarker);
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => "first", "0", false);
+      $insert(root, () => "second", "1", false);
+    });
+
+    expect(root.textContent).toBe("firstsecond");
+    expect(root.childNodes).toHaveLength(3);
+    expect(root.childNodes[0]).toBeInstanceOf(Text);
+    expect(root.childNodes[1]).toBe(firstMarker);
+    expect(root.childNodes[2]).toBeInstanceOf(Text);
+    expect(lastMarker.parentNode).toBeNull();
+
+    disposeOwner(owner);
+    expect(root.childNodes).toHaveLength(1);
+    expect(root.firstChild).toBe(firstMarker);
   });
 
   it("routes attribute and property mutations through the installed host", () => {

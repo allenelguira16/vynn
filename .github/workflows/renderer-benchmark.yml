@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - perf/renderer-optimizations-master
+      - perf/renderer-lifecycle-optimizations
   workflow_dispatch:
 
 permissions:
@@ -45,7 +46,12 @@ jobs:
         run: pnpm --filter=./benchmarking/runtime exec vitest run benchmarks/renderer.test.ts
         timeout-minutes: 10
 
-      - name: Profile Vynn heap after mount and unmount
+      - name: Profile renderer mount and disposal hot paths
+        working-directory: benchmarking/runtime
+        run: node profiles/renderer.cpu-profile.mjs --rows=1000 --cycles=5
+        timeout-minutes: 10
+
+      - name: Compare Vynn and Solid renderer heap after mount and unmount
         working-directory: benchmarking/runtime
         run: |
           set -o pipefail
@@ -65,5 +71,15 @@ jobs:
         with:
           name: renderer-memory-profile
           path: benchmarking/runtime/.cache/renderer-memory-results.log
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload renderer CPU profiles
+        uses: actions/upload-artifact@v4
+        with:
+          name: renderer-cpu-profiles
+          path: |
+            benchmarking/runtime/.cache/renderer-mount.cpuprofile
+            benchmarking/runtime/.cache/renderer-disposal.cpuprofile
           if-no-files-found: error
           retention-days: 14

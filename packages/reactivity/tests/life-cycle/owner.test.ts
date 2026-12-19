@@ -209,6 +209,7 @@ describe("life-cycle/owner.ts", () => {
 
     expect(transparent.id).toBeUndefined();
     expect(transparent.identityOwner).toBe(root);
+    expect(Object.prototype.hasOwnProperty.call(transparent, "identityOwner")).toBe(false);
     expect(child.id).toBe("0.");
     expect(root.nodeCount).toBe(1);
 
