@@ -22,7 +22,6 @@ import {
 import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
-const FOR_IDENTITY = Symbol("vynn.for.identity");
 const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
 const FOR_RENDERED_NODES = Symbol("vynn.for.rendered-nodes");
@@ -76,7 +75,6 @@ export function $forItemProps<T>(item: State<T>): T {
 }
 
 type ForRow<T> = Owner & {
-  [FOR_IDENTITY]?: unknown;
   [FOR_ITEM_VALUE]?: T;
   [FOR_INDEX_STATE]?: State<number>;
   [FOR_RENDERED_NODES]?: JSX.Element;
@@ -154,7 +152,6 @@ function releaseForRow(owner: Owner): void {
   const renderedNodes = entry[FOR_RENDERED_NODES];
   if (renderedNodes !== undefined) unregisterRenderedNodes(renderedNodes, owner);
   delete entry[FOR_RENDERED_NODES];
-  delete entry[FOR_IDENTITY];
   // A row with an own value accessor is also its item State. Keep its backing
   // value readable through stale accessors, matching createStateValue.
   if (!hasItemState) delete entry[FOR_ITEM_VALUE];
@@ -227,7 +224,6 @@ export function $for<T>(
 
   const createRow = (
     item: T,
-    identity: unknown,
     index: number,
     outputNodes: JSX.Element[],
     outputIndex?: number,
@@ -245,7 +241,6 @@ export function $for<T>(
         const renderedItem = itemState ?? item;
         const renderedIndex = indexState ?? index;
 
-        if (keyed) entry[FOR_IDENTITY] = identity;
         if (!itemState && trackRawItem) entry[FOR_ITEM_VALUE] = item;
         if (indexState) entry[FOR_INDEX_STATE] = indexState;
 
@@ -279,11 +274,8 @@ export function $for<T>(
   const updateRow = (
     entry: ForRow<T>,
     item: T,
-    identity: unknown,
     index: number,
   ): void => {
-    if (keyed) entry[FOR_IDENTITY] = identity;
-
     const itemState = Object.prototype.hasOwnProperty.call(entry, "value")
       ? entry as ForItemOwner<T>
       : undefined;
@@ -316,6 +308,7 @@ export function $for<T>(
   let oldEntries: ForRow<T>[] = [];
   let itemBuffer: T[] = [];
   let identityBuffer: unknown[] = [];
+  let oldIdentityBuffer: unknown[] = [];
   let duplicateIdentities: Set<unknown> | undefined;
   let initialized = false;
 
@@ -367,12 +360,7 @@ export function $for<T>(
 
         try {
           for (let index = 0; index < newLength; index++) {
-            const entry = createRow(
-              itemBuffer[index]!,
-              keyed ? newIdentities![index] : index,
-              index,
-              nodes,
-            );
+            const entry = createRow(itemBuffer[index]!, index, nodes);
             entries.push(entry);
           }
         } catch (cause) {
@@ -396,6 +384,11 @@ export function $for<T>(
 
         oldEntries = entries;
         result = nodes;
+        if (newIdentities) {
+          const previousBuffer = oldIdentityBuffer;
+          oldIdentityBuffer = newIdentities;
+          identityBuffer = previousBuffer;
+        }
         initialized = true;
         return;
       }
@@ -425,7 +418,7 @@ export function $for<T>(
         if (!needsStructureUpdate) {
           if (trackItem) {
             for (let index = 0; index < sharedLength; index++) {
-              updateRow(oldEntries[index]!, itemBuffer[index]!, index, index);
+              updateRow(oldEntries[index]!, itemBuffer[index]!, index);
             }
           }
           return;
@@ -442,19 +435,19 @@ export function $for<T>(
             const item = itemBuffer[index]!;
 
             if (!trackItem && trackRawItem && !Object.is(previous[FOR_ITEM_VALUE], item)) {
-              const entry = createRow(item, index, index, nodes);
+              const entry = createRow(item, index, nodes);
               createdEntries.push(entry);
               removedEntries.push(previous);
               entries.push(entry);
             } else {
-              updateRow(previous, item, index, index);
+              updateRow(previous, item, index);
               entries.push(previous);
               nodes.push(result[index]!);
             }
           }
 
           for (let index = sharedLength; index < newLength; index++) {
-            const entry = createRow(itemBuffer[index]!, index, index, nodes);
+            const entry = createRow(itemBuffer[index]!, index, nodes);
             createdEntries.push(entry);
             entries.push(entry);
           }
@@ -501,7 +494,7 @@ export function $for<T>(
       while (
         prefix < sharedLength &&
         Object.is(
-          normalizeIdentity(oldEntries[prefix]![FOR_IDENTITY]),
+          normalizeIdentity(oldIdentityBuffer[prefix]),
           normalizeIdentity(newIdentities![prefix]),
         )
       ) {
@@ -513,7 +506,7 @@ export function $for<T>(
         suffix < oldLength - prefix &&
         suffix < newLength - prefix &&
         Object.is(
-          normalizeIdentity(oldEntries[oldLength - suffix - 1]![FOR_IDENTITY]),
+          normalizeIdentity(oldIdentityBuffer[oldLength - suffix - 1]),
           normalizeIdentity(newIdentities![newLength - suffix - 1]),
         )
       ) {
@@ -524,8 +517,11 @@ export function $for<T>(
       // new arrays, a Map, or temporary row buckets.
       if (prefix === oldLength && prefix === newLength) {
         for (let index = 0; index < newLength; index++) {
-          updateRow(oldEntries[index]!, itemBuffer[index]!, newIdentities![index], index);
+          updateRow(oldEntries[index]!, itemBuffer[index]!, index);
         }
+        const previousBuffer = oldIdentityBuffer;
+        oldIdentityBuffer = newIdentities!;
+        identityBuffer = previousBuffer;
         return;
       }
 
@@ -534,7 +530,7 @@ export function $for<T>(
 
       for (let index = 0; index < prefix; index++) {
         const entry = oldEntries[index]!;
-        updateRow(entry, itemBuffer[index]!, newIdentities![index], index);
+        updateRow(entry, itemBuffer[index]!, index);
         nextEntries[index] = entry;
         nextNodes[index] = result[index]!;
       }
@@ -543,7 +539,7 @@ export function $for<T>(
         const oldIndex = oldLength - suffix + offset;
         const newIndex = newLength - suffix + offset;
         const entry = oldEntries[oldIndex]!;
-        updateRow(entry, itemBuffer[newIndex]!, newIdentities![newIndex], newIndex);
+        updateRow(entry, itemBuffer[newIndex]!, newIndex);
         nextEntries[newIndex] = entry;
         nextNodes[newIndex] = result[oldIndex]!;
       }
@@ -553,7 +549,7 @@ export function $for<T>(
       const oldByIdentity = new Map<unknown, ForIdentityEntry>();
 
       for (let index = prefix; index < oldLength - suffix; index++) {
-        const identity = normalizeIdentity(oldEntries[index]![FOR_IDENTITY]);
+        const identity = normalizeIdentity(oldIdentityBuffer[index]);
         const previous = oldByIdentity.get(identity);
 
         if (previous === undefined) {
@@ -590,11 +586,11 @@ export function $for<T>(
 
           if (oldIndex !== undefined) {
             const entry = oldEntries[oldIndex]!;
-            updateRow(entry, item, identity, index);
+            updateRow(entry, item, index);
             nextEntries[index] = entry;
             nextNodes[index] = result[oldIndex]!;
           } else {
-            const entry = createRow(item, identity, index, nextNodes, index);
+            const entry = createRow(item, index, nextNodes, index);
             createdEntries.push(entry);
             nextEntries[index] = entry;
           }
@@ -631,6 +627,9 @@ export function $for<T>(
 
       oldEntries = nextEntries;
       result = nextNodes;
+      const previousBuffer = oldIdentityBuffer;
+      oldIdentityBuffer = newIdentities!;
+      identityBuffer = previousBuffer;
       disposeOwners(
         removedEntries,
         "[Vynn] Multiple removed list entry cleanups failed.",
