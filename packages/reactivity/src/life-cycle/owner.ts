@@ -65,6 +65,19 @@ type OwnerIDTracker = Map<string, number>;
 
 const ROOT_OWNER_ID = "0";
 
+const transparentOwnerPrototype = Object.create(Object.prototype, {
+  identityOwner: {
+    configurable: true,
+    get(this: Owner): Owner | null {
+      let parent = this.parent;
+      while (parent && !Object.prototype.hasOwnProperty.call(parent, "identityOwner")) {
+        parent = parent.parent;
+      }
+      return parent?.identityOwner ?? null;
+    },
+  },
+}) as Owner;
+
 const ownerIDReservations = new WeakMap<Owner, OwnerIDReservations>();
 const ownerIDTrackers = new WeakMap<Owner, OwnerIDTracker[]>();
 
@@ -261,7 +274,7 @@ export function getOwnerIdentityID(owner: Owner | null): string | undefined {
 export function allocateOwnerIdentityID(owner = getOwner()): string | undefined {
   if (!owner) return undefined;
 
-  const identityOwner = owner.identityOwner ?? owner;
+  const identityOwner = getOwnerIdentityOwner(owner) ?? owner;
   const parentID = getOwnerIdentityID(identityOwner);
   if (parentID === undefined) return undefined;
 
@@ -315,7 +328,7 @@ export function reserveOwnerIDReservations(reservations?: Record<string, number>
 
   const owner = getOwner();
   const registry = getOwnerIDReservations(owner);
-  const activeIdentityOwner = owner?.identityOwner ?? null;
+  const activeIdentityOwner = getOwnerIdentityOwner(owner);
   const activeIdentityOwnerID = getOwnerIdentityID(activeIdentityOwner);
 
   for (const [id, next] of Object.entries(reservations)) {
@@ -382,10 +395,9 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
   }
 
   const reservations = getOwnerIDReservations(parent);
-  const owner: Owner = {
-    parent,
-    identityOwner: null,
-  };
+  const owner: Owner = hasIdentity
+    ? { parent, identityOwner: null }
+    : Object.assign(Object.create(transparentOwnerPrototype) as Owner, { parent });
 
   // Transparent scopes do not allocate or own hydration identities. Keep
   // those fields off their instances instead of storing undefined/zero slots.
@@ -394,7 +406,7 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
     owner.nodeCount = reservations?.get(id) ?? 0;
   }
 
-  owner.identityOwner = hasIdentity ? owner : identityParent;
+  if (hasIdentity) owner.identityOwner = owner;
 
   if (parent === null && hasIdentity) {
     ownerIDReservations.set(owner, new Map<string, number>());
@@ -505,7 +517,7 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
     }
 
     owner.parent = null;
-    if ("identityOwner" in owner) owner.identityOwner = null;
+    if (Object.prototype.hasOwnProperty.call(owner, "identityOwner")) owner.identityOwner = null;
     if ("context" in owner) owner.context = undefined;
     if (graphHasCancellation) owner.disposing = false;
 
@@ -701,7 +713,7 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
   }
 
   owner.parent = null;
-  owner.identityOwner = null;
+  if (Object.prototype.hasOwnProperty.call(owner, "identityOwner")) owner.identityOwner = null;
   owner.context = undefined;
   owner.disposing = false;
 
