@@ -6,6 +6,7 @@ import {
   disposeOwners,
   getOwner,
   runWithOwner,
+  setOwnerDisposeCallback,
   type Owner,
 } from "@vynn/reactivity";
 import { $computed } from "@vynn/reactivity";
@@ -233,12 +234,9 @@ export function $for<T>(
   ): ForRow<T> => {
     // Each row is a lifecycle boundary. Effects and nested components must be
     // disposed when the row leaves the collection.
-    const owner = createOwner(parentOwner, {
-      identity: false,
-      disposeCallback: releaseForRow,
-      disposeCallbackOwnerContext: false,
-    });
+    const owner = createOwner(parentOwner, { identity: false });
     const entry = owner as ForRow<T>;
+    setOwnerDisposeCallback(owner, releaseForRow, false);
 
     try {
       return runWithOwner(owner, () => {

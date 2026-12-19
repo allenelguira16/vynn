@@ -197,35 +197,6 @@ describe("life-cycle/owner.ts", () => {
     disposeOwner(owner);
   });
 
-  it("shares disposal behavior on row-owner prototypes", () => {
-    const parent = createOwner(null, { identity: false });
-    let disposed = 0;
-    const disposeRow = () => {
-      expect(getOwner()).toBeNull();
-      disposed++;
-    };
-
-    const first = createOwner(parent, {
-      identity: false,
-      disposeCallback: disposeRow,
-      disposeCallbackOwnerContext: false,
-    });
-    const second = createOwner(parent, {
-      identity: false,
-      disposeCallback: disposeRow,
-      disposeCallbackOwnerContext: false,
-    });
-
-    expect(Object.getPrototypeOf(first)).toBe(Object.getPrototypeOf(second));
-    expect(Object.prototype.hasOwnProperty.call(first, "hasLifecycleWork")).toBe(false);
-    expect(first.hasLifecycleWork).toBe(true);
-
-    disposeOwner(first);
-    disposeOwner(second);
-    expect(disposed).toBe(2);
-    disposeOwner(parent);
-  });
-
   it("supports transparent owners without consuming an identity slot", () => {
     const root = createOwner(null);
     let transparent!: ReturnType<typeof createOwner>;
