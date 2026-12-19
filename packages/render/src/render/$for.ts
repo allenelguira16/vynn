@@ -23,7 +23,6 @@ import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
-const FOR_ITEM_STATE = Symbol("vynn.for.item-state");
 const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
 const FOR_RENDERED_NODES = Symbol("vynn.for.rendered-nodes");
@@ -78,7 +77,6 @@ export function $forItemProps<T>(item: State<T>): T {
 
 type ForRow<T> = Owner & {
   [FOR_IDENTITY]?: unknown;
-  [FOR_ITEM_STATE]?: State<T>;
   [FOR_ITEM_VALUE]?: T;
   [FOR_INDEX_STATE]?: State<number>;
   [FOR_RENDERED_NODES]?: JSX.Element;
@@ -152,15 +150,14 @@ function unregisterRenderedNodes(value: JSX.Element, owner: Owner): void {
 
 function releaseForRow(owner: Owner): void {
   const entry = owner as ForRow<unknown>;
-  const itemState = entry[FOR_ITEM_STATE];
+  const hasItemState = Object.prototype.hasOwnProperty.call(entry, "value");
   const renderedNodes = entry[FOR_RENDERED_NODES];
   if (renderedNodes !== undefined) unregisterRenderedNodes(renderedNodes, owner);
   delete entry[FOR_RENDERED_NODES];
   delete entry[FOR_IDENTITY];
-  delete entry[FOR_ITEM_STATE];
-  // When the Owner is also the item State, keep its current value readable
-  // for any stale accessor retained by user code, matching createStateValue.
-  if (itemState !== (owner as unknown as State<unknown>)) delete entry[FOR_ITEM_VALUE];
+  // A row with an own value accessor is also its item State. Keep its backing
+  // value readable through stale accessors, matching createStateValue.
+  if (!hasItemState) delete entry[FOR_ITEM_VALUE];
   delete entry[FOR_INDEX_STATE];
 }
 
@@ -248,10 +245,9 @@ export function $for<T>(
         const renderedItem = itemState ?? item;
         const renderedIndex = indexState ?? index;
 
-        entry[FOR_IDENTITY] = identity;
-        entry[FOR_ITEM_STATE] = itemState;
+        if (keyed) entry[FOR_IDENTITY] = identity;
         if (!itemState && trackRawItem) entry[FOR_ITEM_VALUE] = item;
-        entry[FOR_INDEX_STATE] = indexState;
+        if (indexState) entry[FOR_INDEX_STATE] = indexState;
 
         const rendered = stableRow
           ? renderEach(renderedItem, renderedIndex)
@@ -286,9 +282,11 @@ export function $for<T>(
     identity: unknown,
     index: number,
   ): void => {
-    entry[FOR_IDENTITY] = identity;
+    if (keyed) entry[FOR_IDENTITY] = identity;
 
-    const itemState = entry[FOR_ITEM_STATE];
+    const itemState = Object.prototype.hasOwnProperty.call(entry, "value")
+      ? entry as ForItemOwner<T>
+      : undefined;
     if (itemState) {
       if (!Object.is(itemState.value, item)) itemState.value = item;
     } else if (trackRawItem) {
