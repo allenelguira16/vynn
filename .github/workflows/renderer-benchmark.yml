@@ -51,7 +51,7 @@ jobs:
         run: node profiles/renderer.cpu-profile.mjs --rows=1000 --cycles=5
         timeout-minutes: 10
 
-      - name: Profile Vynn heap after mount and unmount
+      - name: Compare Vynn and Solid renderer heap after mount and unmount
         working-directory: benchmarking/runtime
         run: |
           set -o pipefail
