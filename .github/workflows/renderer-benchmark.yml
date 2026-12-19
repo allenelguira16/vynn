@@ -3,6 +3,7 @@ name: Renderer benchmark
 on:
   push:
     branches:
+      - perf/renderer-optimizations-master
       - perf/renderer-lifecycle-optimizations
   workflow_dispatch:
 
@@ -10,13 +11,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: renderer-benchmark-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  benchmark:
+  renderer:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -33,24 +34,37 @@ jobs:
         run: pnpm install --frozen-lockfile
         timeout-minutes: 10
 
-      - name: Run keyed and positional renderer comparison
-        run: |
-          mkdir -p benchmarking/runtime/.cache
-          pnpm --filter benchmark-runtime bench:renderer 2>&1 | tee benchmarking/runtime/.cache/renderer-benchmark.log
-        timeout-minutes: 20
+      - name: Install isolated Solid 2 benchmark runtime
+        run: npm install --prefix benchmarking/runtime/.cache/solid --no-save --no-package-lock --ignore-scripts --no-audit --no-fund solid-js@2.0.5 @solidjs/web@2.0.5
+        timeout-minutes: 5
 
-      - name: Profile renderer memory and allocations
-        run: |
-          pnpm --filter benchmark-runtime exec node --expose-gc profiles/memory.profile.mjs --rows=1000 --samples=3 --cycle-rows=1000 --cycles=5 2>&1 | tee benchmarking/runtime/.cache/renderer-memory-profile.log
-        timeout-minutes: 20
+      - name: Build Vynn renderer workload
+        run: pnpm --filter=./benchmarking/runtime build
+        timeout-minutes: 5
 
-      - name: Upload renderer benchmark results
+      - name: Run renderer comparison
+        run: pnpm --filter=./benchmarking/runtime exec vitest run benchmarks/renderer.test.ts
+        timeout-minutes: 10
+
+      - name: Profile Vynn heap after mount and unmount
+        working-directory: benchmarking/runtime
+        run: |
+          set -o pipefail
+          node --expose-gc profiles/memory.profile.mjs --rows=1000 --samples=7 --cycle-rows=1000 --cycles=12 | tee .cache/renderer-memory-results.log
+        timeout-minutes: 10
+
+      - name: Upload renderer measurements
         uses: actions/upload-artifact@v4
         with:
-          name: renderer-optimization-results
-          path: |
-            benchmarking/runtime/.cache/renderer-results.json
-            benchmarking/runtime/.cache/renderer-benchmark.log
-            benchmarking/runtime/.cache/renderer-memory-profile.log
+          name: renderer-comparison
+          path: benchmarking/runtime/.cache/renderer-results.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload renderer memory profile
+        uses: actions/upload-artifact@v4
+        with:
+          name: renderer-memory-profile
+          path: benchmarking/runtime/.cache/renderer-memory-results.log
           if-no-files-found: error
           retention-days: 14
