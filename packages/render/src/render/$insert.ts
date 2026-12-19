@@ -9,7 +9,7 @@ import {
 import { $claimTemplateAnchor } from "./$template";
 import { withTitleText } from "./title-text-context";
 
-import { $renderEffect } from "@vynn/reactivity";
+import { $renderEffectHandle } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
@@ -302,8 +302,8 @@ export function $insert<E extends Element>(
 
   let renderOwner: Owner | undefined;
 
-  const stopRenderEffect = runWithOwner(scopeOwner, () =>
-    $renderEffect(() => {
+  const renderEffect = runWithOwner(scopeOwner, () =>
+    $renderEffectHandle(() => {
       const previousRenderOwner = renderOwner;
       const currentRenderOwner = requiresRenderOwner
         ? createOwner(scopeOwner, { identity: false })
@@ -596,7 +596,7 @@ export function $insert<E extends Element>(
 
     const errors: unknown[] = [];
     try {
-      stopRenderEffect();
+      renderEffect.dispose();
     } catch (error) {
       errors.push(error);
     }
