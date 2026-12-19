@@ -315,7 +315,8 @@ describe("@vynn/client RenderHost", () => {
     expect(lastMarker.parentNode).toBeNull();
 
     disposeOwner(owner);
-    expect(root.childNodes).toHaveLength(0);
+    expect(root.childNodes).toHaveLength(1);
+    expect(root.firstChild).toBe(firstMarker);
   });
 
   it("routes attribute and property mutations through the installed host", () => {
