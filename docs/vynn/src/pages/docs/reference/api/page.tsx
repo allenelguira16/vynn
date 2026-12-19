@@ -73,7 +73,11 @@ const ApiReferencePage = () => (
             <td>
               <code>Async&lt;T&gt;</code>, <code>isPending()</code>
             </td>
-            <td>Async value type and helper for checking whether an async value is refreshing.</td>
+            <td>
+              Async value type and source-oriented pending inspection for state, computed values,
+              and stores. Synchronous sources report false; asynchronous work reports true while
+              pending.
+            </td>
           </tr>
           <tr>
             <td>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { $computed } from "../../src/reactivity/computed";
+import { $computed, isPending } from "../../src/reactivity/computed";
 import { $effect } from "../../src/reactivity/effect";
 import { $state } from "../../src/reactivity/state";
 import { $store } from "../../src/reactivity/store";
@@ -30,6 +30,34 @@ describe("reactivity/store.ts", () => {
       const state = $store(() => ({ count: 1 }));
 
       expect(state.count).toBe(1);
+    });
+
+    it("accepts synchronous state, computed, object-store, and array-store sources", () => {
+      const state = $state(1);
+      const computed = $computed(() => state.value * 2);
+      const object = $store({ count: 1, nested: { active: true } });
+      const array = $store([{ count: 1 }]);
+
+      expect(isPending(state)).toBe(false);
+      expect(isPending(computed)).toBe(false);
+      expect(isPending(object)).toBe(false);
+      expect(isPending(object.nested)).toBe(false);
+      expect(isPending(array)).toBe(false);
+      expect(isPending(array[0]!)).toBe(false);
+    });
+
+    it("does not infer computed metadata from object-store properties", () => {
+      const value = {
+        callback: () => {},
+        computedValue: 1,
+        pendingValue: true,
+      };
+      const object = $store(value);
+      const array = $store([value]);
+
+      expect(isPending(object)).toBe(false);
+      expect(isPending(array)).toBe(false);
+      expect(isPending(array[0]!)).toBe(false);
     });
 
     it("tracks property changes", async () => {

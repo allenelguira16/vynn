@@ -815,18 +815,16 @@ export function $computed<T>(
   Object.defineProperty(computed, REF, COMPUTED_REF_PROPERTY_DESCRIPTOR);
 
   const registerBoundary = !(lazyGetter && import.meta.env.SSR);
-  // Owner-backed synchronous computed refs are self-identifying and have no
-  // pending state to register yet. Ownerless values still need pending metadata,
-  // while their hydration refresh is installed lazily by the first async run.
-  if (owner === null || !registerBoundary) {
-    registerComputedPending(
-      computed,
-      computation,
-      computation.pending,
-      computation.pendingPromise,
-      registerBoundary,
-    );
-  }
+  // Register the source identity for every computed. The metadata stays on the
+  // existing computation, and its notification Source remains lazily allocated
+  // by the first pending observer.
+  registerComputedPending(
+    computed,
+    computation,
+    computation.pending,
+    computation.pendingPromise,
+    registerBoundary,
+  );
 
   // The graph node is also its lifecycle node and was linked directly to its
   // parent when created. Async values install cancellation only if necessary.

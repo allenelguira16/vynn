@@ -45,6 +45,7 @@ const attempts: number = asyncState.value.attempts;
 
 const doubled = $computed(() => count.value * 2);
 const doubledValue: number = doubled.value;
+const pendingComputed: boolean = isPending(doubled);
 // @ts-expect-error Computed values are read-only.
 doubled.value = 10;
 
@@ -81,6 +82,9 @@ profile.flags.get("experimental")!.enabled = false;
 const profileName: string = profile.user.name;
 const score: number = profile.scores[0]!;
 const enabled: boolean = profile.flags.get("experimental")!.enabled;
+const pendingObjectStore: boolean = isPending(profile);
+const pendingNestedObjectStore: boolean = isPending(profile.user);
+const pendingArrayStore: boolean = isPending(profile.scores);
 // @ts-expect-error Store properties retain their value types.
 profile.user.name = 123;
 // @ts-expect-error A primitive cannot be used as the root store value.
@@ -92,6 +96,7 @@ const asyncStore = $store(async (signal) => {
 });
 const total: number = asyncStore.total;
 const ownerId: string = asyncStore.owner.id;
+const pendingAsyncStore: boolean = isPending(asyncStore);
 
 const storeValue: StoreValue<{ nested: { value: number } }> = {
   nested: { value: 1 },
@@ -221,12 +226,17 @@ void [
   ready,
   attempts,
   doubledValue,
+  pendingComputed,
   asyncComputedValue,
   configuredComputed,
   profileName,
   score,
   enabled,
+  pendingObjectStore,
+  pendingNestedObjectStore,
+  pendingArrayStore,
   total,
+  pendingAsyncStore,
   ownerId,
   store,
   readonlyComputed,
