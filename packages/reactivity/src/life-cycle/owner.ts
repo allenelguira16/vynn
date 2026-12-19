@@ -58,6 +58,10 @@ export type OwnerOptions = {
    * a hydration ID. Use for lifecycle/context scopes absent from SSR markup.
    */
   identity?: boolean;
+  /** Shared instance finalizer for owners of one runtime shape. */
+  disposeCallback?: (owner: Owner) => void;
+  /** Run the instance finalizer in its Owner context. Defaults to true. */
+  disposeCallbackOwnerContext?: boolean;
 };
 
 type OwnerIDReservations = Map<string, number>;
@@ -78,11 +82,48 @@ const transparentOwnerPrototype = Object.create(Object.prototype, {
   },
 }) as Owner;
 
+const OWNER_DISPOSE_CALLBACK = Symbol("vynn.owner-dispose-callback");
+const OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT = Symbol("vynn.owner-dispose-callback-owner-context");
+
+type OwnerPrototypeVariants = { withContext?: object; withoutContext?: object };
+const ownerPrototypeCache = new WeakMap<Function, WeakMap<object, OwnerPrototypeVariants>>();
+
+function getOwnerPrototype(hasIdentity: boolean, options: OwnerOptions): object {
+  const base = hasIdentity ? Object.prototype : transparentOwnerPrototype;
+  const callback = options.disposeCallback;
+  if (!callback) return base;
+
+  let byBase = ownerPrototypeCache.get(callback);
+  if (!byBase) ownerPrototypeCache.set(callback, byBase = new WeakMap());
+
+  let variants = byBase.get(base);
+  if (!variants) byBase.set(base, variants = {});
+
+  const runInOwnerContext = options.disposeCallbackOwnerContext !== false;
+  const cacheKey = runInOwnerContext ? "withContext" : "withoutContext";
+  const cached = variants[cacheKey];
+  if (cached) return cached;
+
+  const descriptors: PropertyDescriptorMap = {
+    [OWNER_DISPOSE_CALLBACK]: { value: callback, writable: true, configurable: true },
+    hasLifecycleWork: { value: true, writable: true, configurable: true },
+  };
+  if (!runInOwnerContext) {
+    descriptors[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT] = {
+      value: false,
+      writable: true,
+      configurable: true,
+    };
+  }
+
+  const prototype = Object.create(base, descriptors) as object;
+  variants[cacheKey] = prototype;
+  return prototype;
+}
+
 const ownerIDReservations = new WeakMap<Owner, OwnerIDReservations>();
 const ownerIDTrackers = new WeakMap<Owner, OwnerIDTracker[]>();
 
-const OWNER_DISPOSE_CALLBACK = Symbol("vynn.owner-dispose-callback");
-const OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT = Symbol("vynn.owner-dispose-callback-owner-context");
 const OWNER_FINALIZER = Symbol("vynn.owner-finalizer");
 const OWNER_FINALIZER_OWNER_CONTEXT = Symbol("vynn.owner-finalizer-owner-context");
 type OwnerWithDisposeCallback = Owner & {
@@ -394,9 +435,10 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
   }
 
   const reservations = getOwnerIDReservations(parent);
-  const owner: Owner = hasIdentity
-    ? { parent, identityOwner: null }
-    : Object.assign(Object.create(transparentOwnerPrototype) as Owner, { parent });
+  const owner = Object.assign(
+    Object.create(getOwnerPrototype(hasIdentity, options)) as Owner,
+    { parent },
+  );
 
   // Transparent scopes do not allocate or own hydration identities. Keep
   // those fields off their instances instead of storing undefined/zero slots.
