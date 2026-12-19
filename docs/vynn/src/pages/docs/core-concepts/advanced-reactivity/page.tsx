@@ -71,6 +71,29 @@ const AdvancedReactivityPage = () => (
       }
     />
 
+    <h2>Pending status is source-based</h2>
+    <p>
+      <code>isPending(source)</code> accepts a reactive source directly. Pass the
+      <code>$state()</code>, <code>$computed()</code>, or <code>$store()</code> value itself:
+      do not pass <code>.value</code> or wrap the source in a function. Synchronous sources report
+      <code>false</code>; on the client, an asynchronous state, computed value, or store
+      initializer reports <code>true</code> while its current operation is pending. During server
+      rendering, pending reads continue through the existing async-boundary handling. Reading
+      pending status participates in reactive tracking when that source can transition between
+      pending and settled.
+    </p>
+    <p>
+      A store reports only its own pending status. A synchronous object or array store is not pending
+      just because one of its properties changes, and a store does not recursively aggregate the
+      pending status of nested values.
+    </p>
+    <CodeBlock
+      lang="ts"
+      code={
+        'import { $computed, $state, $store, isPending } from "vynn";\n\nconst count = $state(1);\nconst total = $computed(() => count.value * 2);\nconst settings = $store({ theme: "dark" });\nconst todos = $store([{ title: "Build Vynn" }]);\n\nisPending(count); // false\nisPending(total); // false\nisPending(settings); // false\nisPending(todos); // false\nisPending(todos[0]); // false'
+      }
+    />
+
     <h2>Computed values are always eager</h2>
     <p>
       Synchronous and asynchronous <code>$computed()</code> getters execute immediately when the

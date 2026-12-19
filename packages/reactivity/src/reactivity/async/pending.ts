@@ -34,14 +34,6 @@ type PendingAccessor = PendingRecord | ComputedPendingState;
 const accessors = new WeakMap<object, PendingAccessor>();
 
 function getPendingAccessor(value: object): PendingAccessor | undefined {
-  const computation = value as Computation & { computedValue?: unknown };
-  if (
-    typeof computation.callback === "function" &&
-    "computedValue" in computation
-  ) {
-    return value as ComputedPendingState;
-  }
-
   return accessors.get(value);
 }
 
@@ -121,12 +113,10 @@ export function registerComputedPending(
   if (!registerBoundary) state.registerBoundary = false;
   if (refresh) state.refresh = refresh;
 
-  // Production computed refs are their computation object, so their shape
-  // identifies the pending state without a self-reference property. Retain a
-  // WeakMap fallback for callers that expose a separate value object.
-  if (value !== computation || !("computedValue" in computation)) {
-    accessors.set(value, state);
-  }
+  // Associate the public source identity explicitly. Do not infer computed
+  // identity from its shape: stores may legitimately contain fields such as
+  // "callback", "computedValue", and "pendingValue".
+  accessors.set(value, state);
   return state;
 }
 
