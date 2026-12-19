@@ -72,12 +72,15 @@ function assertRows(mountPoint, rowCount, label) {
 
 async function captureProfile(session, callback) {
   await post(session, "Profiler.start");
+  let profile;
 
   try {
     callback();
   } finally {
-    return (await post(session, "Profiler.stop")).profile;
+    profile = (await post(session, "Profiler.stop")).profile;
   }
+
+  return profile;
 }
 
 function writeProfile(profile, fileName, label) {
