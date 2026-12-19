@@ -16,7 +16,6 @@ import {
   isWithinInternalRange,
   removeInternalRangeMarkers,
   resolveElement,
-  hasRegisteredOwnerNode,
   withRenderHost,
 } from "@vynn/render";
 import { createOwner, createStateValue, disposeOwner, runWithOwner } from "@vynn/reactivity";
@@ -318,38 +317,6 @@ describe("@vynn/client RenderHost", () => {
     disposeOwner(owner);
     expect(root.childNodes).toHaveLength(1);
     expect(root.firstChild).toBe(firstMarker);
-  });
-
-  it("owns simple text effects on their output nodes without parent cleanup entries", () => {
-    const owner = createOwner(null);
-    const host = createDOMRenderHost(document);
-    const root = document.createElement("div");
-    const marker = document.createComment("$v0");
-    root.append(marker);
-    const value = createStateValue("before");
-
-    withRenderHost(owner, host, () => {
-      $insert(root, () => value.value, "0", false);
-    });
-
-    const text = root.firstChild;
-    expect(text).toBeInstanceOf(Text);
-    expect(root.childNodes).toHaveLength(1);
-    expect(hasRegisteredOwnerNode(text as Node)).toBe(true);
-    expect(owner.cleanups).toBeUndefined();
-
-    value.value = "updated";
-    expect(root.textContent).toBe("updated");
-
-    withRenderHost(owner, host, () => {
-      $attr(root, "html", "<strong>replacement</strong>");
-    });
-
-    value.value = "after disposal";
-    expect(root.innerHTML).toBe("<strong>replacement</strong>");
-    expect(hasRegisteredOwnerNode(text as Node)).toBe(false);
-
-    disposeOwner(owner);
   });
 
   it("routes attribute and property mutations through the installed host", () => {
