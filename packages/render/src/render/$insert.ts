@@ -637,10 +637,6 @@ export function $insert<E extends Element>(
         removeRenderedNode(element, node, scopeOwner);
       }
       if (oldText) removeRenderedNode(element, oldText, scopeOwner);
-      if (slotAnchor && getNodeParent(slotAnchor) === element) {
-        removeRenderedNode(element, slotAnchor, scopeOwner);
-      }
-
       oldNodes = undefined;
       oldText = undefined;
     };
