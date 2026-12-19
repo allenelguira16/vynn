@@ -577,23 +577,24 @@ export function $insert<E extends Element>(
     }),
   );
 
-  let disposed = false;
   const cleanupTarget = slotAnchor ?? element;
 
   const cleanup = () => {
-    if (disposed) return;
-    disposed = true;
+    // Node removals enter through this callback before the computation is
+    // disposed. Parent disposal enters through the Owner finalizer while the
+    // computation is already in its disposing phase. Use that lifecycle state
+    // for re-entrancy instead of retaining a separate boolean per slot.
+    if (!renderEffect.disposing) {
+      if (!renderEffect.disposed) renderEffect.dispose();
+      return;
+    }
+
     unregisterNodeCleanup(cleanupTarget, cleanup);
 
     const currentRenderOwner = renderOwner;
     renderOwner = undefined;
 
     const errors: unknown[] = [];
-    try {
-      renderEffect.dispose();
-    } catch (error) {
-      errors.push(error);
-    }
 
     if (currentRenderOwner) {
       try {
