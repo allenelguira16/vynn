@@ -26,6 +26,7 @@ import { createDOMRenderHost } from "../../src/client/render-host";
 describe("@vynn/client RenderHost", () => {
   it("implements node creation, traversal, insertion and removal", () => {
     const host = createDOMRenderHost(document);
+    expect(host.nodes.nativeDOM).toBe(true);
     const parent = host.nodes.createElement("main");
     const text = host.nodes.createText("hello");
     const comment = host.nodes.createComment("anchor");
@@ -255,6 +256,22 @@ describe("@vynn/client RenderHost", () => {
     disposeOwner(owner);
     expect(remove).toHaveBeenCalled();
     expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("skips structural identity checks for native DOM slot insertion", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("main");
+    const isNode = vi.spyOn(host.nodes, "isNode");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => "native DOM fast path");
+    });
+
+    expect(root.textContent).toBe("native DOM fast path");
+    expect(isNode).not.toHaveBeenCalled();
+
+    disposeOwner(owner);
   });
 
   it("routes attribute and property mutations through the installed host", () => {

@@ -40,24 +40,31 @@ import {
 
 function getNodeParent(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.parent(node) as Node | null;
   if (operations?.isNode(node)) return operations.parent(node) as Node | null;
   return node.parentNode;
 }
 
 function getNodeFirstChild(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.firstChild(node) as Node | null;
   if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
   return node.firstChild;
 }
 
 function getNodeNextSibling(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.nextSibling(node) as Node | null;
   if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
   return node.nextSibling;
 }
 
 function insertNodeBefore(parent: Node, node: Node, before: Node | null): void {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) {
+    operations.insertBefore(parent, node, before);
+    return;
+  }
   if (
     operations?.isNode(parent) &&
     operations.isNode(node) &&
@@ -76,30 +83,35 @@ function createTextNode(value: string): Text {
 
 function setTextNode(node: Text, value: string): void {
   const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) operations.setText(node, value);
+  if (operations?.nativeDOM) operations.setText(node, value);
+  else if (operations?.isNode(node)) operations.setText(node, value);
   else node.data = value;
 }
 
 function getNodeText(node: Node): string {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.text(node);
   if (operations?.isNode(node)) return operations.text(node);
   return node.textContent ?? "";
 }
 
 function getElementName(node: Node): string {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.elementName(node);
   if (operations?.isNode(node)) return operations.elementName(node);
   return (node as Element).localName;
 }
 
 function getElementNamespace(node: Node): string | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.namespace(node);
   if (operations?.isNode(node)) return operations.namespace(node);
   return (node as Element).namespaceURI;
 }
 
 function isTextNode(node: Node): node is Text {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.kind(node) === "text";
   if (operations?.isNode(node)) return operations.kind(node) === "text";
   return node.nodeType === Node.TEXT_NODE;
 }

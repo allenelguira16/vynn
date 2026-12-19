@@ -3,24 +3,28 @@ import { getRenderHostOrUndefined } from "../host";
 
 function getManagedNodeParent(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.parent(node) as Node | null;
   if (operations?.isNode(node)) return operations.parent(node) as Node | null;
   return node.parentNode;
 }
 
 function getManagedNodeFirstChild(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.firstChild(node) as Node | null;
   if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
   return node.firstChild;
 }
 
 function getManagedNodeNextSibling(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.nextSibling(node) as Node | null;
   if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
   return node.nextSibling;
 }
 
 function getManagedNodeKind(node: Node): string {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.kind(node);
   if (operations?.isNode(node)) return operations.kind(node);
   switch (node.nodeType) {
     case Node.ELEMENT_NODE: return "element";
@@ -33,6 +37,10 @@ function getManagedNodeKind(node: Node): string {
 
 function removeManagedDOMNode(node: Node): void {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) {
+    operations.remove(node);
+    return;
+  }
   if (operations?.isNode(node)) {
     operations.remove(node);
     return;

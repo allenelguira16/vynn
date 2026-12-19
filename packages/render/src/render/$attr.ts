@@ -32,18 +32,24 @@ export function hasRawHTMLContent(element: Element): boolean {
 
 function getAttributeElementNamespace(element: Element): string | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.namespace(element);
   if (operations?.isNode(element)) return operations.namespace(element);
   return element.namespaceURI;
 }
 
 function getAttributeElementName(element: Element): string {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.elementName(element);
   if (operations?.isNode(element)) return operations.elementName(element);
   return element.localName;
 }
 
 function isHTMLAttributeElement(element: Element): boolean {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) {
+    return operations.kind(element) === "element" &&
+      operations.namespace(element) === HTML_NAMESPACE;
+  }
   if (operations?.isNode(element)) {
     return operations.kind(element) === "element" &&
       operations.namespace(element) === HTML_NAMESPACE;

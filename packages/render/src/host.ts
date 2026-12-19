@@ -12,6 +12,8 @@ export type RenderElement = RenderNode;
 export type RenderNodeKind = "element" | "text" | "comment" | "fragment" | "other";
 
 export interface RenderNodeOperations {
+  /** True when every node is a native DOM Node and native DOM methods are safe. */
+  readonly nativeDOM?: true;
   isNode(value: unknown): value is RenderNode;
   kind(node: RenderNode): RenderNodeKind;
   createElement(tagName: string, namespace?: string): RenderElement;
