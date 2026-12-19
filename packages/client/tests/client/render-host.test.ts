@@ -272,6 +272,8 @@ describe("@vynn/client RenderHost", () => {
 
     expect(root.textContent).toBe("before");
     expect(owner.cleanups).toBeUndefined();
+    expect(owner.children).toHaveLength(1);
+    expect(owner.children![0]!.hasLifecycleWork).toBeUndefined();
 
     value.value = "updated";
     expect(root.textContent).toBe("updated");

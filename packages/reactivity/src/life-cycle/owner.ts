@@ -126,7 +126,6 @@ export function setOwnerFinalizer(
   const target = owner as OwnerWithFinalizer;
 
   if (callback) {
-    owner.hasLifecycleWork = true;
     target[OWNER_FINALIZER] = callback;
     if (runInOwnerContext) delete target[OWNER_FINALIZER_OWNER_CONTEXT];
     else target[OWNER_FINALIZER_OWNER_CONTEXT] = false;
@@ -485,10 +484,12 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
   const graphHasCancellation = (owner as Owner & {
     onDispose?: () => void;
   }).onDispose !== undefined;
+  const graphHasFinalizer = (owner as OwnerWithFinalizer)[OWNER_FINALIZER] !== undefined;
 
   if (
     graphDisposer &&
-    owner.hasLifecycleWork !== true
+    owner.hasLifecycleWork !== true &&
+    !graphHasFinalizer
   ) {
     owner.disposed = true;
     // A synchronous graph node has no lifecycle callback to re-enter its
