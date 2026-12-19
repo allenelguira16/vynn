@@ -9,7 +9,7 @@ import {
 import { $claimTemplateAnchor } from "./$template";
 import { withTitleText } from "./title-text-context";
 
-import { $renderEffect, $renderEffectOwner } from "@vynn/reactivity";
+import { $renderEffect } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
@@ -24,7 +24,6 @@ import {
   registerNodeCleanup,
   registerOwnerNode,
   unregisterNodeCleanup,
-  unregisterOwnerNodeAssociation,
 } from "./$cmpnt.util";
 import { removeRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";
@@ -283,24 +282,13 @@ export function $insert<E extends Element>(
       : before;
   // Give unanchored dynamic slots a concrete DOM association. The title
   // element is special: text/comment markers would alter its RCDATA contents.
-  const parentOwner = getOwner();
-  const ownsScopeOwner = !parentOwner;
-  const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
-  // Simple anchored slots can use their marker as their lifecycle association.
-  // This avoids a separate cleanup closure/list entry for the render effect.
-  const useAnchorOwnedEffect =
-    !!parentOwner &&
-    typeof before === "string" &&
-    !requiresRenderOwner &&
-    getElementName(element) !== "title";
-
   let slotAnchor = providedSlotAnchor;
-  // Retain a marker when it owns the effect so node removal and raw-HTML
-  // replacement can dispose the effect through the descendant node registry.
+  // A trailing dynamic slot has no following sibling to protect. Its marker
+  // can be removed after the first successful render, using the parent end as
+  // the implicit right boundary instead. Keep internal markers for adjacent
+  // slots and all <title> markers.
   const canReleaseTerminalSlotAnchor =
-    !useAnchorOwnedEffect &&
-    typeof before === "string" &&
-    getElementName(element) !== "title";
+    typeof before === "string" && getElementName(element) !== "title";
   // Primitive text bindings use a single retained Text reference. The
   // generic Node[] path is created only when a child actually renders a
   // fragment, element, or component.
@@ -308,52 +296,14 @@ export function $insert<E extends Element>(
   let oldText: Text | undefined;
   let rendered = false;
 
+  const parentOwner = getOwner();
+  const ownsScopeOwner = !parentOwner;
+  const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
+
   let renderOwner: Owner | undefined;
-  let slotEffectOwner: Owner | undefined;
 
-  const disposeAnchorOwnedSlot = useAnchorOwnedEffect
-    ? (): void => {
-        const owner = slotEffectOwner;
-        if (!owner || (!owner.disposed && !owner.disposing)) return;
-
-        unregisterOwnerNodeAssociation(providedSlotAnchor!, owner);
-        const errors: unknown[] = [];
-
-        for (const node of oldNodes ?? []) {
-          try {
-            removeRenderedNode(element, node, scopeOwner);
-          } catch (error) {
-            errors.push(error);
-          }
-        }
-
-        if (oldText) {
-          try {
-            removeRenderedNode(element, oldText, scopeOwner);
-          } catch (error) {
-            errors.push(error);
-          }
-        }
-
-        oldNodes = undefined;
-        oldText = undefined;
-
-        if (providedSlotAnchor && getNodeParent(providedSlotAnchor) === element) {
-          try {
-            removeRenderedNode(element, providedSlotAnchor, scopeOwner);
-          } catch (error) {
-            errors.push(error);
-          }
-        }
-
-        if (errors.length === 1) throw errors[0];
-        if (errors.length > 1) {
-          throw new AggregateError(errors, "[Vynn] Multiple anchored slot cleanups failed.");
-        }
-      }
-    : undefined;
-
-  const renderEffect = () => {
+  const stopRenderEffect = runWithOwner(scopeOwner, () =>
+    $renderEffect(() => {
       const previousRenderOwner = renderOwner;
       const currentRenderOwner = requiresRenderOwner
         ? createOwner(scopeOwner, { identity: false })
@@ -624,16 +574,8 @@ export function $insert<E extends Element>(
 
       renderOwner = currentRenderOwner;
       if (previousRenderOwner) disposeOwner(previousRenderOwner);
-      return useAnchorOwnedEffect ? disposeAnchorOwnedSlot : undefined;
-  };
-
-  if (useAnchorOwnedEffect) {
-    slotEffectOwner = runWithOwner(scopeOwner, () => $renderEffectOwner(renderEffect));
-    registerOwnerNode(providedSlotAnchor!, slotEffectOwner, false);
-    return providedSlotAnchor!;
-  }
-
-  const stopRenderEffect = runWithOwner(scopeOwner, () => $renderEffect(renderEffect));
+    }),
+  );
 
   let disposed = false;
   const cleanupTarget = slotAnchor ?? element;
