@@ -107,7 +107,7 @@ export function registerOwnerNode(
   } else if (trackReverse && registeredNodes === node) {
     return;
   } else if (trackReverse && registeredNodes) {
-    ownerNodes.set(owner, new Set([registeredNodes, node]));
+    ownerNodes.set(owner, new Set<Node>([registeredNodes as Node, node]));
   }
 
   const primaryOwner = rootNodes.get(node);
