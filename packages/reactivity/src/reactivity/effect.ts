@@ -100,7 +100,9 @@ function createEffect(
   callback: EffectCallback,
   priority: 1 | 2,
   returnStop = true,
-): (() => void) | void {
+  returnComputation = false,
+  disposeCallback?: () => void,
+): (() => void) | Computation | void {
   assertNotInComputedGetter(priority === 1 ? "$renderEffect" : "$effect");
 
   const owner = getOwner();
@@ -212,6 +214,7 @@ function createEffect(
       setEffectCleanup(computation, nextCleanup, suppressHydration);
     });
   }, priority, owner ?? undefined, false, true, true);
+  if (disposeCallback) computation.disposeCallback = disposeCallback;
 
   // The graph node is already attached directly to the parent's child list.
   // No wrapper Owner or secondary cleanup entry is needed.
@@ -222,6 +225,7 @@ function createEffect(
     throw cause;
   }
 
+  if (returnComputation) return computation;
   return returnStop ? () => computation.dispose() : undefined;
 }
 
@@ -236,6 +240,14 @@ export function $renderEffect(callback: SyncEffectCallback): () => void {
  */
 export function $renderEffectInternal(callback: SyncEffectCallback): void {
   createEffect(callback, 1, false);
+}
+
+/** Internal render effect whose graph Owner is associated with its output nodes. */
+export function $renderEffectWithOwner(
+  callback: SyncEffectCallback,
+  disposeCallback: () => void,
+): Computation {
+  return createEffect(callback, 1, false, true, disposeCallback) as Computation;
 }
 
 /** Runs after derived computations and renderer effects. */

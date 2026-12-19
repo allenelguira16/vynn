@@ -9,7 +9,7 @@ import {
 import { $claimTemplateAnchor } from "./$template";
 import { withTitleText } from "./title-text-context";
 
-import { $renderEffect } from "@vynn/reactivity";
+import { $renderEffect, $renderEffectWithOwner } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
@@ -24,6 +24,7 @@ import {
   registerNodeCleanup,
   registerOwnerNode,
   unregisterNodeCleanup,
+  unregisterOwnerNodeAssociation,
 } from "./$cmpnt.util";
 import { removeRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";
@@ -81,6 +82,11 @@ function createTextNode(value: string): Text {
   return (operations ? operations.createText(value) : document.createTextNode(value)) as Text;
 }
 
+function createCommentNode(value: string): Comment {
+  const operations = getRenderHostOrUndefined()?.nodes;
+  return (operations ? operations.createComment(value) : document.createComment(value)) as Comment;
+}
+
 function setTextNode(node: Text, value: string): void {
   const operations = getRenderHostOrUndefined()?.nodes;
   if (operations?.nativeDOM) operations.setText(node, value);
@@ -114,6 +120,22 @@ function isTextNode(node: Node): node is Text {
   if (operations?.nativeDOM) return operations.kind(node) === "text";
   if (operations?.isNode(node)) return operations.kind(node) === "text";
   return node.nodeType === Node.TEXT_NODE;
+}
+
+function registerSlotOwnerNodes(nodes: Node | Node[], owner: Owner): void {
+  if (Array.isArray(nodes)) {
+    for (const node of nodes) registerOwnerNode(node, owner, false);
+  } else {
+    registerOwnerNode(nodes, owner, false);
+  }
+}
+
+function unregisterSlotOwnerNodes(nodes: Node | Node[] | undefined, owner: Owner): void {
+  if (Array.isArray(nodes)) {
+    for (const node of nodes) unregisterOwnerNodeAssociation(node, owner);
+  } else if (nodes) {
+    unregisterOwnerNodeAssociation(nodes, owner);
+  }
 }
 
 function getSSRTextContent(node: SSR_NODE): string {
@@ -299,11 +321,22 @@ export function $insert<E extends Element>(
   const parentOwner = getOwner();
   const ownsScopeOwner = !parentOwner;
   const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
+  const useDirectSlotOwner =
+    !!parentOwner &&
+    typeof before === "string" &&
+    !requiresRenderOwner &&
+    getElementName(element) !== "title";
 
   let renderOwner: Owner | undefined;
+  let directSlotOwner: Owner | undefined;
+  let directSlotOwnerNodes: Node | Node[] | undefined;
 
-  const stopRenderEffect = runWithOwner(scopeOwner, () =>
-    $renderEffect(() => {
+  const renderEffect = () => {
+      if (directSlotOwner && directSlotOwnerNodes) {
+        unregisterSlotOwnerNodes(directSlotOwnerNodes, directSlotOwner);
+        directSlotOwnerNodes = undefined;
+      }
+
       const previousRenderOwner = renderOwner;
       const currentRenderOwner = requiresRenderOwner
         ? createOwner(scopeOwner, { identity: false })
@@ -551,6 +584,7 @@ export function $insert<E extends Element>(
           rendered = true;
           if (
             canReleaseTerminalSlotAnchor &&
+            newNodes.length > 0 &&
             slotAnchor &&
             getNodeParent(slotAnchor) === element &&
             getNodeNextSibling(slotAnchor) === null
@@ -574,8 +608,58 @@ export function $insert<E extends Element>(
 
       renderOwner = currentRenderOwner;
       if (previousRenderOwner) disposeOwner(previousRenderOwner);
-    }),
-  );
+
+      if (directSlotOwner) {
+        if (
+          !oldText &&
+          (!oldNodes || oldNodes.length === 0) &&
+          (!slotAnchor || getNodeParent(slotAnchor) !== element)
+        ) {
+          slotAnchor = createCommentNode("");
+          insertNodeBefore(element, slotAnchor, null);
+        }
+
+        const nextNodes = oldText ??
+          (oldNodes && oldNodes.length > 0 ? oldNodes : slotAnchor ?? providedSlotAnchor!);
+        if (nextNodes) {
+          directSlotOwnerNodes = nextNodes;
+          registerSlotOwnerNodes(nextNodes, directSlotOwner);
+        }
+      }
+  };
+
+  if (useDirectSlotOwner) {
+    const disposeDirectSlotOwner = (): void => {
+      unregisterSlotOwnerNodes(directSlotOwnerNodes, directSlotOwner!);
+      directSlotOwnerNodes = undefined;
+
+      for (const node of oldNodes ?? []) {
+        removeRenderedNode(element, node, scopeOwner);
+      }
+      if (oldText) removeRenderedNode(element, oldText, scopeOwner);
+      if (slotAnchor && getNodeParent(slotAnchor) === element) {
+        removeRenderedNode(element, slotAnchor, scopeOwner);
+      }
+
+      oldNodes = undefined;
+      oldText = undefined;
+    };
+
+    directSlotOwner = runWithOwner(scopeOwner, () =>
+      $renderEffectWithOwner(renderEffect, disposeDirectSlotOwner),
+    );
+
+    const initialNodes = oldText ??
+      (oldNodes && oldNodes.length > 0 ? oldNodes : slotAnchor ?? providedSlotAnchor!);
+    if (initialNodes) {
+      directSlotOwnerNodes = initialNodes;
+      registerSlotOwnerNodes(initialNodes, directSlotOwner);
+    }
+
+    return providedSlotAnchor!;
+  }
+
+  const stopRenderEffect = runWithOwner(scopeOwner, () => $renderEffect(renderEffect));
 
   let disposed = false;
   const cleanupTarget = slotAnchor ?? element;
