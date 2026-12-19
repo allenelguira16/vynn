@@ -9,6 +9,7 @@ import {
   hasRegisteredOwnerNodeOutsideScope,
   hasRegisteredNodeCleanup,
   disposeNodeOwners,
+  unregisterOwnerNodeAssociation,
   registerNodeCleanup,
   registerOwnerNode,
   rootNodes,
@@ -112,6 +113,20 @@ describe("render owner node registry", () => {
     expect(rootNodes.has(second)).toBe(false);
     expect(hasRegisteredOwnerNode(first)).toBe(false);
     expect(hasRegisteredOwnerNode(second)).toBe(false);
+  });
+
+  it("releases directly tracked nodes without allocating an owner reverse entry", () => {
+    const owner = createOwner(null, { identity: false });
+    const node = document.createElement("div");
+
+    registerOwnerNode(node, owner, false);
+    expect(rootNodes.get(node)).toBe(owner);
+    expect(hasRegisteredOwnerNode(node)).toBe(true);
+
+    unregisterOwnerNodeAssociation(node, owner);
+    expect(rootNodes.has(node)).toBe(false);
+    expect(hasRegisteredOwnerNode(node)).toBe(false);
+    disposeOwner(owner);
   });
 
   it("keeps a shared node registered when one owner is disposed", () => {

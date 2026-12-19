@@ -55,7 +55,7 @@ function removeManagedDOMNode(node: Node): void {
  * synchronously. External DOM removal does not implicitly unmount an app.
  */
 export const rootNodes = new WeakMap<Node, Owner>();
-type OwnerAssociation = Owner | Set<Owner>;
+type OwnerAssociation = Set<Owner>;
 type NodeAssociation = Node | Set<Node>;
 
 const nodeOwners = new WeakMap<Node, OwnerAssociation>();
@@ -71,12 +71,16 @@ const childOwnerScopes = new WeakMap<Element, Set<Owner>>();
  * rootNodes retains the first Owner for managed scope lookups. nodeOwners
  * tracks every scope associated with the same Node.
  */
-export function registerOwnerNode(node: Node, owner: Owner): void {
+export function registerOwnerNode(
+  node: Node,
+  owner: Owner,
+  trackReverse = true,
+): void {
   if (owner.disposed) return;
 
-  const registeredNodes = ownerNodes.get(owner);
+  const registeredNodes = trackReverse ? ownerNodes.get(owner) : undefined;
 
-  if (!registeredNodes) {
+  if (trackReverse && !registeredNodes) {
     // The common case is one root node per component Owner. Store that
     // association directly and promote to a Set only when a second node
     // is registered.
@@ -97,25 +101,27 @@ export function registerOwnerNode(node: Node, owner: Owner): void {
 
       ownerNodes.delete(owner);
     });
-  } else if (registeredNodes instanceof Set) {
+  } else if (trackReverse && registeredNodes instanceof Set) {
     if (registeredNodes.has(node)) return;
     registeredNodes.add(node);
-  } else {
-    if (registeredNodes === node) return;
+  } else if (trackReverse && registeredNodes === node) {
+    return;
+  } else if (trackReverse && registeredNodes) {
     ownerNodes.set(owner, new Set([registeredNodes, node]));
   }
 
-  const registeredOwners = nodeOwners.get(node);
+  const primaryOwner = rootNodes.get(node);
+  const sharedOwners = nodeOwners.get(node);
 
-  if (!registeredOwners) {
-    nodeOwners.set(node, owner);
-  } else if (registeredOwners instanceof Set) {
-    registeredOwners.add(owner);
-  } else if (registeredOwners !== owner) {
-    nodeOwners.set(node, new Set([registeredOwners, owner]));
+  if (sharedOwners) {
+    sharedOwners.add(owner);
+  } else if (!primaryOwner) {
+    rootNodes.set(node, owner);
+  } else if (primaryOwner !== owner) {
+    // Most nodes have exactly one Owner. Keep that common association only in
+    // rootNodes and allocate the secondary Set only when a node is shared.
+    nodeOwners.set(node, new Set([primaryOwner, owner]));
   }
-
-  if (!rootNodes.has(node)) rootNodes.set(node, owner);
 }
 
 /**
@@ -153,7 +159,7 @@ export function hasChildOwnerScopes(element: Element): boolean {
     if (node === element) return;
 
     if (
-      nodeOwners.has(node) ||
+      rootNodes.has(node) ||
       nodeCleanups.has(node) ||
       (getManagedNodeKind(node) === "element" &&
         (childOwnerScopes.get(node as Element)?.size ?? 0) > 0)
@@ -180,8 +186,9 @@ export function disposeChildOwnerScopes(element: Element): void {
  * descendants.
  */
 export function hasRegisteredOwnerNodeInScope(node: Node, scopeOwner: Owner): boolean {
-  const owners = nodeOwners.get(node);
-  if (!owners) return false;
+  const sharedOwners = nodeOwners.get(node);
+  const primaryOwner = rootNodes.get(node);
+  if (!sharedOwners && !primaryOwner) return false;
 
   const isInScope = (owner: Owner): boolean => {
     let current: Owner | null = owner;
@@ -194,14 +201,14 @@ export function hasRegisteredOwnerNodeInScope(node: Node, scopeOwner: Owner): bo
     return false;
   };
 
-  if (owners instanceof Set) {
-    for (const owner of owners) {
+  if (sharedOwners) {
+    for (const owner of sharedOwners) {
       if (isInScope(owner)) return true;
     }
     return false;
   }
 
-  return isInScope(owners);
+  return isInScope(primaryOwner!);
 }
 
 /**
@@ -213,8 +220,9 @@ export function hasRegisteredOwnerNodeOutsideScope(
   node: Node,
   scopeOwner: Owner | undefined,
 ): boolean {
-  const owners = nodeOwners.get(node);
-  if (!owners || (owners instanceof Set && owners.size === 0)) return false;
+  const sharedOwners = nodeOwners.get(node);
+  const primaryOwner = rootNodes.get(node);
+  if (!sharedOwners && !primaryOwner) return false;
   if (!scopeOwner) return true;
 
   const isOutsideScope = (owner: Owner): boolean => {
@@ -228,14 +236,14 @@ export function hasRegisteredOwnerNodeOutsideScope(
     return true;
   };
 
-  if (owners instanceof Set) {
-    for (const owner of owners) {
+  if (sharedOwners) {
+    for (const owner of sharedOwners) {
       if (isOutsideScope(owner)) return true;
     }
     return false;
   }
 
-  return isOutsideScope(owners);
+  return isOutsideScope(primaryOwner!);
 }
 
 /**
@@ -281,7 +289,28 @@ export function hasRegisteredNodeCleanup(node: Node): boolean {
 
 /** Returns whether a DOM node already belongs to a more specific lifecycle scope. */
 export function hasRegisteredOwnerNode(node: Node): boolean {
-  return nodeOwners.has(node);
+  return rootNodes.has(node);
+}
+
+/** Removes the forward association without changing an owner's reverse registry. */
+export function unregisterOwnerNodeAssociation(node: Node, owner: Owner): void {
+  const sharedOwners = nodeOwners.get(node);
+  if (sharedOwners) {
+    if (!sharedOwners.delete(owner)) return;
+
+    if (sharedOwners.size === 0) {
+      nodeOwners.delete(node);
+      rootNodes.delete(node);
+    } else if (sharedOwners.size === 1) {
+      const remainingOwner = sharedOwners.values().next().value!;
+      nodeOwners.delete(node);
+      rootNodes.set(node, remainingOwner);
+    } else if (rootNodes.get(node) === owner) {
+      rootNodes.set(node, sharedOwners.values().next().value!);
+    }
+  } else if (rootNodes.get(node) === owner) {
+    rootNodes.delete(node);
+  }
 }
 
 /** Removes one Owner association without affecting other Owners on the node. */
@@ -302,26 +331,7 @@ export function unregisterOwnerNode(node: Node, owner: Owner): void {
     ownerNodes.delete(owner);
   }
 
-  const owners = nodeOwners.get(node);
-  if (!owners) return;
-
-  if (owners instanceof Set) {
-    if (!owners.delete(owner)) return;
-
-    if (owners.size === 0) {
-      nodeOwners.delete(node);
-      rootNodes.delete(node);
-    } else if (owners.size === 1) {
-      const remainingOwner = owners.values().next().value!;
-      nodeOwners.set(node, remainingOwner);
-      if (rootNodes.get(node) === owner) rootNodes.set(node, remainingOwner);
-    } else if (rootNodes.get(node) === owner) {
-      rootNodes.set(node, owners.values().next().value!);
-    }
-  } else if (owners === owner) {
-    nodeOwners.delete(node);
-    rootNodes.delete(node);
-  }
+  unregisterOwnerNodeAssociation(node, owner);
 }
 
 /** Returns whether a node is a registered managed scope or range marker. */
@@ -364,10 +374,11 @@ function collectNodeScopes(
       if (owners) {
         const associatedOwners = nodeOwners.get(current);
 
-        if (associatedOwners instanceof Set) {
+        if (associatedOwners) {
           for (const owner of associatedOwners) owners.add(owner);
-        } else if (associatedOwners) {
-          owners.add(associatedOwners);
+        } else {
+          const associatedOwner = rootNodes.get(current);
+          if (associatedOwner) owners.add(associatedOwner);
         }
       }
 
@@ -435,7 +446,7 @@ export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
   // Text and comment nodes are leaves. When neither registry has a direct
   // association, there cannot be a managed descendant to discover, so avoid
   // allocating traversal stacks and lifecycle sets for this common cleanup.
-  if (!nodeOwners.has(node) && !nodeCleanups.has(node)) {
+  if (!rootNodes.has(node) && !nodeCleanups.has(node)) {
     const kind = getManagedNodeKind(node);
     if (kind === "text" || kind === "comment") return;
   }
