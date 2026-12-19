@@ -100,7 +100,8 @@ function createEffect(
   callback: EffectCallback,
   priority: 1 | 2,
   returnStop = true,
-): (() => void) | void {
+  returnOwner = false,
+): (() => void) | Owner | void {
   assertNotInComputedGetter(priority === 1 ? "$renderEffect" : "$effect");
 
   const owner = getOwner();
@@ -222,6 +223,7 @@ function createEffect(
     throw cause;
   }
 
+  if (returnOwner) return computation;
   return returnStop ? () => computation.dispose() : undefined;
 }
 
@@ -236,6 +238,11 @@ export function $renderEffect(callback: SyncEffectCallback): () => void {
  */
 export function $renderEffectInternal(callback: SyncEffectCallback): void {
   createEffect(callback, 1, false);
+}
+
+/** Internal render effect that exposes its lifecycle node to host-owned scopes. */
+export function $renderEffectOwner(callback: SyncEffectCallback): Owner {
+  return createEffect(callback, 1, false, true) as Owner;
 }
 
 /** Runs after derived computations and renderer effects. */

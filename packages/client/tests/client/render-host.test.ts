@@ -16,6 +16,7 @@ import {
   isWithinInternalRange,
   removeInternalRangeMarkers,
   resolveElement,
+  disposeNodeOwners,
   withRenderHost,
 } from "@vynn/render";
 import { createOwner, createStateValue, disposeOwner, runWithOwner } from "@vynn/reactivity";
@@ -317,6 +318,37 @@ describe("@vynn/client RenderHost", () => {
     disposeOwner(owner);
     expect(root.childNodes).toHaveLength(1);
     expect(root.firstChild).toBe(firstMarker);
+  });
+
+  it("owns simple anchored slot effects through their host element", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const firstMarker = document.createComment("$v0");
+    const lastMarker = document.createComment("$v1");
+    root.append(firstMarker, lastMarker);
+    const first = createStateValue("first");
+    const second = createStateValue("second");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => first.value, "0", false);
+      $insert(root, () => second.value, "1", false);
+    });
+
+    expect(root.textContent).toBe("firstsecond");
+    expect(root.childNodes).toHaveLength(3);
+    expect(root.childNodes[1]).toBe(firstMarker);
+    expect(lastMarker.parentNode).toBeNull();
+    expect(owner.cleanups).toBeUndefined();
+
+    first.value = "updated";
+    second.value = "also updated";
+    expect(root.textContent).toBe("updatedalso updated");
+
+    disposeNodeOwners(root);
+    expect(root.childNodes).toHaveLength(0);
+
+    disposeOwner(owner);
   });
 
   it("routes attribute and property mutations through the installed host", () => {

@@ -9,7 +9,7 @@ import {
 import { $claimTemplateAnchor } from "./$template";
 import { withTitleText } from "./title-text-context";
 
-import { $renderEffect } from "@vynn/reactivity";
+import { $renderEffect, $renderEffectOwner } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
@@ -24,6 +24,7 @@ import {
   registerNodeCleanup,
   registerOwnerNode,
   unregisterNodeCleanup,
+  unregisterOwnerNodeAssociation,
 } from "./$cmpnt.util";
 import { removeRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";
@@ -299,11 +300,60 @@ export function $insert<E extends Element>(
   const parentOwner = getOwner();
   const ownsScopeOwner = !parentOwner;
   const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
+  // Simple anchored slots can use their parent element as the lifecycle
+  // association. This avoids a second cleanup closure/list entry per slot.
+  const useElementOwnedEffect =
+    !!parentOwner &&
+    typeof before === "string" &&
+    !requiresRenderOwner &&
+    getElementName(element) !== "title";
 
   let renderOwner: Owner | undefined;
+  let slotEffectOwner: Owner | undefined;
 
-  const stopRenderEffect = runWithOwner(scopeOwner, () =>
-    $renderEffect(() => {
+  const disposeElementOwnedSlot = useElementOwnedEffect
+    ? (): void => {
+        const owner = slotEffectOwner;
+        if (!owner || (!owner.disposed && !owner.disposing)) return;
+
+        unregisterOwnerNodeAssociation(element, owner);
+        const errors: unknown[] = [];
+
+        for (const node of oldNodes ?? []) {
+          try {
+            removeRenderedNode(element, node, scopeOwner);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+
+        if (oldText) {
+          try {
+            removeRenderedNode(element, oldText, scopeOwner);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+
+        oldNodes = undefined;
+        oldText = undefined;
+
+        if (providedSlotAnchor && getNodeParent(providedSlotAnchor) === element) {
+          try {
+            removeRenderedNode(element, providedSlotAnchor, scopeOwner);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+
+        if (errors.length === 1) throw errors[0];
+        if (errors.length > 1) {
+          throw new AggregateError(errors, "[Vynn] Multiple anchored slot cleanups failed.");
+        }
+      }
+    : undefined;
+
+  const renderEffect = () => {
       const previousRenderOwner = renderOwner;
       const currentRenderOwner = requiresRenderOwner
         ? createOwner(scopeOwner, { identity: false })
@@ -574,8 +624,16 @@ export function $insert<E extends Element>(
 
       renderOwner = currentRenderOwner;
       if (previousRenderOwner) disposeOwner(previousRenderOwner);
-    }),
-  );
+      return useElementOwnedEffect ? disposeElementOwnedSlot : undefined;
+  };
+
+  if (useElementOwnedEffect) {
+    slotEffectOwner = runWithOwner(scopeOwner, () => $renderEffectOwner(renderEffect));
+    registerOwnerNode(element, slotEffectOwner, false);
+    return providedSlotAnchor!;
+  }
+
+  const stopRenderEffect = runWithOwner(scopeOwner, () => $renderEffect(renderEffect));
 
   let disposed = false;
   const cleanupTarget = slotAnchor ?? element;
