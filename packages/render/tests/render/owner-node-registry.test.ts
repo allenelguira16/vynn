@@ -7,8 +7,12 @@ import {
   hasRegisteredOwnerNode,
   hasRegisteredOwnerNodeInScope,
   hasRegisteredOwnerNodeOutsideScope,
+  hasRegisteredNodeCleanup,
+  disposeNodeOwners,
+  registerNodeCleanup,
   registerOwnerNode,
   rootNodes,
+  unregisterNodeCleanup,
   unregisterOwnerNode,
 } from "@vynn/render";
 
@@ -128,5 +132,61 @@ describe("render owner node registry", () => {
 
     expect(rootNodes.has(node)).toBe(false);
     expect(hasRegisteredOwnerNode(node)).toBe(false);
+  });
+
+
+  it("disposes directly registered text-node owners and cleanups", () => {
+    const owner = createOwner(null, { identity: false });
+    const text = document.createTextNode("managed text");
+    let cleanupCount = 0;
+    let cleanup!: () => void;
+
+    cleanup = () => {
+      cleanupCount++;
+      unregisterNodeCleanup(text, cleanup);
+    };
+
+    registerOwnerNode(text, owner);
+    registerNodeCleanup(text, cleanup);
+
+    disposeNodeOwners(text);
+
+    expect(owner.disposed).toBe(true);
+    expect(cleanupCount).toBe(1);
+    expect(hasRegisteredOwnerNode(text)).toBe(false);
+    expect(hasRegisteredNodeCleanup(text)).toBe(false);
+  });
+
+  it("collects nested Owners and slot cleanups throughout a subtree", () => {
+    const owner = createOwner(null, { identity: false });
+    const root = document.createElement("div");
+    const child = document.createElement("span");
+    const text = document.createTextNode("nested managed text");
+    let cleanupCount = 0;
+    let cleanup!: () => void;
+
+    cleanup = () => {
+      cleanupCount++;
+      unregisterNodeCleanup(child, cleanup);
+    };
+
+    root.append(child);
+    child.append(text);
+    registerOwnerNode(text, owner);
+    registerNodeCleanup(child, cleanup);
+
+    disposeNodeOwners(root);
+
+    expect(owner.disposed).toBe(true);
+    expect(cleanupCount).toBe(1);
+    expect(hasRegisteredOwnerNode(text)).toBe(false);
+    expect(hasRegisteredNodeCleanup(child)).toBe(false);
+  });
+
+  it("ignores unregistered leaf nodes without changing the DOM", () => {
+    const text = document.createTextNode("plain text");
+
+    expect(() => disposeNodeOwners(text)).not.toThrow();
+    expect(text.textContent).toBe("plain text");
   });
 });

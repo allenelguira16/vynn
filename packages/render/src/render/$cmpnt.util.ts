@@ -161,7 +161,7 @@ export function hasChildOwnerScopes(element: Element): boolean {
 export function disposeChildOwnerScopes(element: Element): void {
   const scopes = new Set(childOwnerScopes.get(element) ?? []);
   const cleanups = new Set<() => void>();
-  collectNodeCleanups(element, cleanups);
+  collectNodeScopes(element, undefined, cleanups);
 
   if (scopes.size === 0 && cleanups.size === 0) return;
   disposeNodeScopes(scopes, cleanups);
@@ -336,30 +336,50 @@ function visitNodeTree(node: Node, callback: (node: Node) => void): void {
   }
 }
 
-/** Collects every Owner anchored in the supplied subtree. */
-function collectNodeOwners(node: Node, owners: Set<Owner>): void {
-  visitNodeTree(node, (current) => {
-    const associatedOwners = nodeOwners.get(current);
+/**
+ * Collects the lifecycle scopes anchored in a subtree in one DOM walk.
+ * Owners and slot cleanups stay in separate sets because cleanups must run
+ * before descendant Owners are disposed.
+ */
+function collectNodeScopes(
+  node: Node,
+  owners: Set<Owner> | undefined,
+  cleanups: Set<() => void> | undefined,
+  includeRoot = true,
+): void {
+  const stack: Node[] = [node];
 
-    if (associatedOwners instanceof Set) {
-      for (const owner of associatedOwners) owners.add(owner);
-    } else if (associatedOwners) {
-      owners.add(associatedOwners);
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+
+    if (includeRoot || current !== node) {
+      if (owners) {
+        const associatedOwners = nodeOwners.get(current);
+
+        if (associatedOwners instanceof Set) {
+          for (const owner of associatedOwners) owners.add(owner);
+        } else if (associatedOwners) {
+          owners.add(associatedOwners);
+        }
+      }
+
+      if (cleanups) {
+        const associatedCleanups = nodeCleanups.get(current);
+
+        if (typeof associatedCleanups === "function") {
+          cleanups.add(associatedCleanups);
+        } else if (associatedCleanups) {
+          for (const cleanup of associatedCleanups) cleanups.add(cleanup);
+        }
+      }
     }
-  });
-}
 
-/** Collects slot cleanups anchored in the supplied subtree. */
-function collectNodeCleanups(node: Node, cleanups: Set<() => void>): void {
-  visitNodeTree(node, (current) => {
-    const associatedCleanups = nodeCleanups.get(current);
-
-    if (typeof associatedCleanups === "function") {
-      cleanups.add(associatedCleanups);
-    } else if (associatedCleanups) {
-      for (const cleanup of associatedCleanups) cleanups.add(cleanup);
+    let child = getManagedNodeFirstChild(current);
+    while (child) {
+      stack.push(child);
+      child = getManagedNodeNextSibling(child);
     }
-  });
+  }
 }
 
 function disposeNodeScopes(owners: Set<Owner>, cleanups: Set<() => void>): void {
@@ -404,10 +424,17 @@ function isOwnerOrAncestor(owner: Owner, scopeOwner: Owner): boolean {
  * and its ancestors. Those Owners own the range or host that is being updated.
  */
 export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
+  // Text and comment nodes are leaves. When neither registry has a direct
+  // association, there cannot be a managed descendant to discover, so avoid
+  // allocating traversal stacks and lifecycle sets for this common cleanup.
+  if (!nodeOwners.has(node) && !nodeCleanups.has(node)) {
+    const kind = getManagedNodeKind(node);
+    if (kind === "text" || kind === "comment") return;
+  }
+
   const owners = new Set<Owner>();
   const cleanups = new Set<() => void>();
-  collectNodeOwners(node, owners);
-  collectNodeCleanups(node, cleanups);
+  collectNodeScopes(node, owners, cleanups);
 
   if (scopeOwner) {
     for (const owner of owners) {
@@ -422,14 +449,7 @@ export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
 export function disposeDescendantNodeOwners(node: Node, scopeOwner?: Owner): void {
   const owners = new Set<Owner>();
   const cleanups = new Set<() => void>();
-  let child = getManagedNodeFirstChild(node);
-
-  while (child) {
-    const next = getManagedNodeNextSibling(child);
-    collectNodeOwners(child, owners);
-    collectNodeCleanups(child, cleanups);
-    child = next;
-  }
+  collectNodeScopes(node, owners, cleanups, false);
 
   if (scopeOwner) {
     for (const owner of owners) {
