@@ -128,6 +128,27 @@ describe("render owner node registry", () => {
     disposeOwner(owner);
   });
 
+  it("removes a directly tracked shared-node owner without disturbing the primary owner", () => {
+    const primaryOwner = createOwner(null, { identity: false });
+    const rowOwner = createOwner(null, { identity: false });
+    const node = document.createElement("div");
+
+    registerOwnerNode(node, primaryOwner);
+    registerOwnerNode(node, rowOwner, false);
+
+    expect(rootNodes.get(node)).toBe(primaryOwner);
+    expect(hasRegisteredOwnerNodeInScope(node, rowOwner)).toBe(true);
+
+    unregisterOwnerNode(node, rowOwner);
+
+    expect(rootNodes.get(node)).toBe(primaryOwner);
+    expect(hasRegisteredOwnerNodeInScope(node, rowOwner)).toBe(false);
+    expect(hasRegisteredOwnerNodeInScope(node, primaryOwner)).toBe(true);
+
+    disposeOwner(rowOwner);
+    disposeOwner(primaryOwner);
+  });
+
   it("keeps a shared node registered when one owner is disposed", () => {
     const firstOwner = createOwner(null, { identity: false });
     const secondOwner = createOwner(null, { identity: false });
