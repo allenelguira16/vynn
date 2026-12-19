@@ -289,20 +289,6 @@ export function $insert<E extends Element>(
   // slots and all <title> markers.
   const canReleaseTerminalSlotAnchor =
     typeof before === "string" && getElementName(element) !== "title";
-  const releaseTerminalSlotAnchor = (): void => {
-    const anchor = slotAnchor;
-    if (
-      !canReleaseTerminalSlotAnchor ||
-      !anchor ||
-      getNodeParent(anchor) !== element ||
-      getNodeNextSibling(anchor) !== null
-    ) {
-      return;
-    }
-
-    slotAnchor = null;
-    removeRenderedNode(element, anchor, scopeOwner);
-  };
   // Primitive text bindings use a single retained Text reference. The
   // generic Node[] path is created only when a child actually renders a
   // fragment, element, or component.
@@ -483,7 +469,16 @@ export function $insert<E extends Element>(
 
             oldText = text;
             rendered = true;
-            releaseTerminalSlotAnchor();
+            if (
+              canReleaseTerminalSlotAnchor &&
+              slotAnchor &&
+              getNodeParent(slotAnchor) === element &&
+              getNodeNextSibling(slotAnchor) === null
+            ) {
+              const terminalAnchor = slotAnchor;
+              slotAnchor = null;
+              removeRenderedNode(element, terminalAnchor, scopeOwner);
+            }
             return;
           }
 
@@ -554,7 +549,16 @@ export function $insert<E extends Element>(
           oldNodes = newNodes;
           oldText = undefined;
           rendered = true;
-          releaseTerminalSlotAnchor();
+          if (
+            canReleaseTerminalSlotAnchor &&
+            slotAnchor &&
+            getNodeParent(slotAnchor) === element &&
+            getNodeNextSibling(slotAnchor) === null
+          ) {
+            const terminalAnchor = slotAnchor;
+            slotAnchor = null;
+            removeRenderedNode(element, terminalAnchor, scopeOwner);
+          }
       };
 
       try {
