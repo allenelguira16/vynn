@@ -9,7 +9,6 @@ import {
   hasRegisteredOwnerNodeOutsideScope,
   hasRegisteredNodeCleanup,
   disposeNodeOwners,
-  unregisterOwnerNodeAssociation,
   registerNodeCleanup,
   registerOwnerNode,
   rootNodes,
@@ -123,7 +122,7 @@ describe("render owner node registry", () => {
     expect(rootNodes.get(node)).toBe(owner);
     expect(hasRegisteredOwnerNode(node)).toBe(true);
 
-    unregisterOwnerNodeAssociation(node, owner);
+    unregisterOwnerNode(node, owner);
     expect(rootNodes.has(node)).toBe(false);
     expect(hasRegisteredOwnerNode(node)).toBe(false);
     disposeOwner(owner);

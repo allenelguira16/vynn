@@ -316,18 +316,23 @@ export function unregisterOwnerNodeAssociation(node: Node, owner: Owner): void {
 /** Removes one Owner association without affecting other Owners on the node. */
 export function unregisterOwnerNode(node: Node, owner: Owner): void {
   const nodes = ownerNodes.get(owner);
-  if (!nodes) return;
 
   if (nodes instanceof Set) {
-    if (!nodes.delete(node)) return;
+    if (!nodes.delete(node)) {
+      unregisterOwnerNodeAssociation(node, owner);
+      return;
+    }
 
     if (nodes.size === 0) {
       ownerNodes.delete(owner);
     } else if (nodes.size === 1) {
       ownerNodes.set(owner, nodes.values().next().value!);
     }
-  } else {
-    if (nodes !== node) return;
+  } else if (nodes) {
+    if (nodes !== node) {
+      unregisterOwnerNodeAssociation(node, owner);
+      return;
+    }
     ownerNodes.delete(owner);
   }
 
