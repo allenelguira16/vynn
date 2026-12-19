@@ -992,9 +992,9 @@ function disposeComputationGraph(owner: Owner): void {
     } finally {
       try {
         cleanup(computation);
-    } finally {
-      // Released computations can outlive their Owner through a retained stop
-      // handle. Drop the user callback so it cannot retain the rendered tree.
+      } finally {
+        // Released computations can outlive their Owner through a retained stop
+        // handle. Drop the user callback so it cannot retain the rendered tree.
         computation.callback = DISPOSED_COMPUTATION_CALLBACK;
         computation.dependencySet = undefined;
       }
