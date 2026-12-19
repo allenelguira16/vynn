@@ -16,6 +16,8 @@ import {
   isWithinInternalRange,
   removeInternalRangeMarkers,
   resolveElement,
+  hasRegisteredOwnerNode,
+  disposeNodeOwners,
   withRenderHost,
 } from "@vynn/render";
 import { createOwner, createStateValue, disposeOwner, runWithOwner } from "@vynn/reactivity";
@@ -317,6 +319,109 @@ describe("@vynn/client RenderHost", () => {
     disposeOwner(owner);
     expect(root.childNodes).toHaveLength(1);
     expect(root.firstChild).toBe(firstMarker);
+  });
+
+  it("uses the render computation as the owner for simple anchored output nodes", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const marker = document.createComment("$v0");
+    root.append(marker);
+    const value = createStateValue("before");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => value.value, "0", false);
+    });
+
+    const text = root.firstChild;
+    expect(text).toBeInstanceOf(Text);
+    expect(root.textContent).toBe("before");
+    expect(hasRegisteredOwnerNode(text as Node)).toBe(true);
+    expect(owner.cleanups).toBeUndefined();
+
+    value.value = "updated";
+    expect(root.textContent).toBe("updated");
+
+    disposeNodeOwners(text as Node);
+    expect(root.childNodes).toHaveLength(0);
+    expect(hasRegisteredOwnerNode(text as Node)).toBe(false);
+
+    value.value = "after disposal";
+    expect(root.textContent).toBe("");
+    disposeOwner(owner);
+  });
+
+  it("keeps direct slot ownership when a primitive changes into a DOM node", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const marker = document.createComment("$v0");
+    root.append(marker);
+    const value = createStateValue<string | Node>("before");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => value.value, "0", false);
+    });
+
+    value.value = document.createElement("strong");
+    const element = root.firstChild;
+    expect(element).toBeInstanceOf(HTMLElement);
+    expect(root.innerHTML).toBe("<strong></strong>");
+    expect(hasRegisteredOwnerNode(element as Node)).toBe(true);
+
+    disposeNodeOwners(element as Node);
+    expect(root.childNodes).toHaveLength(0);
+    expect(hasRegisteredOwnerNode(element as Node)).toBe(false);
+    disposeOwner(owner);
+  });
+
+  it("disposes direct slot owners when raw HTML replaces their output", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const marker = document.createComment("$v0");
+    root.append(marker);
+    const value = createStateValue("before");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => value.value, "0", false);
+    });
+
+    withRenderHost(owner, host, () => {
+      $attr(root, "html", "<strong>replacement</strong>");
+    });
+
+    value.value = "after replacement";
+    expect(root.innerHTML).toBe("<strong>replacement</strong>");
+    disposeOwner(owner);
+  });
+
+  it("keeps direct ownership discoverable while a slot has no output nodes", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const marker = document.createComment("$v0");
+    root.append(marker);
+    const value = createStateValue<string | Node[]>("before");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => value.value, "0", false);
+    });
+
+    value.value = [];
+    expect(root.textContent).toBe("");
+    expect(root.childNodes).toHaveLength(1);
+    const emptyAnchor = root.firstChild as Node;
+    expect(emptyAnchor).toBeInstanceOf(Comment);
+    expect(hasRegisteredOwnerNode(emptyAnchor)).toBe(true);
+
+    withRenderHost(owner, host, () => {
+      $attr(root, "html", "<strong>replacement</strong>");
+    });
+
+    value.value = "after replacement";
+    expect(root.innerHTML).toBe("<strong>replacement</strong>");
+    disposeOwner(owner);
   });
 
   it("routes attribute and property mutations through the installed host", () => {

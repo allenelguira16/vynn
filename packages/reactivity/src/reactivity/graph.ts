@@ -26,6 +26,8 @@ export type Computation = Owner & {
   dispose: () => void;
   /** Optional resource cancellation for async computations. */
   onDispose?: () => void;
+  /** Shared renderer finalizer for output nodes owned by this computation. */
+  disposeCallback?: (computation: Computation) => void;
   /** Lazily invalidated state for memo computations. */
   dirty?: boolean;
   /** One-based FIFO slot while queued; undefined when not scheduled. */
@@ -946,15 +948,17 @@ function disposeComputationGraph(owner: Owner): void {
   const computation = owner as Computation;
   // Owner.disposed is set before this graph hook by disposeOwnerInternal.
   const onDispose = computation.onDispose;
+  const disposeCallback = computation.disposeCallback;
 
-  // Synchronous computations never materialize this optional callback. Avoid
-  // creating an own `onDispose: undefined` slot when there is nothing to cancel.
+  // Synchronous computations never materialize optional callbacks. Avoid
+  // creating own undefined slots when there is nothing to cancel or finalize.
   if (onDispose) {
     computation.onDispose = undefined;
     // The disposed flag already invalidates synchronous executions. Async
     // nodes additionally advance runID before their cancellation continuation.
     computation.runID++;
   }
+  if (disposeCallback) delete computation.disposeCallback;
 
   if (computation.queued !== undefined) {
     removeQueuedComputation(computation);
@@ -968,6 +972,7 @@ function disposeComputationGraph(owner: Owner): void {
   // the generic cleanup/finalizer machinery for this common teardown shape.
   if (
     !onDispose &&
+    !disposeCallback &&
     secondDependency === undefined &&
     !(dependencies instanceof Set) &&
     dependencies?.storeTarget === undefined
@@ -985,10 +990,17 @@ function disposeComputationGraph(owner: Owner): void {
     try {
       cleanup(computation);
     } finally {
-      // Released computations can outlive their Owner through a retained stop
-      // handle. Drop the user callback so it cannot retain the rendered tree.
-      computation.callback = DISPOSED_COMPUTATION_CALLBACK;
-      computation.dependencySet = undefined;
+      try {
+        if (disposeCallback) {
+          const callbackOwner = computation.parent ?? computation;
+          runWithOwner(callbackOwner, () => disposeCallback(computation));
+        }
+      } finally {
+        // Released computations can outlive their Owner through a retained stop
+        // handle. Drop the user callback so it cannot retain the rendered tree.
+        computation.callback = DISPOSED_COMPUTATION_CALLBACK;
+        computation.dependencySet = undefined;
+      }
     }
   }
 }
