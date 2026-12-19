@@ -283,13 +283,24 @@ export function $insert<E extends Element>(
       : before;
   // Give unanchored dynamic slots a concrete DOM association. The title
   // element is special: text/comment markers would alter its RCDATA contents.
+  const parentOwner = getOwner();
+  const ownsScopeOwner = !parentOwner;
+  const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
+  // Simple anchored slots can use their marker as their lifecycle association.
+  // This avoids a separate cleanup closure/list entry for the render effect.
+  const useAnchorOwnedEffect =
+    !!parentOwner &&
+    typeof before === "string" &&
+    !requiresRenderOwner &&
+    getElementName(element) !== "title";
+
   let slotAnchor = providedSlotAnchor;
-  // A trailing dynamic slot has no following sibling to protect. Its marker
-  // can be removed after the first successful render, using the parent end as
-  // the implicit right boundary instead. Keep internal markers for adjacent
-  // slots and all <title> markers.
+  // Retain a marker when it owns the effect so node removal and raw-HTML
+  // replacement can dispose the effect through the descendant node registry.
   const canReleaseTerminalSlotAnchor =
-    typeof before === "string" && getElementName(element) !== "title";
+    !useAnchorOwnedEffect &&
+    typeof before === "string" &&
+    getElementName(element) !== "title";
   // Primitive text bindings use a single retained Text reference. The
   // generic Node[] path is created only when a child actually renders a
   // fragment, element, or component.
@@ -297,26 +308,15 @@ export function $insert<E extends Element>(
   let oldText: Text | undefined;
   let rendered = false;
 
-  const parentOwner = getOwner();
-  const ownsScopeOwner = !parentOwner;
-  const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
-  // Simple anchored slots can use their parent element as the lifecycle
-  // association. This avoids a second cleanup closure/list entry per slot.
-  const useElementOwnedEffect =
-    !!parentOwner &&
-    typeof before === "string" &&
-    !requiresRenderOwner &&
-    getElementName(element) !== "title";
-
   let renderOwner: Owner | undefined;
   let slotEffectOwner: Owner | undefined;
 
-  const disposeElementOwnedSlot = useElementOwnedEffect
+  const disposeAnchorOwnedSlot = useAnchorOwnedEffect
     ? (): void => {
         const owner = slotEffectOwner;
         if (!owner || (!owner.disposed && !owner.disposing)) return;
 
-        unregisterOwnerNodeAssociation(element, owner);
+        unregisterOwnerNodeAssociation(providedSlotAnchor!, owner);
         const errors: unknown[] = [];
 
         for (const node of oldNodes ?? []) {
@@ -624,12 +624,12 @@ export function $insert<E extends Element>(
 
       renderOwner = currentRenderOwner;
       if (previousRenderOwner) disposeOwner(previousRenderOwner);
-      return useElementOwnedEffect ? disposeElementOwnedSlot : undefined;
+      return useAnchorOwnedEffect ? disposeAnchorOwnedSlot : undefined;
   };
 
-  if (useElementOwnedEffect) {
+  if (useAnchorOwnedEffect) {
     slotEffectOwner = runWithOwner(scopeOwner, () => $renderEffectOwner(renderEffect));
-    registerOwnerNode(element, slotEffectOwner, false);
+    registerOwnerNode(providedSlotAnchor!, slotEffectOwner, false);
     return providedSlotAnchor!;
   }
 

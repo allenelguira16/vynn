@@ -320,7 +320,7 @@ describe("@vynn/client RenderHost", () => {
     expect(root.firstChild).toBe(firstMarker);
   });
 
-  it("owns simple anchored slot effects through their host element", () => {
+  it("owns simple anchored slot effects through their slot markers", () => {
     const owner = createOwner(null);
     const host = createDOMRenderHost(document);
     const root = document.createElement("div");
@@ -336,9 +336,10 @@ describe("@vynn/client RenderHost", () => {
     });
 
     expect(root.textContent).toBe("firstsecond");
-    expect(root.childNodes).toHaveLength(3);
+    expect(root.childNodes).toHaveLength(4);
     expect(root.childNodes[1]).toBe(firstMarker);
-    expect(lastMarker.parentNode).toBeNull();
+    expect(root.childNodes[3]).toBe(lastMarker);
+    expect(lastMarker.parentNode).toBe(root);
     expect(owner.cleanups).toBeUndefined();
 
     first.value = "updated";
