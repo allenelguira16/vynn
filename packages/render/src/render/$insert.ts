@@ -282,7 +282,27 @@ export function $insert<E extends Element>(
       : before;
   // Give unanchored dynamic slots a concrete DOM association. The title
   // element is special: text/comment markers would alter its RCDATA contents.
-  const slotAnchor = providedSlotAnchor;
+  let slotAnchor = providedSlotAnchor;
+  // A trailing dynamic slot has no following sibling to protect. Its marker
+  // can be removed after the first successful render, using the parent end as
+  // the implicit right boundary instead. Keep internal markers for adjacent
+  // slots and all <title> markers.
+  const canReleaseTerminalSlotAnchor =
+    typeof before === "string" && getElementName(element) !== "title";
+  const releaseTerminalSlotAnchor = (): void => {
+    const anchor = slotAnchor;
+    if (
+      !canReleaseTerminalSlotAnchor ||
+      !anchor ||
+      getNodeParent(anchor) !== element ||
+      getNodeNextSibling(anchor) !== null
+    ) {
+      return;
+    }
+
+    slotAnchor = null;
+    removeRenderedNode(element, anchor, scopeOwner);
+  };
   // Primitive text bindings use a single retained Text reference. The
   // generic Node[] path is created only when a child actually renders a
   // fragment, element, or component.
@@ -463,6 +483,7 @@ export function $insert<E extends Element>(
 
             oldText = text;
             rendered = true;
+            releaseTerminalSlotAnchor();
             return;
           }
 
@@ -533,6 +554,7 @@ export function $insert<E extends Element>(
           oldNodes = newNodes;
           oldText = undefined;
           rendered = true;
+          releaseTerminalSlotAnchor();
       };
 
       try {
@@ -615,5 +637,5 @@ export function $insert<E extends Element>(
   getOwnerCleanups(scopeOwner).push(cleanup);
   registerNodeCleanup(cleanupTarget, cleanup);
 
-  return typeof before === "string" ? slotAnchor! : cleanup;
+  return typeof before === "string" ? providedSlotAnchor! : cleanup;
 }

@@ -274,6 +274,50 @@ describe("@vynn/client RenderHost", () => {
     disposeOwner(owner);
   });
 
+  it("removes a trailing dynamic slot marker after the first render", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const marker = document.createComment("$v0");
+    root.append(marker);
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => "terminal slot", "0", false);
+    });
+
+    expect(root.textContent).toBe("terminal slot");
+    expect(root.childNodes).toHaveLength(1);
+    expect(root.firstChild).toBeInstanceOf(Text);
+    expect(marker.parentNode).toBeNull();
+
+    disposeOwner(owner);
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("keeps an internal slot marker between adjacent dynamic slots", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const firstMarker = document.createComment("$v0");
+    const lastMarker = document.createComment("$v1");
+    root.append(firstMarker, lastMarker);
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => "first", "0", false);
+      $insert(root, () => "second", "1", false);
+    });
+
+    expect(root.textContent).toBe("firstsecond");
+    expect(root.childNodes).toHaveLength(3);
+    expect(root.childNodes[0]).toBeInstanceOf(Text);
+    expect(root.childNodes[1]).toBe(firstMarker);
+    expect(root.childNodes[2]).toBeInstanceOf(Text);
+    expect(lastMarker.parentNode).toBeNull();
+
+    disposeOwner(owner);
+    expect(root.childNodes).toHaveLength(0);
+  });
+
   it("routes attribute and property mutations through the installed host", () => {
     const owner = createOwner(null);
     const host = createDOMRenderHost(document);
