@@ -24,7 +24,6 @@ import {
   registerNodeCleanup,
   registerOwnerNode,
   unregisterNodeCleanup,
-  unregisterOwnerNodeAssociation,
 } from "./$cmpnt.util";
 import { removeRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";
@@ -80,77 +79,6 @@ function insertNodeBefore(parent: Node, node: Node, before: Node | null): void {
 function createTextNode(value: string): Text {
   const operations = getRenderHostOrUndefined()?.nodes;
   return (operations ? operations.createText(value) : document.createTextNode(value)) as Text;
-}
-
-function createCommentNode(value: string): Comment {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  return (operations ? operations.createComment(value) : document.createComment(value)) as Comment;
-}
-
-const SLOT_OUTPUT_NODES = Symbol("vynn.slot.output-nodes");
-const SLOT_RENDER_OWNER = Symbol("vynn.slot.render-owner");
-
-type SlotRenderComputation = ReturnType<typeof $renderEffectHandle> & {
-  [SLOT_OUTPUT_NODES]?: Node | Node[];
-  [SLOT_RENDER_OWNER]?: Owner;
-};
-
-function registerSlotOutputNodes(owner: SlotRenderComputation, nodes: Node | Node[]): void {
-  owner[SLOT_OUTPUT_NODES] = nodes;
-  if (Array.isArray(nodes)) {
-    for (const node of nodes) registerOwnerNode(node, owner, false);
-  } else {
-    registerOwnerNode(nodes, owner, false);
-  }
-}
-
-function unregisterSlotOutputNodes(owner: SlotRenderComputation): void {
-  const nodes = owner[SLOT_OUTPUT_NODES];
-  if (!nodes) return;
-
-  if (Array.isArray(nodes)) {
-    for (const node of nodes) unregisterOwnerNodeAssociation(node, owner);
-  } else {
-    unregisterOwnerNodeAssociation(nodes, owner);
-  }
-
-  delete owner[SLOT_OUTPUT_NODES];
-}
-
-function disposeSlotRenderComputation(owner: ReturnType<typeof $renderEffectHandle>): void {
-  const computation = owner as SlotRenderComputation;
-  const nodes = computation[SLOT_OUTPUT_NODES];
-  const renderOwner = computation[SLOT_RENDER_OWNER];
-
-  unregisterSlotOutputNodes(computation);
-  delete computation[SLOT_RENDER_OWNER];
-
-  const errors: unknown[] = [];
-  if (renderOwner) {
-    try {
-      disposeOwner(renderOwner);
-    } catch (error) {
-      errors.push(error);
-    }
-  }
-
-  if (nodes) {
-    const outputNodes = Array.isArray(nodes) ? nodes : [nodes];
-    for (const node of outputNodes) {
-      const parent = getNodeParent(node);
-      if (!parent) continue;
-      try {
-        removeRenderedNode(parent, node, owner.parent ?? undefined);
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-  }
-
-  if (errors.length === 1) throw errors[0];
-  if (errors.length > 1) {
-    throw new AggregateError(errors, "[Vynn] Multiple dynamic slot finalizers failed.");
-  }
 }
 
 function setTextNode(node: Text, value: string): void {
@@ -371,22 +299,11 @@ export function $insert<E extends Element>(
   const parentOwner = getOwner();
   const ownsScopeOwner = !parentOwner;
   const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
-  const useDirectNodeOwner =
-    !!parentOwner &&
-    typeof before === "string" &&
-    !requiresRenderOwner &&
-    getElementName(element) !== "title" &&
-    getRenderHostOrUndefined()?.nodes.nativeDOM === true;
 
   let renderOwner: Owner | undefined;
-  let renderEffect: ReturnType<typeof $renderEffectHandle> | undefined;
 
-  renderEffect = runWithOwner(scopeOwner, () =>
+  const renderEffect = runWithOwner(scopeOwner, () =>
     $renderEffectHandle(() => {
-      if (useDirectNodeOwner && renderEffect) {
-        unregisterSlotOutputNodes(renderEffect as SlotRenderComputation);
-      }
-
       const previousRenderOwner = renderOwner;
       const currentRenderOwner = requiresRenderOwner
         ? createOwner(scopeOwner, { identity: false })
@@ -566,17 +483,6 @@ export function $insert<E extends Element>(
           }
 
           const newNodes = resolved.nodes;
-          if (
-            useDirectNodeOwner &&
-            newNodes.length === 0 &&
-            (!slotAnchor || getNodeParent(slotAnchor) !== element)
-          ) {
-            // Keep an owner anchor for an empty terminal slot so later raw-HTML
-            // replacement can still discover and dispose its render effect.
-            slotAnchor = createCommentNode("");
-            insertNodeBefore(element, slotAnchor, null);
-          }
-
           const previousNodes = oldNodes ?? (oldText ? [oldText] : []);
 
           if (previousNodes.length === 0) {
@@ -645,7 +551,6 @@ export function $insert<E extends Element>(
           rendered = true;
           if (
             canReleaseTerminalSlotAnchor &&
-            newNodes.length > 0 &&
             slotAnchor &&
             getNodeParent(slotAnchor) === element &&
             getNodeNextSibling(slotAnchor) === null
@@ -664,36 +569,13 @@ export function $insert<E extends Element>(
         }
       } catch (error) {
         if (currentRenderOwner) disposeOwner(currentRenderOwner);
-        if (useDirectNodeOwner && renderEffect) {
-          const previousOutput = oldText ??
-            (oldNodes && oldNodes.length > 0 ? oldNodes : slotAnchor ?? providedSlotAnchor!);
-          registerSlotOutputNodes(renderEffect as SlotRenderComputation, previousOutput);
-        }
         throw error;
       }
 
       renderOwner = currentRenderOwner;
       if (previousRenderOwner) disposeOwner(previousRenderOwner);
-      if (useDirectNodeOwner && renderEffect) {
-        const output = oldText ??
-          (oldNodes && oldNodes.length > 0 ? oldNodes : slotAnchor ?? providedSlotAnchor!);
-        const computation = renderEffect as SlotRenderComputation;
-        if (renderOwner) computation[SLOT_RENDER_OWNER] = renderOwner;
-        else delete computation[SLOT_RENDER_OWNER];
-        registerSlotOutputNodes(computation, output);
-      }
     }),
   );
-
-  if (useDirectNodeOwner) {
-    const computation = renderEffect as SlotRenderComputation;
-    computation.disposeCallback = disposeSlotRenderComputation;
-    if (renderOwner) computation[SLOT_RENDER_OWNER] = renderOwner;
-    const output = oldText ??
-      (oldNodes && oldNodes.length > 0 ? oldNodes : slotAnchor ?? providedSlotAnchor!);
-    registerSlotOutputNodes(computation, output);
-    return providedSlotAnchor!;
-  }
 
   let disposed = false;
   const cleanupTarget = slotAnchor ?? element;
