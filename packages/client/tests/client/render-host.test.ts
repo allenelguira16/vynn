@@ -275,7 +275,7 @@ describe("@vynn/client RenderHost", () => {
     disposeOwner(owner);
   });
 
-  it("removes a trailing dynamic slot marker after the first render", () => {
+  it("retains a trailing dynamic slot marker as its effect owner anchor", () => {
     const owner = createOwner(null);
     const host = createDOMRenderHost(document);
     const root = document.createElement("div");
@@ -287,15 +287,16 @@ describe("@vynn/client RenderHost", () => {
     });
 
     expect(root.textContent).toBe("terminal slot");
-    expect(root.childNodes).toHaveLength(1);
+    expect(root.childNodes).toHaveLength(2);
     expect(root.firstChild).toBeInstanceOf(Text);
-    expect(marker.parentNode).toBeNull();
+    expect(root.lastChild).toBe(marker);
+    expect(marker.parentNode).toBe(root);
 
     disposeOwner(owner);
     expect(root.childNodes).toHaveLength(0);
   });
 
-  it("keeps an internal slot marker between adjacent dynamic slots", () => {
+  it("retains markers for adjacent effect-owned slots", () => {
     const owner = createOwner(null);
     const host = createDOMRenderHost(document);
     const root = document.createElement("div");
@@ -309,15 +310,14 @@ describe("@vynn/client RenderHost", () => {
     });
 
     expect(root.textContent).toBe("firstsecond");
-    expect(root.childNodes).toHaveLength(3);
+    expect(root.childNodes).toHaveLength(4);
     expect(root.childNodes[0]).toBeInstanceOf(Text);
     expect(root.childNodes[1]).toBe(firstMarker);
     expect(root.childNodes[2]).toBeInstanceOf(Text);
-    expect(lastMarker.parentNode).toBeNull();
+    expect(root.childNodes[3]).toBe(lastMarker);
 
     disposeOwner(owner);
-    expect(root.childNodes).toHaveLength(1);
-    expect(root.firstChild).toBe(firstMarker);
+    expect(root.childNodes).toHaveLength(0);
   });
 
   it("owns simple anchored slot effects through their slot markers", () => {
@@ -348,6 +348,30 @@ describe("@vynn/client RenderHost", () => {
 
     disposeNodeOwners(root);
     expect(root.childNodes).toHaveLength(0);
+
+    disposeOwner(owner);
+  });
+
+  it("disposes anchored slot effects when raw HTML replaces their host", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document);
+    const root = document.createElement("div");
+    const marker = document.createComment("$v0");
+    root.append(marker);
+    const value = createStateValue("before");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => value.value, "0", false);
+    });
+    expect(root.textContent).toBe("before");
+
+    withRenderHost(owner, host, () => {
+      $attr(root, "html", "<strong>replacement</strong>");
+    });
+
+    expect(root.innerHTML).toBe("<strong>replacement</strong>");
+    value.value = "after";
+    expect(root.innerHTML).toBe("<strong>replacement</strong>");
 
     disposeOwner(owner);
   });
