@@ -16,10 +16,6 @@ import {
   isWithinInternalRange,
   removeInternalRangeMarkers,
   resolveElement,
-  $for,
-  hasRegisteredOwnerNode,
-  rootNodes,
-  disposeNodeOwners,
   withRenderHost,
 } from "@vynn/render";
 import { createOwner, createStateValue, disposeOwner, runWithOwner } from "@vynn/reactivity";
@@ -286,44 +282,6 @@ describe("@vynn/client RenderHost", () => {
     expect(root.childNodes).toHaveLength(0);
     value.value = "after disposal";
     expect(root.textContent).toBe("");
-  });
-
-  it("disposes stable keyed rows through the list range owner without per-row node registration", () => {
-    const owner = createOwner(null);
-    const host = createDOMRenderHost(document);
-    const root = document.createElement("ul");
-    const items = createStateValue([{ id: "a", value: "before" }]);
-
-    const list = withRenderHost(owner, host, () =>
-      $for(
-        () => items.value,
-        (item) => {
-          const row = document.createElement("li");
-          $insert(row, () => item.value.value, null, false);
-          return row;
-        },
-        (item) => item.id,
-        true,
-        false,
-        true,
-        true,
-      ),
-    );
-    root.append(...(list as Node[]));
-
-    const start = root.firstChild as Node;
-    const row = start.nextSibling as Node;
-    expect(row).toBeInstanceOf(HTMLLIElement);
-    expect(row.textContent).toBe("before");
-    expect(hasRegisteredOwnerNode(row)).toBe(true);
-    expect(rootNodes.get(row)).toBe(rootNodes.get(start));
-
-    disposeNodeOwners(start);
-    expect(root.childNodes).toHaveLength(0);
-
-    items.value = [{ id: "a", value: "after" }];
-    expect(root.childNodes).toHaveLength(0);
-    disposeOwner(owner);
   });
 
   it("skips structural identity checks for native DOM slot insertion", () => {

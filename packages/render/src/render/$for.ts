@@ -14,12 +14,18 @@ import { notify, track, type Source } from "@vynn/reactivity";
 import { untrack } from "@vynn/reactivity";
 import { createStateValue, type State } from "@vynn/reactivity";
 import { markRef } from "@vynn/reactivity";
+import {
+  hasRegisteredOwnerNode,
+  registerOwnerNode,
+  unregisterOwnerNodeAssociation,
+} from "./$cmpnt.util";
 import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
 const FOR_IDENTITY = Symbol("vynn.for.identity");
 const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
+const FOR_RENDERED_NODES = Symbol("vynn.for.rendered-nodes");
 
 /**
  * Adapts a reactive list item to the plain props-object contract expected by
@@ -73,6 +79,7 @@ type ForRow<T> = Owner & {
   [FOR_IDENTITY]?: unknown;
   [FOR_ITEM_VALUE]?: T;
   [FOR_INDEX_STATE]?: State<number>;
+  [FOR_RENDERED_NODES]?: JSX.Element;
 };
 
 type ForItemOwner<T> = ForRow<T> & Source & {
@@ -119,9 +126,34 @@ type ForBucket = {
 
 type ForIdentityEntry = number | ForBucket;
 
+function registerRenderedNodes(value: JSX.Element, owner: Owner): void {
+  if (Array.isArray(value)) {
+    for (const child of value) registerRenderedNodes(child as JSX.Element, owner);
+    return;
+  }
+
+  if (value && typeof value === "object" && "nodeType" in value) {
+    if (!hasRegisteredOwnerNode(value as Node)) registerOwnerNode(value as Node, owner, false);
+  }
+}
+
+function unregisterRenderedNodes(value: JSX.Element, owner: Owner): void {
+  if (Array.isArray(value)) {
+    for (const child of value) unregisterRenderedNodes(child as JSX.Element, owner);
+    return;
+  }
+
+  if (value && typeof value === "object" && "nodeType" in value) {
+    unregisterOwnerNodeAssociation(value as Node, owner);
+  }
+}
+
 function releaseForRow(owner: Owner): void {
   const entry = owner as ForRow<unknown>;
   const hasItemState = Object.prototype.hasOwnProperty.call(entry, "value");
+  const renderedNodes = entry[FOR_RENDERED_NODES];
+  if (renderedNodes !== undefined) unregisterRenderedNodes(renderedNodes, owner);
+  delete entry[FOR_RENDERED_NODES];
   delete entry[FOR_IDENTITY];
   // A row with an own value accessor is also its item State. Keep its backing
   // value readable through stale accessors, matching createStateValue.
@@ -220,6 +252,11 @@ export function $for<T>(
         const rendered = stableRow
           ? renderEach(renderedItem, renderedIndex)
           : createRowNode(renderedItem, renderedIndex, owner);
+
+        if (stableRow) {
+          entry[FOR_RENDERED_NODES] = rendered;
+          registerRenderedNodes(rendered, owner);
+        }
 
         if (outputIndex === undefined) outputNodes.push(rendered);
         else outputNodes[outputIndex] = rendered;

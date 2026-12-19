@@ -14,7 +14,6 @@ import {
   disposeNodeOwners,
   hasRegisteredOwnerNode,
   registerOwnerNode,
-  unregisterOwnerNodeAssociation,
   removeManagedNode,
 } from "./$cmpnt.util";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
@@ -82,13 +81,13 @@ export function $nodes(
   const owner = rangeOwner ?? createOwner(getOwner(), { identity: false });
 
   rangeEndByStart.set(start, end);
-  registerOwnerNode(start, owner, false);
-  registerOwnerNode(end, owner, false);
+  registerOwnerNode(start, owner);
+  registerOwnerNode(end, owner);
 
   // Preserve the server-rendered contents if the initial client render suspends.
   let nodes: Node[] = existingRange?.nodes ?? [];
   for (const node of nodes) {
-    if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner, false);
+    if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);
   }
 
   let revision = 0;
@@ -179,22 +178,11 @@ export function $nodes(
 
       removeManagedNode(start, { scopeOwner: owner, disposeOwners: false });
       removeManagedNode(end, { scopeOwner: owner, disposeOwners: false });
-    } else {
-      removeManagedNode(start, { scopeOwner: owner, disposeOwners: false });
-      removeManagedNode(end, { scopeOwner: owner, disposeOwners: false });
+      return;
     }
 
-    // Range-owned nodes use forward-only associations. Remove detached nodes
-    // too, since removeManagedNode only sees nodes with a live parent.
-    unregisterOwnerNodeAssociation(start, owner);
-    unregisterOwnerNodeAssociation(end, owner);
-    for (const node of nodes) unregisterOwnerNodeAssociation(node, owner);
-
-    // Range-owned nodes use forward-only associations. Remove detached nodes
-    // too, since removeManagedNode only sees nodes with a live parent.
-    unregisterOwnerNodeAssociation(start, owner);
-    unregisterOwnerNodeAssociation(end, owner);
-    for (const node of nodes) unregisterOwnerNodeAssociation(node, owner);
+    removeManagedNode(start, { scopeOwner: owner, disposeOwners: false });
+    removeManagedNode(end, { scopeOwner: owner, disposeOwners: false });
   });
 
   return [start, ...nodes, end];
