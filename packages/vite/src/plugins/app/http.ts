@@ -2,7 +2,6 @@ import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:
 
 import type { Transform } from "node:stream";
 import { isAbsolute, relative, sep } from "node:path";
-import { pipeline } from "node:stream/promises";
 import { constants as zlibConstants, createBrotliCompress, createGzip } from "node:zlib";
 
 import { toWebRequest } from "@vynn/server/node";
@@ -305,7 +304,6 @@ async function writeCompressedResponse(
 
   let clientDisconnected = false;
   let input: Promise<void> | undefined;
-  let output: Promise<void> | undefined;
 
   const cancelOnClose = () => {
     if (res.writableFinished) return;
@@ -315,7 +313,7 @@ async function writeCompressedResponse(
 
     // A disconnected client is an expected cancellation, not a compressor
     // failure. Destroy without an error so it cannot become an unhandled
-    // 'error' event after pipeline() has already settled.
+    // 'error' event after the response writer has settled.
     if (!compressor.destroyed) compressor.destroy();
   };
 
@@ -330,11 +328,41 @@ async function writeCompressedResponse(
       return;
     }
 
-    // Vite's preview compression middleware wraps this response before Vynn's
-    // post-hook runs. Content-Encoding is set before the first write so Vite
-    // passes this already-compressed stream through instead of compressing it
-    // again or making a decision from the first small SSR chunk.
-    output = pipeline(compressor, res);
+    // Vite's preview compression middleware temporarily intercepts
+    // ServerResponse.on() and replays listeners on the first write. Avoid
+    // stream.pipeline(), which installs enough listeners to exceed Node's
+    // default listener warning limit when Vite replays them. pipe() gives us
+    // the same backpressure handling with a much smaller listener footprint.
+    const output = new Promise<void>((resolveOutput, rejectOutput) => {
+      let settled = false;
+      const cleanup = () => {
+        res.off("finish", onFinish);
+        res.off("close", onResponseClose);
+        res.off("error", onResponseError);
+        compressor.off("error", onCompressorError);
+      };
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) rejectOutput(error);
+        else resolveOutput();
+      };
+      const onFinish = () => finish();
+      const onResponseClose = () => {
+        if (res.writableFinished) finish();
+        else finish(new Error("The client disconnected during the compressed response."));
+      };
+      const onResponseError = (error: Error) => finish(error);
+      const onCompressorError = (error: Error) => finish(error);
+
+      res.once("finish", onFinish);
+      res.once("close", onResponseClose);
+      res.once("error", onResponseError);
+      compressor.once("error", onCompressorError);
+    });
+
+    compressor.pipe(res);
     input = (async () => {
       while (!res.destroyed && !res.writableEnded && !compressor.destroyed) {
         const { done, value } = await reader.read();
@@ -361,14 +389,14 @@ async function writeCompressedResponse(
     if (!res.errored && (clientDisconnected || (res.destroyed && !res.writableFinished))) {
       await reader.cancel().catch(() => undefined);
       if (!compressor.destroyed) compressor.destroy();
-      await Promise.allSettled([input ?? Promise.resolve(), output ?? Promise.resolve()]);
+      await Promise.allSettled([input ?? Promise.resolve()]);
       return;
     }
 
     const cause = error instanceof Error ? error : new Error(String(error));
     if (!compressor.destroyed) compressor.destroy(cause);
     await reader.cancel(cause).catch(() => undefined);
-    await Promise.allSettled([input ?? Promise.resolve(), output ?? Promise.resolve()]);
+    await Promise.allSettled([input ?? Promise.resolve()]);
     if (!res.destroyed) res.destroy(cause);
     throw cause;
   } finally {

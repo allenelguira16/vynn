@@ -67,7 +67,7 @@ const ServerFunctionsReferencePage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { createServerReference } from "@vynn/server-function/client";\n\n type LoadAccount = (accountId: string) => Promise<Account>;\n\nconst loadAccount = createServerReference<LoadAccount>(\n  "vynn_0123456789abcdefabcd",\n  { endpoint: "/__@vynn/server-function" },\n);\n\nconst account = await loadAccount("acct_42");'
+        'import { createServerReference } from "@vynn/server-function/client";\n\n type LoadAccount = (accountId: string) => Promise<Account>;\n\nconst loadAccount = createServerReference<LoadAccount>(\n  "vynn_0123456789abcdefabcd",\n  { endpoint: "/__vynn/server-function" },\n);\n\nconst account = await loadAccount("acct_42");'
       }
     />
     <p>
@@ -115,7 +115,7 @@ const ServerFunctionsReferencePage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { createServerFunctionHandler } from "@vynn/server-function/server";\n\nconst handleServerFunction = createServerFunctionHandler({\n  endpoint: "/__@vynn/server-function",\n  maxRequestBytes: 1024 * 1024,\n  allowedOrigins: ["https://app.example.com"],\n  exposeErrors: false,\n  resolve: (id) => serverFunctions.get(id),\n});\n\nasync function handleRequest(request: Request) {\n  const rpcResponse = await handleServerFunction(request);\n  if (rpcResponse) return rpcResponse;\n\n  return handleApplicationRequest(request);\n}'
+        'import { createServerFunctionHandler } from "@vynn/server-function/server";\n\nconst handleServerFunction = createServerFunctionHandler({\n  endpoint: "/__vynn/server-function",\n  maxRequestBytes: 1024 * 1024,\n  allowedOrigins: ["https://app.example.com"],\n  exposeErrors: false,\n  resolve: (id) => serverFunctions.get(id),\n});\n\nasync function handleRequest(request: Request) {\n  const rpcResponse = await handleServerFunction(request);\n  if (rpcResponse) return rpcResponse;\n\n  return handleApplicationRequest(request);\n}'
       }
     />
     <div class="not-prose my-5 overflow-x-auto">
@@ -133,7 +133,7 @@ const ServerFunctionsReferencePage = () => (
             </td>
             <td>
               Absolute pathname handled by this function. Defaults to{" "}
-              <code>/__@vynn/server-function</code>.
+              <code>/__vynn/server-function</code>.
             </td>
           </tr>
           <tr>

@@ -24,7 +24,7 @@ const ServerFunctionsPage = () => (
     <p>
       The option can also be an object. It supports <code>endpoint</code>,
       <code>maxRequestBytes</code>, <code>allowedOrigins</code>, <code>exposeErrors</code>, and
-      <code>enabled</code>. The default endpoint is <code>/__@vynn/server-function</code> and the
+      <code>enabled</code>. The default endpoint is <code>/__vynn/server-function</code> and the
       default request body limit is 1 MiB.
     </p>
     <CodeBlock

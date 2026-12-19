@@ -330,6 +330,99 @@ describe("SSR response compression", () => {
     },
   );
 
+  it("stays below the Node listener limit behind Vite's deferred response-listener wrapper", async () => {
+    const expected = "<!doctype html><html><head></head><body>" +
+      "<main>" + "Vynn preview stream ".repeat(512) + "</main></body></html>";
+    let closeListenersAtFirstWrite = 0;
+
+    const server = createServer((_req, res) => {
+      // Vite's preview compression middleware defers response listeners until
+      // the first write, then reattaches them to the original ServerResponse.
+      const originalOn = res.on.bind(res);
+      const pending: Array<[string | symbol, (...args: never[]) => void]> = [];
+      let started = false;
+      res.on = ((event: string | symbol, listener: (...args: never[]) => void) => {
+        if (started) originalOn(event as never, listener as never);
+        else pending.push([event, listener]);
+        return res;
+      }) as typeof res.on;
+
+      const originalWrite = res.write.bind(res);
+      res.write = ((chunk: never, ...args: never[]) => {
+        if (!started) {
+          started = true;
+          for (const [event, listener] of pending) {
+            originalOn(event as never, listener as never);
+          }
+          pending.length = 0;
+          closeListenersAtFirstWrite = res.listenerCount("close");
+        }
+        return originalWrite(chunk, ...args);
+      }) as typeof res.write;
+
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(Buffer.from(expected.slice(0, 80)));
+          controller.enqueue(Buffer.from(expected.slice(80)));
+          controller.close();
+        },
+      });
+
+      void writeResponse(
+        res,
+        new Response(body, {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }),
+        { acceptEncoding: "br" },
+      );
+    });
+
+    server.listen(0, "127.0.0.1");
+    await new Promise<void>((resolveListen) => server.once("listening", resolveListen));
+
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("Test server did not bind a TCP port");
+      }
+
+      const compressed = await new Promise<{ encoding: string | undefined; body: Buffer }>(
+        (resolveResponse, rejectResponse) => {
+          const client = httpRequest(
+            {
+              host: "127.0.0.1",
+              port: address.port,
+              path: "/",
+              headers: { "accept-encoding": "br" },
+            },
+            (response) => {
+              const chunks: Buffer[] = [];
+              response.on("data", (chunk: Buffer) => chunks.push(chunk));
+              response.on("end", () => {
+                resolveResponse({
+                  encoding: response.headers["content-encoding"],
+                  body: Buffer.concat(chunks),
+                });
+              });
+              response.on("error", rejectResponse);
+            },
+          );
+          client.on("error", rejectResponse);
+          client.end();
+        },
+      );
+
+      expect(compressed.encoding).toBe("br");
+      expect(brotliDecompressSync(compressed.body).toString()).toBe(expected);
+      expect(closeListenersAtFirstWrite).toBeLessThan(10);
+    } finally {
+      await new Promise<void>((resolveClose, rejectClose) => {
+        server.close((error) => (error ? rejectClose(error) : resolveClose()));
+        server.closeAllConnections();
+      });
+    }
+  });
+
   it.each([
     ["gzip", "gzip"],
     ["br", "br"],

@@ -1,4 +1,4 @@
-import { DEFAULT_ENDPOINT } from "./shared.ts";
+import { DEFAULT_ENDPOINT, SERVER_FUNCTIONS_MANIFEST_ID } from "./shared.ts";
 
 export function makeClientRuntime(endpoint: string = DEFAULT_ENDPOINT): string {
   const resolvedEndpoint = endpoint || DEFAULT_ENDPOINT;
@@ -20,6 +20,7 @@ export function makeServerRuntime(
     exposeErrors: boolean;
     development: boolean;
   },
+  resolveFromBuildManifest = false,
 ): string {
   return [
     'import { createServerFunctionHandler, createServerReference as createVynnServerReference } from "@vynn/server-function/server";',
@@ -39,6 +40,16 @@ export function makeServerRuntime(
     "  exposeErrors,",
     "  development,",
     "  resolveWithCaptures: true,",
+    ...(resolveFromBuildManifest
+      ? [
+          "  resolve: async (id) => {",
+          "    const { resolveServerFunction } = await import(" +
+            JSON.stringify(SERVER_FUNCTIONS_MANIFEST_ID) +
+            ");",
+          "    return resolveServerFunction(id);",
+          "  },",
+        ]
+      : []),
     "  context: serverFunctionContextAdapter,",
     "});",
     "",
