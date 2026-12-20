@@ -721,7 +721,7 @@ function runInExecutionContext<T>(
 
     return runWithOwner(executionOwner, runWithActiveExecution<T>);
   } finally {
-    if (!ownerScopeEstablished) delete execution.executionCallback;
+    if (!ownerScopeEstablished) execution.executionCallback = undefined;
     active = previous;
     computation.running = previousRunning;
     executionDepth--;

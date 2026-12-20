@@ -211,7 +211,8 @@ describe("reactivity dependency storage", () => {
       .toBeUndefined();
     expect(Object.hasOwn(computation, "computation")).toBe(false);
     expect(Object.hasOwn(computation, "dependencySet")).toBe(false);
-    expect(Object.hasOwn(computation, "executionCallback")).toBe(false);
+    expect((computation as Computation & { executionCallback?: unknown }).executionCallback)
+      .toBeUndefined();
     expect(source.firstObserver).toBe(computation);
 
     computation.dispose();
