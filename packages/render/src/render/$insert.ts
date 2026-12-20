@@ -105,6 +105,15 @@ function finalizeInsertRenderEffect(owner: Owner): void {
     }
   }
 
+  computation.element = undefined;
+  computation.child = undefined;
+  computation.cleanupTarget = undefined;
+  computation.slotAnchor = undefined;
+  computation.slotStartAnchor = undefined;
+  delete computation.ownsScopeOwner;
+  delete computation.requiresRenderOwner;
+  delete computation.canReleaseTerminalSlotAnchor;
+
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) {
     throw new AggregateError(errors, "[Vynn] Multiple dynamic slot cleanups failed.");
