@@ -20,6 +20,7 @@ describe("reactivity/effect.ts", () => {
 
     const computation = owner.children?.[0];
     expect(computation).toBeDefined();
+    expect(Object.hasOwn(computation!, "onDispose")).toBe(false);
     expect(
       Object.getOwnPropertySymbols(computation!).some(
         (symbol) => symbol.description === "vynn.owner-dispose-callback",

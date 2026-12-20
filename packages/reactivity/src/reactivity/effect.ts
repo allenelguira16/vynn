@@ -134,9 +134,11 @@ function createEffect(
 
   computation = createComputation(() => {
     batch(() => {
-      cancelGenerator?.();
-      cancelGenerator = undefined;
-      computation.onDispose = undefined;
+      if (cancelGenerator) {
+        cancelGenerator();
+        cancelGenerator = undefined;
+        computation.onDispose = undefined;
+      }
 
       const effect = computation as EffectComputation;
       const previousCleanup = effect[EFFECT_CLEANUP];
