@@ -18,6 +18,7 @@ import {
   assertNotInComputedGetter,
   batch,
   createComputation,
+  createSharedParentOwnedComputation,
   execute,
   runComputation,
   untrack,
@@ -81,6 +82,27 @@ type RenderHandleComputation = EffectComputation & {
   [RENDER_HANDLE_SUPPRESS_HYDRATION]?: true;
   [RENDER_HANDLE_HYDRATION_ATTEMPT]?: unknown;
 };
+
+const renderHandleSharedFields = new WeakMap<
+  (computation: Computation) => void | EffectCleanup,
+  object
+>();
+
+function getRenderHandleSharedFields(
+  callback: (computation: Computation) => void | EffectCleanup,
+): object {
+  let fields = renderHandleSharedFields.get(callback);
+  if (!fields) {
+    fields = {
+      callback: runRenderHandleComputation,
+      priority: 1,
+      [RENDER_HANDLE_CALLBACK]: callback,
+    };
+    renderHandleSharedFields.set(callback, fields);
+  }
+
+  return fields;
+}
 
 /** Executes the user callback inside the already-active graph execution. */
 function executeRenderHandle(execution: ExecutionContext): void | EffectCleanup {
@@ -160,16 +182,10 @@ function createRenderEffectHandle(
   }
 
   const suppressHydration = areRuntimeHydrationClaimsDisabled();
-  const computation = createComputation(
-    runRenderHandleComputation,
-    1,
+  const computation = createSharedParentOwnedComputation(
+    getRenderHandleSharedFields(callback),
     owner ?? undefined,
-    false,
-    true,
-    true,
   ) as RenderHandleComputation;
-
-  computation[RENDER_HANDLE_CALLBACK] = callback;
   if (suppressHydration) computation[RENDER_HANDLE_SUPPRESS_HYDRATION] = true;
   Object.assign(computation, initialState);
   // The parent-owner execution trampoline invokes this shared runner with

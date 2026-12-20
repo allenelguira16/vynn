@@ -4,6 +4,7 @@ import {
   batch,
   cleanup,
   createComputation,
+  createSharedParentOwnedComputation,
   createComputedComputation,
   execute,
   executeInitialComputation,
@@ -82,6 +83,34 @@ describe("reactivity dependency storage", () => {
 
     disposeOwner(owner);
     expect(computation.disposed).toBe(true);
+    expect(owner.children).toHaveLength(0);
+  });
+
+  it("shares immutable parent-owned computation fields on a cached prototype", () => {
+    const owner = createOwner(null);
+    const callback = () => {};
+    const sharedFields = {
+      callback,
+      priority: 1 as const,
+      marker: callback,
+    };
+
+    const first = createSharedParentOwnedComputation(sharedFields, owner);
+    const second = createSharedParentOwnedComputation(sharedFields, owner);
+
+    expect(first.parent).toBe(owner);
+    expect(second.parent).toBe(owner);
+    expect(first.callback).toBe(callback);
+    expect(second.callback).toBe(callback);
+    expect(first.priority).toBe(1);
+    expect(Object.hasOwn(first, "callback")).toBe(false);
+    expect(Object.hasOwn(first, "priority")).toBe(false);
+    expect(Object.hasOwn(first, "marker")).toBe(false);
+    expect(Object.getPrototypeOf(first)).toBe(Object.getPrototypeOf(second));
+    expect(owner.children).toEqual([first, second]);
+
+    first.dispose();
+    second.dispose();
     expect(owner.children).toHaveLength(0);
   });
 

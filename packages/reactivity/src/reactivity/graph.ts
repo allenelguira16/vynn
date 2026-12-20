@@ -1231,6 +1231,43 @@ Object.defineProperties(ParentOwnedComputationNode.prototype, {
   },
 });
 
+const sharedParentOwnedComputationPrototypes = new WeakMap<object, object>();
+
+/**
+ * Creates a parent-owned computation whose immutable fields live on a cached
+ * shared prototype. Use for high-volume computations with the same callback
+ * and other stable metadata; per-instance state remains on the computation.
+ */
+export function createSharedParentOwnedComputation(
+  sharedFields: object,
+  owner?: Owner,
+): Computation {
+  const parent = owner ?? getOwner();
+  if (parent?.disposed) {
+    throw new Error("[Vynn] Cannot create a computation under a disposed Owner.");
+  }
+
+  let prototype = sharedParentOwnedComputationPrototypes.get(sharedFields);
+  if (!prototype) {
+    prototype = Object.create(ParentOwnedComputationNode.prototype) as object;
+    Object.defineProperties(prototype, Object.getOwnPropertyDescriptors(sharedFields));
+    sharedParentOwnedComputationPrototypes.set(sharedFields, prototype);
+  }
+
+  const computation = Object.create(prototype) as Computation;
+  computation.parent = parent ?? null;
+  computation.running = false;
+  computation.runID = 0;
+
+  if (parent) {
+    const children = parent.children ?? (parent.children = []);
+    if (!parent.hasLifecycleWork) parent.hasLifecycleWork = true;
+    children.push(computation);
+  }
+
+  return computation;
+}
+
 /**
  * Construct the fixed graph shape used by computed values without routing
  * through the configurable computation factory. A computed is always a
