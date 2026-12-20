@@ -46,6 +46,24 @@ export function withDOMNamespaceArgs<T, TFirst, TSecond>(
   }
 }
 
+/** Invokes a callback with an explicit receiver while entering a DOM namespace. */
+export function withDOMNamespaceThis<T, TThis>(
+  namespace: string,
+  callback: (this: TThis) => T,
+  thisArg: TThis,
+): T {
+  if (namespace === currentNamespace) return callback.call(thisArg);
+
+  const previous = currentNamespace;
+  currentNamespace = namespace;
+
+  try {
+    return callback.call(thisArg);
+  } finally {
+    currentNamespace = previous;
+  }
+}
+
 /** Returns the namespace active for the current JSX child render. */
 export function getCurrentDOMNamespace(): string {
   return currentNamespace;

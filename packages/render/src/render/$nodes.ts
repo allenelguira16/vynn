@@ -16,7 +16,7 @@ import {
   registerOwnerNode,
   removeManagedNode,
 } from "./$cmpnt.util";
-import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
+import { getCurrentDOMNamespace, withDOMNamespace, withDOMNamespaceThis } from "./namespace";
 import { getRenderHostOrUndefined } from "../host";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 
@@ -60,9 +60,12 @@ export function $nodes(
   child: () => JSX.Element,
   existingRange?: ServerRenderedLazyRange,
   rangeOwner?: Owner,
+  childThis?: Owner,
 ): JSX.Element {
   const namespace = getCurrentDOMNamespace();
-  const renderChild = () => withDOMNamespace(namespace, child);
+  const renderChild = childThis
+    ? () => withDOMNamespaceThis(namespace, child as (this: Owner) => JSX.Element, childThis)
+    : () => withDOMNamespace(namespace, child);
 
   if (import.meta.env.SSR) {
     return resolveSSRChild(renderChild) as unknown as JSX.Element;

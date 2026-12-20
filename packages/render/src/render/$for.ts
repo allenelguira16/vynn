@@ -140,13 +140,13 @@ function releaseForList(owner: Owner): void {
 }
 
 /** Shared $nodes child callback for non-stable list rows. */
-function renderForRow(): JSX.Element {
-  const owner = getOwner() as ForRow<unknown> | null;
-  const listOwner = owner?.parent as ForListOwner | null;
+function renderForRow(this: ForRow<unknown>): JSX.Element {
+  const owner = this;
+  const listOwner = owner.parent as ForListOwner | null;
   const namespace = listOwner?.[FOR_LIST_NAMESPACE];
   const each = listOwner?.[FOR_LIST_RENDER_EACH];
 
-  if (!owner || !listOwner || namespace === undefined || !each) {
+  if (!listOwner || namespace === undefined || !each) {
     throw new Error("[Vynn] A list row was rendered without its list Owner context.");
   }
 
@@ -229,7 +229,7 @@ export function $for<T>(
     }
     entry[FOR_INDEX_STATE] = index;
 
-    return $nodes(renderForRow, undefined, owner);
+    return $nodes(renderForRow, undefined, owner, owner);
   };
 
   const createRow = (
