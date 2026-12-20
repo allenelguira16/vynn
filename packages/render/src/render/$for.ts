@@ -19,6 +19,8 @@ import { getCurrentDOMNamespace, withDOMNamespaceArgs } from "./namespace";
 
 const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
+const FOR_LIST_NAMESPACE = Symbol("vynn.for.list-namespace");
+const FOR_LIST_RENDER_EACH = Symbol("vynn.for.list-render-each");
 
 /**
  * Adapts a reactive list item to the plain props-object contract expected by
@@ -70,7 +72,12 @@ export function $forItemProps<T>(item: State<T>): T {
 
 type ForRow<T> = Owner & {
   [FOR_ITEM_VALUE]?: T;
-  [FOR_INDEX_STATE]?: State<number>;
+  [FOR_INDEX_STATE]?: State<number> | number;
+};
+
+type ForListOwner = Owner & {
+  [FOR_LIST_NAMESPACE]?: string;
+  [FOR_LIST_RENDER_EACH]?: (item: unknown, index: unknown) => JSX.Element;
 };
 
 type ForItemOwner<T> = ForRow<T> & Source & {
@@ -124,6 +131,35 @@ function releaseForRow(owner: Owner): void {
   // value readable through stale accessors, matching createStateValue.
   if (!hasItemState) delete entry[FOR_ITEM_VALUE];
   delete entry[FOR_INDEX_STATE];
+}
+
+function releaseForList(owner: Owner): void {
+  const list = owner as ForListOwner;
+  delete list[FOR_LIST_NAMESPACE];
+  delete list[FOR_LIST_RENDER_EACH];
+}
+
+/** Shared $nodes child callback for non-stable list rows. */
+function renderForRow(): JSX.Element {
+  const owner = getOwner() as ForRow<unknown> | null;
+  const listOwner = owner?.parent as ForListOwner | null;
+  const namespace = listOwner?.[FOR_LIST_NAMESPACE];
+  const each = listOwner?.[FOR_LIST_RENDER_EACH];
+
+  if (!owner || !listOwner || namespace === undefined || !each) {
+    throw new Error("[Vynn] A list row was rendered without its list Owner context.");
+  }
+
+  const item = Object.prototype.hasOwnProperty.call(owner, "value")
+    ? owner
+    : owner[FOR_ITEM_VALUE];
+  const index = owner[FOR_INDEX_STATE];
+
+  if (index === undefined) {
+    throw new Error("[Vynn] A list row is missing its render index.");
+  }
+
+  return withDOMNamespaceArgs(namespace, each, item, index);
 }
 
 // Map uses SameValueZero, while explicit list keys use Object.is semantics.
@@ -183,12 +219,18 @@ export function $for<T>(
     item: T | State<T>,
     index: number | State<number>,
     owner: Owner,
-  ): JSX.Element =>
-    $nodes(() => {
-      // A positional row keeps its slot and updates the item's accessor.
-      // Explicitly keyed rows keep their owner when they move to another slot.
-      return renderEach(item, index);
-    }, undefined, owner);
+  ): JSX.Element => {
+    const entry = owner as ForRow<T>;
+
+    // The shared child callback reads arguments from the existing row Owner.
+    // This replaces one captured closure per row without adding an args object.
+    if (!Object.prototype.hasOwnProperty.call(entry, "value")) {
+      entry[FOR_ITEM_VALUE] = item as T;
+    }
+    entry[FOR_INDEX_STATE] = index;
+
+    return $nodes(renderForRow, undefined, owner);
+  };
 
   const createRow = (
     item: T,
@@ -249,7 +291,13 @@ export function $for<T>(
     }
 
     const indexState = entry[FOR_INDEX_STATE];
-    if (indexState && indexState.value !== index) indexState.value = index;
+    if (
+      indexState !== undefined &&
+      typeof indexState !== "number" &&
+      indexState.value !== index
+    ) {
+      indexState.value = index;
+    }
   };
 
   if (import.meta.env.SSR) {
@@ -266,6 +314,13 @@ export function $for<T>(
 
   const listOwner = createOwner(parentOwner, { identity: false });
   parentOwner = listOwner;
+  const listScope = listOwner as ForListOwner;
+  listScope[FOR_LIST_NAMESPACE] = namespace;
+  listScope[FOR_LIST_RENDER_EACH] = invokeEach as (
+    item: unknown,
+    index: unknown,
+  ) => JSX.Element;
+  setOwnerDisposeCallback(listOwner, releaseForList, false);
 
   let result: JSX.Element[] = [];
   let oldEntries: ForRow<T>[] = [];

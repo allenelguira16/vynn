@@ -56,6 +56,51 @@ describe("render conditionals and keyed list reconciliation", () => {
     expect(itemState.value.label).toBe("After");
   });
 
+  it("renders non-stable list rows through a shared Owner-backed child callback", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" },
+    ]);
+    const destroyed: string[] = [];
+    let rows!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      rows = document.createElement("ul");
+      $insert(
+        rows,
+        () => $for(
+          () => items.value,
+          (item: State<Item>, index) => {
+            const row = document.createElement("li");
+            row.dataset.index = String(typeof index === "number" ? index : index.value);
+            $insert(row, () => item.value.label);
+            onDestroy(() => destroyed.push(item.value.id));
+            return row;
+          },
+          (item) => item.id,
+        ),
+      );
+      return rows;
+    }, container);
+
+    expect([...rows.children].map((row) => row.textContent)).toEqual(["Alpha", "Beta"]);
+    expect([...rows.children].map((row) => row.getAttribute("data-index"))).toEqual(["0", "1"]);
+
+    items.value = [
+      { id: "b", label: "Beta updated" },
+      { id: "a", label: "Alpha updated" },
+    ];
+
+    expect([...rows.children].map((row) => row.textContent)).toEqual(["Beta updated", "Alpha updated"]);
+    expect([...rows.children].map((row) => row.getAttribute("data-index"))).toEqual(["0", "1"]);
+    expect(destroyed).toEqual([]);
+
+    unmount();
+    expect(destroyed.sort()).toEqual(["a", "b"]);
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("keeps direct component props reactive when a positional item is replaced", () => {
     const container = document.createElement("div");
     const item = createStateValue({ label: "Before" });
