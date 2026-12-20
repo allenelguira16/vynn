@@ -7,6 +7,7 @@ import {
   HTML_NAMESPACE,
   SVG_NAMESPACE,
   withDOMNamespace,
+  withDOMNamespaceArgs,
 } from "@vynn/render";
 
 describe("render/namespace.ts", () => {
@@ -31,6 +32,32 @@ describe("render/namespace.ts", () => {
       SVG_NAMESPACE,
     );
     expect(getChildDOMNamespace(HTML_NAMESPACE, "div", "svg")).toBe(SVG_NAMESPACE);
+  });
+
+  it("passes row arguments without a wrapper and restores namespace after errors", () => {
+    const callback = (tag: string, value: number) => {
+      expect(getCurrentDOMNamespace()).toBe(SVG_NAMESPACE);
+      return tag + value;
+    };
+
+    expect(
+      withDOMNamespaceArgs(SVG_NAMESPACE, callback, "circle", 7),
+    ).toBe("circle7");
+    expect(getCurrentDOMNamespace()).toBe(HTML_NAMESPACE);
+
+    expect(() =>
+      withDOMNamespaceArgs(
+        SVG_NAMESPACE,
+        () => {
+          expect(getCurrentDOMNamespace()).toBe(SVG_NAMESPACE);
+          throw new Error("row render failed");
+        },
+        "circle",
+        8,
+      ),
+    ).toThrow("row render failed");
+
+    expect(getCurrentDOMNamespace()).toBe(HTML_NAMESPACE);
   });
 
   it("restores the parent namespace when nested rendering throws", () => {

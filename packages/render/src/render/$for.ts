@@ -15,7 +15,7 @@ import { untrack } from "@vynn/reactivity";
 import { createStateValue, type State } from "@vynn/reactivity";
 import { markRef } from "@vynn/reactivity";
 import { $nodes } from "./$nodes";
-import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
+import { getCurrentDOMNamespace, withDOMNamespaceArgs } from "./namespace";
 
 const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
@@ -177,7 +177,7 @@ export function $for<T>(
     item: T | State<T>,
     index: number | State<number>,
   ): JSX.Element =>
-    withDOMNamespace(namespace, () => invokeEach(item, index));
+    withDOMNamespaceArgs(namespace, invokeEach, item, index);
 
   const createRowNode = (
     item: T | State<T>,
