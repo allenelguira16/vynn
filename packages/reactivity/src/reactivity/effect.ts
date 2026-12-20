@@ -91,7 +91,11 @@ function executeRenderHandle(execution: ExecutionContext): void | EffectCleanup 
   const suppressHydration = computation[RENDER_HANDLE_SUPPRESS_HYDRATION] === true;
 
   try {
-    const result = runWithHydrationClaims(suppressHydration, callback, computation);
+    const result = runWithHydrationClaims(
+      suppressHydration,
+      callback as unknown as () => void | EffectCleanup,
+      computation,
+    );
     if (isReactiveGenerator(result)) {
       throw new TypeError(
         "[vynn]: $renderEffect() must remain synchronous and cannot use a generator.",
