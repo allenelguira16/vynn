@@ -141,8 +141,7 @@ function releaseForList(owner: Owner): void {
 
 /** Shared $nodes child callback for non-stable list rows. */
 function renderForRow(this: ForRow<unknown>): JSX.Element {
-  const owner = this;
-  const listOwner = owner.parent as ForListOwner | null;
+  const listOwner = this.parent as ForListOwner | null;
   const namespace = listOwner?.[FOR_LIST_NAMESPACE];
   const each = listOwner?.[FOR_LIST_RENDER_EACH];
 
@@ -150,10 +149,10 @@ function renderForRow(this: ForRow<unknown>): JSX.Element {
     throw new Error("[Vynn] A list row was rendered without its list Owner context.");
   }
 
-  const item = Object.prototype.hasOwnProperty.call(owner, "value")
-    ? owner
-    : owner[FOR_ITEM_VALUE];
-  const index = owner[FOR_INDEX_STATE];
+  const item = Object.prototype.hasOwnProperty.call(this, "value")
+    ? this
+    : this[FOR_ITEM_VALUE];
+  const index = this[FOR_INDEX_STATE];
 
   if (index === undefined) {
     throw new Error("[Vynn] A list row is missing its render index.");
