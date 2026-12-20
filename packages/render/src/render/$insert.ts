@@ -106,7 +106,6 @@ function finalizeInsertRenderEffect(owner: Owner): void {
 
   computation.element = undefined;
   computation.child = undefined;
-  computation.cleanupTarget = undefined;
   computation.slotAnchor = undefined;
   computation.slotStartAnchor = undefined;
   delete computation.ownsScopeOwner;
