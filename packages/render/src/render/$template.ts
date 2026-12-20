@@ -833,19 +833,14 @@ function registerTemplateNode(
 
 function createSSRTemplateNode(
   descriptor: TemplateNodeDescriptor,
-  instance: TemplateInstance,
   namespace: string,
 ): SSR_NODE {
   if (descriptor.kind === "text") {
-    const node = createTemplateText(descriptor.value) as SSR_NODE;
-    registerTemplateNode(instance, descriptor, node);
-    return node;
+    return createTemplateText(descriptor.value) as SSR_NODE;
   }
 
   if (descriptor.kind === "anchor") {
-    const node = createTemplateComment(getTemplateAnchorMarker(descriptor.id)) as SSR_NODE;
-    registerTemplateNode(instance, descriptor, node);
-    return node;
+    return createTemplateComment(getTemplateAnchorMarker(descriptor.id)) as SSR_NODE;
   }
 
   const element = withDOMNamespace(
@@ -857,15 +852,13 @@ function createSSRTemplateNode(
     setTemplateAttribute(element, name, value);
   }
 
-  registerTemplateNode(instance, descriptor, element);
-
   const childNamespace = getChildDOMNamespace(
     getTemplateNodeNamespace(element) ?? HTML_NAMESPACE,
     descriptor.tag,
   );
 
   for (const child of descriptor.children) {
-    insertTemplateNode(element, createSSRTemplateNode(child, instance, childNamespace));
+    insertTemplateNode(element, createSSRTemplateNode(child, childNamespace));
   }
 
   return element;
@@ -1228,11 +1221,10 @@ function getTemplateData(markup: string, namespace: string): TemplateData {
     const descriptor: TemplateElementDescriptor = simpleTag
       ? { kind: "element", tag: simpleTag, attributes: [], children: [] }
       : parseServerTemplate(markup);
-    const data = {
-      descriptor,
-      blueprint: createTemplateBlueprint(descriptor),
-      simpleTag,
-    };
+    // SSR nodes already expose firstChild/nextSibling and slot anchors are
+    // found directly by id. A hydration blueprint and per-instance node map
+    // are client-only state, so do not allocate either during server rendering.
+    const data = { descriptor, simpleTag };
 
     templateDataCache.set(key, data);
     return data;
@@ -1406,8 +1398,7 @@ function createDynamicTemplateFactory<T extends Element = Element>(
     const data = getTemplateData(markup, namespace);
 
     if (import.meta.env.SSR) {
-      const instance = createTemplateInstance(data.blueprint!);
-      return createSSRTemplateNode(data.descriptor!, instance, namespace) as unknown as T;
+      return createSSRTemplateNode(data.descriptor!, namespace) as unknown as T;
     }
 
     const fragment = data.template ? cloneTemplateNode(data.template) : undefined;
