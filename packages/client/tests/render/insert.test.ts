@@ -335,7 +335,7 @@ describe("render/$insert.ts", () => {
 
     const unmount = renderToDOM(() => {
       element = document.createElement("div");
-      anchor = document.createComment("$vslot");
+      anchor = document.createComment("$v~slot");
       following = document.createElement("span");
       following.textContent = "static";
       element.append(anchor, following);
