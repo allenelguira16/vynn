@@ -9,6 +9,7 @@ import { $cmpnt } from "@vynn/render";
 import { $for, $forItemProps } from "@vynn/render";
 import { $if } from "@vynn/render";
 import { $insert } from "@vynn/render";
+import { setDOMAttributeValue } from "@vynn/render";
 import { $nodes } from "@vynn/render";
 import { createStateValue, $state, type State } from "@vynn/reactivity";
 
@@ -216,6 +217,53 @@ describe("render conditionals and keyed list reconciliation", () => {
     unmount();
     expect(container.childNodes).toHaveLength(0);
     expect(destroyed).toEqual(["child"]);
+  });
+
+  it("disposes stable row Owners through their list range when raw HTML replaces the host", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" },
+    ]);
+    const destroyed: string[] = [];
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () => $for(
+          () => items.value,
+          (item: State<Item>) => {
+            const row = document.createElement("li");
+            $insert(row, () => item.value.label);
+            onDestroy(() => destroyed.push(item.value.id));
+            return row;
+          },
+          (item) => item.id,
+          true,
+          false,
+          true,
+        ),
+      );
+      return list;
+    }, container);
+
+    expect(list.textContent).toBe("AlphaBeta");
+
+    setDOMAttributeValue(list, "html", "<strong>raw replacement</strong>");
+
+    expect(list.textContent).toBe("raw replacement");
+    expect(destroyed).toHaveLength(2);
+    expect(destroyed).toEqual(expect.arrayContaining(["a", "b"]));
+
+    items.value = [{ id: "c", label: "Charlie" }];
+
+    expect(list.textContent).toBe("raw replacement");
+    expect(destroyed).toHaveLength(2);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
   });
 
   it("stops list reconciliation when its containing range is removed", () => {
