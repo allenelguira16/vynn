@@ -326,6 +326,43 @@ describe("render/$insert.ts", () => {
     unmount();
   });
 
+  it("moves terminal slot cleanup from its anchor to the host", () => {
+    const container = document.createElement("div");
+    const value = $state("before");
+    let element!: HTMLDivElement;
+    let anchor!: Comment;
+    let following!: HTMLSpanElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      anchor = document.createComment("$vslot");
+      following = document.createElement("span");
+      following.textContent = "static";
+      element.append(anchor, following);
+      $insert(element, () => value.value, "slot", false);
+      return element;
+    }, container);
+
+    expect(element.textContent).toBe("beforestatic");
+    expect(hasRegisteredNodeCleanup(anchor)).toBe(true);
+    expect(hasRegisteredNodeCleanup(element)).toBe(false);
+
+    element.removeChild(following);
+    value.value = "after";
+
+    expect(element.textContent).toBe("after");
+    expect(anchor.parentNode).toBeNull();
+    expect(hasRegisteredNodeCleanup(anchor)).toBe(false);
+    expect(hasRegisteredNodeCleanup(element)).toBe(true);
+
+    value.value = "updated";
+    expect(element.textContent).toBe("updated");
+
+    unmount();
+    expect(hasRegisteredNodeCleanup(element)).toBe(false);
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("disposes anchored slot owners without per-node output registrations", () => {
     const container = document.createElement("div");
     let element!: HTMLDivElement;

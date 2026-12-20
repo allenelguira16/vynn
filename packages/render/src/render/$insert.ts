@@ -47,7 +47,6 @@ type InsertRenderComputation = Owner & {
   dispose(): void;
   element?: Element;
   child?: (() => JSX.Element) | JSX.Element;
-  cleanupTarget?: Node;
   ownsScopeOwner?: boolean;
   requiresRenderOwner?: true;
   slotAnchor?: Node | null;
@@ -62,7 +61,7 @@ type InsertRenderComputation = Owner & {
 /** Shared slot finalizer; the computation itself is the node cleanup entry. */
 function finalizeInsertRenderEffect(owner: Owner): void {
   const computation = owner as InsertRenderComputation;
-  const cleanupTarget = computation.cleanupTarget ?? computation.element;
+  const cleanupTarget = computation.slotAnchor ?? computation.element;
   if (cleanupTarget) unregisterNodeCleanup(cleanupTarget, computation);
 
   const currentRenderOwner = computation.renderOwner;
@@ -673,6 +672,8 @@ function renderInsertEffect(computation: InsertRenderComputation): void {
           const terminalAnchor = slotAnchor;
           slotAnchor = null;
           computation.slotAnchor = null;
+          unregisterNodeCleanup(terminalAnchor, computation);
+          registerNodeCleanup(element, computation);
           removeRenderedNode(element, terminalAnchor, scopeOwner);
         }
         return;
@@ -714,7 +715,9 @@ function renderInsertEffect(computation: InsertRenderComputation): void {
       ) {
         const terminalAnchor = slotAnchor;
         slotAnchor = null;
-          computation.slotAnchor = null;
+        computation.slotAnchor = null;
+        unregisterNodeCleanup(terminalAnchor, computation);
+        registerNodeCleanup(element, computation);
         removeRenderedNode(element, terminalAnchor, scopeOwner);
       }
   };
@@ -858,14 +861,11 @@ export function $insert<E extends Element>(
     }),
   ) as InsertRenderComputation;
 
-  const cleanupTarget = renderEffect.slotAnchor ?? element;
-
   renderEffect.element = element;
   if (ownsScopeOwner) renderEffect.ownsScopeOwner = true;
-  if (cleanupTarget !== element) renderEffect.cleanupTarget = cleanupTarget;
 
   setOwnerFinalizer(renderEffect, finalizeInsertRenderEffect);
-  registerNodeCleanup(cleanupTarget, renderEffect);
+  registerNodeCleanup(renderEffect.slotAnchor ?? element, renderEffect);
 
   return typeof before === "string"
     ? providedSlotAnchor!
