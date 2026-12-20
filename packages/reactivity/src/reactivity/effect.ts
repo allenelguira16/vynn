@@ -172,9 +172,8 @@ function createRenderEffectHandle(
   computation[RENDER_HANDLE_CALLBACK] = callback;
   if (suppressHydration) computation[RENDER_HANDLE_SUPPRESS_HYDRATION] = true;
   Object.assign(computation, initialState);
-  // A single bound shared runner is smaller than the generic per-effect
-  // closure, which otherwise captures callback, Owner, and cleanup state.
-  computation.callback = runRenderHandleComputation.bind(computation);
+  // The parent-owner execution trampoline invokes this shared runner with
+  // the computation as its receiver, so no per-instance bound callback is needed.
 
   try {
     runComputation(computation);

@@ -4,7 +4,10 @@ import {
   runWithOwner,
   type Owner,
 } from "../life-cycle/owner";
-import { runWithComputedOwnerExecution } from "../life-cycle/owner-execution";
+import {
+  runWithComputedOwnerExecution,
+  runWithOwnerExecution,
+} from "../life-cycle/owner-execution";
 
 export type Source = {
   firstObserver?: Computation;
@@ -648,11 +651,21 @@ export function cleanup(computation: Computation, deferStoreSources = false): vo
   if (secondDependency !== undefined) delete computation.secondDependency;
 }
 
-function runWithOwnerIfNeeded<T>(owner: Owner, callback: () => T): T {
+function runWithOwnerIfNeeded<T>(
+  owner: Owner,
+  callback: () => T,
+  thisArg?: unknown,
+): T {
   if (getOwner() === owner && (!owner.disposed || owner.disposing)) {
-    return callback();
+    return thisArg === undefined ? callback() : callback.call(thisArg);
   }
-  return runWithOwner(owner, callback);
+
+  if (thisArg === undefined) return runWithOwner(owner, callback);
+  if (owner.disposed && !owner.disposing) {
+    throw new Error("[Vynn] Cannot run code inside a disposed Owner.");
+  }
+
+  return runWithOwnerExecution(owner, callback, thisArg);
 }
 
 function runExecutionCallback<T>(): T {
@@ -935,7 +948,7 @@ export function invalidateComputed(this: Computation): void {
 }
 
 function runInParentOwnerContext(this: Computation): void {
-  runWithOwnerIfNeeded(this.parent ?? this, this.callback);
+  runWithOwnerIfNeeded(this.parent ?? this, this.callback, this);
 }
 
 function runInNullOwnerContext(this: Computation): void {
