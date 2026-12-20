@@ -59,6 +59,7 @@ describe("Vynn JSX compiler", () => {
 
     expect(code).toContain("_$template");
     expect(code).toContain("_$insert");
+    expect(code).toContain("false, false)");
     expect(code).toContain("props.name");
     expect(code).toContain("<!--$v0-->");
   });

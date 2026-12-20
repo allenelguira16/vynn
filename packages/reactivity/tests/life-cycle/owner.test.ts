@@ -15,6 +15,8 @@ import {
   reserveOwnerIDReservations,
   runWithOwner,
   setOwnerDisposeCallback,
+  setOwnerFinalizer,
+  addOwnerFinalizer,
 } from "../../src/life-cycle/owner";
 import { createComputation } from "../../src/reactivity/graph";
 import { $computed } from "../../src/reactivity/computed";
@@ -209,6 +211,7 @@ describe("life-cycle/owner.ts", () => {
 
     expect(transparent.id).toBeUndefined();
     expect(transparent.identityOwner).toBe(root);
+    expect(Object.prototype.hasOwnProperty.call(transparent, "identityOwner")).toBe(false);
     expect(child.id).toBe("0.");
     expect(root.nodeCount).toBe(1);
 
@@ -330,6 +333,89 @@ describe("life-cycle/owner.ts", () => {
     disposeOwner(owner);
 
     expect(activeOwner).toBeNull();
+  });
+
+  it("runs additional finalizers in registration order without changing their contexts", () => {
+    const owner = createOwner(null);
+    const calls: string[] = [];
+
+    setOwnerFinalizer(owner, () => {
+      expect(getOwner()).toBe(owner);
+      calls.push("primary");
+    });
+    addOwnerFinalizer(owner, () => {
+      expect(getOwner()).toBeNull();
+      calls.push("additional");
+    }, false);
+
+    disposeOwner(owner);
+
+    expect(calls).toEqual(["primary", "additional"]);
+  });
+
+  it("keeps additional graph finalizers on the graph-only disposal fast path", () => {
+    const root = createOwner(null);
+    const computation = runWithOwner(root, () => createComputation(() => {}));
+    const calls: string[] = [];
+
+    setOwnerFinalizer(computation, () => calls.push("primary"), false);
+    addOwnerFinalizer(computation, () => calls.push("additional"), false);
+
+    expect(computation.hasLifecycleWork).toBeUndefined();
+
+    disposeOwner(root);
+
+    expect(calls).toEqual(["primary", "additional"]);
+    expect(computation.disposed).toBe(true);
+    expect(computation.parent).toBeNull();
+    expect(root.children).toHaveLength(0);
+  });
+
+  it("runs graph finalizers in the graph-only disposal fast path", () => {
+    const root = createOwner(null);
+    const computation = runWithOwner(root, () => createComputation(() => {}));
+    const finalize = vi.fn((disposedOwner: unknown) => {
+      expect(disposedOwner).toBe(computation);
+      expect(getOwner()).toBe(computation);
+      expect(computation.disposed).toBe(true);
+      expect(computation.disposing).toBe(true);
+    });
+
+    setOwnerFinalizer(computation, finalize);
+
+    disposeOwner(root);
+
+    expect(finalize).toHaveBeenCalledOnce();
+    expect(computation.disposed).toBe(true);
+    expect(computation.disposing).toBe(false);
+    expect(computation.parent).toBeNull();
+    expect(root.children).toHaveLength(0);
+  });
+
+  it("aggregates graph disposal and fast-finalizer errors", () => {
+    const root = createOwner(null);
+    const computation = runWithOwner(root, () => createComputation(() => {}));
+    const graphError = new Error("graph disposal failed");
+    const finalizerError = new Error("graph finalizer failed");
+    computation.onDispose = () => {
+      throw graphError;
+    };
+    setOwnerFinalizer(computation, () => {
+      throw finalizerError;
+    });
+
+    let thrown: unknown;
+    try {
+      disposeOwner(root);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(AggregateError);
+    expect((thrown as AggregateError).errors).toEqual([graphError, finalizerError]);
+    expect(computation.disposed).toBe(true);
+    expect(computation.parent).toBeNull();
+    expect(root.children).toHaveLength(0);
   });
 
   it("runs the owner finalizer only once", () => {

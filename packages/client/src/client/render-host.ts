@@ -13,6 +13,7 @@ function asElement(value: RenderNode): Element {
 /** Creates the DOM implementation of the shared renderer host contract. */
 export function createDOMRenderHost(documentRef: Document): RenderHost {
   const nodes = {
+    nativeDOM: true as const,
     isNode(value: unknown): value is RenderNode {
       return value !== null &&
         typeof value === "object" &&

@@ -56,6 +56,35 @@ describe("reactivity dependency storage", () => {
     expect(owner.children).not.toContain(computation);
   });
 
+  it("stores null-owner effects with shared lifecycle methods", () => {
+    const owner = createOwner(null);
+    let observedOwner: unknown;
+
+    const callback = () => {
+      observedOwner = getOwner();
+    };
+    const computation = runWithOwner(owner, () =>
+      createComputation(callback, 1, undefined, false, true, true, true),
+    );
+
+    expect(computation.parent).toBe(owner);
+    expect(computation.priority).toBe(1);
+    expect(computation.callback).toBe(callback);
+    expect(owner.children).toContain(computation);
+    expect(Object.hasOwn(computation, "run")).toBe(false);
+    expect(Object.hasOwn(computation, "invalidate")).toBe(false);
+    expect(Object.hasOwn(computation, "dispose")).toBe(false);
+    expect(Object.hasOwn(computation, "disposeGraph")).toBe(false);
+
+    runWithOwner(owner, () => computation.run());
+    expect(observedOwner).toBeNull();
+    expect(getOwner()).toBeNull();
+
+    disposeOwner(owner);
+    expect(computation.disposed).toBe(true);
+    expect(owner.children).toHaveLength(0);
+  });
+
   it("marks nested graph children for recursive Owner teardown", () => {
     const root = createOwner(null);
     const parent = runWithOwner(root, () => createComputation(() => {}));

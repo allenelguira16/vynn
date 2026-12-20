@@ -32,18 +32,24 @@ export function hasRawHTMLContent(element: Element): boolean {
 
 function getAttributeElementNamespace(element: Element): string | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.namespace(element);
   if (operations?.isNode(element)) return operations.namespace(element);
   return element.namespaceURI;
 }
 
 function getAttributeElementName(element: Element): string {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.elementName(element);
   if (operations?.isNode(element)) return operations.elementName(element);
   return element.localName;
 }
 
 function isHTMLAttributeElement(element: Element): boolean {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) {
+    return operations.kind(element) === "element" &&
+      operations.namespace(element) === HTML_NAMESPACE;
+  }
   if (operations?.isNode(element)) {
     return operations.kind(element) === "element" &&
       operations.namespace(element) === HTML_NAMESPACE;
@@ -417,11 +423,32 @@ export function setDOMAttributeValue<E extends Element>(
   setDOMAttribute(element, attributeName, String(next));
 }
 
+function diagnoseAttributeHydration(
+  element: Element,
+  name: string,
+  next: AttributeValue,
+): void {
+  const isHtmlElement = isHTMLAttributeElement(element);
+  const attributeName = getAttributeName(getAttributeElementNamespace(element), name);
+  const isHtmlBooleanAttribute =
+    isHtmlElement && booleanAttributes.has(attributeName.toLowerCase());
+  const expectedValue =
+    next == null || propertiesWithoutAttributes.has(name)
+      ? null
+      : isHtmlBooleanAttribute && typeof next === "boolean"
+        ? next
+          ? ""
+          : null
+        : name === "style"
+          ? serializeStyleValue(next)
+          : String(next);
+
+  diagnoseHydrationAttribute(element, attributeName, expectedValue);
+}
+
 /**
- * Sets a reactive DOM attribute or property.
- *
- * Attribute updates run in the render phase so DOM state is synchronized with
- * the reactive transaction that produced it.
+ * Sets a DOM attribute or property. Literal values bypass the reactive graph;
+ * accessor values remain synchronized through a render-phase computation.
  */
 export function $attr<E extends Element>(
   element: E,
@@ -434,32 +461,28 @@ export function $attr<E extends Element>(
     return;
   }
 
+  if (typeof value !== "function") {
+    // Literal JSX attributes never change. Apply them synchronously rather
+    // than allocating a render computation and Owner child for each one.
+    if (isHydrationClaimActive() && name !== "html") {
+      diagnoseAttributeHydration(element, name, value);
+    }
+
+    setDOMAttributeValue(element, name, value);
+    return;
+  }
+
   const hydrating = isHydrationClaimActive();
   let initial = true;
 
   $renderEffectInternal(() => {
-    const next = typeof value === "function" ? value() : value;
+    const next = value();
 
     if (initial) {
       initial = false;
 
       if (hydrating && name !== "html") {
-        const isHtmlElement = isHTMLAttributeElement(element);
-        const attributeName = getAttributeName(getAttributeElementNamespace(element), name);
-        const isHtmlBooleanAttribute =
-          isHtmlElement && booleanAttributes.has(attributeName.toLowerCase());
-        const expectedValue =
-          next == null || propertiesWithoutAttributes.has(name)
-            ? null
-            : isHtmlBooleanAttribute && typeof next === "boolean"
-              ? next
-                ? ""
-                : null
-              : name === "style"
-                ? serializeStyleValue(next)
-                : String(next);
-
-        diagnoseHydrationAttribute(element, attributeName, expectedValue);
+        diagnoseAttributeHydration(element, name, next);
       }
     }
 

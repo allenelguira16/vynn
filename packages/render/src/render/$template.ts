@@ -89,6 +89,10 @@ function insertTemplateNode(
   before: TemplateRuntimeNode | null = null,
 ): void {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) {
+    operations.insertBefore(parent as Node, child as Node, before as Node | null);
+    return;
+  }
   if (
     operations &&
     operations.isNode(parent) &&
@@ -109,6 +113,7 @@ function insertTemplateNode(
 
 function isTemplateNode(value: unknown): value is TemplateRuntimeNode {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return typeof Node !== "undefined" && value instanceof Node;
   if (operations) return operations.isNode(value);
   return value instanceof SSR_NODE ||
     (typeof Node !== "undefined" && value instanceof Node);
@@ -116,6 +121,7 @@ function isTemplateNode(value: unknown): value is TemplateRuntimeNode {
 
 function getTemplateNodeKind(node: TemplateRuntimeNode): RenderNodeKind {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.kind(node as RenderNode);
   if (operations?.isNode(node)) return operations.kind(node);
   if (node instanceof SSR_ELEMENT ||
     (typeof Node !== "undefined" && node instanceof Node && node.nodeType === Node.ELEMENT_NODE)) {
@@ -138,6 +144,7 @@ function getTemplateNodeKind(node: TemplateRuntimeNode): RenderNodeKind {
 
 function getTemplateElementName(node: TemplateRuntimeNode): string {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.elementName(node as RenderNode);
   if (operations?.isNode(node)) return operations.elementName(node);
   if (node instanceof SSR_ELEMENT) return node.type;
   return (node as Element).localName;
@@ -145,6 +152,7 @@ function getTemplateElementName(node: TemplateRuntimeNode): string {
 
 function getTemplateNodeNamespace(node: TemplateRuntimeNode): string | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.namespace(node as RenderNode);
   if (operations?.isNode(node)) return operations.namespace(node);
   return node instanceof SSR_ELEMENT
     ? node.namespaceURI
@@ -153,24 +161,28 @@ function getTemplateNodeNamespace(node: TemplateRuntimeNode): string | null {
 
 function getTemplateNodeParent(node: TemplateRuntimeNode): TemplateRuntimeNode | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.parent(node as RenderNode) as TemplateRuntimeNode | null;
   if (operations?.isNode(node)) return operations.parent(node) as TemplateRuntimeNode | null;
   return (node as Node).parentNode;
 }
 
 function getTemplateNodeFirstChild(node: TemplateRuntimeNode): TemplateRuntimeNode | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.firstChild(node as RenderNode) as TemplateRuntimeNode | null;
   if (operations?.isNode(node)) return operations.firstChild(node) as TemplateRuntimeNode | null;
   return (node as Node).firstChild;
 }
 
 function getTemplateNodeNextSibling(node: TemplateRuntimeNode): TemplateRuntimeNode | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.nextSibling(node as RenderNode) as TemplateRuntimeNode | null;
   if (operations?.isNode(node)) return operations.nextSibling(node) as TemplateRuntimeNode | null;
   return (node as Node).nextSibling;
 }
 
 function getTemplateNodeText(node: TemplateRuntimeNode): string {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.text(node as RenderNode);
   if (operations?.isNode(node)) return operations.text(node);
   if (node instanceof SSR_TEXT || node instanceof SSR_COMMENT) return node.value;
   if (node instanceof Comment) return node.data;
@@ -179,6 +191,10 @@ function getTemplateNodeText(node: TemplateRuntimeNode): string {
 
 function removeTemplateNode(node: TemplateRuntimeNode): void {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) {
+    operations.remove(node as RenderNode);
+    return;
+  }
   if (operations?.isNode(node)) {
     operations.remove(node);
     return;
@@ -202,7 +218,7 @@ function getTemplateAttribute(
   name: string,
 ): string | null {
   const host = getRenderHostOrUndefined();
-  if (host?.attributes && host.nodes.isNode(element)) {
+  if (host?.attributes && (host.nodes.nativeDOM || host.nodes.isNode(element))) {
     return host.attributes.get(element, name);
   }
   if (element instanceof SSR_ELEMENT) return element.attributes[name] ?? null;
@@ -213,7 +229,7 @@ function getTemplateAttributeEntries(
   element: TemplateRuntimeNode,
 ): Array<[string, string]> {
   const host = getRenderHostOrUndefined();
-  if (host?.attributes && host.nodes.isNode(element)) {
+  if (host?.attributes && (host.nodes.nativeDOM || host.nodes.isNode(element))) {
     return host.attributes.entries(element);
   }
   if (element instanceof SSR_ELEMENT) return Object.entries(element.attributes);
@@ -229,7 +245,7 @@ function setTemplateAttribute(
   value: string,
 ): void {
   const host = getRenderHostOrUndefined();
-  if (host?.attributes && host.nodes.isNode(element)) {
+  if (host?.attributes && (host.nodes.nativeDOM || host.nodes.isNode(element))) {
     host.attributes.set(element, name, value);
     return;
   }
@@ -322,7 +338,7 @@ function parseTemplateDocument(markup: string): Element {
 
 function cloneTemplateNode<NodeType extends TemplateRuntimeNode>(node: NodeType): NodeType {
   const host = getRenderHostOrUndefined();
-  if (host?.templates && host.nodes.isNode(node)) {
+  if (host?.templates && (host.nodes.nativeDOM || host.nodes.isNode(node))) {
     return host.templates.clone(node) as NodeType;
   }
 
@@ -397,7 +413,7 @@ const voidElements = new Set([
 function normalizeTemplateTextAnchors(root: Node): void {
   const operations = getRenderHostOrUndefined()?.nodes;
 
-  if (operations?.isNode(root)) {
+  if (operations && (operations.nativeDOM || operations.isNode(root))) {
     const textNodes: RenderNode[] = [];
     const pending: RenderNode[] = [root as RenderNode];
 

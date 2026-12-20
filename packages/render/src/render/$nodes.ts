@@ -22,18 +22,24 @@ import { resolveNode, resolveSSRChild } from "./resolve-node";
 
 function getRenderNodeParent(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.parent(node) as Node | null;
   if (operations?.isNode(node)) return operations.parent(node) as Node | null;
   return node.parentNode;
 }
 
 function getRenderNodeNextSibling(node: Node): Node | null {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) return operations.nextSibling(node) as Node | null;
   if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
   return node.nextSibling;
 }
 
 function insertRenderNode(parent: Node, child: Node, before: Node | null): void {
   const operations = getRenderHostOrUndefined()?.nodes;
+  if (operations?.nativeDOM) {
+    operations.insertBefore(parent, child, before);
+    return;
+  }
   if (
     operations &&
     operations.isNode(parent) &&

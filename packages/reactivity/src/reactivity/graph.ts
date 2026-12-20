@@ -1031,6 +1031,25 @@ export function createComputation(
     throw new Error("[Vynn] Cannot create a computation under a disposed Owner.");
   }
 
+  // Null-owner effects are the common render-effect shape. Keep their
+  // lifecycle methods on a shared prototype instead of storing four
+  // identical function references on every computation object.
+  if (!asSource && attachToOwner && runInNullOwner) {
+    const computation = new NullOwnerComputationNode(
+      callback,
+      priority,
+      parent ?? null,
+    );
+
+    if (parent) {
+      const children = parent.children ?? (parent.children = []);
+      if (!parent.hasLifecycleWork) parent.hasLifecycleWork = true;
+      children.push(computation);
+    }
+
+    return computation;
+  }
+
   // Parent-owned effects are the common non-Source computation shape.
   // Reuse their lifecycle methods from one prototype instead of storing four
   // identical function references on every effect node.
@@ -1095,6 +1114,59 @@ export function createComputation(
  * They are not Sources, so their instance only needs compact execution state
  * and the callback; lifecycle functions remain on the prototype.
  */
+/**
+ * Null-owner effects share their graph/lifecycle methods through one prototype.
+ * These effects still belong to the parent's child list, but execute without
+ * exposing that parent as the public Owner during the callback.
+ */
+class NullOwnerComputationNode implements Computation {
+  declare disposeGraph: (owner: Owner) => void;
+  declare run: () => void;
+  declare invalidate: () => void;
+  declare dispose: () => void;
+  parent: Owner | null;
+  callback: () => void;
+  running: boolean;
+  runID: number;
+  priority: 0 | 1 | 2;
+
+  constructor(
+    callback: () => void,
+    priority: 0 | 1 | 2,
+    parent: Owner | null,
+  ) {
+    this.parent = parent;
+    this.callback = callback;
+    this.running = false;
+    this.runID = 0;
+    this.priority = priority;
+  }
+}
+
+Object.defineProperties(NullOwnerComputationNode.prototype, {
+  disposeGraph: {
+    value: disposeComputationGraph,
+    writable: true,
+    configurable: true,
+  },
+  run: {
+    value: runInNullOwnerContext,
+    writable: true,
+    configurable: true,
+  },
+  invalidate: {
+    value: runInNullOwnerContext,
+    writable: true,
+    configurable: true,
+  },
+  dispose: {
+    value: disposeComputation,
+    writable: true,
+    configurable: true,
+  },
+});
+
+/** Parent-owned effects use the parent Owner context while executing. */
 class ParentOwnedComputationNode implements Computation {
   declare disposeGraph: (owner: Owner) => void;
   declare run: () => void;

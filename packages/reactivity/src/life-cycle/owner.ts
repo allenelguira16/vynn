@@ -65,14 +65,41 @@ type OwnerIDTracker = Map<string, number>;
 
 const ROOT_OWNER_ID = "0";
 
+const transparentOwnerPrototype = Object.create(Object.prototype, {
+  identityOwner: {
+    configurable: true,
+    get(this: Owner): Owner | null {
+      let parent = this.parent;
+      while (parent && !Object.prototype.hasOwnProperty.call(parent, "identityOwner")) {
+        parent = parent.parent;
+      }
+      return parent?.identityOwner ?? null;
+    },
+  },
+}) as Owner;
+
 const ownerIDReservations = new WeakMap<Owner, OwnerIDReservations>();
 const ownerIDTrackers = new WeakMap<Owner, OwnerIDTracker[]>();
 
 const OWNER_DISPOSE_CALLBACK = Symbol("vynn.owner-dispose-callback");
 const OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT = Symbol("vynn.owner-dispose-callback-owner-context");
+const OWNER_FINALIZER = Symbol("vynn.owner-finalizer");
+const OWNER_FINALIZER_OWNER_CONTEXT = Symbol("vynn.owner-finalizer-owner-context");
+const OWNER_ADDITIONAL_FINALIZERS = Symbol("vynn.owner-additional-finalizers");
+type OwnerFinalizerEntry = {
+  callback: (owner: Owner) => void;
+  runInOwnerContext: boolean;
+};
+type OwnerWithAdditionalFinalizers = Owner & {
+  [OWNER_ADDITIONAL_FINALIZERS]?: OwnerFinalizerEntry[];
+};
 type OwnerWithDisposeCallback = Owner & {
   [OWNER_DISPOSE_CALLBACK]?: (owner: Owner) => void;
   [OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT]?: false;
+};
+type OwnerWithFinalizer = Owner & {
+  [OWNER_FINALIZER]?: (owner: Owner) => void;
+  [OWNER_FINALIZER_OWNER_CONTEXT]?: false;
 };
 
 /**
@@ -96,6 +123,54 @@ export function setOwnerDisposeCallback(
     delete target[OWNER_DISPOSE_CALLBACK];
     delete target[OWNER_DISPOSE_CALLBACK_OWNER_CONTEXT];
   }
+}
+
+/** Registers a finalizer independent of an effect's own cleanup callback. */
+function hasOwnerFinalizers(owner: Owner): boolean {
+  const target = owner as OwnerWithFinalizer & OwnerWithAdditionalFinalizers;
+  return target[OWNER_FINALIZER] !== undefined ||
+    (target[OWNER_ADDITIONAL_FINALIZERS]?.length ?? 0) > 0;
+}
+
+export function setOwnerFinalizer(
+  owner: Owner,
+  callback: ((owner: Owner) => void) | undefined,
+  runInOwnerContext = true,
+): void {
+  const target = owner as OwnerWithFinalizer;
+
+  if (callback) {
+    target[OWNER_FINALIZER] = callback;
+    if (runInOwnerContext) delete target[OWNER_FINALIZER_OWNER_CONTEXT];
+    else target[OWNER_FINALIZER_OWNER_CONTEXT] = false;
+  } else {
+    delete target[OWNER_FINALIZER];
+    delete target[OWNER_FINALIZER_OWNER_CONTEXT];
+  }
+}
+
+/**
+ * Adds a finalizer without replacing a finalizer already registered on the
+ * Owner. The common single-finalizer case stays allocation-free; an ordered
+ * list is materialized only when multiple independent finalizers are needed.
+ */
+export function addOwnerFinalizer(
+  owner: Owner,
+  callback: (owner: Owner) => void,
+  runInOwnerContext = true,
+): void {
+  const target = owner as OwnerWithFinalizer & OwnerWithAdditionalFinalizers;
+
+  if (
+    target[OWNER_FINALIZER] === undefined &&
+    target[OWNER_ADDITIONAL_FINALIZERS] === undefined
+  ) {
+    setOwnerFinalizer(owner, callback, runInOwnerContext);
+    return;
+  }
+
+  const additional = target[OWNER_ADDITIONAL_FINALIZERS] ??= [];
+  additional.push({ callback, runInOwnerContext });
 }
 
 /**
@@ -236,7 +311,7 @@ export function getOwnerIdentityID(owner: Owner | null): string | undefined {
 export function allocateOwnerIdentityID(owner = getOwner()): string | undefined {
   if (!owner) return undefined;
 
-  const identityOwner = owner.identityOwner ?? owner;
+  const identityOwner = getOwnerIdentityOwner(owner) ?? owner;
   const parentID = getOwnerIdentityID(identityOwner);
   if (parentID === undefined) return undefined;
 
@@ -290,7 +365,7 @@ export function reserveOwnerIDReservations(reservations?: Record<string, number>
 
   const owner = getOwner();
   const registry = getOwnerIDReservations(owner);
-  const activeIdentityOwner = owner?.identityOwner ?? null;
+  const activeIdentityOwner = getOwnerIdentityOwner(owner);
   const activeIdentityOwnerID = getOwnerIdentityID(activeIdentityOwner);
 
   for (const [id, next] of Object.entries(reservations)) {
@@ -357,10 +432,9 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
   }
 
   const reservations = getOwnerIDReservations(parent);
-  const owner: Owner = {
-    parent,
-    identityOwner: null,
-  };
+  const owner: Owner = hasIdentity
+    ? { parent, identityOwner: null }
+    : Object.assign(Object.create(transparentOwnerPrototype) as Owner, { parent });
 
   // Transparent scopes do not allocate or own hydration identities. Keep
   // those fields off their instances instead of storing undefined/zero slots.
@@ -369,7 +443,7 @@ export function createOwner(parent = getOwner(), options: OwnerOptions = {}): Ow
     owner.nodeCount = reservations?.get(id) ?? 0;
   }
 
-  owner.identityOwner = hasIdentity ? owner : identityParent;
+  if (hasIdentity) owner.identityOwner = owner;
 
   if (parent === null && hasIdentity) {
     ownerIDReservations.set(owner, new Map<string, number>());
@@ -448,23 +522,51 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
   const graphHasCancellation = (owner as Owner & {
     onDispose?: () => void;
   }).onDispose !== undefined;
+  const fastFinalizerTarget = owner as OwnerWithFinalizer & OwnerWithAdditionalFinalizers;
+  const graphHasFinalizer = hasOwnerFinalizers(owner);
 
-  if (
-    graphDisposer &&
-    owner.hasLifecycleWork !== true
-  ) {
+  if (graphDisposer && owner.hasLifecycleWork !== true) {
     owner.disposed = true;
-    // A synchronous graph node has no lifecycle callback to re-enter its
-    // Owner context. Only async/resource computations need the disposing flag.
-    if (graphHasCancellation) owner.disposing = true;
+    // Cancellation hooks and renderer finalizers may need to re-enter this
+    // Owner while the graph is being released.
+    if (graphHasCancellation || graphHasFinalizer) owner.disposing = true;
 
-    let disposeError: unknown;
-    let failed = false;
+    let errors: unknown[] | undefined;
     try {
       graphDisposer(owner);
-    } catch (cause) {
-      disposeError = cause;
-      failed = true;
+    } catch (error) {
+      (errors ??= []).push(error);
+    }
+
+    const fastFinalizer = fastFinalizerTarget[OWNER_FINALIZER];
+    const fastAdditionalFinalizers = fastFinalizerTarget[OWNER_ADDITIONAL_FINALIZERS];
+    const runFastFinalizerInOwnerContext =
+      fastFinalizerTarget[OWNER_FINALIZER_OWNER_CONTEXT] !== false;
+    delete fastFinalizerTarget[OWNER_FINALIZER];
+    delete fastFinalizerTarget[OWNER_FINALIZER_OWNER_CONTEXT];
+    delete fastFinalizerTarget[OWNER_ADDITIONAL_FINALIZERS];
+
+    // A graph computation with only internal finalizers has no child Owners,
+    // cleanups, mounts, or context to traverse. Run the callbacks here rather
+    // than routing it through the general lifecycle teardown path.
+    if (fastFinalizer) {
+      try {
+        if (runFastFinalizerInOwnerContext) runWithOwner(owner, () => fastFinalizer(owner));
+        else fastFinalizer(owner);
+      } catch (error) {
+        (errors ??= []).push(error);
+      }
+    }
+
+    if (fastAdditionalFinalizers) {
+      for (const entry of fastAdditionalFinalizers) {
+        try {
+          if (entry.runInOwnerContext) runWithOwner(owner, () => entry.callback(owner));
+          else entry.callback(owner);
+        } catch (error) {
+          (errors ??= []).push(error);
+        }
+      }
     }
 
     if (detachParent) {
@@ -480,11 +582,14 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
     }
 
     owner.parent = null;
-    if ("identityOwner" in owner) owner.identityOwner = null;
+    if (Object.prototype.hasOwnProperty.call(owner, "identityOwner")) owner.identityOwner = null;
     if ("context" in owner) owner.context = undefined;
-    if (graphHasCancellation) owner.disposing = false;
+    if (graphHasCancellation || graphHasFinalizer) owner.disposing = false;
 
-    if (failed) throw disposeError;
+    if (errors?.length === 1) throw errors[0];
+    if (errors && errors.length > 1) {
+      throw new AggregateError(errors, "[Vynn] Multiple owner cleanups failed.");
+    }
     return;
   }
 
@@ -530,9 +635,11 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
         if (child.disposed) continue;
 
         const disposeGraph = child.disposeGraph;
+        const childHasFinalizer = hasOwnerFinalizers(child);
         if (
           disposeGraph &&
-          child.hasLifecycleWork !== true
+          child.hasLifecycleWork !== true &&
+          !childHasFinalizer
         ) {
           // Inline the graph-only teardown for this hot loop. Computations
           // normally have no nested lifecycle work, but fall back to the full
@@ -644,6 +751,34 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
     }
   }
 
+  const finalizerTarget = owner as OwnerWithFinalizer & OwnerWithAdditionalFinalizers;
+  const finalizer = finalizerTarget[OWNER_FINALIZER];
+  const additionalFinalizers = finalizerTarget[OWNER_ADDITIONAL_FINALIZERS];
+  const runFinalizerInOwnerContext = finalizerTarget[OWNER_FINALIZER_OWNER_CONTEXT] !== false;
+  delete finalizerTarget[OWNER_FINALIZER];
+  delete finalizerTarget[OWNER_FINALIZER_OWNER_CONTEXT];
+  delete finalizerTarget[OWNER_ADDITIONAL_FINALIZERS];
+
+  if (finalizer) {
+    try {
+      if (runFinalizerInOwnerContext) runWithOwner(owner, () => finalizer(owner));
+      else finalizer(owner);
+    } catch (error) {
+      (errors ??= []).push(error);
+    }
+  }
+
+  if (additionalFinalizers) {
+    for (const entry of additionalFinalizers) {
+      try {
+        if (entry.runInOwnerContext) runWithOwner(owner, () => entry.callback(owner));
+        else entry.callback(owner);
+      } catch (error) {
+        (errors ??= []).push(error);
+      }
+    }
+  }
+
   if (detachParent) {
     const siblings = owner.parent?.children;
     if (siblings) {
@@ -661,7 +796,7 @@ function disposeOwnerInternal(owner: Owner, detachParent: boolean): void {
   }
 
   owner.parent = null;
-  owner.identityOwner = null;
+  if (Object.prototype.hasOwnProperty.call(owner, "identityOwner")) owner.identityOwner = null;
   owner.context = undefined;
   owner.disposing = false;
 

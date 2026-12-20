@@ -1,4 +1,9 @@
-import { createOwner, disposeOwner, runWithOwner } from "@vynn/reactivity";
+import {
+  createOwner,
+  disposeOwner,
+  runWithOwner,
+  runWithOwnerContext,
+} from "@vynn/reactivity";
 import type { RenderHost, RenderNode } from "../src/host";
 import { getRenderHost, withRenderHost } from "../src/host";
 import { describe, expect, it } from "vitest";
@@ -83,6 +88,36 @@ describe("@vynn/render RenderHost context", () => {
   it("fails clearly outside an installed render root", () => {
     const owner = createOwner(null);
     expect(() => runWithOwner(owner, getRenderHost)).toThrow(/No RenderHost/);
+    disposeOwner(owner);
+  });
+
+
+  it("invalidates inherited host caches when a nested render root is installed", () => {
+    const root = createOwner(null);
+    const child = createOwner(root);
+    const descendant = createOwner(child);
+    const outerHost = createTestHost("client");
+    const innerHost = createTestHost("server");
+
+    withRenderHost(root, outerHost, () => {
+      runWithOwner(descendant, () => expect(getRenderHost()).toBe(outerHost));
+    });
+
+    withRenderHost(child, innerHost, () => {
+      runWithOwner(descendant, () => expect(getRenderHost()).toBe(innerHost));
+    });
+
+    disposeOwner(root);
+  });
+
+  it("keeps context-only host lookup working without an active lifecycle Owner", () => {
+    const owner = createOwner(null);
+    const host = createTestHost("server");
+
+    withRenderHost(owner, host, () => {
+      runWithOwnerContext(owner, () => expect(getRenderHost()).toBe(host));
+    });
+
     disposeOwner(owner);
   });
 });

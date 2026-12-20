@@ -122,6 +122,133 @@ describe("render/$insert.ts", () => {
     expect(element.childNodes).toHaveLength(0);
   });
 
+  it("reconciles rotations, reversals, and mixed node replacements", () => {
+    const container = document.createElement("div");
+    const a = document.createElement("span");
+    const b = document.createElement("span");
+    const c = document.createElement("span");
+    const d = document.createElement("span");
+    const replacement = document.createElement("strong");
+    const value = $state<Node[]>([a, b, c, d]);
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => value.value);
+      return element;
+    }, container);
+
+    value.value = [b, c, d, a];
+    expect([...element.childNodes]).toEqual([b, c, d, a]);
+
+    value.value = [a, b, c, d];
+    expect([...element.childNodes]).toEqual([a, b, c, d]);
+
+    value.value = [d, c, b, a];
+    expect([...element.childNodes]).toEqual([d, c, b, a]);
+
+    value.value = [b, replacement, a, c];
+    expect([...element.childNodes]).toEqual([b, replacement, a, c]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(element.childNodes).toHaveLength(0);
+  });
+
+  it("reduces DOM moves for a single-node rotation", () => {
+    const container = document.createElement("div");
+    const first = document.createElement("span");
+    const second = document.createElement("span");
+    const third = document.createElement("span");
+    const fourth = document.createElement("span");
+    const value = $state<Node[]>([first, second, third, fourth]);
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => value.value);
+      return element;
+    }, container);
+
+    const nativeInsertBefore = element.insertBefore.bind(element);
+    let insertCount = 0;
+    element.insertBefore = ((node: Node, before: Node | null) => {
+      insertCount++;
+      return nativeInsertBefore(node, before);
+    }) as typeof element.insertBefore;
+
+    value.value = [fourth, first, second, third];
+
+    expect([...element.childNodes]).toEqual([fourth, first, second, third]);
+    expect(insertCount).toBe(1);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("preserves every permutation of a five-node range", () => {
+    const container = document.createElement("div");
+    const nodes = Array.from({ length: 5 }, () => document.createElement("span"));
+    const value = $state<Node[]>(nodes.slice());
+    const permutations: Node[][] = [];
+
+    const generate = (remaining: Node[], prefix: Node[]): void => {
+      if (remaining.length === 0) {
+        permutations.push(prefix);
+        return;
+      }
+
+      for (let index = 0; index < remaining.length; index++) {
+        generate(
+          [...remaining.slice(0, index), ...remaining.slice(index + 1)],
+          [...prefix, remaining[index]!],
+        );
+      }
+    };
+    generate(nodes, []);
+
+    let element!: HTMLDivElement;
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => value.value);
+      return element;
+    }, container);
+
+    expect(permutations).toHaveLength(120);
+    for (const permutation of permutations) {
+      value.value = permutation;
+      expect([...element.childNodes]).toEqual(permutation);
+    }
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+    expect(element.childNodes).toHaveLength(0);
+  });
+
+  it("restores reused nodes that user code moved within the host element", () => {
+    const container = document.createElement("div");
+    const first = document.createElement("span");
+    const second = document.createElement("span");
+    const third = document.createElement("span");
+    const value = $state<Node[]>([first, second, third]);
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => value.value);
+      return element;
+    }, container);
+
+    element.insertBefore(third, first);
+    expect([...element.childNodes]).toEqual([third, first, second]);
+
+    value.value = [first, second, third];
+    expect([...element.childNodes]).toEqual([first, second, third]);
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("switches between text and node content without leaving stale nodes", () => {
     const container = document.createElement("div");
     const value = $state<JSX.Element>("before");

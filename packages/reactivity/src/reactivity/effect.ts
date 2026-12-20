@@ -45,8 +45,22 @@ function reportError(error: unknown, owner: ReturnType<typeof getOwner>): void {
   throw error;
 }
 
-function runWithHydrationClaims<T>(suppress: boolean, callback: () => T): T {
-  return suppress ? withRuntimeHydrationClaimsDisabled(callback) : callback();
+function runWithHydrationClaims<T>(
+  suppress: boolean,
+  callback: () => T,
+  computation?: Computation,
+): T {
+  if (!suppress) {
+    return computation
+      ? (callback as (computation: Computation) => T)(computation)
+      : callback();
+  }
+
+  return computation
+    ? withRuntimeHydrationClaimsDisabled(
+        () => (callback as (computation: Computation) => T)(computation),
+      )
+    : withRuntimeHydrationClaimsDisabled(callback);
 }
 
 const EFFECT_CLEANUP = Symbol("vynn.effect-cleanup");
@@ -100,7 +114,8 @@ function createEffect(
   callback: EffectCallback,
   priority: 1 | 2,
   returnStop = true,
-): (() => void) | void {
+  returnComputation = false,
+): (() => void) | Computation | void {
   assertNotInComputedGetter(priority === 1 ? "$renderEffect" : "$effect");
 
   const owner = getOwner();
@@ -138,7 +153,11 @@ function createEffect(
       const hydrationAttempt = beginRuntimeHydrationAttempt();
       const nextCleanup = execute(computation, execution => {
         try {
-          const result = runWithHydrationClaims(suppressHydration, callback);
+          const result = runWithHydrationClaims(
+            suppressHydration,
+            callback,
+            returnComputation ? computation : undefined,
+          );
           if (!isReactiveGenerator(result)) return result;
 
           if (priority === 1) {
@@ -222,6 +241,7 @@ function createEffect(
     throw cause;
   }
 
+  if (returnComputation) return computation;
   return returnStop ? () => computation.dispose() : undefined;
 }
 
@@ -236,6 +256,13 @@ export function $renderEffect(callback: SyncEffectCallback): () => void {
  */
 export function $renderEffectInternal(callback: SyncEffectCallback): void {
   createEffect(callback, 1, false);
+}
+
+/** Internal render effect that returns its existing lifecycle computation. */
+export function $renderEffectHandle(
+  callback: (computation: Computation) => void | EffectCleanup,
+): Computation {
+  return createEffect(callback as EffectCallback, 1, false, true) as Computation;
 }
 
 /** Runs after derived computations and renderer effects. */
