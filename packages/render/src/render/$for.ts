@@ -71,7 +71,6 @@ export function $forItemProps<T>(item: State<T>): T {
 type ForRow<T> = Owner & {
   [FOR_ITEM_VALUE]?: T;
   [FOR_INDEX_STATE]?: State<number>;
-  [FOR_RENDERED_NODES]?: JSX.Element;
 };
 
 type ForItemOwner<T> = ForRow<T> & Source & {
