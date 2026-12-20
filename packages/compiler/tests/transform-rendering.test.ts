@@ -803,4 +803,24 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("middle");
     expect(code).toContain(" last");
   });
+
+  it("emits native template traversal for compiled node references", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { value: string; title: string }) {
+        return <main>
+          <section>{props.value}</section>
+          <aside title={props.title} />
+        </main>;
+      }`,
+      "direct-template-refs.tsx",
+    );
+
+    // The native properties are the hot path. Helper calls remain as a
+    // fallback for opaque custom RenderHost nodes.
+    expect(code).toContain(".firstChild");
+    expect(code).toContain(".nextSibling");
+    expect(code).toContain("_$child");
+    expect(code).toContain("_$sibling");
+  });
+
 });
