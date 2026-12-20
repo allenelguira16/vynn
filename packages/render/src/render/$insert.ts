@@ -57,7 +57,7 @@ type InsertRenderComputation = Owner & {
 /** Shared slot finalizer; the computation itself is the node cleanup entry. */
 function finalizeInsertRenderEffect(owner: Owner): void {
   const computation = owner as InsertRenderComputation;
-  const cleanupTarget = computation.cleanupTarget;
+  const cleanupTarget = computation.cleanupTarget ?? computation.element;
   if (cleanupTarget) unregisterNodeCleanup(cleanupTarget, computation);
 
   const currentRenderOwner = computation.renderOwner;
@@ -823,8 +823,8 @@ export function $insert<E extends Element>(
   const cleanupTarget = slotAnchor ?? element;
 
   renderEffect.element = element;
-  renderEffect.ownsScopeOwner = ownsScopeOwner;
-  renderEffect.cleanupTarget = cleanupTarget;
+  if (ownsScopeOwner) renderEffect.ownsScopeOwner = true;
+  if (cleanupTarget !== element) renderEffect.cleanupTarget = cleanupTarget;
 
   setOwnerFinalizer(renderEffect, finalizeInsertRenderEffect);
   registerNodeCleanup(cleanupTarget, renderEffect);
