@@ -114,34 +114,33 @@ function executeRenderHandle(execution: ExecutionContext): void | EffectCleanup 
 
 /** Shared runner for internal synchronous render handles. */
 function runRenderHandleComputation(this: RenderHandleComputation): void {
-  const computation = this;
-  const suppressHydration = computation[RENDER_HANDLE_SUPPRESS_HYDRATION] === true;
+  const suppressHydration = this[RENDER_HANDLE_SUPPRESS_HYDRATION] === true;
 
   batch(() => {
-    const previousCleanup = computation[EFFECT_CLEANUP];
-    setEffectCleanup(computation, undefined, suppressHydration);
+    const previousCleanup = this[EFFECT_CLEANUP];
+    setEffectCleanup(this, undefined, suppressHydration);
 
     if (previousCleanup) {
       try {
         untrack(previousCleanup);
       } catch (cause) {
-        reportError(cause, computation.parent ?? computation);
+        reportError(cause, this.parent ?? this);
       }
     }
 
     const hydrationAttempt = beginRuntimeHydrationAttempt();
     if (hydrationAttempt !== undefined) {
-      computation[RENDER_HANDLE_HYDRATION_ATTEMPT] = hydrationAttempt;
+      this[RENDER_HANDLE_HYDRATION_ATTEMPT] = hydrationAttempt;
     }
 
     let nextCleanup: void | EffectCleanup;
     try {
-      nextCleanup = execute(computation, executeRenderHandle);
+      nextCleanup = execute(this, executeRenderHandle);
     } finally {
-      delete computation[RENDER_HANDLE_HYDRATION_ATTEMPT];
+      delete this[RENDER_HANDLE_HYDRATION_ATTEMPT];
     }
 
-    setEffectCleanup(computation, nextCleanup, suppressHydration);
+    setEffectCleanup(this, nextCleanup, suppressHydration);
   });
 }
 
