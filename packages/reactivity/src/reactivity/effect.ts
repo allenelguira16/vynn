@@ -115,6 +115,7 @@ function createEffect(
   priority: 1 | 2,
   returnStop = true,
   returnComputation = false,
+  initialState?: object,
 ): (() => void) | Computation | void {
   assertNotInComputedGetter(priority === 1 ? "$renderEffect" : "$effect");
 
@@ -234,6 +235,10 @@ function createEffect(
     });
   }, priority, owner ?? undefined, false, true, true);
 
+  // Install renderer-owned slot state before the synchronous initial run.
+  // The state object is transient; it is not retained after the fields are copied.
+  if (initialState) Object.assign(computation, initialState);
+
   // The graph node is already attached directly to the parent's child list.
   // No wrapper Owner or secondary cleanup entry is needed.
   try {
@@ -263,8 +268,9 @@ export function $renderEffectInternal(callback: SyncEffectCallback): void {
 /** Internal render effect that returns its existing lifecycle computation. */
 export function $renderEffectHandle(
   callback: (computation: Computation) => void | EffectCleanup,
+  initialState?: object,
 ): Computation {
-  return createEffect(callback as EffectCallback, 1, false, true) as Computation;
+  return createEffect(callback as EffectCallback, 1, false, true, initialState) as Computation;
 }
 
 /** Runs after derived computations and renderer effects. */
