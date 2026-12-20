@@ -21,19 +21,22 @@ import { getRenderHostOrUndefined } from "../host";
 import { resolveNode, resolveSSRChild } from "./resolve-node";
 
 function getRenderNodeParent(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (operations?.isNode(node)) return operations.parent(node) as Node | null;
   return node.parentNode;
 }
 
 function getRenderNodeNextSibling(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
   return node.nextSibling;
 }
 
 function insertRenderNode(parent: Node, child: Node, before: Node | null): void {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (
     operations &&
     operations.isNode(parent) &&
@@ -89,8 +92,8 @@ export function $nodes(
   runWithOwner(owner, () =>
     $renderEffectInternal(() => {
       // Resolve first. If NotReadyError occurs, preserve the current DOM.
-      const nextNodes = resolveNode(renderChild);
       const previousNodes = nodes;
+      const nextNodes = resolveNode(renderChild, true, previousNodes, getParent(start));
 
       for (const node of nextNodes) {
         if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);

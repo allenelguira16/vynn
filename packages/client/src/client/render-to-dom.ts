@@ -62,7 +62,7 @@ export function renderToDOM(
 
     try {
       const documentRef = node instanceof Document ? node : node.ownerDocument ?? document;
-      withRenderHost(owner, createDOMRenderHost(documentRef), () => {
+      withRenderHost(owner, createDOMRenderHost(documentRef, { nativeDOM: true }), () => {
         // Capture the original document head so it can be restored on unmount.
         const initialDocumentHeadNodes =
           node instanceof Document ? Array.from(node.head?.childNodes ?? []) : undefined;

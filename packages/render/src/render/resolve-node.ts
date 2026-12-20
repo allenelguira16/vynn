@@ -1,6 +1,7 @@
 import {
   claimHydrationText,
   isHydrationClaimActive,
+  isHydrating,
   synchronizeHydrationText,
 } from "../client/hydration-runtime";
 import { getErrorBoundary } from "../context/error-boundary";
@@ -252,12 +253,34 @@ export function resolveSSRChild(child: () => JSX.Element): SSR_NODE[] {
  * Resolves JSX into DOM nodes on the client or SSR nodes on the server.
  * The Node[] return type is retained for compatibility with existing callers.
  */
-export function resolveNode(child: () => JSX.Element, claimText = true): Node[] {
+// Only resolver-created text nodes are safe to recycle by output position.
+// User nodes and $nodes range boundaries can also be Text instances, but they
+// carry independent identity or lifecycle semantics and must never be adopted.
+const reusableTextNodes = new WeakSet<Text>();
+
+type ResolveCursor = { index: number };
+
+export function resolveNode(
+  child: () => JSX.Element,
+  claimText = true,
+  previousNodes?: Node[],
+  parent?: Node | null,
+): Node[] {
   if (import.meta.env.SSR) {
     return resolveElementString(child()) as unknown as Node[];
   }
 
-  return resolveElement(child(), claimText);
+  const nodes: Node[] = [];
+  resolveElementInto(
+    child(),
+    claimText,
+    previousNodes,
+    { index: 0 },
+    previousNodes !== undefined && !isHydrating(),
+    parent,
+    nodes,
+  );
+  return nodes;
 }
 
 function createClientTextNode(value: string): Text {
@@ -267,43 +290,167 @@ function createClientTextNode(value: string): Text {
     : document.createTextNode(value)) as Text;
 }
 
+function setClientTextNode(node: Text, value: string): void {
+  const host = getRenderHostOrUndefined();
+  if (host?.nativeDOM) {
+    node.data = value;
+    return;
+  }
+
+  const hostNodes = host?.nodes;
+  if (hostNodes?.isNode(node)) hostNodes.setText(node, value);
+  else node.data = value;
+}
+
+function getClientNodeParent(node: Node): Node | null {
+  const host = getRenderHostOrUndefined();
+  if (host?.nativeDOM) return node.parentNode;
+
+  const hostNodes = host?.nodes;
+  if (hostNodes?.isNode(node)) return hostNodes.parent(node) as Node | null;
+  return node.parentNode;
+}
+
+function isNativeDOMNode(value: unknown): value is Node {
+  return value !== null &&
+    typeof value === "object" &&
+    typeof (value as Node).nodeType === "number";
+}
+
+function getReusablePreviousText(
+  previousNodes: Node[] | undefined,
+  index: number,
+  canReuse: boolean,
+  parent: Node | null | undefined,
+): Text | undefined {
+  if (!canReuse) return undefined;
+
+  const previous = previousNodes?.[index];
+  if (!previous || !reusableTextNodes.has(previous as Text)) return undefined;
+
+  const currentParent = getClientNodeParent(previous);
+  // A user may have moved an old output node into another parent. Do not
+  // reclaim it from there; only reuse detached nodes or nodes still in this slot.
+  if (parent !== undefined && currentParent !== parent) {
+    return undefined;
+  }
+
+  return previous as Text;
+}
+
 export function resolveElement(element: JSX.Element, claimText = true): Node[] {
+  const nodes: Node[] = [];
+  resolveElementInto(element, claimText, undefined, { index: 0 }, false, undefined, nodes);
+  return nodes;
+}
+
+function resolveElementInto(
+  element: JSX.Element,
+  claimText: boolean,
+  previousNodes: Node[] | undefined,
+  cursor: ResolveCursor,
+  canReusePreviousText: boolean,
+  parent: Node | null | undefined,
+  output: Node[],
+): void {
   if (element === null || element === undefined || element === false) {
-    return [createClientTextNode("")];
+    const index = cursor.index++;
+    const previous = getReusablePreviousText(previousNodes, index, canReusePreviousText, parent);
+
+    if (previous) {
+      setClientTextNode(previous, "");
+      output.push(previous);
+      return;
+    }
+
+    const text = createClientTextNode("");
+    reusableTextNodes.add(text);
+    output.push(text);
+    return;
   }
 
   if (typeof element === "string" || typeof element === "number") {
     const value = String(element);
-    const text = createClientTextNode(value);
+    const index = cursor.index++;
 
     if (claimText) {
       const hydrating = isHydrationClaimActive();
       const claimed = claimHydrationText();
 
-      if (!hydrating) {
-        if (claimed) return [claimed];
-      } else if (synchronizeHydrationText(claimed, value)) {
-        return [claimed];
+      if (!hydrating && claimed) {
+        reusableTextNodes.add(claimed);
+        output.push(claimed);
+        return;
+      }
+      if (hydrating && synchronizeHydrationText(claimed, value)) {
+        reusableTextNodes.add(claimed);
+        output.push(claimed);
+        return;
       }
     }
 
-    return [text];
+    const previous = getReusablePreviousText(previousNodes, index, canReusePreviousText, parent);
+    if (previous) {
+      setClientTextNode(previous, value);
+      output.push(previous);
+      return;
+    }
+
+    const text = createClientTextNode(value);
+    reusableTextNodes.add(text);
+    output.push(text);
+    return;
   }
 
-  const hostNodes = getRenderHostOrUndefined()?.nodes;
-  if (hostNodes && hostNodes.isNode(element)) {
-    return [element as Node];
+  const host = getRenderHostOrUndefined();
+  if (host?.nativeDOM) {
+    if (isNativeDOMNode(element)) {
+      cursor.index++;
+      output.push(element);
+      return;
+    }
+  } else {
+    const hostNodes = host?.nodes;
+    if (hostNodes?.isNode(element)) {
+      cursor.index++;
+      output.push(element as Node);
+      return;
+    }
   }
 
-  if (element instanceof Node) {
-    return [element];
+  if (isNativeDOMNode(element)) {
+    cursor.index++;
+    output.push(element);
+    return;
   }
 
   if (typeof element === "function") {
-    return resolveElement((element as unknown as () => JSX.Element)(), claimText);
+    resolveElementInto(
+      (element as unknown as () => JSX.Element)(),
+      claimText,
+      previousNodes,
+      cursor,
+      canReusePreviousText,
+      parent,
+      output,
+    );
+    return;
   }
 
-  return element.flatMap((child) => resolveElement(child, claimText));
+  // Match Array#flatMap semantics: sparse slots produce no rendered node.
+  for (let index = 0; index < element.length; index++) {
+    if (!(index in element)) continue;
+
+    resolveElementInto(
+      element[index]!,
+      claimText,
+      previousNodes,
+      cursor,
+      canReusePreviousText,
+      parent,
+      output,
+    );
+  }
 }
 
 export function resolveElementString(element: JSX.Element): SSR_NODE[] {

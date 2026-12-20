@@ -21,6 +21,7 @@ import {
 import {
   hasRegisteredOwnerNodeInScope,
   hasRegisteredOwnerNodeOutsideScope,
+  isOwnerSlotCleanupElidable,
   registerNodeCleanup,
   registerOwnerNode,
   unregisterNodeCleanup,
@@ -39,25 +40,29 @@ import {
 } from "./resolve-node";
 
 function getNodeParent(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (operations?.isNode(node)) return operations.parent(node) as Node | null;
   return node.parentNode;
 }
 
 function getNodeFirstChild(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
   return node.firstChild;
 }
 
 function getNodeNextSibling(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
   return node.nextSibling;
 }
 
 function insertNodeBefore(parent: Node, node: Node, before: Node | null): void {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (
     operations?.isNode(parent) &&
     operations.isNode(node) &&
@@ -75,31 +80,44 @@ function createTextNode(value: string): Text {
 }
 
 function setTextNode(node: Text, value: string): void {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  if (host?.nativeDOM) {
+    node.data = value;
+    return;
+  }
+  const operations = host?.nodes;
   if (operations?.isNode(node)) operations.setText(node, value);
   else node.data = value;
 }
 
 function getNodeText(node: Node): string {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  if (host?.nativeDOM) return node.textContent ?? "";
+  const operations = host?.nodes;
   if (operations?.isNode(node)) return operations.text(node);
   return node.textContent ?? "";
 }
 
 function getElementName(node: Node): string {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  if (host?.nativeDOM) return (node as Element).localName;
+  const operations = host?.nodes;
   if (operations?.isNode(node)) return operations.elementName(node);
   return (node as Element).localName;
 }
 
 function getElementNamespace(node: Node): string | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  if (host?.nativeDOM) return (node as Element).namespaceURI;
+  const operations = host?.nodes;
   if (operations?.isNode(node)) return operations.namespace(node);
   return (node as Element).namespaceURI;
 }
 
 function isTextNode(node: Node): node is Text {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  if (host?.nativeDOM) return node.nodeType === Node.TEXT_NODE;
+  const operations = host?.nodes;
   if (operations?.isNode(node)) return operations.kind(node) === "text";
   return node.nodeType === Node.TEXT_NODE;
 }
@@ -281,6 +299,10 @@ export function $insert<E extends Element>(
   const parentOwner = getOwner();
   const ownsScopeOwner = !parentOwner;
   const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
+  // Stable list rows own a fixed DOM subtree. Their simple scalar slots are
+  // cleaned by the row Owner itself, so no per-element NodeCleanup entry is
+  // needed. Slots with their own render Owner keep the full subtree hook.
+  const needsNodeCleanup = requiresRenderOwner || !isOwnerSlotCleanupElidable(scopeOwner);
 
   let renderOwner: Owner | undefined;
 
@@ -396,7 +418,7 @@ export function $insert<E extends Element>(
               };
             }
 
-            return { kind: "nodes" as const, nodes: resolveNode(() => value) };
+            return { kind: "nodes" as const, nodes: resolveNode(() => value, true, oldNodes, element) };
           });
 
           if (resolved.kind === "nodes" && currentRenderOwner && !slotAnchor) {
@@ -545,7 +567,7 @@ export function $insert<E extends Element>(
   const cleanup = () => {
     if (disposed) return;
     disposed = true;
-    unregisterNodeCleanup(cleanupTarget, cleanup);
+    if (needsNodeCleanup) unregisterNodeCleanup(cleanupTarget, cleanup);
 
     const cleanups = scopeOwner.cleanups;
     if (cleanups) {
@@ -601,7 +623,7 @@ export function $insert<E extends Element>(
   };
 
   getOwnerCleanups(scopeOwner).push(cleanup);
-  registerNodeCleanup(cleanupTarget, cleanup);
+  if (needsNodeCleanup) registerNodeCleanup(cleanupTarget, cleanup);
 
   return typeof before === "string" ? slotAnchor! : cleanup;
 }

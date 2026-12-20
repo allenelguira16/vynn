@@ -6,6 +6,7 @@ import { renderToDOM } from "@vynn/client";
 import { $state } from "@vynn/reactivity";
 import { $insert } from "@vynn/render";
 import { $nodes } from "@vynn/render";
+import type { JSX } from "@vynn/render";
 
 describe("render/$nodes.ts range behavior", () => {
   it("updates nested range content while preserving its boundary markers", () => {
@@ -36,6 +37,44 @@ describe("render/$nodes.ts range behavior", () => {
     expect(root.lastChild).toBe(end);
     expect(initialText.parentNode).toBeNull();
     expect(start.nextSibling).not.toBe(initialText);
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("reuses resolver-owned text nodes inside a dynamic range", () => {
+    const container = document.createElement("div");
+    const span = document.createElement("span");
+    span.textContent = "stable element";
+    const value = $state<JSX.Element>(["before", span, "tail"]);
+    let root!: HTMLElement;
+
+    const unmount = renderToDOM(() => {
+      root = document.createElement("main");
+      const range = $nodes(() => value.value);
+      $insert(root, () => range);
+      return root;
+    }, container);
+
+    const start = root.firstChild!;
+    const firstText = start.nextSibling!;
+    const lastText = root.childNodes[3]!;
+    const end = root.lastChild!;
+
+    expect(root.textContent).toBe("beforestable elementtail");
+    expect(firstText).toBeInstanceOf(Text);
+    expect(lastText).toBeInstanceOf(Text);
+
+    value.value = ["after", span, "updated tail"];
+
+    expect(root.firstChild).toBe(start);
+    expect(root.childNodes[1]).toBe(firstText);
+    expect(root.childNodes[2]).toBe(span);
+    expect(root.childNodes[3]).toBe(lastText);
+    expect(root.lastChild).toBe(end);
+    expect(firstText.textContent).toBe("after");
+    expect(lastText.textContent).toBe("updated tail");
+    expect(root.textContent).toBe("afterstable elementupdated tail");
 
     unmount();
     expect(root.childNodes).toHaveLength(0);

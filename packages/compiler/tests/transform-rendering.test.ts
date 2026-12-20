@@ -258,6 +258,108 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("select(item.value)");
   });
 
+  it("uses a stable row owner for lifecycle-safe fragment roots", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => (
+          <>
+            <li>{item.name}</li>
+            <span>{item.id}</span>
+          </>
+        ))}</>;
+      }`,
+      "fragment-row-root.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/true,\s+false,\s+true,\s+true/);
+  });
+
+  it("uses a stable row owner for a single-return block fragment callback", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => {
+          return <>
+            <li>{item.name}</li>
+            <span>{item.id}</span>
+          </>;
+        })}</>;
+      }`,
+      "block-fragment-row-root.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/true,\s+false,\s+true,\s+true/);
+  });
+
+  it("keeps lifecycle-bearing fragments on the reactive row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => (
+          <>
+            <li onClick={() => select(item)}>{item.name}</li>
+            <Row item={item} />
+          </>
+        ))}</>;
+      }`,
+      "fragment-row-lifecycle.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/false,\s+false,\s+true,\s+true/);
+  });
+
+  it("keeps fragments with dynamic calls on the reactive row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => (
+          <>
+            <li>{formatValue(item.value)}</li>
+          </>
+        ))}</>;
+      }`,
+      "fragment-row-call.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/false,\s+false,\s+true,\s+true/);
+  });
+
+  it("keeps fragments with spread props on the reactive row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => (
+          <>
+            <li {...getRowProps(item)}>{item.name}</li>
+            <span>{item.id}</span>
+          </>
+        ))}</>;
+      }`,
+      "fragment-row-spread.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/false,\s+false,\s+true,\s+true/);
+  });
+
+  it("keeps block callbacks with extra statements on the reactive row path", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <>{items.map((item) => {
+          audit(item);
+          return <>
+            <li>{item.name}</li>
+            <span>{item.id}</span>
+          </>;
+        })}</>;
+      }`,
+      "block-fragment-row-side-effect.tsx",
+    );
+
+    expect(code).toContain("_$for");
+    expect(code).toMatch(/false,\s+false,\s+true,\s+true/);
+  });
+
   it("uses a stable row owner for simple keyed component roots", () => {
     const code = transformVynnOxc(
       `function Page() {
@@ -803,4 +905,24 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("middle");
     expect(code).toContain(" last");
   });
+
+  it("emits native template traversal for compiled node references", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { value: string; title: string }) {
+        return <main>
+          <section>{props.value}</section>
+          <aside title={props.title} />
+        </main>;
+      }`,
+      "direct-template-refs.tsx",
+    );
+
+    // Native properties are the hot path; helper calls remain as a fallback
+    // for opaque custom RenderHost nodes.
+    expect(code).toContain(".firstChild");
+    expect(code).toContain(".nextSibling");
+    expect(code).toContain("_$child");
+    expect(code).toContain("_$sibling");
+  });
+
 });

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - perf/renderer-optimizations-master
+      - feat/solid-render-compiler-rewrite
   workflow_dispatch:
 
 permissions:

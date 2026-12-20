@@ -10,8 +10,17 @@ function asElement(value: RenderNode): Element {
   return value as Element;
 }
 
+/** Options for the browser DOM RenderHost. */
+export type DOMRenderHostOptions = {
+  /** Use native Node properties and methods in renderer hot paths. */
+  nativeDOM?: boolean;
+};
+
 /** Creates the DOM implementation of the shared renderer host contract. */
-export function createDOMRenderHost(documentRef: Document): RenderHost {
+export function createDOMRenderHost(
+  documentRef: Document,
+  options: DOMRenderHostOptions = {},
+): RenderHost {
   const nodes = {
     isNode(value: unknown): value is RenderNode {
       return value !== null &&
@@ -173,5 +182,5 @@ export function createDOMRenderHost(documentRef: Document): RenderHost {
     },
   };
 
-  return { platform: "client", nodes, templates, attributes, events };
+  return { platform: "client", nativeDOM: options.nativeDOM === true, nodes, templates, attributes, events };
 }

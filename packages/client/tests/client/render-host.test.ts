@@ -374,3 +374,32 @@ describe("@vynn/client RenderHost", () => {
     unmount();
   });
 });
+
+
+describe("native DOM renderer fast path", () => {
+  it("bypasses generic node dispatch while preserving real DOM behavior", () => {
+    const owner = createOwner(null);
+    const host = createDOMRenderHost(document, { nativeDOM: true });
+    const root = document.createElement("main");
+    const parent = vi.spyOn(host.nodes, "parent");
+    const firstChild = vi.spyOn(host.nodes, "firstChild");
+    const nextSibling = vi.spyOn(host.nodes, "nextSibling");
+    const insertBefore = vi.spyOn(host.nodes, "insertBefore");
+    const remove = vi.spyOn(host.nodes, "remove");
+
+    withRenderHost(owner, host, () => {
+      $insert(root, () => "native DOM");
+    });
+
+    expect(root.textContent).toBe("native DOM");
+    expect(parent).not.toHaveBeenCalled();
+    expect(firstChild).not.toHaveBeenCalled();
+    expect(nextSibling).not.toHaveBeenCalled();
+    expect(insertBefore).not.toHaveBeenCalled();
+
+    disposeOwner(owner);
+
+    expect(root.childNodes).toHaveLength(0);
+    expect(remove).not.toHaveBeenCalled();
+  });
+});

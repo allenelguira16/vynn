@@ -85,6 +85,8 @@ export interface RenderTemplateOperations {
 export interface RenderHost {
   readonly platform: "client" | "server";
   readonly nodes: RenderNodeOperations;
+  /** True when node operations wrap native browser DOM nodes. */
+  readonly nativeDOM?: boolean;
   /** Platform-specific HTML parsing and template cloning. Server hosts omit this. */
   readonly templates?: RenderTemplateOperations;
   /** Attribute and property mutations supported by both platform renderers. */

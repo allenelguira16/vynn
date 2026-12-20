@@ -14,6 +14,7 @@ import {
   isArrowFunctionExpression,
   isAssignmentPattern,
   isBlockStatement,
+  isCallExpression,
   isComponentElement,
   isComponentName,
   isExpression,
@@ -22,6 +23,7 @@ import {
   isIdentifier,
   isJSXAttribute,
   isJSXElement,
+  isJSXFragment,
   isJSXEmptyExpression,
   isJSXExpressionContainer,
   isJSXSpreadAttribute,
@@ -140,6 +142,31 @@ export class ListLowerer {
   }
 
   /**
+   * Find a row callback's direct JSX root when invoking it once under the row
+   * Owner is equivalent to evaluating it through a row-level range effect.
+   * Block callbacks are accepted only when their entire body is a single
+   * return statement; other statements may carry callback-time side effects.
+   */
+  private getStableRowRoot(callback: Node): Node | null {
+    if (!isFunctionLike(callback)) return null;
+
+    const body = callback.body;
+    if (isJSXElement(body) || isJSXFragment(body)) return body;
+
+    if (isBlockStatement(body) && body.body.length === 1) {
+      const statement = body.body[0];
+      if (
+        isReturnStatement(statement) &&
+        (isJSXElement(statement.argument) || isJSXFragment(statement.argument))
+      ) {
+        return statement.argument;
+      }
+    }
+
+    return null;
+  }
+
+  /**
    * A simple component root can own its row directly. Component props are
    * emitted as lazy getters, so the component's own render bindings subscribe
    * to the keyed item cell without a second row-level $nodes computation.
@@ -166,14 +193,28 @@ export class ListLowerer {
   }
 
   /**
-   * Event handlers, refs, and nested component invocations remain on the
-   * ordinary row-range path. Their callback-time work needs a separate scope.
+   * Calls, constructors, nested callbacks, events, refs, spreads, and nested
+   * components remain on the ordinary row-range path. Their callback-time
+   * work may create lifecycle scopes outside the row's direct root nodes.
    */
   hasRowLifecycleBindings(node: Node): boolean {
     let found = false;
 
     const visit = (current: Node): void => {
       if (found) return;
+
+      // Dynamic calls, constructors, and nested callbacks may create lifecycle
+      // scopes that are not represented by the row's direct DOM root nodes.
+      // Keep those rows on the ordinary range path.
+      if (
+        isCallExpression(current) ||
+        current.type === "NewExpression" ||
+        isArrowFunctionExpression(current) ||
+        isFunctionExpression(current)
+      ) {
+        found = true;
+        return;
+      }
 
       if (isJSXElement(current)) {
         if (isComponentElement(current)) {
@@ -182,10 +223,25 @@ export class ListLowerer {
         }
 
         for (const attribute of current.openingElement.attributes) {
+          // A spread can carry refs or event handlers that cannot be proven
+          // safe from syntax alone. Keep these rows behind their own range.
+          if (isJSXSpreadAttribute(attribute)) {
+            found = true;
+            return;
+          }
           if (!isJSXAttribute(attribute)) continue;
 
           const name = getJSXAttributeName(attribute.name);
-          if (name === "ref" || this.options.getEventAttribute(name)) {
+          const tag = current.openingElement.name;
+          if (
+            (tag.type === "JSXIdentifier" && tag.name.includes("-")) ||
+            name === "ref" ||
+            this.options.getEventAttribute(name) ||
+            name === "innerHTML" ||
+            name === "outerHTML" ||
+            name === "textContent" ||
+            name === "dangerouslySetInnerHTML"
+          ) {
             found = true;
             return;
           }
@@ -402,15 +458,16 @@ export class ListLowerer {
     const callbackSource = this.options.namedMapCallbackSources.get(expression) ?? callback;
     const listKey = this.getMapCallbackKey(callbackSource);
     // Determine this before transforming the callback body into runtime calls.
-    const rowRoot =
-      isArrowFunctionExpression(callbackSource) && isJSXElement(callbackSource.body)
-        ? callbackSource.body
-        : null;
+    const rowRoot = this.getStableRowRoot(callbackSource);
     const stableRow =
       rowRoot !== null &&
-      (isComponentElement(rowRoot)
+      (isJSXElement(rowRoot) && isComponentElement(rowRoot)
         ? this.canUseStableComponentRow(rowRoot)
         : !this.hasRowLifecycleBindings(rowRoot));
+    // Component implementations are opaque here. Only static intrinsic or
+    // fragment rows can elide per-element NodeCleanup registrations.
+    const elideSlotCleanup =
+      stableRow && !(isJSXElement(rowRoot) && isComponentElement(rowRoot));
     const hasCustomKey = listKey !== null || this.options.namedMapCallbackKeys.has(expression);
     // Only explicitly keyed rows can move between positions, so only those
     // callbacks need a reactive index accessor. Imported callback companions
@@ -572,13 +629,14 @@ export class ListLowerer {
     ];
     args.push(keySelector ?? voidZero());
 
-    // A direct intrinsic root or a simple component root can be owned directly.
-    // Its compiled bindings read the row item accessor without a second $nodes
+    // A lifecycle-safe JSX element or fragment can be owned directly. Its
+    // compiled bindings read the row item accessor without a second $nodes
     // range, marker nodes, or a row-level render computation.
     args.push(booleanLiteral(stableRow));
     args.push(booleanLiteral(trackIndex));
     args.push(booleanLiteral(trackItem));
     args.push(booleanLiteral(trackRawItem));
+    args.push(booleanLiteral(elideSlotCleanup));
 
     const result = callExpression(this.options.getRuntimeHelper("$for"), args);
     this.options.generatedForExpressions.add(result);

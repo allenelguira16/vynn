@@ -14,7 +14,11 @@ import { notify, track, type Source } from "@vynn/reactivity";
 import { untrack } from "@vynn/reactivity";
 import { createStateValue, type State } from "@vynn/reactivity";
 import { markRef } from "@vynn/reactivity";
-import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
+import {
+  hasRegisteredOwnerNode,
+  markOwnerNodesForFastRemoval,
+  registerOwnerNode,
+} from "./$cmpnt.util";
 import { $nodes } from "./$nodes";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 
@@ -164,6 +168,7 @@ export function $for<T>(
   trackIndex?: boolean,
   trackItem?: boolean,
   trackRawItem?: boolean,
+  elideSlotCleanup?: boolean,
 ): JSX.Element;
 
 export function $for<T, K>(
@@ -174,6 +179,7 @@ export function $for<T, K>(
   trackIndex?: boolean,
   trackItem?: boolean,
   trackRawItem?: boolean,
+  elideSlotCleanup?: boolean,
 ): JSX.Element;
 
 export function $for<T>(
@@ -184,6 +190,7 @@ export function $for<T>(
   trackIndex = true,
   trackItem = true,
   trackRawItem = true,
+  elideSlotCleanup = false,
 ): JSX.Element {
   const namespace = getCurrentDOMNamespace();
   const keyed = getKey !== undefined;
@@ -234,6 +241,8 @@ export function $for<T>(
         entry[FOR_ITEM_STATE] = itemState;
         if (!itemState && trackRawItem) entry[FOR_ITEM_VALUE] = item;
         entry[FOR_INDEX_STATE] = indexState;
+
+        if (stableRow && elideSlotCleanup) markOwnerNodesForFastRemoval(owner, true);
 
         const rendered = stableRow
           ? renderEach(renderedItem, renderedIndex)

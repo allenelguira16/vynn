@@ -1,18 +1,73 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createOwner, disposeOwner } from "@vynn/reactivity";
 import {
+  disposeNodeOwners,
+  hasRegisteredNodeCleanup,
   hasRegisteredOwnerNode,
   hasRegisteredOwnerNodeInScope,
   hasRegisteredOwnerNodeOutsideScope,
+  markOwnerNodesForFastRemoval,
+  registerNodeCleanup,
   registerOwnerNode,
   rootNodes,
+  unregisterNodeCleanup,
   unregisterOwnerNode,
 } from "@vynn/render";
 
 describe("render owner node registry", () => {
+  it("stores multiple slot cleanups on one node and releases them independently", () => {
+    const node = document.createElement("div");
+    const calls: string[] = [];
+    const first = () => calls.push("first");
+    const second = () => calls.push("second");
+    const third = () => calls.push("third");
+
+    registerNodeCleanup(node, first);
+    registerNodeCleanup(node, second);
+    registerNodeCleanup(node, third);
+    registerNodeCleanup(node, second);
+
+    expect(hasRegisteredNodeCleanup(node)).toBe(true);
+
+    unregisterNodeCleanup(node, second);
+    expect(hasRegisteredNodeCleanup(node)).toBe(true);
+
+    unregisterNodeCleanup(node, first);
+    expect(hasRegisteredNodeCleanup(node)).toBe(true);
+
+    unregisterNodeCleanup(node, third);
+    expect(hasRegisteredNodeCleanup(node)).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it("skips subtree traversal after a stable row Owner has disposed its nodes", () => {
+    const owner = createOwner(null, { identity: false });
+    const nested = createOwner(owner, { identity: false });
+    const root = document.createElement("tr");
+    const cell = document.createElement("td");
+    root.append(cell);
+
+    registerOwnerNode(root, owner);
+    registerOwnerNode(cell, nested);
+    markOwnerNodesForFastRemoval(owner);
+
+    disposeOwner(owner);
+
+    expect(owner.disposed).toBe(true);
+    expect(nested.disposed).toBe(true);
+    expect(hasRegisteredOwnerNode(root)).toBe(false);
+    expect(hasRegisteredOwnerNode(cell)).toBe(false);
+
+    const firstChild = vi.spyOn(root, "firstChild", "get");
+    disposeNodeOwners(root);
+
+    expect(firstChild).not.toHaveBeenCalled();
+    expect(root.firstChild).toBe(cell);
+  });
+
   it("stores and releases a single owner-node association", () => {
     const owner = createOwner(null, { identity: false });
     const node = document.createElement("div");

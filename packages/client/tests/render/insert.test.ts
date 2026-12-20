@@ -42,6 +42,108 @@ describe("render/$insert.ts", () => {
     expect(container.childNodes).toHaveLength(0);
   });
 
+  it("reuses resolver-owned text nodes inside dynamic arrays", () => {
+    const container = document.createElement("div");
+    const span = document.createElement("span");
+    span.textContent = "stable element";
+    const value = $state<JSX.Element>(["before", span, "tail"]);
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => value.value);
+      return element;
+    }, container);
+
+    const firstText = element.childNodes[0]!;
+    const lastText = element.childNodes[2]!;
+    expect(firstText).toBeInstanceOf(Text);
+    expect(lastText).toBeInstanceOf(Text);
+    expect(element.textContent).toBe("beforestable elementtail");
+
+    value.value = ["after", span, "updated tail"];
+
+    expect(element.childNodes[0]).toBe(firstText);
+    expect(element.childNodes[1]).toBe(span);
+    expect(element.childNodes[2]).toBe(lastText);
+    expect(firstText.textContent).toBe("after");
+    expect(lastText.textContent).toBe("updated tail");
+    expect(element.textContent).toBe("afterstable elementupdated tail");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("does not reclaim resolver text nodes moved to another parent", () => {
+    const container = document.createElement("div");
+    const other = document.createElement("aside");
+    const value = $state<JSX.Element>(["before"]);
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => value.value);
+      return element;
+    }, container);
+
+    const movedText = element.firstChild!;
+    other.append(movedText);
+
+    value.value = ["after"];
+
+    expect(element.textContent).toBe("after");
+    expect(element.firstChild).not.toBe(movedText);
+    expect(other.firstChild).toBe(movedText);
+    expect(movedText.textContent).toBe("before");
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("does not reinsert resolver text nodes detached from their source parent", () => {
+    const container = document.createElement("div");
+    const value = $state<JSX.Element>(["before"]);
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => value.value);
+      return element;
+    }, container);
+
+    const removedText = element.firstChild!;
+    removedText.parentNode?.removeChild(removedText);
+
+    value.value = ["after"];
+
+    expect(element.textContent).toBe("after");
+    expect(element.firstChild).not.toBe(removedText);
+    expect(removedText.parentNode).toBeNull();
+    expect(removedText.textContent).toBe("before");
+
+    unmount();
+  });
+
+  it("preserves sparse child-array holes without creating empty text nodes", () => {
+    const container = document.createElement("div");
+    const children: JSX.Element[] = [];
+    children.length = 3;
+    children[2] = "rendered";
+    const value = $state<JSX.Element>(children);
+    let element!: HTMLDivElement;
+
+    const unmount = renderToDOM(() => {
+      element = document.createElement("div");
+      $insert(element, () => value.value);
+      return element;
+    }, container);
+
+    expect(element.childNodes).toHaveLength(1);
+    expect(element.textContent).toBe("rendered");
+
+    unmount();
+  });
+
   it("uses a graph node without allocating a render Owner for scalar slots", () => {
     const container = document.createElement("div");
     const value = $state("first");

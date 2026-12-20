@@ -2,25 +2,29 @@ import { disposeOwner, getOwnerCleanups, type Owner } from "@vynn/reactivity";
 import { getRenderHostOrUndefined } from "../host";
 
 function getManagedNodeParent(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (operations?.isNode(node)) return operations.parent(node) as Node | null;
   return node.parentNode;
 }
 
 function getManagedNodeFirstChild(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
   return node.firstChild;
 }
 
 function getManagedNodeNextSibling(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
   return node.nextSibling;
 }
 
 function getManagedNodeKind(node: Node): string {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (operations?.isNode(node)) return operations.kind(node);
   switch (node.nodeType) {
     case Node.ELEMENT_NODE: return "element";
@@ -32,7 +36,8 @@ function getManagedNodeKind(node: Node): string {
 }
 
 function removeManagedDOMNode(node: Node): void {
-  const operations = getRenderHostOrUndefined()?.nodes;
+  const host = getRenderHostOrUndefined();
+  const operations = host?.nativeDOM ? undefined : host?.nodes;
   if (operations?.isNode(node)) {
     operations.remove(node);
     return;
@@ -47,15 +52,39 @@ function removeManagedDOMNode(node: Node): void {
  * synchronously. External DOM removal does not implicitly unmount an app.
  */
 export const rootNodes = new WeakMap<Node, Owner>();
-type OwnerAssociation = Owner | Set<Owner>;
-type NodeAssociation = Node | Set<Node>;
+type OwnerAssociation = Owner | Owner[];
+type NodeAssociation = Node | Node[];
 
 const nodeOwners = new WeakMap<Node, OwnerAssociation>();
 const ownerNodes = new WeakMap<Owner, NodeAssociation>();
-type NodeCleanupEntry = (() => void) | Set<() => void>;
+type NodeCleanupEntry = (() => void) | (() => void)[];
 
 const nodeCleanups = new WeakMap<Node, NodeCleanupEntry>();
 const childOwnerScopes = new WeakMap<Element, Set<Owner>>();
+
+// Stable $for rows dispose their entire Owner subtree before the parent range
+// effect removes the returned root nodes. Remember that completed lifecycle
+// teardown so the later DOM removal does not walk the same subtree again.
+const ownersWithPreDisposedNodes = new WeakSet<Owner>();
+const ownersWithElidableSlotCleanup = new WeakSet<Owner>();
+const nodesWithDisposedScopes = new WeakSet<Node>();
+
+/**
+ * Mark all root nodes registered to this Owner as lifecycle-disposed on teardown.
+ */
+export function markOwnerNodesForFastRemoval(
+  owner: Owner,
+  elideSlotCleanup = false,
+): void {
+  if (owner.disposed) return;
+  ownersWithPreDisposedNodes.add(owner);
+  if (elideSlotCleanup) ownersWithElidableSlotCleanup.add(owner);
+}
+
+/** Whether scalar slots can rely on their row Owner instead of node cleanup entries. */
+export function isOwnerSlotCleanupElidable(owner: Owner): boolean {
+  return ownersWithElidableSlotCleanup.has(owner);
+}
 
 /**
  * Registers an Owner for a DOM anchor or host node.
@@ -66,45 +95,62 @@ const childOwnerScopes = new WeakMap<Element, Set<Owner>>();
 export function registerOwnerNode(node: Node, owner: Owner): void {
   if (owner.disposed) return;
 
+  // A reused DOM node starts a fresh lifecycle association.
+  nodesWithDisposedScopes.delete(node);
+
   const registeredNodes = ownerNodes.get(owner);
 
   if (!registeredNodes) {
-    // The common case is one root node per component Owner. Store that
-    // association directly and promote to a Set only when a second node
-    // is registered.
+    // Keep the common single-node case allocation-free. Rows with several
+    // nodes use a compact array rather than allocating a Set per Owner.
     ownerNodes.set(owner, node);
 
     // Release reverse references when this Owner is disposed. This matters
     // when a renderer reuses a DOM node for a later list row or branch.
     getOwnerCleanups(owner).push(() => {
-      const currentNodes = ownerNodes.get(owner);
+      const markDisposedNodes = ownersWithPreDisposedNodes.delete(owner);
+      ownersWithElidableSlotCleanup.delete(owner);
 
-      if (currentNodes instanceof Set) {
-        for (const registeredNode of currentNodes) {
-          unregisterOwnerNode(registeredNode, owner);
+      while (true) {
+        const currentNodes = ownerNodes.get(owner);
+        let node: Node | undefined;
+
+        if (Array.isArray(currentNodes)) {
+          node = currentNodes[currentNodes.length - 1];
+          if (!node) break;
+        } else if (currentNodes) {
+          node = currentNodes;
+        } else {
+          break;
         }
-      } else if (currentNodes) {
-        unregisterOwnerNode(currentNodes, owner);
+
+        unregisterOwnerNode(node, owner);
+
+        // A shared node may still belong to another live Owner. Only mark it
+        // when this was the final owner association on the node.
+        if (markDisposedNodes && !nodeOwners.has(node)) {
+          nodesWithDisposedScopes.add(node);
+        }
       }
 
       ownerNodes.delete(owner);
     });
-  } else if (registeredNodes instanceof Set) {
-    if (registeredNodes.has(node)) return;
-    registeredNodes.add(node);
+  } else if (Array.isArray(registeredNodes)) {
+    if (registeredNodes.includes(node)) return;
+    registeredNodes.push(node);
   } else {
     if (registeredNodes === node) return;
-    ownerNodes.set(owner, new Set([registeredNodes, node]));
+    ownerNodes.set(owner, [registeredNodes, node]);
   }
 
   const registeredOwners = nodeOwners.get(node);
 
   if (!registeredOwners) {
     nodeOwners.set(node, owner);
-  } else if (registeredOwners instanceof Set) {
-    registeredOwners.add(owner);
+  } else if (Array.isArray(registeredOwners)) {
+    if (!registeredOwners.includes(owner)) registeredOwners.push(owner);
   } else if (registeredOwners !== owner) {
-    nodeOwners.set(node, new Set([registeredOwners, owner]));
+    nodeOwners.set(node, [registeredOwners, owner]);
   }
 
   if (!rootNodes.has(node)) rootNodes.set(node, owner);
@@ -186,7 +232,7 @@ export function hasRegisteredOwnerNodeInScope(node: Node, scopeOwner: Owner): bo
     return false;
   };
 
-  if (owners instanceof Set) {
+  if (Array.isArray(owners)) {
     for (const owner of owners) {
       if (isInScope(owner)) return true;
     }
@@ -206,7 +252,7 @@ export function hasRegisteredOwnerNodeOutsideScope(
   scopeOwner: Owner | undefined,
 ): boolean {
   const owners = nodeOwners.get(node);
-  if (!owners || (owners instanceof Set && owners.size === 0)) return false;
+  if (!owners || (Array.isArray(owners) && owners.length === 0)) return false;
   if (!scopeOwner) return true;
 
   const isOutsideScope = (owner: Owner): boolean => {
@@ -220,7 +266,7 @@ export function hasRegisteredOwnerNodeOutsideScope(
     return true;
   };
 
-  if (owners instanceof Set) {
+  if (Array.isArray(owners)) {
     for (const owner of owners) {
       if (isOutsideScope(owner)) return true;
     }
@@ -241,9 +287,9 @@ export function registerNodeCleanup(node: Node, cleanup: () => void): void {
   if (!current) {
     nodeCleanups.set(node, cleanup);
   } else if (typeof current === "function") {
-    nodeCleanups.set(node, new Set([current, cleanup]));
-  } else {
-    current.add(cleanup);
+    if (current !== cleanup) nodeCleanups.set(node, [current, cleanup]);
+  } else if (!current.includes(cleanup)) {
+    current.push(cleanup);
   }
 }
 
@@ -257,12 +303,16 @@ export function unregisterNodeCleanup(node: Node, cleanup: () => void): void {
     return;
   }
 
-  if (typeof current === "function" || !current.delete(cleanup)) return;
+  if (typeof current === "function") return;
 
-  if (current.size === 0) {
+  const cleanupIndex = current.indexOf(cleanup);
+  if (cleanupIndex === -1) return;
+  current.splice(cleanupIndex, 1);
+
+  if (current.length === 0) {
     nodeCleanups.delete(node);
-  } else if (current.size === 1) {
-    nodeCleanups.set(node, current.values().next().value!);
+  } else if (current.length === 1) {
+    nodeCleanups.set(node, current[0]!);
   }
 }
 
@@ -281,13 +331,15 @@ export function unregisterOwnerNode(node: Node, owner: Owner): void {
   const nodes = ownerNodes.get(owner);
   if (!nodes) return;
 
-  if (nodes instanceof Set) {
-    if (!nodes.delete(node)) return;
+  if (Array.isArray(nodes)) {
+    const nodeIndex = nodes.indexOf(node);
+    if (nodeIndex === -1) return;
+    nodes.splice(nodeIndex, 1);
 
-    if (nodes.size === 0) {
+    if (nodes.length === 0) {
       ownerNodes.delete(owner);
-    } else if (nodes.size === 1) {
-      ownerNodes.set(owner, nodes.values().next().value!);
+    } else if (nodes.length === 1) {
+      ownerNodes.set(owner, nodes[0]!);
     }
   } else {
     if (nodes !== node) return;
@@ -297,18 +349,20 @@ export function unregisterOwnerNode(node: Node, owner: Owner): void {
   const owners = nodeOwners.get(node);
   if (!owners) return;
 
-  if (owners instanceof Set) {
-    if (!owners.delete(owner)) return;
+  if (Array.isArray(owners)) {
+    const ownerIndex = owners.indexOf(owner);
+    if (ownerIndex === -1) return;
+    owners.splice(ownerIndex, 1);
 
-    if (owners.size === 0) {
+    if (owners.length === 0) {
       nodeOwners.delete(node);
       rootNodes.delete(node);
-    } else if (owners.size === 1) {
-      const remainingOwner = owners.values().next().value!;
+    } else if (owners.length === 1) {
+      const remainingOwner = owners[0]!;
       nodeOwners.set(node, remainingOwner);
       if (rootNodes.get(node) === owner) rootNodes.set(node, remainingOwner);
     } else if (rootNodes.get(node) === owner) {
-      rootNodes.set(node, owners.values().next().value!);
+      rootNodes.set(node, owners[0]!);
     }
   } else if (owners === owner) {
     nodeOwners.delete(node);
@@ -328,6 +382,10 @@ function visitNodeTree(node: Node, callback: (node: Node) => void): void {
     const current = stack.pop()!;
     callback(current);
 
+    // Stable list rows already completed their Owner teardown. Their
+    // descendants contain no remaining lifecycle work to discover.
+    if (nodesWithDisposedScopes.has(current)) continue;
+
     let child = getManagedNodeFirstChild(current);
     while (child) {
       stack.push(child);
@@ -341,7 +399,7 @@ function collectNodeOwners(node: Node, owners: Set<Owner>): void {
   visitNodeTree(node, (current) => {
     const associatedOwners = nodeOwners.get(current);
 
-    if (associatedOwners instanceof Set) {
+    if (Array.isArray(associatedOwners)) {
       for (const owner of associatedOwners) owners.add(owner);
     } else if (associatedOwners) {
       owners.add(associatedOwners);
@@ -404,6 +462,8 @@ function isOwnerOrAncestor(owner: Owner, scopeOwner: Owner): boolean {
  * and its ancestors. Those Owners own the range or host that is being updated.
  */
 export function disposeNodeOwners(node: Node, scopeOwner?: Owner): void {
+  if (nodesWithDisposedScopes.delete(node)) return;
+
   const owners = new Set<Owner>();
   const cleanups = new Set<() => void>();
   collectNodeOwners(node, owners);
@@ -477,5 +537,6 @@ export function removeManagedNode(
     if (getManagedNodeParent(node) === parent) {
       removeManagedDOMNode(node);
     }
+    nodesWithDisposedScopes.delete(node);
   }
 }

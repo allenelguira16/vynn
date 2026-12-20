@@ -8,7 +8,7 @@ import { getOwner } from "@vynn/reactivity";
 import { $cmpnt } from "@vynn/render";
 import { $for, $forItemProps } from "@vynn/render";
 import { $if } from "@vynn/render";
-import { $insert } from "@vynn/render";
+import { $insert, hasRegisteredNodeCleanup } from "@vynn/render";
 import { $nodes } from "@vynn/render";
 import { createStateValue, $state, type State } from "@vynn/reactivity";
 
@@ -53,6 +53,97 @@ describe("render conditionals and keyed list reconciliation", () => {
     // An accessor retained past row disposal remains readable, as it did when
     // each row owned a separate createStateValue cell.
     expect(itemState.value.label).toBe("After");
+  });
+
+  it("renders stable fragment rows without per-row range markers", () => {
+    const container = document.createElement("div");
+    const items = $state(["Alpha", "Beta"]);
+    const destroyed: string[] = [];
+    const rows = new Map<string, [HTMLLIElement, HTMLSpanElement]>();
+    let list!: HTMLUListElement;
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(
+        list,
+        () =>
+          $for(
+            () => items.value,
+            (item) => {
+              const label = item.value;
+              const row = document.createElement("li");
+              const detail = document.createElement("span");
+              $insert(row, () => item.value, null, false);
+              $insert(detail, () => item.value.length, null, false);
+              rows.set(label, [row, detail]);
+              onDestroy(() => destroyed.push(label));
+              return [row, detail];
+            },
+            undefined,
+            true,
+            false,
+            true,
+            true,
+            true,
+          ),
+      );
+      return list;
+    }, container);
+
+    const [alphaRow, alphaDetail] = rows.get("Alpha")!;
+    const [betaRow, betaDetail] = rows.get("Beta")!;
+
+    // Stable rows rely on their row Owner for scalar slot cleanup instead of
+    // registering a second per-element NodeCleanup entry.
+    expect(hasRegisteredNodeCleanup(alphaRow)).toBe(false);
+    expect(hasRegisteredNodeCleanup(alphaDetail)).toBe(false);
+    expect(hasRegisteredNodeCleanup(betaRow)).toBe(false);
+    expect(hasRegisteredNodeCleanup(betaDetail)).toBe(false);
+
+    const rangeStart = list.firstChild!;
+    const rangeEnd = list.lastChild!;
+    expect(rangeStart).toBeInstanceOf(Text);
+    expect(rangeEnd).toBeInstanceOf(Text);
+    expect([...list.childNodes]).toEqual([
+      rangeStart,
+      alphaRow,
+      alphaDetail,
+      betaRow,
+      betaDetail,
+      rangeEnd,
+    ]);
+    expect(list.textContent).toBe("Alpha5Beta4");
+    expect(destroyed).toEqual([]);
+
+    items.value = ["Alpha updated", "Beta"];
+
+    expect([...list.childNodes]).toEqual([
+      rangeStart,
+      alphaRow,
+      alphaDetail,
+      betaRow,
+      betaDetail,
+      rangeEnd,
+    ]);
+    expect(alphaRow.textContent).toBe("Alpha updated");
+    expect(alphaDetail.textContent).toBe("13");
+    expect(destroyed).toEqual([]);
+
+    items.value = ["Alpha updated"];
+
+    expect([...list.childNodes]).toEqual([
+      rangeStart,
+      alphaRow,
+      alphaDetail,
+      rangeEnd,
+    ]);
+    expect(list.textContent).toBe("Alpha updated13");
+    expect(destroyed).toEqual(["Beta"]);
+
+    unmount();
+
+    expect(container.childNodes).toHaveLength(0);
+    expect(destroyed).toEqual(["Beta", "Alpha"]);
   });
 
   it("keeps direct component props reactive when a positional item is replaced", () => {
