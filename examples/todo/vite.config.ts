@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
+import vynn from "@vynn/vite";
 import { defineConfig } from "vite";
 import { compression } from "vite-plugin-compression2";
-import vynn from "vite-plugin-vynn";
 
 export default defineConfig({
   plugins: [

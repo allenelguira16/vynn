@@ -2,7 +2,7 @@ import type { JSX } from "vynn";
 
 export default function Document(props: { children: JSX.Element }) {
   return (
-    <html lang="en">
+    <html data-theme="corporate" lang="en">
       <head>
         <title>Vynn documentation</title>
         <link rel="icon" type="image/svg+xml" href="/vynn-logo.webp" />
