@@ -2,11 +2,13 @@ import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
 import {
   arrayExpression,
   arrowFunctionExpression,
+  binaryExpression,
   blockStatement,
   callExpression,
   cloneNode,
   expressionStatement,
   getJSXAttributeName,
+  identifier,
   inheritSourceLocation,
   isComponentElement,
   isExpression,
@@ -18,6 +20,7 @@ import {
   isJSXSpreadAttribute,
   isJSXText,
   isType,
+  memberExpression,
   normalizeJSXText,
   returnStatement,
   stringLiteral,
@@ -154,9 +157,21 @@ export class TemplateLowerer {
       const index = path[path.length - 1];
       const previous = index > 0 ? getReference([...parentPath, index - 1]) : undefined;
       const reference = allocator.nextElement();
-      const navigation = previous
-        ? callExpression(this.options.getRuntimeHelper("$sibling"), [cloneNode(previous)])
-        : callExpression(this.options.getRuntimeHelper("$child"), [cloneNode(parent)]);
+      // Compiled templates have a stable authored node order. Use native DOM
+      // traversal directly on DOM and SSR_NODE instances; retain the helper
+      // fallback for custom RenderHost nodes that expose traversal only through
+      // their host operations. The fallback is not evaluated on the normal path.
+      const navigation = binaryExpression(
+        "||",
+        memberExpression(
+          cloneNode(previous ?? parent),
+          identifier(previous ? "nextSibling" : "firstChild"),
+        ),
+        callExpression(
+          this.options.getRuntimeHelper(previous ? "$sibling" : "$child"),
+          [cloneNode(previous ?? parent)],
+        ),
+      );
 
       statements.push(
         variableDeclaration("const", [variableDeclarator(reference, navigation)]),
