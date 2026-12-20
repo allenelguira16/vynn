@@ -721,7 +721,7 @@ function runInExecutionContext<T>(
 
     return runWithOwner(executionOwner, runWithActiveExecution<T>);
   } finally {
-    if (!ownerScopeEstablished) execution.executionCallback = undefined;
+    if (!ownerScopeEstablished) delete execution.executionCallback;
     active = previous;
     computation.running = previousRunning;
     executionDepth--;
@@ -851,10 +851,13 @@ export function execute<T>(
   // Keep the previous Set attached while trying the ordered fast path. If the
   // first mismatch occurs, track() swaps in a separate current-run Set.
   if (!hasStableSet) {
-    computation.dependencies = undefined;
+    // Avoid creating an own undefined dependency slot on a fresh computation.
+    if (previousDependencies !== undefined) computation.dependencies = undefined;
     delete computation.secondDependency;
   }
-  computation.dependencySet = undefined;
+  // Fresh computations have no reusable buffer, so leave the optional slot
+  // absent rather than materializing an own dependencySet: undefined field.
+  if (reusableDependencySet !== undefined) computation.dependencySet = undefined;
 
   // First execution has no stale edges to reconcile. Keep that common
   // construction path lean and simply return an unused Set buffer afterward.
@@ -862,9 +865,10 @@ export function execute<T>(
     // The computation already owns the fields needed for a first-run context.
     // Reuse it rather than allocating a short-lived ExecutionContext per node.
     const execution = computation as Computation & ExecutionContext;
-    execution.computation = computation;
     execution.runID = ++computation.runID;
-    execution.dependencySet = reusableDependencySet;
+    if (reusableDependencySet !== undefined) {
+      execution.dependencySet = reusableDependencySet;
+    }
 
     // dependencySet is already the Computation's own buffer, so no transfer is
     // needed when the initial execution completes.
