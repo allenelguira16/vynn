@@ -73,6 +73,8 @@ export interface Computation extends Source, Owner {
   cancelGenerator?: () => void;
   /** A hydration probe may create a generator before its first live step. */
   initialResult?: unknown;
+  initialResultReady?: boolean;
+  initialController?: AbortController;
   dispose: () => void;
 }
 
@@ -1671,7 +1673,8 @@ function runComputation(computation: Computation): void {
   computation.cancelGenerator?.();
   computation.cancelGenerator = undefined;
   computation.generator = undefined;
-  const controller = new AbortController();
+  const controller = computation.initialController ?? new AbortController();
+  computation.initialController = undefined;
   computation.controller = controller;
   detachDependencies(computation);
   const hydrationAttempt = computation.kind === "effect" && computation.priority === 1
@@ -1679,9 +1682,13 @@ function runComputation(computation: Computation): void {
     : undefined;
 
   try {
-    const result = executeWithOwner(computation, () =>
-      withTracking(computation, () => computation.execute(controller.signal))
-    );
+    const result = computation.initialResultReady
+      ? computation.initialResult
+      : executeWithOwner(computation, () =>
+          withTracking(computation, () => computation.execute(controller.signal))
+        );
+    computation.initialResultReady = false;
+    computation.initialResult = undefined;
     let value: unknown = result;
     if (isGenerator(result)) {
       const first = executeWithOwner(computation, () =>
@@ -1699,8 +1706,38 @@ function runComputation(computation: Computation): void {
       if (computation.kind === "resource") {
         computation.asyncResource = true;
         asyncComputedValues.add(computation);
-        if (!computation.resourceID && !computation.lazyGetter) {
-          computation.resourceID = allocateAsyncResourceID(computation.owner ?? getAsyncResourceReadOwner());
+        const resourceOwner = computation.owner ?? getAsyncResourceReadOwner();
+        if (resourceOwner && !computation.lazyGetter) {
+          if (!computation.resourceID && computation.owner) {
+            computation.resourceID = allocateAsyncResourceID(resourceOwner);
+          }
+          const hydrationID = peekAsyncHydrationResourceID(resourceOwner);
+          if (computation.owner && hydrationID && computation.resourceID) {
+            const hydrated = readAsyncResourceValue(computation.resourceID, resourceOwner);
+            if (hydrated.found) {
+              if (computation.generator) {
+                computation.currentValue = hydrated.value;
+                computation.hasValue = true;
+                computation.hydratedValueWhilePending = true;
+              } else {
+                computation.runID++;
+                controller.abort();
+                computation.controller = undefined;
+                computation.currentValue = hydrated.value;
+                computation.hasValue = true;
+                computation.pending = false;
+                computation.pendingPromise = undefined;
+                computation.hydratedValueWhilePending = false;
+                computation.hasError = false;
+                computation.error = undefined;
+                computation.dirty = false;
+                void Promise.resolve(value).catch(noop);
+                notify(computation);
+                notify(pendingStatusSource(computation));
+                return;
+              }
+            }
+          }
         }
       }
       const promise = Promise.resolve(value);
@@ -2067,12 +2104,14 @@ export function allocateAsyncResourceIDFor(
 export function peekAsyncResourceID(owner: Owner | null = activeOwner): string | undefined {
   const identityOwner = getIdentityOwner(owner);
   return identityOwner
-    ? identityOwner.identityID + "." + identityOwner.nextNodeID
+    ? appendOwnerIdentityID(identityOwner.identityID, identityOwner.nextChildID)
     : undefined;
 }
 
 export function peekAsyncHydrationResourceID(owner: Owner | null = activeOwner): string | undefined {
-  return peekAsyncResourceID(owner);
+  if (!owner || typeof window === "undefined") return undefined;
+  const resourceID = peekAsyncResourceID(owner);
+  return hasAsyncResourceValue(resourceID, owner) ? resourceID : undefined;
 }
 
 export function getAsyncResourceReadOwner(): Owner | null {
@@ -2238,6 +2277,44 @@ function createResource<T>(
       track(computation);
       if (computation.dirty) runComputation(computation);
 
+      // A module-level resource is shared independently of any render Owner.
+      // Resolve its hydration identity per root rather than caching one root's
+      // ID on the shared computation.
+      const resourceReadOwner = !computation.owner && computation.asyncResource
+        ? getAsyncResourceReadOwner()
+        : null;
+      if (resourceReadOwner && !computation.lazyGetter) {
+        const resourceID = allocateAsyncResourceIDFor(computation, resourceReadOwner);
+        if (resourceID && typeof window !== "undefined" &&
+            hasAsyncResourceValue(resourceID, resourceReadOwner)) {
+          const hydrated = readAsyncResourceValue<T>(resourceID, resourceReadOwner);
+          if (hydrated.found) {
+            const changed = !computation.hasValue ||
+              !isEqual(computation, computation.currentValue, hydrated.value);
+            if (computation.generator) {
+              computation.hydratedValueWhilePending = true;
+            } else {
+              computation.runID++;
+              computation.controller?.abort();
+              computation.controller = undefined;
+              computation.pending = false;
+              computation.pendingPromise = undefined;
+              computation.hydratedValueWhilePending = false;
+              computation.dirty = false;
+            }
+            computation.currentValue = hydrated.value;
+            computation.hasValue = true;
+            computation.hasError = false;
+            computation.error = undefined;
+            if (changed) notify(computation);
+            notify(pendingStatusSource(computation));
+          }
+        } else if (resourceID && typeof window === "undefined" &&
+                   computation.hasValue && !computation.pending) {
+          writeAsyncResourceValue(resourceID, computation.currentValue, resourceReadOwner);
+        }
+      }
+
       const update = computationUpdates.get(computation);
       const stagedPromise = update?.active ? update.pending.get(computation) : undefined;
       if (stagedPromise) {
@@ -2284,46 +2361,6 @@ function createResource<T>(
   }
   Object.defineProperty(computation, "value", valueDescriptor);
   markRef(computation, writable);
-
-  if (computation.resourceID && computation.owner) {
-    const hydrated = readAsyncResourceValue<T>(computation.resourceID, computation.owner);
-    if (hydrated.found) {
-      const probeController = new AbortController();
-      try {
-        const probeResult = executeWithOwner(computation, () =>
-          withTracking(computation, () =>
-            withAsyncHydrationProbe(() => {
-              const result = computation.execute(probeController.signal);
-              if (!isGenerator(result)) return result;
-              const first = result.next();
-              if (!first.done && isPromiseLike(first.value)) {
-                void NativePromise.resolve(first.value as PromiseLike<unknown>).catch(noop);
-              }
-              return first.value;
-            })
-          )
-        );
-        if (isPromiseLike(probeResult)) {
-          void NativePromise.resolve(probeResult as PromiseLike<unknown>).catch(noop);
-        }
-      } catch {
-        // A nested resource may still be pending. Hydration data remains usable.
-      } finally {
-        probeController.abort();
-      }
-
-      computation.asyncResource = true;
-      asyncComputedValues.add(computation);
-      computation.currentValue = hydrated.value;
-      computation.hasValue = true;
-      computation.pending = false;
-      computation.pendingPromise = undefined;
-      computation.hasError = false;
-      computation.error = undefined;
-      computation.dirty = false;
-      return computation as unknown as State<T> | Computed<T>;
-    }
-  }
 
   runComputation(computation);
   if (computation.kind === "resource" && isAsyncResource(computation)) {
