@@ -308,7 +308,7 @@ function createOwnerNode(parent: Owner | null, options: OwnerOptions, attach: bo
   return owner;
 }
 
-export function createOwner(parent: Owner | null = resolveActiveOwner(), options: OwnerOptions = {}): Owner {
+export function createOwner(parent: Owner | null = activeOwner ?? activeComputation ?? resolveActiveOwner(), options: OwnerOptions = {}): Owner {
   return createOwnerNode(parent, options, true);
 }
 
@@ -509,7 +509,6 @@ export function runOwnerTreeMounts(owner: Owner): void {
   for (const child of [...children]) runOwnerTreeMounts(child);
 }
 export function onMount(callback: () => void | (() => void)): void {
-  if (import.meta.env.SSR) return;
   const owner = resolveActiveOwner();
   if (!owner) throw new Error("onMount must be called within an active owner");
   if (owner.disposed) throw new Error("[Vynn] Cannot register onMount on a disposed Owner.");
@@ -1708,11 +1707,11 @@ function runComputation(computation: Computation): void {
         asyncComputedValues.add(computation);
         const resourceOwner = computation.owner ?? getAsyncResourceReadOwner();
         if (resourceOwner && !computation.lazyGetter) {
+          const hydrationID = peekAsyncHydrationResourceID(resourceOwner);
           if (!computation.resourceID && computation.owner) {
             computation.resourceID = allocateAsyncResourceID(resourceOwner);
           }
-          const hydrationID = peekAsyncHydrationResourceID(resourceOwner);
-          if (computation.owner && hydrationID && computation.resourceID) {
+          if (computation.owner && hydrationID && computation.resourceID === hydrationID) {
             const hydrated = readAsyncResourceValue(computation.resourceID, resourceOwner);
             if (hydrated.found) {
               if (computation.generator) {
@@ -2315,19 +2314,8 @@ function createResource<T>(
         }
       }
 
-      const update = computationUpdates.get(computation);
-      const stagedPromise = update?.active ? update.pending.get(computation) : undefined;
-      if (stagedPromise) {
-        // latest() deliberately exposes the committed value while a refresh is
-        // held, but ordinary reads suspend so Await can apply suspense policy.
-        throw new PendingReadError(
-          stagedPromise,
-          computation,
-          !(computation.lazyGetter && import.meta.env.SSR)
-        );
-      }
       if (computation.pending && computation.pendingPromise &&
-          !computation.hydratedValueWhilePending) {
+          !computation.hasValue && !computation.hydratedValueWhilePending) {
         throw new PendingReadError(
           computation.pendingPromise,
           computation,
