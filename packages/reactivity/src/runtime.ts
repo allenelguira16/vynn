@@ -2236,7 +2236,8 @@ export function peekAsyncHydrationResourceID(owner: Owner | null = activeOwner):
 }
 
 export function getAsyncResourceReadOwner(): Owner | null {
-  return getResourceReadOwnerScope();
+  const scopedOwner = getResourceReadOwnerScope();
+  return scopedOwner === undefined ? resolveActiveOwner() : scopedOwner;
 }
 
 export function withAsyncResourceReadOwner<T>(owner: Owner | null, callback: () => T): T {
