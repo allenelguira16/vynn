@@ -169,13 +169,11 @@ describe("unified graph", () => {
     stop();
   });
 
-  it("runs user effects after the synchronous graph flush", async () => {
+  it("runs initial user effects immediately and defers subsequent updates", async () => {
     const count = $state(0);
     const seen: number[] = [];
     const stop = $effect(() => { seen.push(count.value); });
 
-    expect(seen).toEqual([]);
-    await Promise.resolve();
     expect(seen).toEqual([0]);
 
     count.value = 1;
