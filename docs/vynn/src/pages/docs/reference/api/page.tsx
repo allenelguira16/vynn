@@ -158,7 +158,7 @@ const ApiReferencePage = () => (
       owners, and component helper types.
     </p>
 
-    <h2>Router package: vynn-router</h2>
+    <h2>Router package: @vynn/router</h2>
     <div class="not-prose my-5 overflow-x-auto">
       <table class="table table-zebra">
         <thead>
@@ -357,7 +357,7 @@ const ApiReferencePage = () => (
       </li>
     </ul>
 
-    <h2>Vite plugin API: vite-plugin-vynn</h2>
+    <h2>Vite plugin API: @vynn/vite</h2>
     <p>
       The default <code>vynn()</code> plugin integrates the JSX transform and application handling.
       Its <code>VynnPluginOptions</code> accepts <code>ssr</code>, <code>ssrMode</code>, and
@@ -387,15 +387,15 @@ const ApiReferencePage = () => (
     <h2>Build tooling</h2>
     <ul>
       <li>
-        <code>vite-plugin-vynn</code>: integrated Vite app handling, JSX compilation, optional SSR,
+        <code>@vynn/vite</code>: integrated Vite app handling, JSX compilation, optional SSR,
         and optional server functions. Its default export is <code>vynn()</code>.
       </li>
       <li>
-        <code>vynn-compiler</code>: standalone JSX transforms through
+        <code>@vynn/compiler</code>: standalone JSX transforms through
         <code>transformVynnOxc()</code> and <code>transformVynnOxcWithMap()</code>.
       </li>
       <li>
-        <code>vynn-compiler/server-functions</code>: exposes
+        <code>@vynn/compiler/server-functions</code>: exposes
         <code>transformServerFunctions()</code> and its transform result and configuration types.
       </li>
     </ul>

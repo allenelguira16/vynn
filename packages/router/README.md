@@ -8,7 +8,7 @@ routable, and `layout` files wrap the pages and nested layouts below them.
 
 ```tsx
 // src/routes.ts
-import { toFileRouter } from "vynn-router";
+import { toFileRouter } from "@vynn/router";
 
 export const routes = toFileRouter("/src/app");
 ```
@@ -170,7 +170,7 @@ detected:
 
 ```tsx
 // src/app/users/[id]/page.tsx
-import { redirect, type BeforeLoadContext } from "vynn-router";
+import { redirect, type BeforeLoadContext } from "@vynn/router";
 
 type AppContext = {
   tenant: string;
@@ -216,7 +216,7 @@ File-based routes use the same router instance API as manually defined routes:
 
 ```tsx
 import { onDestroy } from "vynn";
-import { createRouter, Router } from "vynn-router";
+import { createRouter, Router } from "@vynn/router";
 
 import { routes } from "./routes";
 

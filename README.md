@@ -18,13 +18,18 @@ integration, documentation site, and development benchmarks.
 
 | Package | Purpose |
 | --- | --- |
-| `vynn` | Core runtime, reactive primitives, components, context, lifecycle, rendering, hydration, and server APIs. |
-| `vynn-router` | Client-side routing, nested layouts, dynamic and file-based routes, navigation, guards, and Standard Schema search validation. |
-| `vynn-compiler` | Build-tool-independent, Oxc-powered JSX and TypeScript/JavaScript source transformation. |
-| `vite-plugin-vynn` | Vite integration for application setup, JSX compilation, optional SSR/hydration, and optional server functions. |
+| `vynn` | Main public runtime and JSX entry point. |
+| `@vynn/reactivity` | Fine-grained state, stores, derived values, effects, resources, and owner tracking. |
+| `@vynn/render` | Rendering primitives shared by browser and server runtimes. |
+| `@vynn/client` | Browser rendering and hydration runtime. |
+| `@vynn/server` | Server rendering, request integration, and Node adapters. |
+| `@vynn/server-function` | Server-function transport, serialization, and client/server entry points. |
+| `@vynn/router` | Client-side routing, nested layouts, dynamic and file-based routes, navigation, and guards. |
+| `@vynn/compiler` | Build-tool-independent, Oxc-powered JSX and TypeScript/JavaScript transformation. |
+| `@vynn/vite` | Vite integration for application setup, JSX compilation, optional SSR/hydration, and server functions. |
 
 The Vite plugin includes the compiler integration for standard Vite applications.
-You normally do not need to configure `vynn-compiler` directly unless you are
+You normally do not need to configure `@vynn/compiler` directly unless you are
 integrating Vynn with another build system.
 
 ## Examples
@@ -55,10 +60,10 @@ cover:
 - [Compiler and build tooling](docs/vynn/src/pages/docs/reference/compiler/page.tsx)
 
 Package-level integration references are available in the
-[Vite plugin guide](packages/vite-plugin/README.md),
-[deployment host integration guide](packages/vite-plugin/HOST_INTEGRATION.md),
-[router README](packages/vynn-router/README.md), and
-[compiler README](packages/vynn-compiler/README.md).
+[Vite plugin guide](packages/vite/README.md),
+[deployment host integration guide](packages/vite/HOST_INTEGRATION.md),
+[router README](packages/@vynn/router/README.md), and
+[compiler README](packages/@vynn/compiler/README.md).
 
 ## Workspace development
 
@@ -132,10 +137,10 @@ are not a substitute for browser-level cross-framework comparisons.
 
 ## Repository layout
 
-- `packages/vynn-core`: workspace package named `vynn` with the core runtime code.
-- `packages/vynn-router`: router package.
-- `packages/vynn-compiler`: standalone JSX compiler.
-- `packages/vite-plugin`: Vite integration.
+- `packages/vynn`: workspace package named `vynn` with the core runtime code.
+- `packages/@vynn/router`: router package.
+- `packages/@vynn/compiler`: standalone JSX compiler.
+- `packages/vite`: Vite integration.
 - `docs/vynn`: documentation site.
 - `examples`: standalone Todo, Notes, and Pokédex applications with run instructions in [`examples/README.md`](examples/README.md).
 - `benchmarking`: independent runtime, SSR, and compiler benchmark workspaces, each with its own package manifest, tooling, and baselines.

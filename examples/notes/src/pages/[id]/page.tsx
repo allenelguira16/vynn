@@ -1,5 +1,5 @@
 import { $computed, $effect, type SubmitEventHandler } from "vynn";
-import { $params, $search, navigate } from "vynn-router";
+import { $params, $search, navigate } from "@vynn/router";
 
 import { ArrowLeftIcon } from "../../components/icons";
 

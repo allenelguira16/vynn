@@ -11,13 +11,13 @@ const FileBasedRoutingPage = () => (
 
     <h2>Set up the app directory</h2>
     <p>
-      Register <code>vite-plugin-vynn</code> in your Vite config. The plugin transforms the
+      Register <code>@vynn/vite</code> in your Vite config. The plugin transforms the
       one-argument <code>toFileRouter()</code> call and discovers route files for you.
     </p>
     <CodeBlock
       lang="ts"
       code={`import { defineConfig } from "vite";
-import vynn from "vite-plugin-vynn";
+import vynn from "@vynn/vite";
 
 export default defineConfig({
   plugins: [vynn({ ssr: true })],
@@ -29,7 +29,7 @@ export default defineConfig({
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { Router, toFileRouter } from "vynn-router";
+      code={`import { Router, toFileRouter } from "@vynn/router";
 
 const routes = toFileRouter("/src/app");
 
@@ -109,7 +109,7 @@ export function App(props: { url: string }) {
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { redirect, type BeforeLoadContext } from "vynn-router";
+      code={`import { redirect, type BeforeLoadContext } from "@vynn/router";
 
 export async function beforeLoad({ params, signal }: BeforeLoadContext) {
   const response = await fetch("/api/users/" + params.id, { signal });
@@ -135,7 +135,7 @@ export default function UserPage() {
     <CodeBlock
       lang="ts"
       code={`import { z } from "zod";
-import { $search } from "vynn-router";
+import { $search } from "@vynn/router";
 
 export const search = z.object({
   page: z.coerce.number().int().min(1).default(1),

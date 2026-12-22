@@ -18,7 +18,7 @@ const ServerFunctionsPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { defineConfig } from "vite";\nimport vynn from "vite-plugin-vynn";\n\nexport default defineConfig({\n  plugins: [\n    vynn({\n      serverFunctions: true,\n    }),\n  ],\n});'
+        'import { defineConfig } from "vite";\nimport vynn from "@vynn/vite";\n\nexport default defineConfig({\n  plugins: [\n    vynn({\n      serverFunctions: true,\n    }),\n  ],\n});'
       }
     />
     <p>

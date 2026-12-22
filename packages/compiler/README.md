@@ -7,7 +7,7 @@ into any build tool that supports source transforms.
 ## Programmatic usage
 
 ```ts
-import { transformVynnOxc, transformVynnOxcWithMap } from "vynn-compiler";
+import { transformVynnOxc, transformVynnOxcWithMap } from "@vynn/compiler";
 
 const code = transformVynnOxc(source, "App.tsx");
 const result = transformVynnOxcWithMap(source, "App.tsx");

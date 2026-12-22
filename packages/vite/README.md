@@ -1,7 +1,7 @@
 # Vynn Vite plugin
 
 The JSX transform is implemented in the separate, build-tool-independent
-`vynn-compiler` package. This package supplies the Vite adapter and the
+`@vynn/compiler` package. This package supplies the Vite adapter and the
 integrated application/SSR plugins.
 
 ## Application integration
@@ -14,7 +14,7 @@ and production. There is no `app: true` flag.
 ```ts
 // vite.config.ts
 import { defineConfig } from "vite";
-import vynn from "vite-plugin-vynn";
+import vynn from "@vynn/vite";
 
 export default defineConfig({
   plugins: [
@@ -179,7 +179,7 @@ Server functions are optional. Enable them with `serverFunctions: true`:
 
 ```ts
 import { defineConfig } from "vite";
-import vynn from "vite-plugin-vynn";
+import vynn from "@vynn/vite";
 
 export default defineConfig({
   plugins: [vynn({ serverFunctions: true })],
