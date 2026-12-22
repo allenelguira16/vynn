@@ -713,7 +713,7 @@ export function setOwnerContext<T>(key: string | symbol, value: T): void {
 }
 
 export function setRootOwnerContext<T>(key: string | symbol, value: T): void {
-  const root = getRootOwner(getOwnerContextScope());
+  const root = getRootOwner(getOwnerContextScope() ?? null);
   if (root) (root.context ??= new Map()).set(key, value);
 }
 
