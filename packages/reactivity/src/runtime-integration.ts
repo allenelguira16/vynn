@@ -15,7 +15,35 @@ export type ReactivityRuntimeIntegration = {
   rollbackHydrationAttempt?: (snapshot: unknown) => void;
 };
 
+import { getOwner, type Owner } from "./life-cycle/owner.js";
+
+export type AsyncBoundaryHandler = (promise: Promise<unknown>) => void;
+const asyncBoundaries = new WeakMap<Owner, AsyncBoundaryHandler | null>();
+
+function findAsyncBoundary(owner: Owner | null): AsyncBoundaryHandler | undefined {
+  let current = owner;
+  while (current) {
+    if (asyncBoundaries.has(current)) return asyncBoundaries.get(current) ?? undefined;
+    current = current.parent;
+  }
+  return undefined;
+}
+
+/** Installs the async-read handler on the current Owner. */
+export function enterAsyncBoundary(handler: AsyncBoundaryHandler | null): void {
+  const owner = getOwner();
+  if (!owner) throw new Error("[Vynn] enterAsyncBoundary() requires an active Owner.");
+  asyncBoundaries.set(owner, handler);
+}
+
+/** Resolves the nearest async boundary for the current Owner. */
+export function getAsyncBoundary(): AsyncBoundaryHandler | undefined {
+  return findAsyncBoundary(getOwner());
+}
+
 let integration: ReactivityRuntimeIntegration | undefined;
+
+configureReactivityRuntime({ getAsyncBoundary });
 
 export function configureReactivityRuntime(
   next: ReactivityRuntimeIntegration,

@@ -1,0 +1,2522 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+export const REF: unique symbol = Symbol("vynn.reactivity.ref");
+export const WRITABLE_REF: unique symbol = Symbol("vynn.reactivity.writable-ref");
+export const ASYNC_DATA_SSR_KEY = "$AD";
+
+export interface ReactiveRef<T> {
+  readonly value: T;
+}
+
+export interface WritableReactiveRef<T> extends ReactiveRef<T> {
+  value: T;
+}
+
+export type State<T> = WritableReactiveRef<T>;
+export type Computed<T> = ReactiveRef<T>;
+export type StoreValue<T> =
+  T extends Map<infer K, infer V> ? Map<K, StoreValue<V>> :
+  T extends Set<infer V> ? Set<StoreValue<V>> :
+  T extends readonly (infer V)[] ? StoreValue<V>[] :
+  T extends object ? { [K in keyof T]: StoreValue<T[K]> } : T;
+export type Store<T extends object> = StoreValue<T>;
+export type Async<T> = State<T>;
+export type OwnerCleanup = (() => void) | { dispose(): void };
+
+export interface Source {
+  /** Observer storage is created lazily for owner-backed row state sources. */
+  observers?: Computation[];
+  /** Reverse indices into each observer's dependency list. */
+  observerSlots?: number[];
+  version?: number;
+}
+
+export interface Computation extends Source, Owner {
+  readonly kind: "computed" | "effect" | "resource";
+  readonly observers: Computation[];
+  readonly observerSlots: number[];
+  version: number;
+  /** Compatibility alias for parent. Computations are themselves owner nodes. */
+  readonly owner: Owner | null;
+  readonly dependencies: Source[];
+  /** Each dependency slot points back to the observer index. */
+  readonly dependencySlots: number[];
+  readonly nextDependencies: Set<Source>;
+  readonly priority: 0 | 1 | 2;
+  execute: (signal?: AbortSignal) => unknown;
+  dirty: boolean;
+  running: boolean;
+  queued: boolean;
+  runID: number;
+  controller?: AbortController;
+  cleanup?: () => void;
+  currentValue?: unknown;
+  hasValue?: boolean;
+  pending?: boolean;
+  pendingPromise?: Promise<unknown>;
+  error?: unknown;
+  hasError?: boolean;
+  writable?: boolean;
+  equals?: false | ((previous: unknown, next: unknown) => boolean);
+  resourceID?: string;
+  asyncResource?: boolean;
+  onDispose?: () => void;
+  dispose: () => void;
+}
+
+export interface Owner {
+  readonly kind: "owner" | "computed" | "effect" | "resource";
+  readonly parent: Owner | null;
+  children?: Owner[];
+  cleanups?: Array<() => void>;
+  mounts?: Array<() => void | (() => void)>;
+  context?: Map<string | symbol, unknown>;
+  readonly identity: boolean;
+  readonly identityID: string;
+  readonly disposed: boolean;
+  nextChildID: number;
+  nextNodeID: number;
+  mountsRun: boolean;
+}
+
+export interface OwnerOptions {
+  identity?: boolean;
+}
+
+export class NotReadyError extends Error {
+  readonly promise: Promise<unknown>;
+  readonly boundary?: (promise: Promise<unknown>) => void;
+
+  constructor(promise: Promise<unknown>, boundary?: (promise: Promise<unknown>) => void) {
+    super();
+    this.name = "NotReadyError";
+    this.promise = promise;
+    this.boundary = boundary;
+  }
+}
+export class PendingReadError extends NotReadyError {
+  readonly source: Source;
+  readonly registerBoundary: boolean;
+
+  constructor(promise: Promise<unknown>, source: Source, registerBoundary = true) {
+    const boundary = getRuntimeAsyncBoundary();
+    super(promise, boundary);
+    this.name = "PendingReadError";
+    this.source = source;
+    this.registerBoundary = registerBoundary;
+    if (registerBoundary && boundary) {
+      runBoundaryHandler(() => boundary(promise));
+    }
+  }
+}
+type ErrorBoundary = (error: Error) => void;
+export type AsyncBoundaryHandler = (promise: Promise<unknown>) => void;
+
+let activeOwner: Owner | null = null;
+let hasActiveOwnerOverride = false;
+let activeComputation: Computation | null = null;
+let tracking = true;
+/** Boundary state changes must be allowed to invalidate the render effect that read the old boundary state. */
+let notifyingActiveObserver = false;
+let batchDepth = 0;
+let flushingSync = false;
+let effectFlushScheduled = false;
+let flushingEffects = false;
+
+const syncQueue = new Set<Computation>();
+const effectQueue = new Set<Computation>();
+const errorBoundaries = new WeakMap<Owner, ErrorBoundary | null>();
+const asyncBoundaries = new WeakMap<Owner, AsyncBoundaryHandler | null>();
+const mountedOwners = new WeakSet<Owner>();
+const queuedOwnerMounts = new WeakSet<Owner>();
+let runtimeErrorBoundary: (() => ErrorBoundary | undefined) | undefined;
+
+export interface ReactivityRuntimeIntegration {
+  getErrorBoundary?: () => ErrorBoundary | undefined;
+  getAsyncBoundary?: () => AsyncBoundaryHandler | undefined;
+  areHydrationClaimsDisabled?: () => boolean;
+  withHydrationClaimsDisabled?: <T>(callback: () => T) => T;
+  beginHydrationAttempt?: () => unknown;
+  rollbackHydrationAttempt?: (snapshot: unknown) => void;
+}
+let runtimeIntegration: ReactivityRuntimeIntegration | undefined;
+
+
+function isPromiseLike<T = unknown>(value: unknown): value is PromiseLike<T> {
+  return value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    typeof (value as { then?: unknown }).then === "function";
+}
+
+function isGenerator(value: unknown): value is Generator<unknown, unknown, unknown> {
+  return value !== null &&
+    typeof value === "object" &&
+    typeof (value as { next?: unknown }).next === "function" &&
+    typeof (value as { throw?: unknown }).throw === "function";
+}
+
+function getRootOwner(owner: Owner | null): Owner | null {
+  let root = owner;
+  while (root?.parent) root = root.parent;
+  return root;
+}
+
+function getIdentityOwner(owner: Owner | null): Owner | null {
+  let current = owner;
+  while (current && !current.identity) current = current.parent;
+  return current;
+}
+
+let activeComputedOwnerResolver: (() => Owner | null | undefined) | undefined;
+let asyncOwnerResolver: (() => Owner | null | undefined) | undefined;
+
+function isOwnerMounted(owner: Owner | null): boolean {
+  let current = owner;
+  while (current) {
+    if (mountedOwners.has(current)) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+function scheduleOwnerTreeMounts(owner: Owner): void {
+  if (!owner.parent || !isOwnerMounted(owner.parent) || queuedOwnerMounts.has(owner)) return;
+  queuedOwnerMounts.add(owner);
+  queueMicrotask(() => {
+    queuedOwnerMounts.delete(owner);
+    if (!owner.disposed) runOwnerTreeMounts(owner);
+  });
+}
+
+function resolveActiveOwner(): Owner | null {
+  if (hasActiveOwnerOverride) return activeOwner;
+  return activeComputedOwnerResolver?.() ?? asyncOwnerResolver?.() ?? null;
+}
+
+export function getOwner(): Owner | null { return resolveActiveOwner(); }
+export function captureOwner(): Owner | null { return resolveActiveOwner(); }
+
+export function runWithOwner<T>(owner: Owner | null, callback: () => T): T {
+  const previous = activeOwner;
+  const previousOverride = hasActiveOwnerOverride;
+  activeOwner = owner;
+  hasActiveOwnerOverride = true;
+  try {
+    return callback();
+  } finally {
+    activeOwner = previous;
+    hasActiveOwnerOverride = previousOverride;
+  }
+}
+
+export function bindOwner<Args extends unknown[], Result>(
+  callback: (...args: Args) => Result
+): (...args: Args) => Result {
+  const owner = resolveActiveOwner();
+  return (...args) => runWithOwner(owner, () => callback(...args));
+}
+
+function createOwnerNode(parent: Owner | null, options: OwnerOptions, attach: boolean): Owner {
+  if (parent?.disposed) throw new Error("[Vynn] Cannot create an Owner inside a disposed Owner.");
+  const identity = options.identity !== false;
+  const identityOwner = identity ? parent : getIdentityOwner(parent);
+  const identityID = identity
+    ? (identityOwner ? identityOwner.identityID + "." + identityOwner.nextChildID++ : "r")
+    : (identityOwner?.identityID ?? "r");
+  const owner: Owner = {
+    kind: "owner",
+    parent,
+    identity,
+    identityID,
+    disposed: false,
+    nextChildID: 0,
+    nextNodeID: 0,
+    mountsRun: false
+  };
+  if (attach && parent) {
+    (parent.children ??= []).push(owner);
+    scheduleOwnerTreeMounts(owner);
+  }
+  return owner;
+}
+
+export function createOwner(parent: Owner | null = resolveActiveOwner(), options: OwnerOptions = {}): Owner {
+  return createOwnerNode(parent, options, true);
+}
+
+function isComputationNode(owner: Owner): owner is Computation {
+  return owner.kind === "computed" || owner.kind === "effect" || owner.kind === "resource";
+}
+
+function disposeOwnerScope(owner: Owner): void {
+  const children = owner.children;
+  if (children) {
+    for (let i = children.length - 1; i >= 0; i--) disposeOwner(children[i]);
+    children.length = 0;
+    owner.children = undefined;
+  }
+
+  const cleanups = owner.cleanups;
+  if (cleanups) {
+    for (let i = cleanups.length - 1; i >= 0; i--) {
+      const cleanup = cleanups[i];
+      runWithOwner(owner.parent, () => untrack(cleanup));
+    }
+    cleanups.length = 0;
+    owner.cleanups = undefined;
+  }
+
+  if (owner.mounts) {
+    owner.mounts.length = 0;
+    owner.mounts = undefined;
+  }
+  owner.mountsRun = false;
+}
+
+function disposeComputation(computation: Computation): void {
+  disposeOwner(computation);
+}
+
+export function disposeOwner(owner: Owner): void {
+  if (owner.disposed) return;
+  (owner as { disposed: boolean }).disposed = true;
+  mountedOwners.delete(owner);
+  queuedOwnerMounts.delete(owner);
+
+  const children = owner.children;
+  if (children) {
+    for (let i = children.length - 1; i >= 0; i--) disposeOwner(children[i]);
+    children.length = 0;
+    owner.children = undefined;
+  }
+
+  if (isComputationNode(owner)) {
+    const computation = owner;
+    releaseDisposedComputationFromUpdate(computation);
+    computation.runID++;
+    computation.controller?.abort();
+    computation.controller = undefined;
+    computation.queued = false;
+    syncQueue.delete(computation);
+    effectQueue.delete(computation);
+    detachDependencies(computation);
+    const cleanup = computation.cleanup;
+    computation.cleanup = undefined;
+    try {
+      if (cleanup) runWithOwner(computation.owner, () => untrack(cleanup));
+    } finally {
+      if (computation.onDispose) runWithOwner(computation.owner, () => untrack(() => computation.onDispose?.()));
+      computation.onDispose = undefined;
+    }
+  }
+
+  const cleanups = owner.cleanups;
+  if (cleanups) {
+    for (let i = cleanups.length - 1; i >= 0; i--) {
+      const cleanup = cleanups[i];
+      runWithOwner(owner.parent, () => untrack(cleanup));
+    }
+    cleanups.length = 0;
+    owner.cleanups = undefined;
+  }
+
+  if (owner.mounts) {
+    owner.mounts.length = 0;
+    owner.mounts = undefined;
+  }
+  owner.mountsRun = false;
+  owner.context = undefined;
+  errorBoundaries.delete(owner);
+  asyncBoundaries.delete(owner);
+}
+
+export function disposeOwners(owners: readonly Owner[]): void {
+  for (let index = owners.length - 1; index >= 0; index--) disposeOwner(owners[index]);
+}
+
+export function getOwnerChildren(owner: Owner): Array<Owner | Computation> {
+  return owner.children ??= [];
+}
+
+export function getOwnerCleanups(owner: Owner): Array<() => void> {
+  return owner.cleanups ??= [];
+}
+
+export function getOwnerMounts(owner: Owner): Array<() => void | (() => void)> {
+  return owner.mounts ??= [];
+}
+export function runOwnerMounts(owner: Owner): void {
+  if (owner.disposed || owner.mountsRun) return;
+  owner.mountsRun = true;
+  mountedOwners.add(owner);
+
+  const mounts = owner.mounts;
+  if (!mounts?.length) return;
+  for (const mount of mounts) {
+    const cleanup = runWithOwner(owner, mount);
+    if (typeof cleanup === "function") (owner.cleanups ??= []).push(cleanup);
+  }
+}
+
+/** Runs mount hooks for an Owner and its committed descendants, parent first. */
+export function runOwnerTreeMounts(owner: Owner): void {
+  if (owner.disposed) return;
+  runOwnerMounts(owner);
+  const children = owner.children;
+  if (!children) return;
+  for (const child of [...children]) runOwnerTreeMounts(child);
+}
+export function onMount(callback: () => void | (() => void)): void {
+  const owner = resolveActiveOwner();
+  if (!owner || owner.disposed) return;
+  (owner.mounts ??= []).push(callback);
+}
+export function onDestroy(callback: () => void): void {
+  const owner = resolveActiveOwner();
+  if (!owner || owner.disposed) return;
+  (owner.cleanups ??= []).push(callback);
+}
+
+export function setOwnerDisposeCallback(
+  value: Owner,
+  callback: ((value: any) => void) | undefined,
+  _before = true
+): void {
+  if (!isComputationNode(value)) {
+    if (callback) (value.cleanups ??= []).push(() => callback(value));
+    return;
+  }
+  value.onDispose = callback ? () => callback(value) : undefined;
+}
+
+export function allocateOwnerIdentityID(owner: Owner | null = activeOwner): string | undefined {
+  const identityOwner = getIdentityOwner(owner);
+  if (!identityOwner) return undefined;
+  const id = identityOwner.identityID + "." + identityOwner.nextNodeID++;
+  for (const tracker of getOwnerIDTrackers(owner) ?? []) {
+    tracker.set(identityOwner.identityID, Math.max(tracker.get(identityOwner.identityID) ?? 0, identityOwner.nextNodeID));
+  }
+  return id;
+}
+export function appendOwnerIdentityID(identityID: string, index: number): string {
+  return identityID + "." + index;
+}
+
+export function getOwnerIdentityID(owner: Owner | null = activeOwner): string | undefined {
+  return getIdentityOwner(owner)?.identityID;
+}
+
+export function getOwnerIdentityOwner(owner: Owner | null = activeOwner): Owner | null {
+  return getIdentityOwner(owner);
+}
+
+export type OwnerIDTracker = Map<string, number>;
+const ownerIDTrackers = new WeakMap<Owner, OwnerIDTracker[]>();
+const ownerIDReservations = new WeakMap<Owner, Map<string, number>>();
+
+function getOwnerIDTrackers(owner: Owner | null): OwnerIDTracker[] | undefined {
+  let current = owner;
+  while (current) {
+    const trackers = ownerIDTrackers.get(current);
+    if (trackers) return trackers;
+    current = current.parent;
+  }
+  return undefined;
+}
+
+export function enterOwnerIDTracker(tracker: OwnerIDTracker): void {
+  if (!activeOwner) return;
+  ownerIDTrackers.set(activeOwner, [...(getOwnerIDTrackers(activeOwner) ?? []), tracker]);
+}
+
+export function reserveOwnerIDReservations(reservations?: Record<string, number>): void {
+  if (!reservations || !activeOwner) return;
+  let registry = ownerIDReservations.get(activeOwner);
+  if (!registry) ownerIDReservations.set(activeOwner, registry = new Map());
+  const identityOwner = getIdentityOwner(activeOwner);
+  for (const [id, next] of Object.entries(reservations)) {
+    if (!Number.isSafeInteger(next) || next < 0) continue;
+    registry.set(id, Math.max(registry.get(id) ?? 0, next));
+    if (identityOwner?.identityID === id && next > identityOwner.nextChildID) {
+      identityOwner.nextChildID = next;
+    }
+  }
+}
+
+export function getOwnerContextMap(owner: Owner): Map<string | symbol, unknown> {
+  return owner.context ??= new Map();
+}
+
+export function getOwnerContext<T>(key: string | symbol): T | undefined {
+  let owner = resolveActiveOwner();
+  while (owner) {
+    if (owner.context?.has(key)) return owner.context.get(key) as T;
+    owner = owner.parent;
+  }
+  return undefined;
+}
+export function getNearestOwnerContext<T>(
+  keys: readonly [string | symbol, string | symbol]
+): { key: string | symbol; value: T } | undefined {
+  let owner = resolveActiveOwner();
+  while (owner) {
+    for (const key of keys) {
+      if (owner.context?.has(key)) return { key, value: owner.context.get(key) as T };
+    }
+    owner = owner.parent;
+  }
+  return undefined;
+}
+export function setOwnerContext<T>(key: string | symbol, value: T): void {
+  const owner = resolveActiveOwner();
+  if (!owner) throw new Error("[Vynn] Context values require an active Owner.");
+  (owner.context ??= new Map()).set(key, value);
+}
+
+export function setRootOwnerContext<T>(key: string | symbol, value: T): void {
+  const root = getRootOwner(resolveActiveOwner());
+  if (root) (root.context ??= new Map()).set(key, value);
+}
+
+export function modifyOwnerContext<T>(
+  key: string | symbol,
+  updater: (current: T) => T
+): boolean {
+  let owner = resolveActiveOwner();
+  while (owner) {
+    if (owner.context?.has(key)) {
+      owner.context.set(key, updater(owner.context.get(key) as T));
+      return true;
+    }
+    owner = owner.parent;
+  }
+  return false;
+}
+
+export function runWithOwnerContext<T>(
+  owner: Owner | null,
+  callback: () => T
+): T {
+  return runWithOwner(owner, callback);
+}
+
+export function configureReactivityRuntime(options: ReactivityRuntimeIntegration): void {
+  runtimeIntegration = { ...runtimeIntegration, ...options };
+  if (options.getErrorBoundary) runtimeErrorBoundary = options.getErrorBoundary;
+}
+export function getRuntimeErrorBoundary(): ErrorBoundary | undefined {
+  return runtimeErrorBoundary?.() ?? runtimeIntegration?.getErrorBoundary?.();
+}
+
+export function getRuntimeAsyncBoundary(): AsyncBoundaryHandler | undefined {
+  return runtimeIntegration?.getAsyncBoundary?.() ?? getAsyncBoundary();
+}
+
+export function areRuntimeHydrationClaimsDisabled(): boolean {
+  return runtimeIntegration?.areHydrationClaimsDisabled?.() ?? false;
+}
+
+export function withRuntimeHydrationClaimsDisabled<T>(callback: () => T): T {
+  return runtimeIntegration?.withHydrationClaimsDisabled
+    ? runtimeIntegration.withHydrationClaimsDisabled(callback)
+    : callback();
+}
+
+export function beginRuntimeHydrationAttempt(): unknown {
+  return runtimeIntegration?.beginHydrationAttempt?.();
+}
+
+export function rollbackRuntimeHydrationAttempt(snapshot: unknown): void {
+  if (snapshot !== undefined) runtimeIntegration?.rollbackHydrationAttempt?.(snapshot);
+}
+export function enterAsyncBoundary(handler: AsyncBoundaryHandler | null): void {
+  const owner = resolveActiveOwner();
+  if (!owner) throw new Error("[Vynn] enterAsyncBoundary() requires an active Owner.");
+  asyncBoundaries.set(owner, handler);
+}
+
+export function getAsyncBoundary(): AsyncBoundaryHandler | undefined {
+  const external = runtimeIntegration?.getAsyncBoundary?.();
+  if (external) return external;
+  let owner = resolveActiveOwner();
+  while (owner) {
+    if (asyncBoundaries.has(owner)) return asyncBoundaries.get(owner) ?? undefined;
+    owner = owner.parent;
+  }
+  return undefined;
+}
+export function node(): Source {
+  return { observers: [], observerSlots: [], version: 0 };
+}
+
+export function track(source: Source): void {
+  const computation = activeComputation;
+  if (!tracking || !computation || computation.disposed || source === computation) return;
+
+  if (activeDraftUpdate) {
+    let dependencies = activeDraftUpdate.dependencies.get(computation);
+    if (!dependencies) activeDraftUpdate.dependencies.set(computation, dependencies = new Set());
+    if (dependencies.has(source)) return;
+    dependencies.add(source);
+    let observers = activeDraftUpdate.observers.get(source);
+    if (!observers) activeDraftUpdate.observers.set(source, observers = new Set());
+    observers.add(computation);
+    return;
+  }
+
+  if (computation.nextDependencies.has(source)) return;
+  computation.nextDependencies.add(source);
+  const dependencyIndex = computation.dependencies.length;
+  const observers = source.observers ??= [];
+  const observerSlots = source.observerSlots ??= [];
+  const observerIndex = observers.length;
+  computation.dependencies.push(source);
+  computation.dependencySlots.push(observerIndex);
+  observers.push(computation);
+  observerSlots.push(dependencyIndex);
+}
+
+function scheduleEffects(): void {
+  if (effectFlushScheduled || flushingEffects) return;
+  effectFlushScheduled = true;
+  Promise.resolve().then(flushEffects);
+}
+
+function enqueue(computation: Computation): void {
+  if (computation.disposed || computation.queued) return;
+  computation.queued = true;
+  if (computation.priority === 2) {
+    effectQueue.add(computation);
+    scheduleEffects();
+  } else {
+    syncQueue.add(computation);
+    // A boundary may invalidate the computation currently running. Defer
+    // the flush until it finishes instead of dequeuing a still-running node.
+    if (batchDepth === 0 && !computation.running) flushSync();
+  }
+}
+
+function runBoundaryHandler(callback: () => void): void {
+  const previous = notifyingActiveObserver;
+  notifyingActiveObserver = true;
+  try {
+    callback();
+  } finally {
+    notifyingActiveObserver = previous;
+  }
+}
+
+function markDirty(computation: Computation): void {
+  if (computation.disposed || computation.dirty) return;
+  computation.dirty = true;
+  enqueue(computation);
+  for (let index = 0; index < computation.observers.length; index++) {
+    const observer = computation.observers[index];
+    if (observer && (observer !== activeComputation || notifyingActiveObserver)) markDirty(observer);
+  }
+}
+
+export function notify(source: Source): void {
+  source.version = (source.version ?? 0) + 1;
+  const observers = source.observers;
+  if (!observers?.length && activeAsyncUpdates.size === 0) return;
+
+  batchDepth++;
+  try {
+    // A held update owns a speculative dependency graph. Notifications must
+    // follow that graph rather than also rerunning the committed computation
+    // through dependencies that the speculative run has already replaced.
+    const draftObservers = new Set<Computation>();
+    for (const update of activeAsyncUpdates) {
+      const affected = update.observers.get(source);
+      if (!affected) continue;
+      // Restarting a draft replaces its dependency edges in this same set.
+      // Iterate a snapshot so deleting and re-adding the current observer
+      // cannot make the Set iterator visit it forever.
+      for (const observer of [...affected]) {
+        if (observer.disposed || !update.affected.has(observer)) continue;
+        draftObservers.add(observer);
+        invalidateDraftComputation(update, observer);
+      }
+    }
+
+    for (let index = 0; index < (observers?.length ?? 0); index++) {
+      const observer = observers?.[index];
+      if (!observer) continue;
+
+      if (observer.kind !== "effect" && draftObservers.has(observer)) continue;
+
+      const update = computationUpdates.get(observer);
+      if (observer.kind !== "effect" && update?.active && update.affected.has(observer)) {
+        const draftDependencies = update.dependencies.get(observer);
+        // The old committed dependency may no longer exist in the staged
+        // graph. Keep it readable, but don't let it start a competing run.
+        if (!draftDependencies || !draftDependencies.has(source)) continue;
+        if (draftObservers.has(observer)) continue;
+        draftObservers.add(observer);
+        invalidateDraftComputation(update, observer);
+        continue;
+      }
+
+      if (observer !== activeComputation || notifyingActiveObserver) markDirty(observer);
+    }
+  } finally {
+    batchDepth--;
+    if (batchDepth === 0) flushSync();
+  }
+}
+function withTracking<T>(computation: Computation, callback: () => T): T {
+  const previous = activeComputation;
+  const previousTracking = tracking;
+  activeComputation = computation;
+  tracking = true;
+  try {
+    return callback();
+  } finally {
+    activeComputation = previous;
+    tracking = previousTracking;
+  }
+}
+
+function detachDependencies(computation: Computation): void {
+  // Remove reverse edges in O(1), repairing the moved observer's back pointer.
+  for (let index = computation.dependencies.length - 1; index >= 0; index--) {
+    const dependency = computation.dependencies[index];
+    const observerIndex = computation.dependencySlots[index];
+    if (!dependency || observerIndex === undefined) continue;
+    const observers = dependency.observers;
+    const observerSlots = dependency.observerSlots;
+    if (!observers || !observerSlots) continue;
+    const lastObserverIndex = observers.length - 1;
+    if (observerIndex !== lastObserverIndex) {
+      const movedObserver = observers[lastObserverIndex];
+      const movedDependencyIndex = observerSlots[lastObserverIndex];
+      if (movedObserver && movedDependencyIndex !== undefined) {
+        observers[observerIndex] = movedObserver;
+        observerSlots[observerIndex] = movedDependencyIndex;
+        movedObserver.dependencySlots[movedDependencyIndex] = observerIndex;
+      }
+    }
+    observers.pop();
+    observerSlots.pop();
+  }
+  computation.dependencies.length = 0;
+  computation.dependencySlots.length = 0;
+  computation.nextDependencies.clear();
+}
+
+function isEqual(computation: Computation, previous: unknown, next: unknown): boolean {
+  if (computation.equals === false) return false;
+  const equals = computation.equals ?? Object.is;
+  return equals(previous, next);
+}
+
+function applyResourceValue(computation: Computation, value: unknown, runID: number): void {
+  if (computation.disposed || computation.runID !== runID) return;
+  const changed = !computation.hasValue || !isEqual(computation, computation.currentValue, value);
+  computation.currentValue = value;
+  computation.hasValue = true;
+  computation.pending = false;
+  computation.pendingPromise = undefined;
+  computation.hasError = false;
+  computation.error = undefined;
+  if (computation.asyncResource && computation.resourceID && typeof window === "undefined" && computation.owner) {
+    writeAsyncResourceValue(computation.resourceID, value, computation.owner);
+  }
+  if (changed) notify(computation);
+  notify(pendingStatusSource(computation));
+}
+
+function applyResourceError(computation: Computation, error: unknown, runID: number): void {
+  if (computation.disposed || computation.runID !== runID) return;
+  computation.pending = false;
+  computation.pendingPromise = undefined;
+  computation.error = error;
+  computation.hasError = true;
+  notify(computation);
+  notify(pendingStatusSource(computation));
+}
+
+function executeWithOwner<T>(computation: Computation, callback: () => T): T {
+  return runWithOwner(computation, callback);
+}
+
+
+interface StateRecord {
+  readonly source: Source;
+  readonly ref: object;
+  value: unknown;
+}
+
+interface AsyncUpdate {
+  active: boolean;
+  readonly rootWrites: Map<StateRecord, unknown>;
+  readonly affected: Set<Computation>;
+  readonly values: Map<Computation, unknown>;
+  readonly errors: Map<Computation, unknown>;
+  readonly pending: Map<Computation, Promise<unknown>>;
+  readonly controllers: Map<Computation, AbortController>;
+  readonly generations: Map<Computation, number>;
+  readonly evaluating: Set<Computation>;
+  readonly blocked: Set<Computation>;
+  readonly firstLoads: Set<Computation>;
+  readonly dependencies: Map<Computation, Set<Source>>;
+  readonly observers: Map<Source, Set<Computation>>;
+  readonly invalidated: Set<Computation>;
+  /** Detached ownership scopes created by speculative computation runs. */
+  readonly ownerScopes: Map<Computation, Owner>;
+  notified: boolean;
+}
+
+class DraftDependencyPending extends Error {
+  constructor(readonly computation: Computation) {
+    super("[Vynn] A speculative computation depends on an unsettled async value.");
+    this.name = "DraftDependencyPending";
+  }
+}
+
+class DraftFirstLoadPending extends Error {
+  constructor(readonly computation: Computation) {
+    super("[Vynn] A first async load does not hold an already committed update.");
+    this.name = "DraftFirstLoadPending";
+  }
+}
+
+const stateRecords = new WeakMap<object, StateRecord>();
+const stateUpdates = new WeakMap<StateRecord, AsyncUpdate>();
+const computationUpdates = new WeakMap<Computation, AsyncUpdate>();
+const pendingStatusSources = new WeakMap<object, Source>();
+const latestValueSources = new WeakMap<object, Source>();
+const activeAsyncUpdates = new Set<AsyncUpdate>();
+const batchedStateWrites = new Map<StateRecord, unknown>();
+let activeDraftUpdate: AsyncUpdate | null = null;
+
+function auxiliarySource(map: WeakMap<object, Source>, value: object): Source {
+  let source = map.get(value);
+  if (!source) map.set(value, source = node());
+  return source;
+}
+
+function pendingStatusSource(value: object): Source {
+  return auxiliarySource(pendingStatusSources, value);
+}
+
+function latestValueSource(value: object): Source {
+  return auxiliarySource(latestValueSources, value);
+}
+
+function updateForRef(value: object): AsyncUpdate | undefined {
+  const state = stateRecords.get(value);
+  const update = state ? stateUpdates.get(state) : computationUpdates.get(value as Computation);
+  return update?.active ? update : undefined;
+}
+
+function notifyUpdateStatus(refs: Iterable<object>, latest = true): void {
+  for (const ref of refs) {
+    notify(pendingStatusSource(ref));
+    if (latest) notify(latestValueSource(ref));
+  }
+}
+
+function getUpdateObservers(update: AsyncUpdate, source: Source): Set<Computation> {
+  const result = new Set<Computation>();
+  for (const observer of source.observers ?? []) {
+    if (!observer || observer.disposed) continue;
+    const replacement = update.dependencies.get(observer);
+    if (!replacement || replacement.has(source)) result.add(observer);
+  }
+  for (const observer of update.observers.get(source) ?? []) {
+    if (!observer.disposed) result.add(observer);
+  }
+  return result;
+}
+
+function getCurrentObservers(source: Source): Set<Computation> {
+  const result = new Set<Computation>();
+  for (const observer of source.observers ?? []) {
+    if (!observer || observer.disposed) continue;
+    const update = computationUpdates.get(observer);
+    if (update?.active && update.affected.has(observer)) {
+      const replacement = update.dependencies.get(observer);
+      if (replacement && !replacement.has(source)) continue;
+    }
+    result.add(observer);
+  }
+  for (const update of activeAsyncUpdates) {
+    for (const observer of update.observers.get(source) ?? []) {
+      if (!observer.disposed && update.affected.has(observer)) result.add(observer);
+    }
+  }
+  return result;
+}
+
+function collectUpdateAffected(update: AsyncUpdate, source: Source, visited: Set<Source>): void {
+  if (visited.has(source)) return;
+  visited.add(source);
+  // New writes are compared against the currently visible graph, including
+  // speculative dependency replacements from already-held transactions.
+  for (const observer of getCurrentObservers(source)) {
+    if (update.affected.has(observer)) continue;
+    update.affected.add(observer);
+    collectUpdateAffected(update, observer, visited);
+  }
+}
+
+function updateHasResolvedAsyncWork(update: AsyncUpdate): boolean {
+  for (const computation of update.affected) {
+    if (computation.kind === "resource" && computation.hasValue && computation.asyncResource) return true;
+  }
+  return false;
+}
+
+function sourceConnectsToUpdate(update: AsyncUpdate, source: Source, visited = new Set<Source>()): boolean {
+  if (visited.has(source)) return false;
+  visited.add(source);
+  for (const observer of getUpdateObservers(update, source)) {
+    if (update.affected.has(observer)) return true;
+    if (sourceConnectsToUpdate(update, observer, visited)) return true;
+  }
+  return false;
+}
+
+function updatesOverlap(left: AsyncUpdate, right: AsyncUpdate): boolean {
+  for (const computation of left.affected) {
+    if (right.affected.has(computation)) return true;
+  }
+  for (const source of left.rootWrites.keys()) {
+    if (right.rootWrites.has(source)) return true;
+  }
+  for (const state of right.rootWrites.keys()) {
+    if (sourceConnectsToUpdate(left, state.source)) return true;
+  }
+  return false;
+}
+
+function disposeDraftOwnerScope(update: AsyncUpdate, computation: Computation): void {
+  const scope = update.ownerScopes.get(computation);
+  if (!scope) return;
+  update.ownerScopes.delete(computation);
+  disposeOwner(scope);
+}
+
+function disposeDraftOwnerScopes(update: AsyncUpdate): void {
+  for (const computation of [...update.ownerScopes.keys()]) {
+    disposeDraftOwnerScope(update, computation);
+  }
+}
+
+function commitDraftOwnerScopes(update: AsyncUpdate): void {
+  for (const [computation, scope] of update.ownerScopes) {
+    update.ownerScopes.delete(computation);
+    if (computation.disposed ||
+        (!update.values.has(computation) && !update.errors.has(computation))) {
+      disposeOwner(scope);
+      continue;
+    }
+
+    // Replace committed children only when the speculative result is committed.
+    const wasMounted = computation.mountsRun;
+    disposeOwnerScope(computation);
+    (computation.children ??= []).push(scope);
+    // Computations may already be mounted when an async refresh commits. Run
+    // the winning draft's mount hooks now; discarded drafts never reach here.
+    if (wasMounted) runOwnerTreeMounts(scope);
+  }
+}
+
+function closeAsyncUpdate(update: AsyncUpdate, preserveOwnerScopes = false): void {
+  if (!update.active) return;
+  update.active = false;
+  activeAsyncUpdates.delete(update);
+  for (const controller of update.controllers.values()) controller.abort();
+  update.controllers.clear();
+  for (const state of update.rootWrites.keys()) {
+    if (stateUpdates.get(state) === update) stateUpdates.delete(state);
+  }
+  for (const computation of update.affected) {
+    if (computationUpdates.get(computation) === update) computationUpdates.delete(computation);
+  }
+  if (!preserveOwnerScopes) disposeDraftOwnerScopes(update);
+}
+
+function replaceDependencies(computation: Computation, dependencies: Set<Source>): void {
+  detachDependencies(computation);
+  for (const dependency of dependencies) {
+    if (dependency === computation) continue;
+    const dependencyIndex = computation.dependencies.length;
+    const observers = dependency.observers ??= [];
+    const observerSlots = dependency.observerSlots ??= [];
+    const observerIndex = observers.length;
+    computation.dependencies.push(dependency);
+    computation.dependencySlots.push(observerIndex);
+    observers.push(computation);
+    observerSlots.push(dependencyIndex);
+    computation.nextDependencies.add(dependency);
+  }
+}
+
+function createDraftOwnerScope(computation: Computation): Owner {
+  // Inherit the computation's context and identity ancestry without publishing
+  // speculative ownership through the committed Owner tree.
+  return createOwnerNode(computation, { identity: false }, false);
+}
+
+function runInDraft<T>(update: AsyncUpdate, computation: Computation, callback: () => T): T {
+  const previous = activeDraftUpdate;
+  const ownerScope = update.ownerScopes.get(computation);
+  if (!ownerScope) throw new Error("[Vynn] Missing speculative Owner scope.");
+  activeDraftUpdate = update;
+  try {
+    return runWithOwner(ownerScope, () => withTracking(computation, callback));
+  } finally {
+    activeDraftUpdate = previous;
+  }
+}
+
+function continueDraftGenerator(
+  update: AsyncUpdate,
+  computation: Computation,
+  generator: Generator<unknown, unknown, unknown>,
+  first: IteratorResult<unknown, unknown>,
+  generation: number
+): Promise<unknown> {
+  return (async () => {
+    let step = first;
+    while (!step.done) {
+      const yielded = await step.value;
+      if (!update.active || update.generations.get(computation) !== generation) {
+        try { generator.return?.(undefined); } catch {}
+        return undefined;
+      }
+      step = runInDraft(update, computation, () => generator.next(yielded));
+    }
+    return step.value;
+  })();
+}
+
+function propagateDraftValue(update: AsyncUpdate, source: Source): void {
+  for (const observer of getUpdateObservers(update, source)) {
+    update.affected.add(observer);
+    if (observer.priority === 0) runDraftComputation(update, observer);
+  }
+}
+
+function runDraftComputation(update: AsyncUpdate, computation: Computation): void {
+  if (!update.active || computation.disposed || computation.kind === "effect" ||
+      !update.affected.has(computation) || update.evaluating.has(computation) ||
+      update.values.has(computation) || update.pending.has(computation) ||
+      update.errors.has(computation)) return;
+
+  update.firstLoads.delete(computation);
+  disposeDraftOwnerScope(update, computation);
+  // Disposing a speculative scope runs user cleanups. A cleanup can synchronously
+  // supersede this transaction or dispose the computation itself.
+  if (!update.active || computation.disposed) return;
+  update.ownerScopes.set(computation, createDraftOwnerScope(computation));
+  update.controllers.get(computation)?.abort();
+  update.pending.delete(computation);
+  update.values.delete(computation);
+  update.errors.delete(computation);
+  update.blocked.delete(computation);
+
+  const oldDependencies = update.dependencies.get(computation);
+  if (oldDependencies) {
+    for (const dependency of oldDependencies) update.observers.get(dependency)?.delete(computation);
+  }
+  const nextDependencies = new Set<Source>();
+  update.dependencies.set(computation, nextDependencies);
+
+  const controller = new AbortController();
+  update.controllers.set(computation, controller);
+  const generation = (update.generations.get(computation) ?? 0) + 1;
+  update.generations.set(computation, generation);
+  update.evaluating.add(computation);
+
+  try {
+    const result = runInDraft(update, computation, () => computation.execute(controller.signal));
+    let value: unknown = result;
+    if (isGenerator(result)) {
+      const first = runInDraft(update, computation, () => result.next());
+      value = first.done
+        ? first.value
+        : continueDraftGenerator(update, computation, result, first, generation);
+    }
+
+    if (isPromiseLike(value)) {
+      computation.asyncResource = true;
+      asyncComputedValues.add(computation);
+      const promise = Promise.resolve(value);
+      update.pending.set(computation, promise);
+      void promise.then(
+        resolved => {
+          if (!update.active || update.generations.get(computation) !== generation) return;
+          update.pending.delete(computation);
+          update.values.set(computation, resolved);
+          update.errors.delete(computation);
+          propagateDraftValue(update, computation);
+          finishAsyncUpdateIfReady(update);
+        },
+        error => {
+          if (!update.active || update.generations.get(computation) !== generation) return;
+          update.pending.delete(computation);
+          if (error instanceof DraftDependencyPending) {
+            // An async getter converts a synchronous dependency-pending throw
+            // into a rejected Promise. Preserve the dependency edge and park
+            // this node until that dependency publishes its staged value.
+            update.blocked.add(computation);
+            update.errors.delete(computation);
+            update.values.delete(computation);
+          } else if (error instanceof DraftFirstLoadPending) {
+            // First loads do not hold a previously committed transaction.
+            update.firstLoads.add(computation);
+            update.blocked.delete(computation);
+            update.errors.delete(computation);
+            update.values.delete(computation);
+          } else {
+            update.errors.set(computation, error);
+            update.values.delete(computation);
+          }
+          propagateDraftValue(update, computation);
+          finishAsyncUpdateIfReady(update);
+        }
+      );
+    } else {
+      update.values.set(computation, value);
+      propagateDraftValue(update, computation);
+    }
+  } catch (error) {
+    if (error instanceof DraftDependencyPending) {
+      update.blocked.add(computation);
+    } else if (error instanceof DraftFirstLoadPending) {
+      update.firstLoads.add(computation);
+    } else {
+      update.errors.set(computation, error);
+      propagateDraftValue(update, computation);
+    }
+  } finally {
+    update.evaluating.delete(computation);
+    if (update.invalidated.delete(computation)) {
+      invalidateDraftComputation(update, computation);
+    }
+  }
+}
+
+function invalidateDraftComputation(update: AsyncUpdate, computation: Computation): void {
+  if (!update.active || computation.disposed || computation.kind === "effect" ||
+      !update.affected.has(computation)) return;
+
+  // A notification can occur synchronously while a speculative getter is
+  // executing. Coalesce it and rerun after the current evaluation unwinds.
+  if (update.evaluating.has(computation)) {
+    update.invalidated.add(computation);
+    return;
+  }
+
+  update.controllers.get(computation)?.abort();
+  update.controllers.delete(computation);
+  update.pending.delete(computation);
+  update.values.delete(computation);
+  update.errors.delete(computation);
+  update.blocked.delete(computation);
+  update.firstLoads.delete(computation);
+
+  runDraftComputation(update, computation);
+  finishAsyncUpdateIfReady(update);
+}
+
+function readDraftResource(computation: Computation, update: AsyncUpdate): unknown {
+  track(computation);
+  if (update.firstLoads.has(computation) ||
+      (computation.kind === "resource" && !computation.hasValue)) {
+    throw new DraftFirstLoadPending(computation);
+  }
+  if (update.affected.has(computation) &&
+      !update.values.has(computation) &&
+      !update.errors.has(computation) &&
+      !update.pending.has(computation) &&
+      !update.blocked.has(computation)) {
+    runDraftComputation(update, computation);
+  }
+  if (update.errors.has(computation)) throw update.errors.get(computation);
+  if (update.pending.has(computation) || update.blocked.has(computation)) {
+    throw new DraftDependencyPending(computation);
+  }
+  if (update.values.has(computation)) return update.values.get(computation);
+  if (computation.hasError) throw computation.error;
+  return computation.currentValue;
+}
+
+function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
+  if (!update.active || update.pending.size > 0 || update.blocked.size > 0 ||
+      update.evaluating.size > 0) return;
+
+  const changedRefs: object[] = [];
+  const changedSources: Source[] = [];
+
+  for (const [state, value] of update.rootWrites) {
+    if (!Object.is(state.value, value)) {
+      state.value = value;
+      changedRefs.push(state.ref);
+      changedSources.push(state.source);
+      state.source.version = (state.source.version ?? 0) + 1;
+    }
+  }
+
+  for (const [computation, value] of update.values) {
+    if (computation.disposed) continue;
+    const changed = !computation.hasValue || !isEqual(computation, computation.currentValue, value);
+    computation.currentValue = value;
+    computation.hasValue = true;
+    computation.pending = false;
+    computation.pendingPromise = undefined;
+    computation.hasError = false;
+    computation.error = undefined;
+    computation.dirty = false;
+    // Normal async resolution writes the value into the SSR hydration snapshot.
+    // Held updates commit values here instead of through applyResourceValue.
+    if (computation.asyncResource && computation.resourceID &&
+        typeof window === "undefined" && computation.owner) {
+      writeAsyncResourceValue(computation.resourceID, value, computation.owner);
+    }
+    if (changed) {
+      computation.version++;
+      changedRefs.push(computation);
+      changedSources.push(computation);
+    }
+  }
+
+  for (const [computation, error] of update.errors) {
+    if (computation.disposed) continue;
+    computation.pending = false;
+    computation.pendingPromise = undefined;
+    computation.error = error;
+    computation.hasError = true;
+    computation.dirty = false;
+    computation.version++;
+    changedRefs.push(computation);
+    changedSources.push(computation);
+  }
+
+  for (const [computation, dependencies] of update.dependencies) {
+    if (!computation.disposed) replaceDependencies(computation, dependencies);
+  }
+
+  const effects = [...update.affected].filter(
+    computation => computation.kind === "effect" && !computation.disposed
+  );
+  const firstLoads = [...update.firstLoads].filter(computation => !computation.disposed);
+  // Deactivate the update before owner cleanups run; cleanups may write state.
+  closeAsyncUpdate(update, true);
+
+  batchDepth++;
+  try {
+    commitDraftOwnerScopes(update);
+    for (const source of changedSources) {
+      for (const observer of source.observers ?? []) {
+        if (observer && !update.affected.has(observer)) markDirty(observer);
+      }
+    }
+    for (const firstLoad of firstLoads) {
+      // markDirty owns the dirty transition and queue insertion. Setting
+      // dirty first makes it return early without ever enqueueing the node.
+      markDirty(firstLoad);
+    }
+    for (const effect of effects) markDirty(effect);
+    notifyUpdateStatus([
+      ...update.rootWrites.keys()].map(state => state.ref).concat(changedRefs)
+    );
+  } finally {
+    batchDepth--;
+    if (batchDepth === 0) {
+      flushBatchedStateWrites();
+      flushSync();
+    }
+  }
+}
+
+function createAsyncUpdate(writes: Map<StateRecord, unknown>): AsyncUpdate {
+  const update: AsyncUpdate = {
+    active: true,
+    rootWrites: new Map(writes),
+    affected: new Set(),
+    values: new Map(),
+    errors: new Map(),
+    pending: new Map(),
+    controllers: new Map(),
+    generations: new Map(),
+    evaluating: new Set(),
+    blocked: new Set(),
+    firstLoads: new Set(),
+    dependencies: new Map(),
+    observers: new Map(),
+    invalidated: new Set(),
+    ownerScopes: new Map(),
+    notified: false
+  };
+  const visited = new Set<Source>();
+  for (const state of writes.keys()) collectUpdateAffected(update, state.source, visited);
+  return update;
+}
+
+function startAsyncUpdate(update: AsyncUpdate): void {
+  activeAsyncUpdates.add(update);
+  for (const state of update.rootWrites.keys()) stateUpdates.set(state, update);
+  for (const computation of update.affected) computationUpdates.set(computation, update);
+
+  for (const computation of update.affected) {
+    if (computation.priority !== 0) continue;
+    if (computation.kind === "resource" && !computation.hasValue) {
+      update.firstLoads.add(computation);
+      continue;
+    }
+    runDraftComputation(update, computation);
+  }
+
+  if (update.pending.size > 0 || update.blocked.size > 0) {
+    update.notified = true;
+    const refs = [
+      ...[...update.rootWrites.keys()].map(state => state.ref),
+      ...update.affected
+    ];
+    notifyUpdateStatus(refs);
+  } else {
+    finishAsyncUpdateIfReady(update);
+  }
+}
+
+function applyStateWrites(writes: Map<StateRecord, unknown>): void {
+  if (writes.size === 0) return;
+
+  const probe = createAsyncUpdate(writes);
+  const merged = new Set<AsyncUpdate>();
+  for (const existing of activeAsyncUpdates) {
+    if (updatesOverlap(existing, probe)) merged.add(existing);
+  }
+
+  const combined = new Map<StateRecord, unknown>();
+  for (const existing of merged) {
+    for (const [state, value] of existing.rootWrites) combined.set(state, value);
+  }
+  for (const [state, value] of writes) combined.set(state, value);
+
+  for (const existing of merged) closeAsyncUpdate(existing);
+  const update = createAsyncUpdate(combined);
+
+  if (updateHasResolvedAsyncWork(update)) {
+    startAsyncUpdate(update);
+    return;
+  }
+
+  batchDepth++;
+  try {
+    for (const [state, value] of combined) {
+      if (Object.is(state.value, value)) continue;
+      state.value = value;
+      notify(state.source);
+    }
+  } finally {
+    batchDepth--;
+    if (batchDepth === 0) flushSync();
+  }
+}
+
+function flushBatchedStateWrites(): void {
+  if (batchedStateWrites.size === 0) return;
+  const writes = new Map(batchedStateWrites);
+  batchedStateWrites.clear();
+  applyStateWrites(writes);
+}
+
+function releaseDisposedComputationFromUpdate(computation: Computation): void {
+  const update = computationUpdates.get(computation);
+  if (!update?.active) return;
+  update.pending.delete(computation);
+  update.blocked.delete(computation);
+  update.values.delete(computation);
+  update.errors.delete(computation);
+  update.affected.delete(computation);
+  disposeDraftOwnerScope(update, computation);
+  update.controllers.get(computation)?.abort();
+  update.controllers.delete(computation);
+  computationUpdates.delete(computation);
+  finishAsyncUpdateIfReady(update);
+}
+
+function readLatestValue<T>(value: ReactiveRef<T>): T {
+  const state = stateRecords.get(value as object);
+  if (activeDraftUpdate && state && activeDraftUpdate.rootWrites.has(state)) {
+    return activeDraftUpdate.rootWrites.get(state) as T;
+  }
+  const update = updateForRef(value as object);
+  if (state && update?.active && update.rootWrites.has(state)) {
+    return update.rootWrites.get(state) as T;
+  }
+
+  const computation = value as unknown as Partial<Computation>;
+  if (computation && typeof computation === "object" && computation.kind &&
+      (computation.kind === "computed" || computation.kind === "effect" || computation.kind === "resource")) {
+    const current = computation as Computation;
+    if (activeDraftUpdate?.values.has(current)) {
+      return activeDraftUpdate.values.get(current) as T;
+    }
+    if (update?.active && update.values.has(current)) {
+      return update.values.get(current) as T;
+    }
+    // latest() returns the last committed answer while a newer async answer
+    // is pending or has failed. An initial load still follows the not-ready path.
+    if (current.hasValue) return current.currentValue as T;
+  }
+  return value.value;
+}
+
+function continueGenerator(
+  computation: Computation,
+  generator: Generator<unknown, unknown, unknown>,
+  first: IteratorResult<unknown, unknown>,
+  runID: number
+): Promise<unknown> {
+  return (async () => {
+    let step = first;
+    while (!step.done) {
+      const yielded = await step.value;
+      if (computation.disposed || computation.runID !== runID) {
+        try { generator.return?.(undefined); } catch {}
+        return undefined;
+      }
+      step = executeWithOwner(computation, () =>
+        withTracking(computation, () => generator.next(yielded))
+      );
+    }
+    return step.value;
+  })();
+}
+
+function runComputation(computation: Computation): void {
+  if (computation.disposed || computation.running || !computation.dirty) return;
+  computation.queued = false;
+  computation.dirty = false;
+  computation.running = true;
+  computation.runID++;
+  const runID = computation.runID;
+
+  // Computation nodes are Owners; reruns replace their owned child scope.
+  disposeOwnerScope(computation);
+  const previousCleanup = computation.cleanup;
+  computation.cleanup = undefined;
+  if (previousCleanup) runWithOwner(computation.owner, () => untrack(previousCleanup));
+
+  computation.controller?.abort();
+  const controller = new AbortController();
+  computation.controller = controller;
+  detachDependencies(computation);
+
+  try {
+    const result = executeWithOwner(computation, () =>
+      withTracking(computation, () => computation.execute(controller.signal))
+    );
+    let value: unknown = result;
+    if (isGenerator(result)) {
+      const first = executeWithOwner(computation, () =>
+        withTracking(computation, () => result.next())
+      );
+      value = first.done ? first.value : continueGenerator(computation, result, first, runID);
+    }
+
+    if (computation.kind === "effect") {
+      if (typeof value === "function") computation.cleanup = value as () => void;
+      return;
+    }
+
+    if (isPromiseLike(value)) {
+      if (computation.kind === "resource") {
+        computation.asyncResource = true;
+        asyncComputedValues.add(computation);
+      }
+      const promise = Promise.resolve(value);
+      computation.pending = true;
+      computation.pendingPromise = promise;
+      computation.hasError = false;
+      computation.error = undefined;
+      notify(computation);
+      notify(pendingStatusSource(computation));
+
+      void promise.then(
+        resolved => applyResourceValue(computation, resolved, runID),
+        error => applyResourceError(computation, error, runID)
+      );
+      return;
+    }
+
+    applyResourceValue(computation, value, runID);
+  } catch (error) {
+    if (computation.kind === "effect") {
+      reportEffectError(error, computation);
+    } else if (error instanceof NotReadyError) {
+      computation.pending = true;
+      computation.pendingPromise = error.promise;
+      computation.error = undefined;
+      computation.hasError = false;
+      notify(computation);
+      notify(pendingStatusSource(computation));
+    } else {
+      computation.pending = false;
+      computation.pendingPromise = undefined;
+      computation.error = error;
+      computation.hasError = true;
+      notify(computation);
+      notify(pendingStatusSource(computation));
+    }
+  } finally {
+    computation.running = false;
+    if (!computation.disposed && isOwnerMounted(computation.parent)) {
+      runOwnerTreeMounts(computation);
+    }
+    // Boundary callbacks can invalidate this computation while it is running.
+    // Retry only after its current execution has unwound.
+    if (computation.queued && computation.priority !== 2 && batchDepth === 0 && !flushingSync) {
+      flushSync();
+    }
+  }
+}
+
+function reportEffectError(error: unknown, computation: Computation): void {
+  if (error instanceof NotReadyError) return;
+  // The computation itself is an Owner now. Start boundary lookup there so
+  // boundaries registered by work created during this computation are visible.
+  const boundary = runWithOwner(computation, getRuntimeErrorBoundary);
+  if (boundary) {
+    runBoundaryHandler(() => boundary(error instanceof Error ? error : new Error(String(error))));
+    return;
+  }
+  throw error;
+}
+function flushSync(): void {
+  if (flushingSync || batchDepth > 0) return;
+  flushingSync = true;
+  try {
+    while (syncQueue.size > 0) {
+      let next: Computation | undefined;
+      for (const candidate of syncQueue) {
+        // A computation may be invalidated by its own boundary while it is
+        // rendering. Keep it queued until that execution has unwound.
+        if (candidate.running || candidate.disposed) continue;
+        if (!next || candidate.priority < next.priority) next = candidate;
+      }
+      // The queue may contain only currently-running nodes. Their finally
+      // blocks will invoke flushSync again once they become runnable.
+      if (!next) break;
+
+      syncQueue.delete(next);
+      next.queued = false;
+      if (next.dirty && !next.disposed) runComputation(next);
+    }
+  } finally {
+    flushingSync = false;
+  }
+}
+
+function flushEffects(): void {
+  effectFlushScheduled = false;
+  if (flushingEffects) return;
+  flushingEffects = true;
+  try {
+    flushSync();
+    while (effectQueue.size > 0) {
+      let next: Computation | undefined;
+      for (const candidate of effectQueue) {
+        if (candidate.running || candidate.disposed) continue;
+        next = candidate;
+        break;
+      }
+      if (!next) break;
+
+      effectQueue.delete(next);
+      next.queued = false;
+      if (next.dirty && !next.disposed) runComputation(next);
+      flushSync();
+    }
+  } finally {
+    flushingEffects = false;
+    if (effectQueue.size > 0) scheduleEffects();
+  }
+}
+
+export function batch<T>(callback: () => T): T {
+  batchDepth++;
+  try {
+    return callback();
+  } finally {
+    batchDepth--;
+    if (batchDepth === 0) {
+      flushBatchedStateWrites();
+      flushSync();
+    }
+  }
+}
+
+export function transaction<T>(callback: () => T): T {
+  return batch(callback);
+}
+
+export function untrack<T>(callback: () => T): T {
+  const previous = tracking;
+  tracking = false;
+  try {
+    return callback();
+  } finally {
+    tracking = previous;
+  }
+}
+
+function createBaseComputation(
+  kind: Computation["kind"],
+  execute: (signal?: AbortSignal) => unknown,
+  priority: 0 | 1 | 2
+): Computation {
+  const owner = resolveActiveOwner();
+  if (owner?.disposed) throw new Error("[Vynn] Cannot create reactive work inside a disposed Owner.");
+  const identityOwner = getIdentityOwner(owner);
+  const computation = {
+    observers: [],
+    observerSlots: [],
+    version: 0,
+    kind,
+    owner,
+    parent: owner,
+    identity: false,
+    identityID: identityOwner?.identityID ?? "r",
+    disposed: false,
+    nextChildID: 0,
+    nextNodeID: 0,
+    mountsRun: false,
+    dependencies: [],
+    dependencySlots: [],
+    nextDependencies: new Set<Source>(),
+    priority,
+    execute,
+    dirty: true,
+    running: false,
+    queued: false,
+    runID: 0,
+    dispose() { disposeComputation(computation as Computation); }
+  } as Computation;
+  if (owner) (owner.children ??= []).push(computation);
+  return computation;
+}
+
+export function createComputation(
+  execute: (signal?: AbortSignal) => unknown,
+  priority: 0 | 1 | 2 = 0
+): Computation {
+  return createBaseComputation("computed", execute, priority);
+}
+
+export function createComputedComputation(
+  execute: (signal?: AbortSignal) => unknown,
+  priority: 0 | 1 | 2 = 0
+): Computation {
+  return createBaseComputation("computed", execute, priority);
+}
+
+export function executeInitialComputation<T>(
+  computation: Computation,
+  execute?: (computation: Computation) => T
+): T | undefined {
+  if (execute) return execute(computation);
+  runComputation(computation);
+  return undefined;
+}
+
+export function getActiveComputedOwnerScope(): Owner | null {
+  return activeComputation ?? null;
+}
+
+export function assertNotInComputedGetter(name: string): void {
+  if (activeComputation?.kind === "computed" || activeComputation?.kind === "resource") {
+    throw new Error("[Vynn] " + name + "() cannot be created inside a computed getter.");
+  }
+}
+
+export function createStateValue<T>(initial: T): State<T> {
+  const source: Source = node();
+  let state!: WritableReactiveRef<T>;
+  const record: StateRecord = { source, ref: null as unknown as object, value: initial };
+  state = {
+    get value(): T {
+      track(source);
+      if (activeDraftUpdate?.rootWrites.has(record)) {
+        return activeDraftUpdate.rootWrites.get(record) as T;
+      }
+      if (batchDepth > 0 && batchedStateWrites.has(record)) {
+        return batchedStateWrites.get(record) as T;
+      }
+      return record.value as T;
+    },
+    set value(next: T) {
+      const currentUpdate = stateUpdates.get(record);
+      const current = currentUpdate?.active && currentUpdate.rootWrites.has(record)
+        ? currentUpdate.rootWrites.get(record)
+        : batchDepth > 0 && batchedStateWrites.has(record)
+          ? batchedStateWrites.get(record)
+          : record.value;
+      if (Object.is(current, next)) return;
+      if (activeDraftUpdate) {
+        activeDraftUpdate.rootWrites.set(record, next);
+        return;
+      }
+      if (batchDepth > 0) {
+        batchedStateWrites.set(record, next);
+        return;
+      }
+      applyStateWrites(new Map([[record, next]]));
+    }
+  } as WritableReactiveRef<T>;
+  (record as { ref: object }).ref = state;
+  stateRecords.set(state as object, record);
+  markRef(state, true);
+  return state;
+}
+
+export function markRef<T extends object, Value = unknown>(value: T, writable = false): T & { readonly [REF]: Value } {
+  Object.defineProperty(value, REF, { value: true });
+  if (writable) Object.defineProperty(value, WRITABLE_REF, { value: true });
+  return value as T & { readonly [REF]: Value };
+}
+
+export function isRef(value: unknown): value is ReactiveRef<unknown> {
+  return value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    REF in value;
+}
+
+export function isWritableRef(value: unknown): value is WritableReactiveRef<unknown> {
+  return value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    WRITABLE_REF in value;
+}
+const asyncComputedValues = new WeakSet<object>();
+
+interface ResourceRuntime {
+  values: Record<string, unknown>;
+  hydrationValues: Record<string, unknown>;
+  resourceIDs: WeakMap<object, string>;
+}
+
+const resourceRuntimes = new WeakMap<Owner, ResourceRuntime>();
+let asyncValueDeserializer: ((value: unknown) => unknown) | undefined;
+let asyncHydrationProbe: ((callback: () => unknown) => unknown) | undefined;
+
+const NativePromise = Promise;
+const noop = (): void => {};
+const NEVER_PROMISE: Promise<never> = {
+  then: () => NEVER_PROMISE,
+  catch: () => NEVER_PROMISE,
+  finally: () => NEVER_PROMISE,
+  [Symbol.toStringTag]: "Promise"
+} as unknown as Promise<never>;
+
+type FakePromiseExecutor = (
+  resolve: (value?: unknown) => void,
+  reject: (reason?: unknown) => void
+) => void;
+
+const FakePromise = Object.assign(
+  function FakePromise(executor?: FakePromiseExecutor): Promise<never> {
+    if (executor) {
+      try {
+        executor(noop, noop);
+      } catch {
+        // Hydration probes collect synchronous reads only.
+      }
+    }
+    return NEVER_PROMISE;
+  },
+  {
+    resolve: (..._values: unknown[]) => NEVER_PROMISE,
+    reject: (..._values: unknown[]) => NEVER_PROMISE,
+    all: (..._values: unknown[]) => NEVER_PROMISE,
+    allSettled: (..._values: unknown[]) => NEVER_PROMISE,
+    race: (..._values: unknown[]) => NEVER_PROMISE,
+    any: (..._values: unknown[]) => NEVER_PROMISE,
+    withResolvers: () => ({ promise: NEVER_PROMISE, resolve: noop, reject: noop })
+  }
+) as unknown as PromiseConstructor;
+
+function restoreGlobal(key: "Promise" | "fetch", descriptor: PropertyDescriptor | undefined): void {
+  if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+  else Reflect.deleteProperty(globalThis, key);
+}
+
+const promisesFromLazy = new WeakSet<Promise<unknown>>();
+const asyncGettersFromLazy = new WeakSet<object>();
+
+function ensureResourceRuntime(owner: Owner | null = activeOwner): ResourceRuntime | undefined {
+  const root = getRootOwner(owner);
+  if (!root) return undefined;
+  let runtime = resourceRuntimes.get(root);
+  if (!runtime) {
+    runtime = {
+      values: Object.create(null),
+      hydrationValues: Object.create(null),
+      resourceIDs: new WeakMap()
+    };
+    resourceRuntimes.set(root, runtime);
+  }
+  return runtime;
+}
+
+export function allocateAsyncResourceID(owner: Owner | null = activeOwner): string | undefined {
+  return allocateOwnerIdentityID(owner);
+}
+
+export function allocateAsyncResourceIDFor(
+  resource: object,
+  owner: Owner | null = activeOwner
+): string | undefined {
+  const runtime = ensureResourceRuntime(owner);
+  if (!runtime || !owner) return undefined;
+  const existing = runtime.resourceIDs.get(resource);
+  if (existing) return existing;
+  const id = allocateAsyncResourceID(owner);
+  if (id) runtime.resourceIDs.set(resource, id);
+  return id;
+}
+
+export function peekAsyncResourceID(owner: Owner | null = activeOwner): string | undefined {
+  const identityOwner = getIdentityOwner(owner);
+  return identityOwner
+    ? identityOwner.identityID + "." + identityOwner.nextNodeID
+    : undefined;
+}
+
+export function peekAsyncHydrationResourceID(owner: Owner | null = activeOwner): string | undefined {
+  return peekAsyncResourceID(owner);
+}
+
+export function getAsyncResourceReadOwner(): Owner | null {
+  return activeOwner;
+}
+
+export function withAsyncResourceReadOwner<T>(owner: Owner | null, callback: () => T): T {
+  return runWithOwner(owner, callback);
+}
+
+export function withAsyncResourceScope<T>(_resourceID: string | undefined, callback: () => T): T {
+  return callback();
+}
+
+export function createAsyncResourceScopeRunner(
+  _resourceID: string | undefined,
+  owner: Owner | null = activeOwner
+): <T>(callback: () => T) => T {
+  return callback => runWithOwner(owner, callback);
+}
+
+export function setAsyncValueDeserializer(deserializer: (value: unknown) => unknown): void {
+  asyncValueDeserializer = deserializer;
+}
+
+export function withAsyncHydrationProbe<T>(callback: () => T): T {
+  return asyncHydrationProbe ? asyncHydrationProbe(callback) as T : callback();
+}
+export function setAsyncHydrationProbe(probe: <T>(callback: () => T) => T): void {
+  asyncHydrationProbe = probe as (callback: () => unknown) => unknown;
+}
+export function withFakeAsyncApis<T>(callback: () => T): T {
+  const promiseDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Promise");
+  const fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
+  const originalFetch = globalThis.fetch;
+
+  try {
+    Object.defineProperty(globalThis, "Promise", {
+      configurable: true,
+      enumerable: promiseDescriptor?.enumerable ?? false,
+      writable: true,
+      value: FakePromise
+    });
+
+    if (typeof originalFetch === "function") {
+      Object.defineProperty(globalThis, "fetch", {
+        configurable: true,
+        enumerable: fetchDescriptor?.enumerable ?? false,
+        writable: true,
+        value: () => NEVER_PROMISE as Promise<Response>
+      });
+    }
+
+    const result = callback();
+    if (isPromiseLike(result)) {
+      void NativePromise.resolve(result as PromiseLike<unknown>).catch(noop);
+    }
+    return result;
+  } finally {
+    restoreGlobal("fetch", fetchDescriptor);
+    restoreGlobal("Promise", promiseDescriptor);
+  }
+}
+export function registerPromiseFromLazy(promise: Promise<unknown>): void { promisesFromLazy.add(promise); }
+export function isPromiseFromLazy(promise: Promise<unknown>): boolean { return promisesFromLazy.has(promise); }
+export function regsterAsyncGetterFromLazy(getter: object): void { asyncGettersFromLazy.add(getter); }
+export const registerAsyncGetterFromLazy = regsterAsyncGetterFromLazy;
+export function isAsyncGetterFromLazy(getter: object): boolean { return asyncGettersFromLazy.has(getter);}
+
+export function initializeAsyncRuntime(): void {
+  const runtime = ensureResourceRuntime(activeOwner);
+  if (!runtime) return;
+  const host = globalThis as typeof globalThis & { window?: Record<string, unknown> };
+  const payload = host.window?.[ASYNC_DATA_SSR_KEY];
+  runtime.hydrationValues = payload && typeof payload === "object"
+    ? { ...(payload as Record<string, unknown>) }
+    : Object.create(null);
+  runtime.values = Object.create(null);
+}
+
+export function initializeAsyncHydrationRuntime(
+  deserialize: (value: unknown) => unknown
+): void {
+  if (!activeOwner) return;
+  setAsyncValueDeserializer(deserialize);
+  initializeAsyncRuntime();
+  setAsyncHydrationProbe(withFakeAsyncApis);
+}
+
+export function hasAsyncResourceValue(
+  resourceID: string | undefined,
+  owner: Owner | null = activeOwner
+): boolean {
+  if (!resourceID || typeof window === "undefined") return false;
+  const runtime = ensureResourceRuntime(owner);
+  return !!runtime && Object.prototype.hasOwnProperty.call(runtime.hydrationValues, resourceID);
+}
+
+export function readAsyncResourceValue<T = unknown>(
+  resourceID: string | undefined,
+  owner: Owner | null = activeOwner
+): { found: boolean; value: T | undefined } {
+  if (!resourceID || typeof window === "undefined") return { found: false, value: undefined };
+  const runtime = ensureResourceRuntime(owner);
+  if (!runtime || !Object.prototype.hasOwnProperty.call(runtime.hydrationValues, resourceID)) {
+    return { found: false, value: undefined };
+  }
+  const encoded = runtime.hydrationValues[resourceID];
+  delete runtime.hydrationValues[resourceID];
+  return {
+    found: true,
+    value: (asyncValueDeserializer ? asyncValueDeserializer(encoded) : encoded) as T
+  };
+}
+
+export function writeAsyncResourceValue(
+  resourceID: string | undefined,
+  value: unknown,
+  owner: Owner | null = activeOwner
+): void {
+  if (!resourceID || !owner) return;
+  const runtime = ensureResourceRuntime(owner);
+  if (runtime) runtime.values[resourceID] = value;
+}
+
+export function getAsyncResourceValues(owner: Owner | null = activeOwner): Record<string, unknown> | undefined {
+  return ensureResourceRuntime(owner)?.values;
+}
+
+function createResource<T>(
+  getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
+  writable: boolean,
+  equals: ComputedOptions<T>["equals"] = undefined
+): State<T> | Computed<T> {
+  const computation = createBaseComputation("resource", signal => getter(signal as AbortSignal), 0);
+  computation.asyncResource = getter.constructor.name === "AsyncFunction";
+  computation.writable = writable;
+  computation.equals = equals as Computation["equals"];
+  computation.hasValue = false;
+  computation.pending = false;
+  computation.hasError = false;
+  computation.resourceID = allocateAsyncResourceID(computation.owner);
+
+  Object.defineProperty(computation, "value", {
+    enumerable: true,
+    configurable: false,
+    get(): T {
+      if (activeDraftUpdate) {
+        return readDraftResource(computation, activeDraftUpdate) as T;
+      }
+      track(computation);
+      if (computation.dirty) runComputation(computation);
+      if (computation.pending && computation.pendingPromise) {
+        const update = computationUpdates.get(computation);
+        if (!(update?.active && computation.hasValue)) {
+          throw new PendingReadError(computation.pendingPromise, computation);
+        }
+      }
+      if (computation.hasError) throw computation.error;
+      return computation.currentValue as T;
+    },
+    set(next: T) {
+      if (!computation.writable) {
+        throw new TypeError("[Vynn] Cannot assign to a computed value.");
+      }
+      computation.runID++;
+      computation.controller?.abort();
+      computation.controller = undefined;
+      computation.pending = false;
+      computation.pendingPromise = undefined;
+      computation.hasError = false;
+      computation.error = undefined;
+      const changed = !computation.hasValue || !isEqual(computation, computation.currentValue, next);
+      computation.currentValue = next;
+      computation.hasValue = true;
+      computation.dirty = false;
+      if (changed) notify(computation);
+    }
+  });
+
+  markRef(computation, writable);
+
+  if (computation.resourceID && computation.owner) {
+    const hydrated = readAsyncResourceValue<T>(computation.resourceID, computation.owner);
+    if (hydrated.found) {
+      // Keep the server result authoritative, but replay synchronous initializer
+      // reads on the client so the hydrated graph can respond to later changes.
+      const probeController = new AbortController();
+      try {
+        const probeResult = executeWithOwner(computation, () =>
+          withTracking(computation, () =>
+            withAsyncHydrationProbe(() => {
+              const result = computation.execute(probeController.signal);
+              if (!isGenerator(result)) return result;
+              const first = result.next();
+              if (!first.done && isPromiseLike(first.value)) {
+                void NativePromise.resolve(first.value as PromiseLike<unknown>).catch(noop);
+              }
+              return first.value;
+            })
+          )
+        );
+        if (isPromiseLike(probeResult)) {
+          void NativePromise.resolve(probeResult as PromiseLike<unknown>).catch(noop);
+        }
+      } catch {
+        // A nested resource may still be pending. Hydration data remains usable.
+      } finally {
+        probeController.abort();
+      }
+
+      computation.asyncResource = true;
+      asyncComputedValues.add(computation);
+      computation.currentValue = hydrated.value;
+      computation.hasValue = true;
+      computation.pending = false;
+      computation.pendingPromise = undefined;
+      computation.hasError = false;
+      computation.error = undefined;
+      computation.dirty = false;
+      return computation as unknown as State<T> | Computed<T>;
+    }
+  }
+
+  runComputation(computation);
+  if (computation.kind === "resource" && isAsyncResource(computation)) {
+    asyncComputedValues.add(computation);
+  }
+  return computation as unknown as State<T> | Computed<T>;
+}
+
+function isAsyncResource(computation: Computation): boolean {
+  return computation.pending === true || computation.pendingPromise !== undefined;
+}
+
+export function $state<T>(initializer: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>): State<T>;
+export function $state<T>(initializer: () => T | PromiseLike<T>): State<T>;
+export function $state<T>(initial?: T): State<T>;
+export function $state<T>(input?: T | ((signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>)): State<T> {
+  if (typeof input === "function") {
+    return createResource(input as (signal: AbortSignal) => T | PromiseLike<T>, true) as State<T>;
+  }
+  return createStateValue(input as T);
+}
+
+export interface ComputedOptions<T> {
+  equals?: false | ((previous: T, next: T) => boolean);
+}
+
+export function $computed<T>(
+  getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
+  options?: ComputedOptions<T>
+): Computed<T> {
+  const computed = createResource(getter, false, options?.equals);
+  if (computed && typeof computed === "object" && isAsyncResource(computed as unknown as Computation)) {
+    asyncComputedValues.add(computed as object);
+  }
+  return computed as Computed<T>;
+}
+
+export function isAsyncComputed(value: object): boolean {
+  return asyncComputedValues.has(value);
+}
+
+export function isPending(value: unknown): boolean {
+  if (!value || typeof value !== "object" || !isRef(value)) return false;
+  const ref = value as object;
+  track(pendingStatusSource(ref));
+  const update = updateForRef(ref);
+  if (update?.active) return true;
+  const computation = value as unknown as Computation;
+  if (computation.pending && computation.pendingPromise && typeof window === "undefined") {
+    throw new PendingReadError(computation.pendingPromise, computation);
+  }
+  return computation.pending === true;
+}
+
+export function latest<T>(value: ReactiveRef<T>): T {
+  if (!isRef(value)) {
+    throw new TypeError("[Vynn] latest() expects a reactive reference.");
+  }
+  track(latestValueSource(value as object));
+  return readLatestValue(value);
+}
+
+export function isPendingInternal(value: object): boolean {
+  if (!value || typeof value !== "object") return false;
+  const computation = value as Computation;
+  if (Array.isArray(computation.observers)) track(computation);
+  return computation.pending === true;
+}
+export function createStateValueInternal<T>(value: T): State<T> {
+  return createStateValue(value);
+}
+
+export interface EffectCleanup {
+  (): void;
+}
+
+function createEffect(callback: () => void | EffectCleanup | Generator<unknown, void | EffectCleanup, unknown>, priority: 1 | 2): () => void {
+  const computation = createBaseComputation("effect", () => callback(), priority);
+  if (priority === 1) runComputation(computation);
+  else enqueue(computation);
+  return () => disposeComputation(computation);
+}
+
+export function $effect(
+  callback: () => void | EffectCleanup | Generator<unknown, void | EffectCleanup, unknown>
+): () => void {
+  return createEffect(callback, 2);
+}
+
+export function $renderEffect(callback: () => void): () => void {
+  return createEffect(callback, 1);
+}
+
+export const $renderEffectInternal = $renderEffect;
+
+export function isPromisePending(value: unknown): boolean {
+  return isPending(value);
+}
+
+export function resolve<T>(source: () => T): Promise<Awaited<T>>;
+export function resolve<T>(source: ReactiveRef<T>): Promise<Awaited<T>>;
+export function resolve<T extends object>(source: T): Promise<T>;
+export async function resolve(source: object | (() => unknown)): Promise<unknown> {
+  if (source === null || (typeof source !== "function" && typeof source !== "object")) {
+    throw new TypeError("[Vynn] resolve() expects a reactive ref, store, or getter function.");
+  }
+  const getter = typeof source === "function"
+    ? source as () => unknown
+    : isRef(source)
+      ? () => (source as ReactiveRef<unknown>).value
+      : () => { Reflect.ownKeys(source); return source; };
+
+  while (true) {
+    try {
+      return await untrack(getter);
+    } catch (cause) {
+      if (!(cause instanceof NotReadyError)) throw cause;
+      let pending = cause.promise;
+      while (true) {
+        try {
+          await pending;
+          break;
+        } catch (nested) {
+          if (!(nested instanceof NotReadyError)) throw nested;
+          pending = nested.promise;
+        }
+      }
+    }
+  }
+}
+
+const ITERATE = Symbol("vynn.store.iterate");
+const rawValues = new WeakMap<object, object>();
+const reactiveValues = new WeakMap<object, object>();
+const propertySources = new WeakMap<object, Map<unknown, Source>>();
+
+function raw<T>(value: T): T {
+  return value !== null && typeof value === "object"
+    ? (rawValues.get(value as object) as T | undefined) ?? value
+    : value;
+}
+
+function propertySource(target: object, key: unknown): Source {
+  let sources = propertySources.get(target);
+  if (!sources) propertySources.set(target, sources = new Map());
+  let source = sources.get(key);
+  if (!source) sources.set(key, source = node());
+  return source;
+}
+
+function reactive<T>(value: T): T {
+  if (value === null || typeof value !== "object" || isRef(value)) {
+    return isRef(value) ? (value as ReactiveRef<unknown>).value as T : value;
+  }
+  const target = raw(value as object);
+  const existing = reactiveValues.get(target);
+  if (existing) return existing as T;
+
+  if (target instanceof Map) return reactiveMap(target) as T;
+  if (target instanceof Set) return reactiveSet(target) as T;
+  if (target instanceof WeakMap) return reactiveWeakMap(target) as T;
+  if (target instanceof WeakSet) return reactiveWeakSet(target) as T;
+
+  const proxy = new Proxy(target, {
+    get(object, key, receiver) {
+      if (key === "__v_raw") return object;
+      track(propertySource(object, key));
+      const result = Reflect.get(object, key, receiver);
+      return reactive(result);
+    },
+    set(object, key, next, receiver) {
+      const previous = Reflect.get(object, key, receiver);
+      const previousLength = Array.isArray(object) ? object.length : 0;
+      const nextRaw = raw(next);
+      if (Object.is(raw(previous), nextRaw)) return true;
+      const result = Reflect.set(object, key, nextRaw, receiver);
+      if (result) {
+        batch(() => {
+          notify(propertySource(object, key));
+          notify(propertySource(object, ITERATE));
+          if (Array.isArray(object)) {
+            const numericKey = typeof key === "string" && key !== "" &&
+              String(Number(key)) === key && Number.isInteger(Number(key)) && Number(key) >= 0;
+            if (key === "length" || (numericKey && Number(key) >= previousLength)) {
+              notify(propertySource(object, "length"));
+            }
+          }
+        });
+      }
+      return result;
+    },
+    deleteProperty(object, key) {
+      if (!Reflect.has(object, key)) return true;
+      const result = Reflect.deleteProperty(object, key);
+      if (result) {
+        notify(propertySource(object, key));
+        notify(propertySource(object, ITERATE));
+      }
+      return result;
+    },
+    has(object, key) {
+      track(propertySource(object, key));
+      return Reflect.has(object, key);
+    },
+    ownKeys(object) {
+      track(propertySource(object, ITERATE));
+      return Reflect.ownKeys(object);
+    }
+  });
+
+  rawValues.set(proxy, target);
+  reactiveValues.set(target, proxy);
+  return proxy as T;
+}
+
+function reactiveMap<K, V>(target: Map<K, V>): Map<K, V> {
+  const existing = reactiveValues.get(target);
+  if (existing) return existing as Map<K, V>;
+  const proxy = new Proxy(target, {
+    get(map, key) {
+      if (key === "__v_raw") return map;
+      if (key === "size") { track(propertySource(map, ITERATE)); return map.size; }
+      if (key === "get") return (search: K) => {
+        const mapKey = raw(search);
+        track(propertySource(map, mapKey));
+        return reactive(map.get(mapKey));
+      };
+      if (key === "has") return (search: K) => {
+        const mapKey = raw(search);
+        track(propertySource(map, mapKey));
+        return map.has(mapKey);
+      };
+      if (key === "set") return (search: K, value: V) => {
+        const mapKey = raw(search), next = raw(value);
+        const previous = map.get(mapKey);
+        map.set(mapKey, next);
+        if (!Object.is(previous, next)) {
+          notify(propertySource(map, mapKey));
+          notify(propertySource(map, ITERATE));
+        }
+        return proxy;
+      };
+      if (key === "delete") return (search: K) => {
+        const mapKey = raw(search);
+        const had = map.has(mapKey);
+        const result = map.delete(mapKey);
+        if (had) {
+          notify(propertySource(map, mapKey));
+          notify(propertySource(map, ITERATE));
+        }
+        return result;
+      };
+      if (key === "clear") return () => {
+        if (map.size === 0) return;
+        const keys = Array.from(map.keys());
+        map.clear();
+        for (const item of keys) notify(propertySource(map, item));
+        notify(propertySource(map, ITERATE));
+      };
+      if (key === "forEach") return (callback: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown) => {
+        track(propertySource(map, ITERATE));
+        map.forEach((value, item) => callback.call(thisArg, reactive(value), reactive(item), proxy));
+      };
+      if (key === Symbol.iterator || key === "entries") return function* () {
+        track(propertySource(map, ITERATE));
+        for (const [item, value] of map) yield [reactive(item), reactive(value)] as [K, V];
+      };
+      if (key === "keys") return function* () {
+        track(propertySource(map, ITERATE));
+        for (const item of map.keys()) yield reactive(item);
+      };
+      if (key === "values") return function* () {
+        track(propertySource(map, ITERATE));
+        for (const value of map.values()) yield reactive(value);
+      };
+      return Reflect.get(map, key, map);
+    }
+  });
+  rawValues.set(proxy, target);
+  reactiveValues.set(target, proxy);
+  return proxy as Map<K, V>;
+}
+
+function reactiveSet<T>(target: Set<T>): Set<T> {
+  const existing = reactiveValues.get(target);
+  if (existing) return existing as Set<T>;
+  const proxy = new Proxy(target, {
+    get(set, key) {
+      if (key === "__v_raw") return set;
+      if (key === "size") { track(propertySource(set, ITERATE)); return set.size; }
+      if (key === "has") return (item: T) => {
+        const value = raw(item);
+        track(propertySource(set, value));
+        return set.has(value);
+      };
+      if (key === "add") return (item: T) => {
+        const value = raw(item);
+        if (!set.has(value)) {
+          set.add(value);
+          notify(propertySource(set, value));
+          notify(propertySource(set, ITERATE));
+        }
+        return proxy;
+      };
+      if (key === "delete") return (item: T) => {
+        const value = raw(item), had = set.has(value), result = set.delete(value);
+        if (had) {
+          notify(propertySource(set, value));
+          notify(propertySource(set, ITERATE));
+        }
+        return result;
+      };
+      if (key === "clear") return () => {
+        if (!set.size) return;
+        const values = Array.from(set);
+        set.clear();
+        for (const value of values) notify(propertySource(set, value));
+        notify(propertySource(set, ITERATE));
+      };
+      if (key === Symbol.iterator || key === "values" || key === "keys") return function* () {
+        track(propertySource(set, ITERATE));
+        for (const value of set) yield reactive(value);
+      };
+      if (key === "entries") return function* () {
+        track(propertySource(set, ITERATE));
+        for (const value of set) {
+          const item = reactive(value);
+          yield [item, item] as [T, T];
+        }
+      };
+      if (key === "forEach") return (callback: (value: T, key: T, set: Set<T>) => void, thisArg?: unknown) => {
+        track(propertySource(set, ITERATE));
+        set.forEach(value => callback.call(thisArg, reactive(value), reactive(value), proxy));
+      };
+      return Reflect.get(set, key, set);
+    }
+  });
+  rawValues.set(proxy, target);
+  reactiveValues.set(target, proxy);
+  return proxy as Set<T>;
+}
+
+function reactiveWeakMap<K extends WeakKey, V>(target: WeakMap<K, V>): WeakMap<K, V> {
+  const existing = reactiveValues.get(target);
+  if (existing) return existing as WeakMap<K, V>;
+  const proxy = new Proxy(target, {
+    get(map, key) {
+      if (key === "__v_raw") return map;
+      if (key === "get") return (item: K) => {
+        const mapKey = raw(item);
+        track(propertySource(map, mapKey));
+        return reactive(map.get(mapKey));
+      };
+      if (key === "has") return (item: K) => {
+        const mapKey = raw(item);
+        track(propertySource(map, mapKey));
+        return map.has(mapKey);
+      };
+      if (key === "set") return (item: K, value: V) => {
+        const mapKey = raw(item), next = raw(value), previous = map.get(mapKey);
+        map.set(mapKey, next);
+        if (!Object.is(previous, next)) notify(propertySource(map, mapKey));
+        return proxy;
+      };
+      if (key === "delete") return (item: K) => {
+        const mapKey = raw(item), had = map.has(mapKey), result = map.delete(mapKey);
+        if (had) notify(propertySource(map, mapKey));
+        return result;
+      };
+      return Reflect.get(map, key, map);
+    }
+  });
+  rawValues.set(proxy, target);
+  reactiveValues.set(target, proxy);
+  return proxy as WeakMap<K, V>;
+}
+
+function reactiveWeakSet<T extends WeakKey>(target: WeakSet<T>): WeakSet<T> {
+  const existing = reactiveValues.get(target);
+  if (existing) return existing as WeakSet<T>;
+  const proxy = new Proxy(target, {
+    get(set, key) {
+      if (key === "__v_raw") return set;
+      if (key === "has") return (item: T) => {
+        const value = raw(item);
+        track(propertySource(set, value));
+        return set.has(value);
+      };
+      if (key === "add") return (item: T) => {
+        const value = raw(item), had = set.has(value);
+        set.add(value);
+        if (!had) notify(propertySource(set, value));
+        return proxy;
+      };
+      if (key === "delete") return (item: T) => {
+        const value = raw(item), had = set.has(value), result = set.delete(value);
+        if (had) notify(propertySource(set, value));
+        return result;
+      };
+      return Reflect.get(set, key, set);
+    }
+  });
+  rawValues.set(proxy, target);
+  reactiveValues.set(target, proxy);
+  return proxy as WeakSet<T>;
+}
+
+function rootStoreProxy<T extends object>(state: State<T>): Store<T> {
+  const target = Object.create(null) as T;
+  return new Proxy(target, {
+    get(_target, key) {
+      const root = reactive(state.value) as any;
+      return root[key];
+    },
+    set(_target, key, value) {
+      const root = reactive(state.value) as any;
+      root[key] = value;
+      return true;
+    },
+    deleteProperty(_target, key) {
+      const root = reactive(state.value) as any;
+      return delete root[key];
+    },
+    has(_target, key) {
+      return key in (reactive(state.value) as any);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(state.value);
+    },
+    getOwnPropertyDescriptor(_target, key) {
+      const root = state.value as any;
+      if (!Object.prototype.hasOwnProperty.call(root, key)) return undefined;
+      return {
+        configurable: true,
+        enumerable: Object.prototype.propertyIsEnumerable.call(root, key),
+        writable: true,
+        value: root[key]
+      };
+    }
+  }) as Store<T>;
+}
+
+export function $store<T extends object>(input: T | (() => T | PromiseLike<T>)): Store<T> {
+  if (typeof input === "function") {
+    return rootStoreProxy($state(input as () => T | PromiseLike<T>) as State<T>);
+  }
+  if (input === null || typeof input !== "object") {
+    throw new TypeError("[Vynn] $store() expects an object or an initializer function.");
+  }
+  return reactive(input) as Store<T>;
+}
+
+export function getOwnerContextValue<T>(key: string | symbol): T | undefined {
+  return getOwnerContext<T>(key);
+}
+
+export function getActiveOwner(): Owner | null { return resolveActiveOwner(); }
+export function runWithOwnerExecution<T>(owner: Owner | null, callback: () => T, thisArg?: unknown): T {
+  return runWithOwner(owner, () => thisArg === undefined ? callback() : callback.call(thisArg));
+}
+export function runWithComputedOwnerExecution<T>(callback: () => T, thisArg?: unknown): T {
+  const owner = activeComputation ?? activeComputedOwnerResolver?.() ?? null;
+  return runWithOwner(owner, () => thisArg === undefined ? callback() : callback.call(thisArg));
+}
+function disposeOwnerAfter<T>(owner: Owner, result: T): T {
+  if (result !== null && (typeof result === "object" || typeof result === "function") &&
+      typeof (result as { then?: unknown }).then === "function") {
+    return Promise.resolve(result).finally(() => disposeOwner(owner)) as T;
+  }
+  disposeOwner(owner);
+  return result;
+}
+export function runWithOwnerScope<T>(callback: () => T): T {
+  const owner = createOwner(resolveActiveOwner(), { identity: false });
+  return runWithOwner(owner, () => {
+    try { return disposeOwnerAfter(owner, callback()); }
+    catch (error) { if (!owner.disposed) disposeOwner(owner); throw error; }
+  });
+}
+export function runWithRootOwnerScope<T>(callback: () => T): T {
+  const owner = createOwner(null, { identity: false });
+  return runWithOwner(owner, () => {
+    try { return disposeOwnerAfter(owner, callback()); }
+    catch (error) { if (!owner.disposed) disposeOwner(owner); throw error; }
+  });
+}
+export function getOwnerContextScope(): Owner | null { return resolveActiveOwner(); }
+export function getResourceReadOwnerScope(): Owner | null { return resolveActiveOwner(); }
+export function runWithOwnerContextScope<T>(owner: Owner | null, callback: () => T): T { return runWithOwner(owner, callback); }
+export function runWithResourceReadOwnerScope<T>(owner: Owner | null, callback: () => T): T { return runWithOwner(owner, callback); }
+export function runWithComputedOwnerScopes<T>(owner: Owner | null, computation: object, callback: () => T): T {
+  const candidate = computation as Partial<Computation>;
+  const isComputation = candidate.kind === "computed" || candidate.kind === "effect" || candidate.kind === "resource";
+  const computedOwner = isComputation
+    ? candidate as Owner
+    : activeComputedOwnerResolver?.() ?? owner;
+  return runWithOwner(computedOwner, callback);
+}
+export function setActiveComputedOwnerResolver(resolver: (() => Owner | null | undefined) | undefined): void {
+  activeComputedOwnerResolver = resolver;
+}
+
+/** Install an async-local Owner fallback for server-rendered deferred work. */
+export function setAsyncOwnerResolver(resolver: (() => Owner | null | undefined) | undefined): void {
+  asyncOwnerResolver = resolver;
+}

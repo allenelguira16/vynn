@@ -9,6 +9,7 @@ on:
       - "test/**"
       - "chore/**"
       - "build/**"
+      - "rewrite/**"
       - "examples-*"
       - "examples/**"
   pull_request:
@@ -45,8 +46,48 @@ jobs:
         run: pnpm build
         timeout-minutes: 10
 
+      - name: Build VRE2 reactivity package
+        run: pnpm --filter @vynn-new/reactivity build
+        timeout-minutes: 5
+
+      - name: Build VRE2 server-functions package
+        run: pnpm --filter @vynn-new/server-functions build
+        timeout-minutes: 5
+
+      - name: Build VRE2 server runtime
+        run: pnpm --filter @vynn-next/server build
+        timeout-minutes: 5
+
       - name: Check packages
         run: pnpm -r --no-sort --if-present check
+        timeout-minutes: 10
+
+      - name: Build experimental compiler and renderer
+        run: pnpm check:new
+        timeout-minutes: 15
+
+      - name: Test VRE2 reactivity runtime
+        run: pnpm --filter @vynn-new/reactivity test
+        timeout-minutes: 5
+
+      - name: Build SSR example
+        run: pnpm --filter ./examples ssr:build
+        timeout-minutes: 10
+
+      - name: Run production SSR preview smoke
+        run: pnpm --filter ./examples ssr:production-smoke
+        timeout-minutes: 10
+
+      - name: Install Chromium for SSR browser smoke
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ssr-playwright" --no-save --no-package-lock playwright@1.66.1
+          "$RUNNER_TEMP/ssr-playwright/node_modules/.bin/playwright" install --with-deps chromium --only-shell
+        timeout-minutes: 15
+
+      - name: Run SSR Chromium smoke
+        env:
+          PLAYWRIGHT_DIR: ${{ runner.temp }}/ssr-playwright/node_modules/playwright
+        run: pnpm --filter ./examples ssr:smoke
         timeout-minutes: 10
 
       - name: Build documentation

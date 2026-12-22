@@ -1,0 +1,44 @@
+{
+  "name": "@vynn-new/server-functions",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Experimental server-function compiler, RPC runtime, and serialization for Vynn.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "import": "./dist/client/index.js"
+    },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js"
+    },
+    "./serialization": {
+      "types": "./dist/serialization.d.ts",
+      "import": "./dist/serialization.js"
+    },
+    "./compiler": {
+      "types": "./dist/compiler/index.d.ts",
+      "import": "./dist/compiler/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "oxc-parser": "^0.161.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "7.1.1-rc",
+    "vitest": "^5.1.2"
+  }
+}

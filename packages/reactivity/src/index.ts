@@ -48,3 +48,5 @@ export { isAsyncComputed } from "./reactivity/computed";
 export { isPendingInternal } from "./reactivity/async/pending";
 export { PendingReadError } from "./reactivity/async/pending-error";
 export * from "./resource/fake-async";
+
+export { ASYNC_DATA_SSR_KEY } from "./const";

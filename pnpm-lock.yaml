@@ -220,9 +220,6 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
-      '@vynn/compiler':
-        specifier: workspace:*
-        version: link:../../packages/compiler
       entities:
         specifier: ^9.0.0
         version: 9.0.0
@@ -233,41 +230,44 @@ importers:
         specifier: ^0.161.0
         version: 0.161.0
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
-
-  benchmarking/runtime:
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(vitest@5.1.2)
-      '@vynn/client':
-        specifier: workspace:*
-        version: link:../../packages/client
       '@vynn/compiler':
         specifier: workspace:*
         version: link:../../packages/compiler
+
+  benchmarking/runtime:
+    devDependencies:
+      '@vynn/compiler':
+        specifier: workspace:*
+        version: link:../../packages/compiler
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@vynn/reactivity':
         specifier: workspace:*
         version: link:../../packages/reactivity
       '@vynn/render':
         specifier: workspace:*
         version: link:../../packages/render
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
@@ -293,8 +293,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/server
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
@@ -304,6 +304,15 @@ importers:
 
   docs/vynn:
     dependencies:
+      '@vynn/render':
+        specifier: workspace:^
+        version: link:../../packages/render
+      '@vynn/client':
+        specifier: workspace:^
+        version: link:../../packages/client
+      '@vynn/server':
+        specifier: workspace:^
+        version: link:../../packages/server
       '@shikijs/langs':
         specifier: ^4.6.0
         version: 4.6.0
@@ -319,21 +328,6 @@ importers:
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
-      '@vynn/client':
-        specifier: workspace:^
-        version: link:../../packages/client
-      '@vynn/render':
-        specifier: workspace:^
-        version: link:../../packages/render
-      '@vynn/router':
-        specifier: workspace:^
-        version: link:../../packages/router
-      '@vynn/server':
-        specifier: workspace:^
-        version: link:../../packages/server
-      '@vynn/vite':
-        specifier: workspace:^
-        version: link:../../packages/vite
       cross-env:
         specifier: ^10.1.0
         version: 10.1.0
@@ -358,9 +352,15 @@ importers:
       vite-plugin-compression2:
         specifier: ^2.5.4
         version: 2.5.4
+      '@vynn/vite':
+        specifier: workspace:^
+        version: link:../../packages/vite
       vynn:
         specifier: workspace:^
         version: link:../../packages/vynn
+      '@vynn/router':
+        specifier: workspace:^
+        version: link:../../packages/router
     devDependencies:
       '@tailwindcss/typography':
         specifier: ^0.5.20
@@ -375,8 +375,8 @@ importers:
         specifier: ^5.8.3
         version: 5.8.3
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
@@ -385,37 +385,44 @@ importers:
         version: 0.11.0
       vite-tsconfig-paths:
         specifier: ^6.1.1
-        version: 6.1.1(typescript@7.1.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+        version: 6.1.1(typescript@7.1.1-rc)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
   examples:
+    dependencies:
+      '@vynn-next/render':
+        specifier: workspace:*
+        version: link:../packages-new/render
+      '@vynn-next/server':
+        specifier: workspace:*
+        version: link:../packages-new/server
+      '@vynn-new/reactivity':
+        specifier: workspace:*
+        version: link:../packages-new/reactivity
+      '@vynn-new/router':
+        specifier: workspace:*
+        version: link:../packages-new/router
     devDependencies:
+      '@vynn-next/vite-plugin':
+        specifier: workspace:*
+        version: link:../packages-new/vite-plugin
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
   examples/notes:
     dependencies:
-      '@tailwindcss/vite':
-        specifier: ^4.3.5
-        version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
-      '@vynn/client':
-        specifier: workspace:*
-        version: link:../../packages/client
       '@vynn/render':
         specifier: workspace:*
         version: link:../../packages/render
-      '@vynn/router':
-        specifier: workspace:*
-        version: link:../../packages/router
-      '@vynn/server':
-        specifier: workspace:*
-        version: link:../../packages/server
-      '@vynn/vite':
-        specifier: workspace:*
-        version: link:../../packages/vite
+      '@tailwindcss/vite':
+        specifier: ^4.3.5
+        version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
       compression:
         specifier: ^1.8.2
         version: 1.8.2
@@ -431,9 +438,21 @@ importers:
       vite-plugin-compression2:
         specifier: ^2.5.4
         version: 2.5.4
+      '@vynn/vite':
+        specifier: workspace:*
+        version: link:../../packages/vite
       vynn:
         specifier: workspace:*
         version: link:../../packages/vynn
+      '@vynn/router':
+        specifier: workspace:*
+        version: link:../../packages/router
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@vynn/server':
+        specifier: workspace:*
+        version: link:../../packages/server
     devDependencies:
       '@types/compression':
         specifier: ^1.8.1
@@ -457,32 +476,20 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
   examples/pokedex:
     dependencies:
-      '@tailwindcss/vite':
-        specifier: ^4.3.5
-        version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
-      '@vynn/client':
-        specifier: workspace:*
-        version: link:../../packages/client
       '@vynn/render':
         specifier: workspace:*
         version: link:../../packages/render
-      '@vynn/router':
-        specifier: workspace:*
-        version: link:../../packages/router
-      '@vynn/server':
-        specifier: workspace:*
-        version: link:../../packages/server
-      '@vynn/vite':
-        specifier: workspace:*
-        version: link:../../packages/vite
+      '@tailwindcss/vite':
+        specifier: ^4.3.5
+        version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
       compression:
         specifier: ^1.8.2
         version: 1.8.2
@@ -498,9 +505,21 @@ importers:
       vite-plugin-compression2:
         specifier: ^2.5.4
         version: 2.5.4
+      '@vynn/vite':
+        specifier: workspace:*
+        version: link:../../packages/vite
       vynn:
         specifier: workspace:*
         version: link:../../packages/vynn
+      '@vynn/router':
+        specifier: workspace:*
+        version: link:../../packages/router
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@vynn/server':
+        specifier: workspace:*
+        version: link:../../packages/server
     devDependencies:
       '@types/compression':
         specifier: ^1.8.1
@@ -524,32 +543,20 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
   examples/todo:
     dependencies:
-      '@tailwindcss/vite':
-        specifier: ^4.3.5
-        version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
-      '@vynn/client':
-        specifier: workspace:*
-        version: link:../../packages/client
       '@vynn/render':
         specifier: workspace:*
         version: link:../../packages/render
-      '@vynn/router':
-        specifier: workspace:*
-        version: link:../../packages/router
-      '@vynn/server':
-        specifier: workspace:*
-        version: link:../../packages/server
-      '@vynn/vite':
-        specifier: workspace:*
-        version: link:../../packages/vite
+      '@tailwindcss/vite':
+        specifier: ^4.3.5
+        version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
       compression:
         specifier: ^1.8.2
         version: 1.8.2
@@ -565,9 +572,21 @@ importers:
       vite-plugin-compression2:
         specifier: ^2.5.4
         version: 2.5.4
+      '@vynn/vite':
+        specifier: workspace:*
+        version: link:../../packages/vite
       vynn:
         specifier: workspace:*
         version: link:../../packages/vynn
+      '@vynn/router':
+        specifier: workspace:*
+        version: link:../../packages/router
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@vynn/server':
+        specifier: workspace:*
+        version: link:../../packages/server
     devDependencies:
       '@types/compression':
         specifier: ^1.8.1
@@ -591,23 +610,63 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
-  packages/client:
+
+  packages/vite:
     dependencies:
-      '@vynn/reactivity':
+      oxc-parser:
+        specifier: ^0.161.0
+        version: 0.161.0
+      '@vynn/compiler':
         specifier: workspace:*
-        version: link:../reactivity
+        version: link:../compiler
+    devDependencies:
       '@vynn/render':
         specifier: workspace:*
         version: link:../render
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../client
+      '@vynn/server':
+        specifier: workspace:*
+        version: link:../server
       '@vynn/server-function':
         specifier: workspace:*
         version: link:../server-function
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
+      rolldown:
+        specifier: ^1.3.4
+        version: 1.3.4
+      rolldown-plugin-dts:
+        specifier: ^0.30.4
+        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.1-rc)
+      tslib:
+        specifier: ^2.9.1
+        version: 2.9.1
+      typescript:
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+      vynn:
+        specifier: workspace:*
+        version: link:../vynn
+
+  packages/server-function:
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
@@ -615,18 +674,15 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
-      jsdom:
-        specifier: ^31.0.1
-        version: 31.0.1
       rolldown:
         specifier: ^1.3.4
         version: 1.3.4
       rolldown-plugin-dts:
         specifier: ^0.30.4
-        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.2)
+        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.1-rc)
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
@@ -663,10 +719,56 @@ importers:
         version: 1.3.4
       rolldown-plugin-dts:
         specifier: ^0.30.4
-        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.2)
+        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.1-rc)
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/vynn:
+    dependencies:
+      '@vynn/render':
+        specifier: workspace:*
+        version: link:../render
+      '@vynn/server-function':
+        specifier: workspace:*
+        version: link:../server-function
+      '@vynn/reactivity':
+        specifier: workspace:*
+        version: link:../reactivity
+    devDependencies:
+      '@vynn/compiler':
+        specifier: workspace:*
+        version: link:../compiler
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../client
+      '@vynn/server':
+        specifier: workspace:*
+        version: link:../server
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      rolldown:
+        specifier: ^1.3.4
+        version: 1.3.4
+      rolldown-plugin-dts:
+        specifier: ^0.30.4
+        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.1-rc)
+      typescript:
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
@@ -675,6 +777,43 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
   packages/reactivity:
+    devDependencies:
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      rolldown:
+        specifier: ^1.3.4
+        version: 1.3.4
+      rolldown-plugin-dts:
+        specifier: ^0.30.4
+        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.1-rc)
+      typescript:
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/client:
+    dependencies:
+      '@vynn/render':
+        specifier: workspace:*
+        version: link:../render
+      '@vynn/reactivity':
+        specifier: workspace:*
+        version: link:../reactivity
+      '@vynn/server-function':
+        specifier: workspace:*
+        version: link:../server-function
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
@@ -690,10 +829,47 @@ importers:
         version: 1.3.4
       rolldown-plugin-dts:
         specifier: ^0.30.4
-        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.2)
+        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.1-rc)
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/server:
+    dependencies:
+      '@vynn/render':
+        specifier: workspace:*
+        version: link:../render
+      '@vynn/reactivity':
+        specifier: workspace:*
+        version: link:../reactivity
+      '@vynn/server-function':
+        specifier: workspace:*
+        version: link:../server-function
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      rolldown:
+        specifier: ^1.3.4
+        version: 1.3.4
+      rolldown-plugin-dts:
+        specifier: ^0.30.4
+        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.1-rc)
+      typescript:
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
@@ -721,16 +897,17 @@ importers:
         version: 1.3.4
       rolldown-plugin-dts:
         specifier: ^0.30.4
-        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.2)
+        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.1-rc)
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
 
   packages/router:
     dependencies:
@@ -741,52 +918,15 @@ importers:
         specifier: workspace:*
         version: link:../server
     devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(vitest@5.1.2)
-      '@vynn/client':
-        specifier: workspace:*
-        version: link:../client
-      '@vynn/compiler':
-        specifier: workspace:*
-        version: link:../compiler
-      jsdom:
-        specifier: ^31.0.1
-        version: 31.0.1
-      rolldown:
-        specifier: ^1.3.4
-        version: 1.3.4
-      rolldown-plugin-dts:
-        specifier: ^0.30.4
-        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.2)
-      typescript:
-        specifier: 7.1.2
-        version: 7.1.2
-      vite:
-        specifier: ^8.4.1
-        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
       vynn:
         specifier: workspace:*
         version: link:../vynn
-
-  packages/server:
-    dependencies:
-      '@vynn/reactivity':
+      '@vynn/compiler':
         specifier: workspace:*
-        version: link:../reactivity
-      '@vynn/render':
+        version: link:../compiler
+      '@vynn/client':
         specifier: workspace:*
-        version: link:../render
-      '@vynn/server-function':
-        specifier: workspace:*
-        version: link:../server-function
-    devDependencies:
+        version: link:../client
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -801,10 +941,10 @@ importers:
         version: 1.3.4
       rolldown-plugin-dts:
         specifier: ^0.30.4
-        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.2)
+        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.1-rc)
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
@@ -812,7 +952,44 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  packages/server-function:
+  packages-new/compiler:
+    dependencies:
+      '@typescript-eslint/types':
+        specifier: ^8.74.0
+        version: 8.74.0
+      entities:
+        specifier: ^9.0.0
+        version: 9.0.0
+      esrap:
+        specifier: ^2.4.2
+        version: 2.4.2(@typescript-eslint/types@8.74.0)
+      oxc-parser:
+        specifier: ^0.161.0
+        version: 0.161.0
+    devDependencies:
+      '@vynn-new/reactivity':
+        specifier: workspace:*
+        version: link:../reactivity
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      typescript:
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages-new/reactivity:
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
@@ -820,15 +997,12 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
-      rolldown:
-        specifier: ^1.3.4
-        version: 1.3.4
-      rolldown-plugin-dts:
-        specifier: ^0.30.4
-        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.2)
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
@@ -836,11 +1010,96 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  packages/vite:
+  packages-new/render:
     dependencies:
-      '@vynn/compiler':
+      '@vynn-new/server-functions':
         specifier: workspace:*
-        version: link:../compiler
+        version: link:../server-functions
+      '@vynn-new/reactivity':
+        specifier: workspace:*
+        version: link:../reactivity
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      typescript:
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages-new/router:
+    dependencies:
+      '@vynn-new/reactivity':
+        specifier: workspace:*
+        version: link:../reactivity
+      '@vynn-next/render':
+        specifier: workspace:*
+        version: link:../render
+      '@vynn-next/server':
+        specifier: workspace:*
+        version: link:../server
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      typescript:
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages-new/server:
+    dependencies:
+      '@vynn-new/server-functions':
+        specifier: workspace:*
+        version: link:../server-functions
+      '@vynn-new/reactivity':
+        specifier: workspace:*
+        version: link:../reactivity
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@vitest/coverage-v8':
+        specifier: ^5.1.2
+        version: 5.1.2(vitest@5.1.2)
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      typescript:
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+
+  packages-new/server-functions:
+    dependencies:
       oxc-parser:
         specifier: ^0.161.0
         version: 0.161.0
@@ -848,88 +1107,42 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(vitest@5.1.2)
-      '@vynn/client':
-        specifier: workspace:*
-        version: link:../client
-      '@vynn/render':
-        specifier: workspace:*
-        version: link:../render
-      '@vynn/server':
-        specifier: workspace:*
-        version: link:../server
-      '@vynn/server-function':
-        specifier: workspace:*
-        version: link:../server-function
-      rolldown:
-        specifier: ^1.3.4
-        version: 1.3.4
-      rolldown-plugin-dts:
-        specifier: ^0.30.4
-        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.2)
-      tslib:
-        specifier: ^2.9.1
-        version: 2.9.1
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
-      vite:
-        specifier: ^8.4.1
-        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
-      vynn:
-        specifier: workspace:*
-        version: link:../vynn
 
-  packages/vynn:
+  packages-new/vite-plugin:
     dependencies:
-      '@vynn/reactivity':
+      '@vynn-next/server':
         specifier: workspace:*
-        version: link:../reactivity
-      '@vynn/render':
+        version: link:../server
+      tslib:
+        specifier: ^2.9.1
+        version: 2.9.1
+      '@vynn-new/server-functions':
         specifier: workspace:*
-        version: link:../render
-      '@vynn/server-function':
+        version: link:../server-functions
+      '@vynn-next/compiler':
         specifier: workspace:*
-        version: link:../server-function
+        version: link:../compiler
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
-      '@vitest/coverage-v8':
-        specifier: ^5.1.2
-        version: 5.1.2(vitest@5.1.2)
-      '@vynn/client':
-        specifier: workspace:*
-        version: link:../client
-      '@vynn/compiler':
-        specifier: workspace:*
-        version: link:../compiler
-      '@vynn/server':
-        specifier: workspace:*
-        version: link:../server
-      jsdom:
-        specifier: ^31.0.1
-        version: 31.0.1
-      rolldown:
-        specifier: ^1.3.4
-        version: 1.3.4
-      rolldown-plugin-dts:
-        specifier: ^0.30.4
-        version: 0.30.4(rolldown@1.3.4)(typescript@7.1.2)
       typescript:
-        specifier: 7.1.2
-        version: 7.1.2
+        specifier: 7.1.1-rc
+        version: 7.1.1-rc
       vite:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+
 
 packages:
 
@@ -1858,128 +2071,128 @@ packages:
     resolution: {integrity: sha512-MpnMrJCVNpP1iVL8NiHkQZgQqIMBH5ewDGUPBh1pqQXwFtMFjsl1M03QcYPXmv6stCKEiF0PN7CGbU1ZbXFzEA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
-  '@typescript/typescript-aix-ppc64@7.1.2':
-    resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
+  '@typescript/typescript-aix-ppc64@7.1.1-rc':
+    resolution: {integrity: sha512-A4w6SXmeiCvQ634pXF0uOkSy71F+sox5D/gLaZSkvVi7bhaV8DF+lygrYx4VqFZCnK1mlK2VPUJsLAjix3MhIA==}
     engines: {node: '>=16.20.0'}
     cpu: [ppc64]
     os: [aix]
 
-  '@typescript/typescript-android-arm64@7.1.2':
-    resolution: {integrity: sha512-n2PyVOnlJtU4vqVxi2U3DknIcKjuGwGgXBiOjo3UOmF2isK3a14iZGTeNBjUZSGcmaU2t8OBuEXOtq3oPv5Iqw==}
+  '@typescript/typescript-android-arm64@7.1.1-rc':
+    resolution: {integrity: sha512-4ApWgFCkpkxVg5LSJqR0DUvstN71Cx2nkdkREougUsycuURmfmDvgQD5zcEzBHAJKAHWuP1hhDak6Sz6ga7rVQ==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [android]
 
-  '@typescript/typescript-darwin-arm64@7.1.2':
-    resolution: {integrity: sha512-ROVgh8dtipoZEPF/9iT0KXjmSYYqEvJkE0lZ04hCOXuJM7aaZk/cqorkjTTxTg5flNNmgTkinIMKLso7xsqQAA==}
+  '@typescript/typescript-darwin-arm64@7.1.1-rc':
+    resolution: {integrity: sha512-tDIUuPQ93gwgsbuihcx9P+at7hERjA2GzD6UTDcWr866htKfXPlsNP1ZFk5gupy7VqV2NOgRU9ySLkYUoV12Zw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [darwin]
 
-  '@typescript/typescript-darwin-x64@7.1.2':
-    resolution: {integrity: sha512-M6lYqP/RRk/R7qhC1/1w529Ta9j+xPmPC07VVqJffPRDcSeV6gapFu3z6kpjv8pt5D3ukjjonG7OZ+6laa4A9Q==}
+  '@typescript/typescript-darwin-x64@7.1.1-rc':
+    resolution: {integrity: sha512-AvI90uGM3PU/N/dRiMxx4ptQB22p0/GNFzKRhGqj1hKB4bSFghaFbiWbYYQwD/PW7iWsenrAiivAu0/TWpgYcA==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [darwin]
 
-  '@typescript/typescript-freebsd-arm64@7.1.2':
-    resolution: {integrity: sha512-HwXqnoIqGZw5Tqkg6rErOfs2LSsvQDJ1+QwoPVVVlS5UI9mUIc0/h+yAO6guvSn4gg9RqfcvxP2kcIIV4CxGGw==}
+  '@typescript/typescript-freebsd-arm64@7.1.1-rc':
+    resolution: {integrity: sha512-jMSdYpmNcSZXowveJgfbwvW2b9QTfi3Ceb4M2Yej9KKc2iJSK2Wrn/5juBA7xmYXFSEaWtxazXV2Pw+BCwjbYQ==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [freebsd]
 
-  '@typescript/typescript-freebsd-x64@7.1.2':
-    resolution: {integrity: sha512-rrb0b6dPAgqvLCu6/dz7+urwmnikpWlbo7f75GjZTL1yZzM0KTiDH3o+2uKorWW0U2+EoUHnzDxMKKWOFXB/0A==}
+  '@typescript/typescript-freebsd-x64@7.1.1-rc':
+    resolution: {integrity: sha512-SfIXX+6hwJ63gU7Vv27lwNKOsshaXd4+pcv7UQzC4ztdDnYwKZI7P4NziiJ/ltibJ0fohL01ElhieggC0mYvLg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [freebsd]
 
-  '@typescript/typescript-linux-arm64@7.1.2':
-    resolution: {integrity: sha512-zq0kYEeJC23DfgGqh8muxOJEAhNxbWpsHpjz1iSex7sO7mX5tGZsLPmIGQO7IkJPQYNLxSQRX4FHpvH094uT1w==}
+  '@typescript/typescript-linux-arm64@7.1.1-rc':
+    resolution: {integrity: sha512-ErmrZiVDmcGamESqbZlT5LzazOY7BGrgb11pwFOdB03fkb8bAAsodxSqvGhzHvVy1J2egPU1ioGLSFgIwm3TBQ==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [linux]
 
-  '@typescript/typescript-linux-arm@7.1.2':
-    resolution: {integrity: sha512-FyanH4+/SarhqHEKDgTEObfKxoIWAlyMCwU37gAoZY9S3Fz6IOttqXQzL4QWac2hGZglbLw8RWyNiDcU9gGO0Q==}
+  '@typescript/typescript-linux-arm@7.1.1-rc':
+    resolution: {integrity: sha512-dz1xJhzb1PW1JDxUh8FTfZx866dimt+hmgVS/3MuWhDEjGN/6SwbW7LGXaMzh6fYbwmzetoFtMqb4Szi/KvUfw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm]
     os: [linux]
 
-  '@typescript/typescript-linux-loong64@7.1.2':
-    resolution: {integrity: sha512-0KSGwfqibTsLMvWZ7Y7jqZNeGYLpi8ckcbW9Ucm9/nuyIrbo305TcQcpDw0Cr+Mq5+LNnCLyYBjAsqtOb9q13w==}
+  '@typescript/typescript-linux-loong64@7.1.1-rc':
+    resolution: {integrity: sha512-HG6dsMWtAKJGuGE7paSIHaPr86ZgVxqvmsphpXhaSlayjmfYykZajUOxc1WTGLN2aVqOtgFu6+gOqszlYj0pyg==}
     engines: {node: '>=16.20.0'}
     cpu: [loong64]
     os: [linux]
 
-  '@typescript/typescript-linux-mips64el@7.1.2':
-    resolution: {integrity: sha512-XOOBsphHfdsTli6N7YE7NjkEVimdEABnlM1uebgI7nkmPJfJNjWcx9+y90UnKL/vY6w84XriVtClZySTb4VUTQ==}
+  '@typescript/typescript-linux-mips64el@7.1.1-rc':
+    resolution: {integrity: sha512-+p0bdIkkO5ZbMOf6miW5qMYf4+TnFqubl3g0NGcW0mzqe4S9uh0MeeeWo6pFVD3wnHr9YSGsuHUaJ+CBDoMdYQ==}
     engines: {node: '>=16.20.0'}
     cpu: [mips64el]
     os: [linux]
 
-  '@typescript/typescript-linux-ppc64@7.1.2':
-    resolution: {integrity: sha512-39qp4v0NxL4XMmTpFks6IMSgsDmJnXKXCF7X/QQav3saRdETDIqd2CVN+z3zr/h9xywlwSt3/d+Wf7lmcn3Yow==}
+  '@typescript/typescript-linux-ppc64@7.1.1-rc':
+    resolution: {integrity: sha512-QX6q4gS0+rUkLecprR6IgifQJWfqlD1ykEEoPFDVxxR+EwyWeg3zAujSAYXpZvqdqcVVkFYkwELpQCHfPZvEug==}
     engines: {node: '>=16.20.0'}
     cpu: [ppc64]
     os: [linux]
 
-  '@typescript/typescript-linux-riscv64@7.1.2':
-    resolution: {integrity: sha512-DLoZiLLG20x0PijSJ6dNzxrrzyTNRSzxg5tJQitP1kUp7noNuaZgVR2LGBnv0/wZQzvTNJZZ1JY5Accsu5GLXQ==}
+  '@typescript/typescript-linux-riscv64@7.1.1-rc':
+    resolution: {integrity: sha512-PEFoeMgDQNQJ3h8H8b87VGoPv7d4Ui24nZlkSkhNkiofrmm/Cych1w+EFHU75fIuEpB17pfnwT5PnNRX+halZA==}
     engines: {node: '>=16.20.0'}
     cpu: [riscv64]
     os: [linux]
 
-  '@typescript/typescript-linux-s390x@7.1.2':
-    resolution: {integrity: sha512-QM2qw0r6ipAknjGP+MAudLz8A6AWOy+Omy0MI7sFGRfP4XqcHOStZLS4IQa24wyfB6IilEo0jBnEcBpmIcRwyQ==}
+  '@typescript/typescript-linux-s390x@7.1.1-rc':
+    resolution: {integrity: sha512-lPgkut29s/0qf4pMgEMhmMZUtDd/tEgLGTaj9UT7LN+/OmEXuyOmFhcvdPRETvMGE9eN6Ta0pIrqg+V4Jreq6w==}
     engines: {node: '>=16.20.0'}
     cpu: [s390x]
     os: [linux]
 
-  '@typescript/typescript-linux-x64@7.1.2':
-    resolution: {integrity: sha512-LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrjVhfUPdpJvg0cg==}
+  '@typescript/typescript-linux-x64@7.1.1-rc':
+    resolution: {integrity: sha512-LNBMfa46T4ENnklipKrmutbPK+oUaU0f9zf35z+9xNy3eT9OGUyNP0ggDk2pEvBXxn/JkH3GsxPL0BPHarhuXg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [linux]
 
-  '@typescript/typescript-netbsd-arm64@7.1.2':
-    resolution: {integrity: sha512-SIdelBM3Ez7gnKRKX7E+G3amRZxOfFOXNBG1+ctQ2o1WwXu1xv9vFUJZMNtEphmAA+X/kn1qMICra3Ere6xnBw==}
+  '@typescript/typescript-netbsd-arm64@7.1.1-rc':
+    resolution: {integrity: sha512-gtOtQe0F5ZmKrGK8fM0SIl+LB/Au2ERlRK5iUOH8dUW2+TvkMpJvy+7Jc3r0sPNc9v6ESL6TUQsEorGVFD3lIA==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [netbsd]
 
-  '@typescript/typescript-netbsd-x64@7.1.2':
-    resolution: {integrity: sha512-2ARc0RcV2C4ZMk5IGY2F7CwxQG109haDqKhW/ipjcqwcpirBA6Hsco80Fd1BEmEsEZZxRCNRsOTYDmry4hmvjg==}
+  '@typescript/typescript-netbsd-x64@7.1.1-rc':
+    resolution: {integrity: sha512-6Y0jfH6JBr4aPajy2tj+XaEUmpAFICa5yiFIgWOXKaGI75LzOAtr2Zi3XsMYHT7hfQ1SHP3SxmBxQN6lCxtoQw==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [netbsd]
 
-  '@typescript/typescript-openbsd-arm64@7.1.2':
-    resolution: {integrity: sha512-7jGJg4ONS55EDZ1XM9NjAh8KMzs12d8Z5D9fNmXZCENUV9w9DsbTi6+tuJkZz+duv/2qwG4DN/uAjl/Hjld/mw==}
+  '@typescript/typescript-openbsd-arm64@7.1.1-rc':
+    resolution: {integrity: sha512-BL5QTLuMuFbfcQAOfICnceIre/LM9w0eHzUVWifgfvAYucBoXHxD/lmHXl0Qw45JlDR6sacafiwwRTBVOGsHuw==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [openbsd]
 
-  '@typescript/typescript-openbsd-x64@7.1.2':
-    resolution: {integrity: sha512-9eVxgWWbFYKitj1QdWooGuGtkRi9/G0voRkavzDSofnCeKk66fGTRnpl77JoeQvrQURQu2NdbE6W+1giO6Mpnw==}
+  '@typescript/typescript-openbsd-x64@7.1.1-rc':
+    resolution: {integrity: sha512-OruZLHTYZZ5hZMnVvt5YtI1CXybAMBgLjLKhBXm/xZIiF+84BvTvgg+ev5Qzb9ZDTJFqR6xx2PXeBycZixTgqg==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [openbsd]
 
-  '@typescript/typescript-sunos-x64@7.1.2':
-    resolution: {integrity: sha512-o38jupUDH8Q+JE1i8CKZU4Qo54LTmpwXec0zajQ9L/hxSR/C/9NRYWa1oTM5KOBIAiPKThx5zCWNs0UNEfIeLg==}
+  '@typescript/typescript-sunos-x64@7.1.1-rc':
+    resolution: {integrity: sha512-75crwI/S0hLmu3IXKosIm05tlWfKtkekE5O96b/fiRzATg5o7pFGJtbR2U28vAaBFcKk61M5JVs+e77iNI55ig==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [sunos]
 
-  '@typescript/typescript-win32-arm64@7.1.2':
-    resolution: {integrity: sha512-rX04yghyJ/j+MHeTZ4tF+UEGxJd5ou3vN8/MhEP1HyiGwxDx+di6AWv7jfQppBW5L31d9eIraIgkI64SDwYiFA==}
+  '@typescript/typescript-win32-arm64@7.1.1-rc':
+    resolution: {integrity: sha512-5eXVf7hOBk2irt5TEXkGP5FZ4utPgyNo8MVXNroByNp2DyzQbs5YvgONR6N5rvIrgovtsV8iXm6be3kKPlfdmg==}
     engines: {node: '>=16.20.0'}
     cpu: [arm64]
     os: [win32]
 
-  '@typescript/typescript-win32-x64@7.1.2':
-    resolution: {integrity: sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ==}
+  '@typescript/typescript-win32-x64@7.1.1-rc':
+    resolution: {integrity: sha512-iahyJSETEqURiPK5066Y3oruzTRMvnwvr0mFB/AiJoaPJ1SE2lop2dtHWxUzJ1JaAdmow0fdSV1AzDWFxfKPCw==}
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [win32]
@@ -3022,8 +3235,8 @@ packages:
     resolution: {integrity: sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==}
     engines: {node: '>= 18'}
 
-  typescript@7.1.2:
-    resolution: {integrity: sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==}
+  typescript@7.1.1-rc:
+    resolution: {integrity: sha512-8GBeyPI2xalJAR8T1dyYUyU026yDCUXBxPzApVh4lihpeeNZ2Co5IXx3Wzx8PTwzscvKs/w6akFPJHOXAqjVjA==}
     engines: {node: '>=16.20.0'}
     hasBin: true
 
@@ -3801,67 +4014,67 @@ snapshots:
 
   '@typescript-eslint/types@8.74.0': {}
 
-  '@typescript/typescript-aix-ppc64@7.1.2':
+  '@typescript/typescript-aix-ppc64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-android-arm64@7.1.2':
+  '@typescript/typescript-android-arm64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-darwin-arm64@7.1.2':
+  '@typescript/typescript-darwin-arm64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-darwin-x64@7.1.2':
+  '@typescript/typescript-darwin-x64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-freebsd-arm64@7.1.2':
+  '@typescript/typescript-freebsd-arm64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-freebsd-x64@7.1.2':
+  '@typescript/typescript-freebsd-x64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-linux-arm64@7.1.2':
+  '@typescript/typescript-linux-arm64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-linux-arm@7.1.2':
+  '@typescript/typescript-linux-arm@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-linux-loong64@7.1.2':
+  '@typescript/typescript-linux-loong64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-linux-mips64el@7.1.2':
+  '@typescript/typescript-linux-mips64el@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-linux-ppc64@7.1.2':
+  '@typescript/typescript-linux-ppc64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-linux-riscv64@7.1.2':
+  '@typescript/typescript-linux-riscv64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-linux-s390x@7.1.2':
+  '@typescript/typescript-linux-s390x@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-linux-x64@7.1.2':
+  '@typescript/typescript-linux-x64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-netbsd-arm64@7.1.2':
+  '@typescript/typescript-netbsd-arm64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-netbsd-x64@7.1.2':
+  '@typescript/typescript-netbsd-x64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-openbsd-arm64@7.1.2':
+  '@typescript/typescript-openbsd-arm64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-openbsd-x64@7.1.2':
+  '@typescript/typescript-openbsd-x64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-sunos-x64@7.1.2':
+  '@typescript/typescript-sunos-x64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-win32-arm64@7.1.2':
+  '@typescript/typescript-win32-arm64@7.1.1-rc':
     optional: true
 
-  '@typescript/typescript-win32-x64@7.1.2':
+  '@typescript/typescript-win32-x64@7.1.1-rc':
     optional: true
 
   '@ungap/structured-clone@1.4.0': {}
@@ -4694,7 +4907,7 @@ snapshots:
 
   resolve-pkg-maps@1.0.0: {}
 
-  rolldown-plugin-dts@0.30.4(rolldown@1.3.4)(typescript@7.1.2):
+  rolldown-plugin-dts@0.30.4(rolldown@1.3.4)(typescript@7.1.1-rc):
     dependencies:
       dts-resolver: 3.0.0
       get-tsconfig: 5.0.0-beta.6
@@ -4702,7 +4915,7 @@ snapshots:
       rolldown: 1.3.4
       yuku: 0.30.0
     optionalDependencies:
-      typescript: 7.1.2
+      typescript: 7.1.1-rc
     transitivePeerDependencies:
       - '@yuku-toolchain/wasm'
       - oxc-resolver
@@ -4927,9 +5140,9 @@ snapshots:
 
   trim-lines@3.0.1: {}
 
-  tsconfck@3.1.6(typescript@7.1.2):
+  tsconfck@3.1.6(typescript@7.1.1-rc):
     optionalDependencies:
-      typescript: 7.1.2
+      typescript: 7.1.1-rc
 
   tslib@2.9.1: {}
 
@@ -4945,29 +5158,29 @@ snapshots:
       media-typer: 1.1.1
       mime-types: 3.0.2
 
-  typescript@7.1.2:
+  typescript@7.1.1-rc:
     optionalDependencies:
-      '@typescript/typescript-aix-ppc64': 7.1.2
-      '@typescript/typescript-android-arm64': 7.1.2
-      '@typescript/typescript-darwin-arm64': 7.1.2
-      '@typescript/typescript-darwin-x64': 7.1.2
-      '@typescript/typescript-freebsd-arm64': 7.1.2
-      '@typescript/typescript-freebsd-x64': 7.1.2
-      '@typescript/typescript-linux-arm': 7.1.2
-      '@typescript/typescript-linux-arm64': 7.1.2
-      '@typescript/typescript-linux-loong64': 7.1.2
-      '@typescript/typescript-linux-mips64el': 7.1.2
-      '@typescript/typescript-linux-ppc64': 7.1.2
-      '@typescript/typescript-linux-riscv64': 7.1.2
-      '@typescript/typescript-linux-s390x': 7.1.2
-      '@typescript/typescript-linux-x64': 7.1.2
-      '@typescript/typescript-netbsd-arm64': 7.1.2
-      '@typescript/typescript-netbsd-x64': 7.1.2
-      '@typescript/typescript-openbsd-arm64': 7.1.2
-      '@typescript/typescript-openbsd-x64': 7.1.2
-      '@typescript/typescript-sunos-x64': 7.1.2
-      '@typescript/typescript-win32-arm64': 7.1.2
-      '@typescript/typescript-win32-x64': 7.1.2
+      '@typescript/typescript-aix-ppc64': 7.1.1-rc
+      '@typescript/typescript-android-arm64': 7.1.1-rc
+      '@typescript/typescript-darwin-arm64': 7.1.1-rc
+      '@typescript/typescript-darwin-x64': 7.1.1-rc
+      '@typescript/typescript-freebsd-arm64': 7.1.1-rc
+      '@typescript/typescript-freebsd-x64': 7.1.1-rc
+      '@typescript/typescript-linux-arm': 7.1.1-rc
+      '@typescript/typescript-linux-arm64': 7.1.1-rc
+      '@typescript/typescript-linux-loong64': 7.1.1-rc
+      '@typescript/typescript-linux-mips64el': 7.1.1-rc
+      '@typescript/typescript-linux-ppc64': 7.1.1-rc
+      '@typescript/typescript-linux-riscv64': 7.1.1-rc
+      '@typescript/typescript-linux-s390x': 7.1.1-rc
+      '@typescript/typescript-linux-x64': 7.1.1-rc
+      '@typescript/typescript-netbsd-arm64': 7.1.1-rc
+      '@typescript/typescript-netbsd-x64': 7.1.1-rc
+      '@typescript/typescript-openbsd-arm64': 7.1.1-rc
+      '@typescript/typescript-openbsd-x64': 7.1.1-rc
+      '@typescript/typescript-sunos-x64': 7.1.1-rc
+      '@typescript/typescript-win32-arm64': 7.1.1-rc
+      '@typescript/typescript-win32-x64': 7.1.1-rc
 
   undici-types@8.9.0: {}
 
@@ -5032,11 +5245,11 @@ snapshots:
 
   vite-plugin-sitemap@0.11.0: {}
 
-  vite-tsconfig-paths@6.1.1(typescript@7.1.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)):
+  vite-tsconfig-paths@6.1.1(typescript@7.1.1-rc)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)):
     dependencies:
       debug: 4.4.3
       globrex: 0.1.2
-      tsconfck: 3.1.6(typescript@7.1.2)
+      tsconfck: 3.1.6(typescript@7.1.1-rc)
       vite: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
     transitivePeerDependencies:
       - supports-color

@@ -16,6 +16,7 @@ Build individual packages:
 
 ```sh
 pnpm --filter @vynn/reactivity build
+pnpm --filter @vynn-new/reactivity build
 pnpm --filter @vynn/render build
 pnpm --filter vynn build
 pnpm --filter @vynn/client build
@@ -35,7 +36,8 @@ Rolldown and `rolldown-plugin-dts`. Type checking is a separate
 
 | Package | Responsibility |
 | --- | --- |
-| `@vynn/reactivity` | Reactive graph, state, effects, stores, async primitives, and Owner lifecycle |
+| `@vynn/reactivity` | Legacy reactive graph, state, effects, stores, async primitives, and Owner lifecycle |
+| `@vynn-new/reactivity` | Independent VRE2 graph, scheduler, resources, deep stores, and Owner lifecycle |
 | `@vynn/render` | Compiler runtime helpers, DOM/SSR node resolution, templates, and render ranges |
 | `vynn` | Consumer-facing components, context, JSX types/runtime, and framework API |
 | `@vynn/client` | Browser rendering and hydration |
@@ -60,3 +62,22 @@ and its platform packages.
 Runtime packages replace `import.meta.env.SSR` with the appropriate target
 value. Client builds define it as `false`; server builds define it as
 `true`. Development builds additionally define `import.meta.env.DEV`.
+
+
+## Experimental replacement stack
+
+The next compiler, renderer, and server work lives under packages-new so it can
+be built independently while the existing @vynn/* packages remain the baseline.
+The compiler, renderer, server, and Vite integration currently use the temporary
+@vynn-next/* names. Newly recreated feature packages use @vynn-new/* names,
+starting with @vynn-new/server-functions and @vynn-new/reactivity. Keep both families isolated from the
+production @vynn/* packages until the replacement stack passes its gates.
+
+Run the experimental checks and build with:
+
+    pnpm check:new
+    pnpm build:new
+
+The experimental packages are not used by the default build or production
+entrypoints. Do not switch package aliases until JSX/API compatibility, SSR,
+streaming, hydration, and benchmark gates pass.

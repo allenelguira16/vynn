@@ -11,7 +11,9 @@
     "bench": "pnpm --filter=\"./benchmarking\" bench",
     "profile:memory": "pnpm --filter=./benchmarking/runtime profile:memory",
     "bench:reactivity": "pnpm --filter=./benchmarking/runtime bench:reactivity",
-    "bench:renderer": "pnpm --filter=./benchmarking/runtime bench:renderer"
+    "bench:renderer": "pnpm --filter=./benchmarking/runtime bench:renderer",
+    "build:new": "pnpm --filter @vynn-new/reactivity build && pnpm --filter @vynn-next/compiler build && pnpm --filter @vynn-new/server-functions build && pnpm --filter @vynn-next/server build && pnpm --filter @vynn-next/render build && pnpm --filter @vynn-new/router build && pnpm --filter @vynn-next/vite-plugin build",
+    "check:new": "pnpm build:new && pnpm --filter @vynn-new/reactivity check && pnpm --filter @vynn-next/compiler check && pnpm --filter @vynn-new/server-functions check && pnpm --filter @vynn-next/server check && pnpm --filter @vynn-next/render check && pnpm --filter @vynn-new/router check && pnpm --filter @vynn-next/vite-plugin check"
   },
   "devDependencies": {
     "oxfmt": "^0.81.0",

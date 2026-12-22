@@ -1,0 +1,36 @@
+{
+  "name": "@vynn-next/compiler",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Experimental Render IR and Oxc frontend for the next Vynn compiler.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@typescript-eslint/types": "^8.74.0",
+    "entities": "^9.0.0",
+    "esrap": "^2.4.2",
+    "oxc-parser": "^0.161.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.0.1",
+    "typescript": "7.1.1-rc",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
+    "@vynn-new/reactivity": "workspace:*"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "name": "@vynn-new/router",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Independent route matching, navigation, and history for VRE2.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    },
+    "./context": {
+      "types": "./dist/context.d.ts",
+      "import": "./dist/context.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vynn-new/reactivity": "workspace:*",
+    "@vynn-next/render": "workspace:*",
+    "@vynn-next/server": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.0.1",
+    "typescript": "7.1.1-rc",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
