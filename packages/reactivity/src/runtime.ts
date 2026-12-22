@@ -287,14 +287,7 @@ export function runWithOwner<T>(owner: Owner | null, callback: () => T): T {
   activeOwner = owner;
   hasActiveOwnerOverride = true;
   try {
-    // Owner execution and context/resource lookup are separate concerns, but
-    // an explicit Owner scope must seed both lookup chains. Computed execution
-    // refines this overlay through runWithComputedOwnerScopes().
-    return runOwnerScope({
-      [OWNER_SCOPE_KIND]: true,
-      ownerContext: owner,
-      resourceReadOwner: owner
-    }, callback);
+    return callback();
   } finally {
     activeOwner = previous;
     hasActiveOwnerOverride = previousOverride;
@@ -478,7 +471,6 @@ export function disposeOwner(owner: Owner): void {
     if (children) {
       const index = children.indexOf(owner);
       if (index >= 0) children.splice(index, 1);
-      if (children.length === 0) parent!.children = undefined;
     }
   }
 }
@@ -772,7 +764,7 @@ export function rollbackRuntimeHydrationAttempt(snapshot: unknown): void {
   if (snapshot !== undefined) runtimeIntegration?.rollbackHydrationAttempt?.(snapshot);
 }
 export function enterAsyncBoundary(handler: AsyncBoundaryHandler | null): void {
-  const owner = getOwnerContextScope();
+  const owner = getOwnerContextScope() ?? resolveActiveOwner();
   if (!owner) throw new Error("[Vynn] enterAsyncBoundary() requires an active Owner.");
   asyncBoundaries.set(owner, handler);
 }
@@ -780,7 +772,7 @@ export function enterAsyncBoundary(handler: AsyncBoundaryHandler | null): void {
 export function getAsyncBoundary(): AsyncBoundaryHandler | undefined {
   const external = runtimeIntegration?.getAsyncBoundary?.();
   if (external) return external;
-  let owner = getOwnerContextScope();
+  let owner = getOwnerContextScope() ?? resolveActiveOwner();
   while (owner) {
     if (asyncBoundaries.has(owner)) return asyncBoundaries.get(owner) ?? undefined;
     owner = owner.parent;
@@ -963,7 +955,9 @@ function applyResourceValue(
   computation.hasValue = true;
   computation.hydratedValueWhilePending = false;
   computation.pending = false;
-  computation.pendingPromise = undefined;
+  if (Object.prototype.hasOwnProperty.call(computation, "pendingPromise")) {
+    computation.pendingPromise = undefined;
+  }
   computation.controller = undefined;
   computation.hasError = false;
   computation.error = undefined;
@@ -2010,7 +2004,7 @@ function createBaseComputation(
   execute: (signal?: AbortSignal) => unknown,
   priority: 0 | 1 | 2
 ): Computation {
-  const owner = resolveActiveOwner();
+  const owner = getOwnerCreationScope();
   if (owner?.disposed) throw new Error("[Vynn] Cannot create reactive work inside a disposed Owner.");
   const identityOwner = getIdentityOwner(owner);
   const computation = {
@@ -2251,7 +2245,12 @@ export function getAsyncResourceReadOwner(): Owner | null {
 }
 
 export function withAsyncResourceReadOwner<T>(owner: Owner | null, callback: () => T): T {
-  return runWithResourceReadOwnerScope(owner, callback);
+  const inherited = getResourceReadOwnerScope();
+  const readOwner = owner ?? (inherited === undefined ? resolveActiveOwner() : inherited);
+  if (inherited === readOwner || (inherited === undefined && readOwner === null)) {
+    return callback();
+  }
+  return runWithResourceReadOwnerScope(readOwner, callback);
 }
 
 export function withAsyncResourceScope<T>(_resourceID: string | undefined, callback: () => T): T {
@@ -2557,9 +2556,6 @@ export function isPending(value: unknown): boolean {
   const update = updateForRef(ref);
   if (update?.active) return true;
   const computation = value as unknown as Computation;
-  if (computation.pending && computation.pendingPromise && typeof window === "undefined") {
-    throw new PendingReadError(computation.pendingPromise, computation);
-  }
   return computation.pending === true;
 }
 
@@ -2586,9 +2582,11 @@ export interface EffectCleanup {
 }
 
 function createEffect(callback: () => void | EffectCleanup | Generator<unknown, void | EffectCleanup, unknown>, priority: 1 | 2): () => void {
+  assertNotInComputedGetter(priority === 1 ? "$renderEffect" : "$effect");
   const computation = createBaseComputation("effect", () => callback(), priority);
-  if (priority === 1) runComputation(computation);
-  else enqueue(computation);
+  // Vynn executes the initial effect callback immediately. Later invalidations
+  // still flow through the priority-specific scheduler.
+  runComputation(computation);
   return () => disposeComputation(computation);
 }
 
@@ -3036,7 +3034,7 @@ export function runWithComputedOwnerScopes<T>(owner: Owner | null, computation: 
   const current = activeOwnerScope;
   const candidate = computation as Partial<Computation> & { parent?: Owner | null; computedOwner?: Owner | null; running?: boolean };
 
-  if (!current && owner === null) return callback();
+  if (!current && owner === null && resolveActiveOwner() === null) return callback();
   if (!current && candidate.running === true) return callback();
   if (current && getOwnerContextScope() === owner && getResourceReadOwnerScope() === owner) {
     return callback();
