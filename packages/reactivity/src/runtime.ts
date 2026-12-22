@@ -220,7 +220,9 @@ function getOwnerScopeValue(
 ): Owner | null | undefined {
   if (!scope) {
     const computedOwner = activeComputedOwnerResolver?.();
-    return computedOwner === undefined ? asyncOwnerResolver?.() : computedOwner;
+    if (computedOwner !== undefined) return computedOwner;
+    // An explicit runWithOwner(null) masks async-local fallbacks.
+    return hasActiveOwnerOverride ? undefined : asyncOwnerResolver?.();
   }
   if (isOwnerScopeOverlay(scope)) {
     return kind === "context" ? scope.ownerContext : scope.resourceReadOwner;
@@ -683,7 +685,8 @@ export function getOwnerContextMap(owner: Owner): Map<string | symbol, unknown> 
 
 function getActiveContextOwner(): Owner | null | undefined {
   const scopedOwner = getOwnerContextScope();
-  return scopedOwner === undefined ? resolveActiveOwner() : scopedOwner;
+  if (scopedOwner !== undefined) return scopedOwner;
+  return hasActiveOwnerOverride ? activeOwner : resolveActiveOwner();
 }
 
 export function getOwnerContext<T>(key: string | symbol): T | undefined {
