@@ -27,7 +27,10 @@ import {
   untrack,
   latest,
   isPending,
-  setAsyncOwnerResolver
+  setAsyncOwnerResolver,
+  regsterAsyncGetterFromLazy,
+  isPromiseFromLazy,
+  getAsyncResourceValues
 } from "../src/index.js";
 
 describe("unified graph", () => {
@@ -1238,5 +1241,40 @@ describe("unified graph", () => {
     const transparent = createOwner(owner, { identity: false });
     expect(transparent.id).toBeUndefined();
     disposeOwner(owner);
+  });
+
+  it("keeps lazy-loaded component modules out of async hydration serialization", async () => {
+    const owner = createOwner(null);
+    let resolveModule!: (component: () => string) => void;
+    const modulePromise = new Promise<() => string>(resolve => {
+      resolveModule = resolve;
+    });
+    const loadComponent = () => modulePromise;
+    regsterAsyncGetterFromLazy(loadComponent);
+
+    const component = runWithOwner(owner, () => $computed(loadComponent));
+    let pending: PendingReadError | undefined;
+
+    try {
+      expect(() => runWithOwner(owner, () => component.value)).toThrow(PendingReadError);
+      try {
+        runWithOwner(owner, () => component.value);
+      } catch (error) {
+        if (error instanceof PendingReadError) pending = error;
+        else throw error;
+      }
+
+      expect(pending).toBeDefined();
+      expect(isPromiseFromLazy(pending!.promise)).toBe(true);
+
+      resolveModule(() => "loaded");
+      await vi.waitFor(() => {
+        expect(runWithOwner(owner, () => component.value)()).toBe("loaded");
+      });
+
+      expect(getAsyncResourceValues(owner)).toEqual({});
+    } finally {
+      disposeOwner(owner);
+    }
   });
 });
