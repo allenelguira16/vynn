@@ -232,9 +232,9 @@ function getOwnerCreationScope(): Owner | null {
   if (activeOwner) return activeOwner;
   const scope = activeOwnerScope;
   if (scope) {
-    return isOwnerScopeOverlay(scope)
-      ? scope.ownerContext ?? null
-      : scope.computedOwner ?? scope.parent ?? null;
+    // Computation nodes are Owners for lifecycle attachment, but the public
+    // context/resource scope resolves to their parent Owner.
+    return isOwnerScopeOverlay(scope) ? scope.ownerContext ?? null : scope as Owner;
   }
   return activeComputation ?? resolveActiveOwner() ?? null;
 }
