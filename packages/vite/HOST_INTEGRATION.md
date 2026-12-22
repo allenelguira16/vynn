@@ -16,7 +16,7 @@ No deployment-provider option is required:
 ```ts
 import { defineConfig } from "vite";
 import { nitro } from "nitro/vite";
-import vynn from "vite-plugin-vynn";
+import vynn from "@vynn/vite";
 
 export default defineConfig({
   plugins: [
@@ -31,7 +31,7 @@ Other Vite deployment plugins can consume the same `ssr` environment. For exampl
 ```ts
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
-import vynn from "vite-plugin-vynn";
+import vynn from "@vynn/vite";
 
 export default defineConfig({
   plugins: [
@@ -81,7 +81,7 @@ A custom integration that needs the runnable Vite SSR handler can use:
 import {
   handleVynnDevRequest,
   loadVynnSsrHandler,
-} from "vite-plugin-vynn";
+} from "@vynn/vite";
 
 const response = await handleVynnDevRequest(server, request);
 

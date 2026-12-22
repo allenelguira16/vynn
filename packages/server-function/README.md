@@ -10,4 +10,4 @@ The package is split into explicit environment entry points:
 
 The server handler is framework-agnostic. A host runtime can provide a `ServerFunctionContextAdapter` to connect request-scoped data, response headers, and invocation metadata. Vynn's server package exports `serverFunctionContextAdapter` for this integration.
 
-The compiler transform remains in `vynn-compiler`, and Vite middleware/manifest orchestration remains in `vite-plugin-vynn`.
+The compiler transform remains in `@vynn/compiler`, and Vite middleware/manifest orchestration remains in `@vynn/vite`.

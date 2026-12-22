@@ -19,7 +19,7 @@ const RenderingPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { defineConfig } from "vite";\nimport vynn from "vite-plugin-vynn";\n\nexport default defineConfig({\n  plugins: [vynn()],\n});'
+        'import { defineConfig } from "vite";\nimport vynn from "@vynn/vite";\n\nexport default defineConfig({\n  plugins: [vynn()],\n});'
       }
     />
     <p>
@@ -54,7 +54,7 @@ const RenderingPage = () => (
     <CodeBlock
       lang="ts"
       code={
-        'import { defineConfig } from "vite";\nimport vynn from "vite-plugin-vynn";\n\nexport default defineConfig({\n  plugins: [\n    vynn({\n      ssr: true,\n      ssrMode: "stream",\n    }),\n  ],\n});'
+        'import { defineConfig } from "vite";\nimport vynn from "@vynn/vite";\n\nexport default defineConfig({\n  plugins: [\n    vynn({\n      ssr: true,\n      ssrMode: "stream",\n    }),\n  ],\n});'
       }
     />
     <p>

@@ -8,13 +8,13 @@ operations that must be completed before publishing.
 
 The readiness branch now includes:
 
-- [x] ESM distribution builds for `vynn`, `vynn-router`,
-  `vynn-compiler`, and `vite-plugin-vynn`.
-- [x] TypeScript declaration builds for all four packages.
+- [x] ESM distribution builds for `vynn`, `@vynn/router`,
+  `@vynn/compiler`, and `@vynn/vite`.
+- [x] TypeScript declaration builds for all workspace packages.
 - [x] Package export maps that point to built JavaScript and declarations.
 - [x] Separate client and Node SSR runtime artifacts for the core package.
 - [x] Package metadata, repository links, keywords, and packed-file allowlists.
-- [x] A clean temporary-consumer test that packs and installs all four tarballs.
+- [x] A clean temporary-consumer test that packs and installs all workspace package tarballs.
 - [x] Runtime import checks for public package entry points.
 - [x] A real server-rendering check without browser globals.
 - [x] A browser consumer build and a TypeScript consumer type check.

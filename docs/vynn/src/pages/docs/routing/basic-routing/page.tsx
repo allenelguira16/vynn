@@ -12,7 +12,7 @@ const BasicRoutingPage = () => (
     <h2>Define a route list</h2>
     <CodeBlock
       lang="ts"
-      code={`import { Router, type Route } from "vynn-router";
+      code={`import { Router, type Route } from "@vynn/router";
 
 import { HomePage } from "./pages/home";
 import { AboutPage } from "./pages/about";
@@ -40,7 +40,7 @@ export function App(props: { url: string }) {
     <CodeBlock
       lang="ts"
       code={`import type { PropsWithChildren } from "vynn";
-import { Router, type Route } from "vynn-router";
+import { Router, type Route } from "@vynn/router";
 
 import { HomePage } from "./pages/home";
 import { AboutPage } from "./pages/about";
@@ -84,7 +84,7 @@ export function App(props: { url: string }) {
     </p>
     <CodeBlock
       lang="tsx"
-      code={`import { Router } from "vynn-router";
+      code={`import { Router } from "@vynn/router";
 
 function NotFoundPage() {
   return <h1>Page not found</h1>;
@@ -104,7 +104,7 @@ export function App(props: { url: string }) {
     <CodeBlock
       lang="ts"
       code={`import { onDestroy } from "vynn";
-import { createRouter, Router } from "vynn-router";
+import { createRouter, Router } from "@vynn/router";
 
 export function App(props: { url: string }) {
   const router = createRouter({
@@ -131,7 +131,7 @@ export function App(props: { url: string }) {
     <CodeBlock
       lang="ts"
       code={`import { z } from "zod";
-import { $search, type Route } from "vynn-router";
+import { $search, type Route } from "@vynn/router";
 
 const productSearch = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -169,7 +169,7 @@ function ProductsPage() {
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { createMemoryHistory, createRouter } from "vynn-router";
+      code={`import { createMemoryHistory, createRouter } from "@vynn/router";
 
 const history = createMemoryHistory({
   initialEntries: ["/", "/users/42"],

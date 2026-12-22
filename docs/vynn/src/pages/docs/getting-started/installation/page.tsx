@@ -29,11 +29,11 @@ const InstallationPage = () => (
       lang="bash"
       code={`
 pnpm add vynn
-pnpm add -D vite vite-plugin-vynn typescript@^7
+pnpm add -D vite @vynn/vite typescript@^7
 
 # npm
 npm install vynn
-npm install -D vite vite-plugin-vynn typescript@^7
+npm install -D vite @vynn/vite typescript@^7
       `}
     />
     <h2>2. Configure Vite</h2>
@@ -44,7 +44,7 @@ npm install -D vite vite-plugin-vynn typescript@^7
       lang="ts"
       code={`
 import { defineConfig } from "vite";
-import vynn from "vite-plugin-vynn";
+import vynn from "@vynn/vite";
 
 export default defineConfig({
   plugins: [vynn()],

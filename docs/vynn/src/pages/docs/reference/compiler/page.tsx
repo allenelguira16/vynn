@@ -9,26 +9,26 @@ const CompilerPage = () => (
     </p>
     <h2>Use the Vite plugin when possible</h2>
     <p>
-      For a Vite application, install <code>vite-plugin-vynn</code> and add
+      For a Vite application, install <code>@vynn/vite</code> and add
       <code>vynn()</code>. It includes the JSX transform and integrated application handling. You do
-      not need to configure a second JSX plugin or install <code>vynn-compiler</code> directly just
+      not need to configure a second JSX plugin or install <code>@vynn/compiler</code> directly just
       to use Vynn with Vite.
     </p>
     <CodeBlock
       lang="ts"
       code={
-        'import { defineConfig } from "vite";\nimport vynn from "vite-plugin-vynn";\n\nexport default defineConfig({\n  plugins: [vynn()],\n});'
+        'import { defineConfig } from "vite";\nimport vynn from "@vynn/vite";\n\nexport default defineConfig({\n  plugins: [vynn()],\n});'
       }
     />
     <h2>Transform source programmatically</h2>
     <p>
-      Use <code>vynn-compiler</code> directly when integrating Vynn into another build system or
+      Use <code>@vynn/compiler</code> directly when integrating Vynn into another build system or
       when you need to inspect transformed output.
     </p>
     <CodeBlock
       lang="ts"
       code={
-        'import { transformVynnOxc, transformVynnOxcWithMap } from "vynn-compiler";\n\nconst source = "export function App() { return <h1>Hello</h1>; }";\n\nconst code = transformVynnOxc(source, "App.tsx");\nconst result = transformVynnOxcWithMap(source, "App.tsx");\n\nconsole.log(code);\nconsole.log(result.map);'
+        'import { transformVynnOxc, transformVynnOxcWithMap } from "@vynn/compiler";\n\nconst source = "export function App() { return <h1>Hello</h1>; }";\n\nconst code = transformVynnOxc(source, "App.tsx");\nconst result = transformVynnOxcWithMap(source, "App.tsx");\n\nconsole.log(code);\nconsole.log(result.map);'
       }
     />
     <p>

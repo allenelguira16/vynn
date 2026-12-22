@@ -8,15 +8,15 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temp = mkdtempSync(join(tmpdir(), "vynn-package-smoke-"));
 const packages: string[] = [
-  "packages/vynn-reactivity",
-  "packages/vynn-core",
-  "packages/vite-render",
-  "packages/vite-client",
-  "packages/vite-server",
-  "packages/vynn-server-function",
-  "packages/vynn-router",
-  "packages/vynn-compiler",
-  "packages/vite-plugin",
+  "packages/reactivity",
+  "packages/server-function",
+  "packages/render",
+  "packages/client",
+  "packages/server",
+  "packages/compiler",
+  "packages/router",
+  "packages/vite",
+  "packages/vynn",
 ];
 
 type CommandFailure = {
@@ -91,10 +91,10 @@ const serverFunctionClient = await import("@vynn/server-function/client");
 const serverFunctionServer = await import("@vynn/server-function/server");
 const serverFunctionSerialization = await import("@vynn/server-function/serialization");
 const node = await import("@vynn/server/node");
-const router = await import("vynn-router");
-const compiler = await import("vynn-compiler");
-const compilerServer = await import("vynn-compiler/server-functions");
-const plugin = await import("vite-plugin-vynn");
+const router = await import("@vynn/router");
+const compiler = await import("@vynn/compiler");
+const compilerServer = await import("@vynn/compiler/server-functions");
+const plugin = await import("@vynn/vite");
 
 assert.equal(typeof core.$state, "function");
 assert.ok(jsxRuntime);
@@ -181,9 +181,9 @@ import { createServerFunctionHandler, ServerFunctionError } from "@vynn/server-f
 import { invokeServerFunction } from "@vynn/server-function/client";
 import { serializeServerFunctionValue } from "@vynn/server-function/serialization";
 import { createListener } from "@vynn/server/node";
-import { createRouter } from "vynn-router";
-import { transformVynnOxc } from "vynn-compiler";
-import vynn from "vite-plugin-vynn";
+import { createRouter } from "@vynn/router";
+import { transformVynnOxc } from "@vynn/compiler";
+import vynn from "@vynn/vite";
 
 const count = $state(0);
 const App = () => <main>{count.value}</main>;

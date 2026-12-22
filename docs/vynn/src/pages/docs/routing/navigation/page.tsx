@@ -34,7 +34,7 @@ const NavigationPage = () => (
     />
     <CodeBlock
       lang="ts"
-      code={`import { Link } from "vynn-router";
+      code={`import { Link } from "@vynn/router";
 
 export function Navigation() {
   return (
@@ -66,7 +66,7 @@ export function Navigation() {
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { navigate, replace } from "vynn-router";
+      code={`import { navigate, replace } from "@vynn/router";
 
 function Actions() {
   return (
@@ -95,7 +95,7 @@ function Actions() {
     </p>
     <CodeBlock
       lang="tsx"
-      code={`import type { RouterInstance } from "vynn-router";
+      code={`import type { RouterInstance } from "@vynn/router";
 
 export function NavigationStatus(props: { router: RouterInstance }) {
   const navigation = props.router.state.navigation;
@@ -122,7 +122,7 @@ export function NavigationStatus(props: { router: RouterInstance }) {
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { createRouter } from "vynn-router";
+      code={`import { createRouter } from "@vynn/router";
 
 const router = createRouter({
   routes,
@@ -137,7 +137,7 @@ const router = createRouter({
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { Link, navigate } from "vynn-router";
+      code={`import { Link, navigate } from "@vynn/router";
 
 export function ArticleNavigation() {
   return (
@@ -167,7 +167,7 @@ export function ArticleNavigation() {
     </p>
     <CodeBlock
       lang="ts"
-      code={`import { $location, $search } from "vynn-router";
+      code={`import { $location, $search } from "@vynn/router";
 
 export default function CurrentLocation() {
   return (

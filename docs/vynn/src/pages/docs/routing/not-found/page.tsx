@@ -17,7 +17,7 @@ const NotFoundPage = () => (
     <CodeBlock
       lang="ts"
       code={`import { onDestroy } from "vynn";
-import { createRouter, Router } from "vynn-router";
+import { createRouter, Router } from "@vynn/router";
 
 import { routes } from "./routes";
 import NotFoundPage from "./NotFoundPage";

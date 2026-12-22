@@ -1,5 +1,5 @@
 import type { SubmitEventHandler } from "vynn";
-import { navigate } from "vynn-router";
+import { navigate } from "@vynn/router";
 
 import { PlusIcon } from "./icons";
 

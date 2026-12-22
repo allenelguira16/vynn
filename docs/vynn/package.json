@@ -16,7 +16,12 @@
     "@shikijs/transformers": "^4.6.0",
     "@speed-highlight/core": "^2.2.3",
     "@tailwindcss/vite": "^4.3.5",
-    "cross-env": "^10.1.0",
+    "@vynn/client": "workspace:^",
+    "@vynn/render": "workspace:^",
+    "@vynn/router": "workspace:^",
+    "@vynn/server": "workspace:^",
+    "@vynn/server-function": "workspace:^",
+    "@vynn/vite": "workspace:^",
     "lodash": "^4.18.1",
     "nitro": "3.0.261103-rc",
     "shiki": "^4.6.0",
@@ -24,12 +29,7 @@
     "tailwindcss": "^4.3.5",
     "vite-bundle-visualizer": "^1.2.1",
     "vite-plugin-compression2": "^2.5.4",
-    "@vynn/vite": "workspace:^",
-    "vynn": "workspace:^",
-    "@vynn/router": "workspace:^",
-    "@vynn/client": "workspace:^",
-    "@vynn/server": "workspace:^",
-    "@vynn/render": "workspace:^"
+    "vynn": "workspace:^"
   },
   "devDependencies": {
     "@tailwindcss/typography": "^0.5.20",
