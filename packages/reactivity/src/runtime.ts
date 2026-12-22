@@ -275,7 +275,7 @@ function disposeOwnerScope(owner: Owner): void {
   if (cleanups) {
     for (let i = cleanups.length - 1; i >= 0; i--) {
       const cleanup = cleanups[i];
-      runWithOwner(owner.parent, () => untrack(cleanup));
+      runWithOwner(owner, () => untrack(cleanup));
     }
     cleanups.length = 0;
     owner.cleanups = undefined;
@@ -312,10 +312,10 @@ function disposeComputationGraph(owner: Owner): void {
   const cleanup = computation.cleanup;
   computation.cleanup = undefined;
   try {
-    if (cleanup) runWithOwner(computation.owner, () => untrack(cleanup));
+    if (cleanup) runWithOwner(computation, () => untrack(cleanup));
   } finally {
     if (computation.onDispose) {
-      runWithOwner(computation.owner, () => untrack(() => computation.onDispose?.()));
+      runWithOwner(computation, () => untrack(() => computation.onDispose?.()));
     }
     computation.onDispose = undefined;
   }
@@ -346,7 +346,7 @@ export function disposeOwner(owner: Owner): void {
     if (cleanups) {
       for (let i = cleanups.length - 1; i >= 0; i--) {
         const cleanup = cleanups[i];
-        runWithOwner(owner.parent, () => untrack(cleanup));
+        runWithOwner(owner, () => untrack(cleanup));
       }
       cleanups.length = 0;
       owner.cleanups = undefined;
@@ -1489,7 +1489,7 @@ function runComputation(computation: Computation): void {
   disposeOwnerScope(computation);
   const previousCleanup = computation.cleanup;
   computation.cleanup = undefined;
-  if (previousCleanup) runWithOwner(computation.owner, () => untrack(previousCleanup));
+  if (previousCleanup) runWithOwner(computation, () => untrack(previousCleanup));
 
   computation.controller?.abort();
   const controller = new AbortController();
