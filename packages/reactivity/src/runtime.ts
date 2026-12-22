@@ -284,7 +284,14 @@ export function runWithOwner<T>(owner: Owner | null, callback: () => T): T {
   activeOwner = owner;
   hasActiveOwnerOverride = true;
   try {
-    return callback();
+    // Owner execution and context/resource lookup are separate concerns, but
+    // an explicit Owner scope must seed both lookup chains. Computed execution
+    // refines this overlay through runWithComputedOwnerScopes().
+    return runOwnerScope({
+      [OWNER_SCOPE_KIND]: true,
+      ownerContext: owner,
+      resourceReadOwner: owner
+    }, callback);
   } finally {
     activeOwner = previous;
     hasActiveOwnerOverride = previousOverride;
