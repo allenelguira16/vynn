@@ -978,10 +978,9 @@ describe("unified graph", () => {
     runWithOwner(root, () => {
       result = $computed(async () => {
         const version = refresh.value;
-        const owner = getOwnerContextScope()!;
-        if (version === 0) computationOwner = owner;
-
         const child = createOwner();
+        const owner = child.parent!;
+        if (version === 0) computationOwner = owner;
         runWithOwner(child, () => onDestroy(() => destroyed.push(version)));
         runs.push({ version, owner, child });
 
@@ -1052,15 +1051,17 @@ describe("unified graph", () => {
       setOwnerContext(inheritedKey, "root-context");
       result = $computed(async () => {
         const version = refresh.value;
-        const owner = getOwnerContextScope()!;
         expect(getOwnerContext(inheritedKey)).toBe("root-context");
         if (version === 0) {
-          computationOwner = owner;
+          const probe = createOwner();
+          computationOwner = probe.parent;
+          disposeOwner(probe);
           return 0;
         }
 
         setOwnerContext(scopedKey, "draft-" + version);
         const child = createOwner();
+        const owner = child.parent!;
         scopes.set(version, { owner, child });
         await new Promise<void>(resolve => { resolvers.set(version, resolve); });
         return version;
@@ -1169,7 +1170,9 @@ describe("unified graph", () => {
     runWithOwner(root, () => {
       result = $computed(async () => {
         const version = refresh.value;
-        const owner = getOwnerContextScope()!;
+        const probe = createOwner();
+        const owner = probe.parent!;
+        disposeOwner(probe);
         owners.push({ version, owner });
         onMount(() => {
           mounted.push(version);
