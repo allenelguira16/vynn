@@ -2588,7 +2588,7 @@ export interface EffectCleanup {
 }
 
 function createEffect(callback: () => void | EffectCleanup | Generator<unknown, void | EffectCleanup, unknown>, priority: 1 | 2): () => void {
-  assertNotInComputedGetter(priority === 1 ? "$renderEffect" : "$effect");
+  if (priority === 2) assertNotInComputedGetter("$effect");
   const computation = createBaseComputation("effect", () => callback(), priority);
   // Vynn executes the initial effect callback immediately. Later invalidations
   // still flow through the priority-specific scheduler.
