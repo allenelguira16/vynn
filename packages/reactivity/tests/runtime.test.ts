@@ -18,6 +18,7 @@ import {
   disposeOwner,
   getOwner,
   getOwnerContext,
+  getOwnerContextScope,
   setOwnerContext,
   onMount,
   runOwnerMounts,
@@ -977,7 +978,7 @@ describe("unified graph", () => {
     runWithOwner(root, () => {
       result = $computed(async () => {
         const version = refresh.value;
-        const owner = getOwner()!;
+        const owner = getOwnerContextScope()!;
         if (version === 0) computationOwner = owner;
 
         const child = createOwner();
@@ -1051,7 +1052,7 @@ describe("unified graph", () => {
       setOwnerContext(inheritedKey, "root-context");
       result = $computed(async () => {
         const version = refresh.value;
-        const owner = getOwner()!;
+        const owner = getOwnerContextScope()!;
         expect(getOwnerContext(inheritedKey)).toBe("root-context");
         if (version === 0) {
           computationOwner = owner;
@@ -1123,7 +1124,7 @@ describe("unified graph", () => {
     runWithOwner(root, () => {
       combined = $computed(async () => {
         const version = refresh.value;
-        const owner = getOwner()!;
+        const owner = getOwnerContextScope()!;
         if (version === 0) computationOwner = owner;
 
         if (version === 1) {
@@ -1168,7 +1169,7 @@ describe("unified graph", () => {
     runWithOwner(root, () => {
       result = $computed(async () => {
         const version = refresh.value;
-        const owner = getOwner()!;
+        const owner = getOwnerContextScope()!;
         owners.push({ version, owner });
         onMount(() => {
           mounted.push(version);
