@@ -2885,14 +2885,19 @@ export function runWithResourceReadOwnerScope<T>(owner: Owner | null, callback: 
 }
 export function runWithComputedOwnerScopes<T>(owner: Owner | null, computation: object, callback: () => T): T {
   const current = activeOwnerScope;
-  if (current && getOwnerContextScope() === owner && getResourceReadOwnerScope() === owner) {
+  const candidate = computation as Partial<Computation> & { parent?: Owner | null };
+  const isComputation = candidate.kind === "computed" ||
+    candidate.kind === "effect" ||
+    candidate.kind === "resource";
+
+  if (current && isComputation &&
+      getOwnerContextScope() === computation &&
+      getResourceReadOwnerScope() === computation) {
     return callback();
   }
   if (!current && owner === null) return callback();
 
-  const candidate = computation as Partial<Computation> & { parent?: Owner | null };
-  if (candidate.parent === owner &&
-      (candidate.kind === "computed" || candidate.kind === "effect" || candidate.kind === "resource")) {
+  if (isComputation && candidate.parent === owner) {
     return runOwnerScope({ parent: owner, computedOwner: computation as Owner }, callback);
   }
   return runOwnerScope({
