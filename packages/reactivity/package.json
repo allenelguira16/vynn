@@ -1,7 +1,7 @@
 {
   "name": "@vynn/reactivity",
   "version": "0.0.0",
-  "description": "Fine-grained reactive graph and lifecycle runtime for Vynn.",
+  "description": "Unified reactive graph, scheduler, Owner lifecycle, and resource runtime for Vynn.",
   "license": "ISC",
   "repository": {
     "type": "git",
