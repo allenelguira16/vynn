@@ -13,8 +13,11 @@ import { describe, it } from "vitest";
 
 import * as vynnRuntime from "../.cache/vynn-runtime-bench/runtime.js";
 import {
+  createOwner,
+  disposeOwner,
   getActiveOwner,
   runWithComputedOwnerExecution,
+  runWithOwner,
   runWithOwnerExecution,
 } from "@vynn/reactivity";
 import type { Owner } from "@vynn/reactivity";
@@ -1450,28 +1453,32 @@ function profileComputedScopeDispatch(): {
   };
 
   const measure = (mode: "resolver" | "runningFlag"): number => {
-    const owner = { parent: null, children: [] } as Owner;
-    const computation = createComputedComputation(() => {}, owner, true);
+    const owner = createOwner(null);
+    let computation!: ReturnType<typeof createComputedComputation>;
     let elapsed = 0;
     let checksum = 0;
 
-    executeInitialComputation(computation, () => {
-      const start = performance.now();
-      for (let index = 0; index < count; index++) {
-        const matches = mode === "resolver"
-          ? getActiveComputedOwnerScope() === owner
-          : computation.running === true;
-        if (matches) checksum++;
-      }
-      elapsed = performance.now() - start;
+    runWithOwner(owner, () => {
+      computation = createComputedComputation(() => {
+        const start = performance.now();
+        for (let index = 0; index < count; index++) {
+          const matches = mode === "resolver"
+            ? getActiveComputedOwnerScope() === computation
+            : computation.running === true;
+          if (matches) checksum++;
+        }
+        elapsed = performance.now() - start;
+      });
     });
 
+    executeInitialComputation(computation);
+
     if (checksum !== count) {
-      computation.dispose();
-      throw new Error("Computed scope dispatch benchmark lost the active Owner.");
+      disposeOwner(owner);
+      throw new Error("Computed scope dispatch benchmark lost the active computation.");
     }
 
-    computation.dispose();
+    disposeOwner(owner);
     return elapsed;
   };
 
