@@ -34,6 +34,7 @@ export interface Source {
 export interface Computation extends Source, Owner {
   readonly kind: "computed" | "effect" | "resource";
   hydratedValueWhilePending?: boolean;
+  hydrationProbeComplete?: boolean;
   resourceReadOwner?: Owner | null;
   resourceReadOwners?: Set<Owner>;
   refresh?: () => void;
@@ -143,16 +144,22 @@ let hasActiveOwnerOverride = false;
 let activeComputation: Computation | null = null;
 
 const OWNER_SCOPE_KIND = Symbol("vynn.owner-context-scope");
+const OWNER_EXECUTION_SCOPE_KIND = Symbol("vynn.owner-execution-scope");
 type OwnerScopeOverlay = {
   [OWNER_SCOPE_KIND]: true;
   ownerContext: Owner | null | undefined;
   resourceReadOwner: Owner | null | undefined;
 };
+type OwnerExecutionScope = {
+  [OWNER_EXECUTION_SCOPE_KIND]: true;
+  ownerContext: Owner | null;
+  resourceReadOwner: Owner | null;
+};
 type ComputedOwnerScope = {
   parent: Owner | null;
   computedOwner?: Owner | null;
 };
-type OwnerScopeValue = OwnerScopeOverlay | ComputedOwnerScope;
+type OwnerScopeValue = OwnerScopeOverlay | OwnerExecutionScope | ComputedOwnerScope;
 let activeOwnerScope: OwnerScopeValue | undefined;
 let tracking = true;
 /** Boundary state changes must be allowed to invalidate the render effect that read the old boundary state. */
@@ -209,6 +216,9 @@ function getIdentityOwner(owner: Owner | null): Owner | null {
 function isOwnerScopeOverlay(scope: OwnerScopeValue): scope is OwnerScopeOverlay {
   return OWNER_SCOPE_KIND in scope;
 }
+function isOwnerExecutionScope(scope: OwnerScopeValue): scope is OwnerExecutionScope {
+  return OWNER_EXECUTION_SCOPE_KIND in scope;
+}
 
 function getComputedScopeOwner(scope: ComputedOwnerScope): Owner | null {
   return scope.parent ?? scope.computedOwner ?? null;
@@ -224,7 +234,7 @@ function getOwnerScopeValue(
     // An explicit runWithOwner(null) masks async-local fallbacks.
     return hasActiveOwnerOverride ? undefined : asyncOwnerResolver?.();
   }
-  if (isOwnerScopeOverlay(scope)) {
+  if (isOwnerScopeOverlay(scope) || isOwnerExecutionScope(scope)) {
     return kind === "context" ? scope.ownerContext : scope.resourceReadOwner;
   }
   return getComputedScopeOwner(scope);
@@ -236,7 +246,9 @@ function getOwnerCreationScope(): Owner | null {
   if (scope) {
     // Computation nodes are Owners for lifecycle attachment, but the public
     // context/resource scope resolves to their parent Owner.
-    return isOwnerScopeOverlay(scope) ? scope.ownerContext ?? null : scope as Owner;
+    return isOwnerScopeOverlay(scope) || isOwnerExecutionScope(scope)
+      ? scope.ownerContext ?? null
+      : scope as Owner;
   }
   return activeComputation ?? resolveActiveOwner() ?? null;
 }
@@ -289,7 +301,11 @@ export function runWithOwner<T>(owner: Owner | null, callback: () => T): T {
   activeOwner = owner;
   hasActiveOwnerOverride = true;
   try {
-    return callback();
+    return runOwnerScope({
+      [OWNER_EXECUTION_SCOPE_KIND]: true,
+      ownerContext: owner,
+      resourceReadOwner: owner
+    }, callback);
   } finally {
     activeOwner = previous;
     hasActiveOwnerOverride = previousOverride;
@@ -967,6 +983,7 @@ function applyResourceValue(
   computation.currentValue = value;
   computation.hasValue = true;
   computation.hydratedValueWhilePending = false;
+  if (!asyncSettlement) computation.hydrationProbeComplete = true;
   computation.pending = false;
   if (Object.prototype.hasOwnProperty.call(computation, "pendingPromise")) {
     computation.pendingPromise = undefined;
@@ -3051,7 +3068,13 @@ export function runWithComputedOwnerScopes<T>(owner: Owner | null, computation: 
 
   if (!current && owner === null && resolveActiveOwner() === null) return callback();
   if (!current && candidate.running === true) return callback();
-  if (current && getOwnerContextScope() === owner && getResourceReadOwnerScope() === owner) {
+  // An explicit context/resource scope is nested inside this computation and
+  // must win. An execution scope installed by runWithOwner(null), however,
+  // is only a temporary lifecycle mask and is replaced by this Computation's
+  // transparent parent scope.
+  if (current && isOwnerScopeOverlay(current)) return callback();
+  if (current && !isOwnerExecutionScope(current) &&
+      getOwnerContextScope() === owner && getResourceReadOwnerScope() === owner) {
     return callback();
   }
 
