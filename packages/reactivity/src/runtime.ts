@@ -152,8 +152,9 @@ type OwnerScopeOverlay = {
 };
 type OwnerExecutionScope = {
   [OWNER_EXECUTION_SCOPE_KIND]: true;
-  ownerContext: Owner | null;
-  resourceReadOwner: Owner | null;
+  ownerContext: Owner | null | undefined;
+  resourceReadOwner: Owner | null | undefined;
+  parentScope?: OwnerScopeValue;
 };
 type ComputedOwnerScope = {
   parent: Owner | null;
@@ -234,8 +235,14 @@ function getOwnerScopeValue(
     // An explicit runWithOwner(null) masks async-local fallbacks.
     return hasActiveOwnerOverride ? undefined : asyncOwnerResolver?.();
   }
-  if (isOwnerScopeOverlay(scope) || isOwnerExecutionScope(scope)) {
+  if (isOwnerScopeOverlay(scope)) {
     return kind === "context" ? scope.ownerContext : scope.resourceReadOwner;
+  }
+  if (isOwnerExecutionScope(scope)) {
+    if (kind === "context") return scope.ownerContext;
+    return scope.resourceReadOwner !== undefined
+      ? scope.resourceReadOwner
+      : getOwnerScopeValue(scope.parentScope, "resource");
   }
   return getComputedScopeOwner(scope);
 }
@@ -303,8 +310,9 @@ export function runWithOwner<T>(owner: Owner | null, callback: () => T): T {
   try {
     return runOwnerScope({
       [OWNER_EXECUTION_SCOPE_KIND]: true,
-      ownerContext: owner,
-      resourceReadOwner: owner
+      ownerContext: owner ?? undefined,
+      resourceReadOwner: owner ?? undefined,
+      parentScope: activeOwnerScope
     }, callback);
   } finally {
     activeOwner = previous;
@@ -3067,6 +3075,8 @@ export function runWithComputedOwnerScopes<T>(owner: Owner | null, computation: 
   const candidate = computation as Partial<Computation> & { parent?: Owner | null; computedOwner?: Owner | null; running?: boolean };
 
   if (!current && owner === null && resolveActiveOwner() === null) return callback();
+  if (current && isOwnerExecutionScope(current) &&
+      owner === null && resolveActiveOwner() === null) return callback();
   if (!current && candidate.running === true) return callback();
   // An explicit context/resource scope is nested inside this computation and
   // must win. An execution scope installed by runWithOwner(null), however,
