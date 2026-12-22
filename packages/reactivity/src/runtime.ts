@@ -681,8 +681,13 @@ export function getOwnerContextMap(owner: Owner): Map<string | symbol, unknown> 
   return owner.context ??= new Map();
 }
 
+function getActiveContextOwner(): Owner | null | undefined {
+  const scopedOwner = getOwnerContextScope();
+  return scopedOwner === undefined ? resolveActiveOwner() : scopedOwner;
+}
+
 export function getOwnerContext<T>(key: string | symbol): T | undefined {
-  let owner = getOwnerContextScope();
+  let owner = getActiveContextOwner();
   while (owner) {
     if (owner.context?.has(key)) return owner.context.get(key) as T;
     owner = owner.parent;
@@ -692,7 +697,7 @@ export function getOwnerContext<T>(key: string | symbol): T | undefined {
 export function getNearestOwnerContext<T>(
   keys: readonly [string | symbol, string | symbol]
 ): { key: string | symbol; value: T } | undefined {
-  let owner = getOwnerContextScope();
+  let owner = getActiveContextOwner();
   while (owner) {
     for (const key of keys) {
       if (owner.context?.has(key)) return { key, value: owner.context.get(key) as T };
@@ -702,13 +707,14 @@ export function getNearestOwnerContext<T>(
   return undefined;
 }
 export function setOwnerContext<T>(key: string | symbol, value: T): void {
-  const owner = getOwnerContextScope();
+  const owner = getActiveContextOwner();
   if (!owner) throw new Error("[Vynn] Context values require an active Owner.");
   (owner.context ??= new Map()).set(key, value);
 }
 
 export function setRootOwnerContext<T>(key: string | symbol, value: T): void {
-  const root = getRootOwner(getOwnerContextScope() ?? null);
+  const owner = getActiveContextOwner();
+  const root = getRootOwner(owner ?? null);
   if (root) (root.context ??= new Map()).set(key, value);
 }
 
@@ -716,7 +722,7 @@ export function modifyOwnerContext<T>(
   key: string | symbol,
   updater: (current: T) => T
 ): boolean {
-  let owner = getOwnerContextScope();
+  let owner = getActiveContextOwner();
   while (owner) {
     if (owner.context?.has(key)) {
       owner.context.set(key, updater(owner.context.get(key) as T));
@@ -764,7 +770,7 @@ export function rollbackRuntimeHydrationAttempt(snapshot: unknown): void {
   if (snapshot !== undefined) runtimeIntegration?.rollbackHydrationAttempt?.(snapshot);
 }
 export function enterAsyncBoundary(handler: AsyncBoundaryHandler | null): void {
-  const owner = getOwnerContextScope() ?? resolveActiveOwner();
+  const owner = getActiveContextOwner();
   if (!owner) throw new Error("[Vynn] enterAsyncBoundary() requires an active Owner.");
   asyncBoundaries.set(owner, handler);
 }
@@ -772,7 +778,7 @@ export function enterAsyncBoundary(handler: AsyncBoundaryHandler | null): void {
 export function getAsyncBoundary(): AsyncBoundaryHandler | undefined {
   const external = runtimeIntegration?.getAsyncBoundary?.();
   if (external) return external;
-  let owner = getOwnerContextScope() ?? resolveActiveOwner();
+  let owner = getActiveContextOwner();
   while (owner) {
     if (asyncBoundaries.has(owner)) return asyncBoundaries.get(owner) ?? undefined;
     owner = owner.parent;
