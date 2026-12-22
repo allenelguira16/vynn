@@ -207,15 +207,29 @@ function isOwnerScopeOverlay(scope: OwnerScopeValue): scope is OwnerScopeOverlay
 }
 
 function getComputedScopeOwner(scope: ComputedOwnerScope): Owner | null {
-  return scope.computedOwner ?? scope.parent ?? null;
+  return scope.parent ?? scope.computedOwner ?? null;
 }
 
-function getOwnerScopeValue(scope: OwnerScopeValue | undefined, kind: "context" | "resource"): Owner | null {
-  if (!scope) return resolveActiveOwner() ?? activeComputedOwnerResolver?.() ?? null;
+function getOwnerScopeValue(
+  scope: OwnerScopeValue | undefined,
+  kind: "context" | "resource"
+): Owner | null | undefined {
+  if (!scope) return activeComputedOwnerResolver?.();
   if (isOwnerScopeOverlay(scope)) {
-    return (kind === "context" ? scope.ownerContext : scope.resourceReadOwner) ?? null;
+    return kind === "context" ? scope.ownerContext : scope.resourceReadOwner;
   }
   return getComputedScopeOwner(scope);
+}
+
+function getOwnerCreationScope(): Owner | null {
+  if (activeOwner) return activeOwner;
+  const scope = activeOwnerScope;
+  if (scope) {
+    return isOwnerScopeOverlay(scope)
+      ? scope.ownerContext ?? null
+      : scope.computedOwner ?? scope.parent ?? null;
+  }
+  return activeComputation ?? resolveActiveOwner() ?? null;
 }
 
 function runOwnerScope<T>(scope: OwnerScopeValue, callback: () => T): T {
@@ -308,7 +322,7 @@ function createOwnerNode(parent: Owner | null, options: OwnerOptions, attach: bo
   return owner;
 }
 
-export function createOwner(parent: Owner | null = getOwnerContextScope() ?? activeOwner ?? activeComputation ?? resolveActiveOwner(), options: OwnerOptions = {}): Owner {
+export function createOwner(parent: Owner | null = getOwnerCreationScope(), options: OwnerOptions = {}): Owner {
   return createOwnerNode(parent, options, true);
 }
 
@@ -420,6 +434,13 @@ export function disposeOwner(owner: Owner): void {
     asyncBoundaries.delete(owner);
   } finally {
     owner.disposing = false;
+    const parent = owner.parent;
+    const children = parent?.children;
+    if (children) {
+      const index = children.indexOf(owner);
+      if (index >= 0) children.splice(index, 1);
+      if (children.length === 0) parent!.children = undefined;
+    }
   }
 }
 
@@ -509,13 +530,13 @@ export function runOwnerTreeMounts(owner: Owner): void {
   for (const child of [...children]) runOwnerTreeMounts(child);
 }
 export function onMount(callback: () => void | (() => void)): void {
-  const owner = resolveActiveOwner() ?? getOwnerContextScope();
+  const owner = resolveActiveOwner() ?? getOwnerCreationScope();
   if (!owner) throw new Error("onMount must be called within an active owner");
   if (owner.disposed) throw new Error("[Vynn] Cannot register onMount on a disposed Owner.");
   getOwnerMounts(owner).push(callback);
 }
 export function onDestroy(callback: () => void): void {
-  const owner = resolveActiveOwner() ?? getOwnerContextScope();
+  const owner = resolveActiveOwner() ?? getOwnerCreationScope();
   if (!owner) throw new Error("onDestroy must be called within an active owner");
   if (owner.disposed) throw new Error("[Vynn] Cannot register onDestroy on a disposed Owner.");
   (owner.cleanups ??= []).push(callback);
@@ -920,7 +941,10 @@ function applyResourceError(computation: Computation, error: unknown, runID: num
 }
 
 function executeWithOwner<T>(computation: Computation, callback: () => T): T {
-  if (computation.kind === "effect") return runWithOwner(computation, callback);
+  if (computation.kind === "effect" ||
+      (computation as Computation & { exposeOwnerDuringRun?: boolean }).exposeOwnerDuringRun) {
+    return runWithOwner(computation, callback);
+  }
   // Computed/resource execution carries the parent context and resource scope,
   // but does not expose a lifecycle Owner through getOwner().
   return runWithOwner(null, () =>
@@ -1935,7 +1959,9 @@ export function createComputation(
   execute: (signal?: AbortSignal) => unknown,
   priority: 0 | 1 | 2 = 0
 ): Computation {
-  return createBaseComputation("computed", execute, priority);
+  const computation = createBaseComputation("computed", execute, priority);
+  (computation as Computation & { exposeOwnerDuringRun?: boolean }).exposeOwnerDuringRun = true;
+  return computation;
 }
 
 export function createComputedComputation(
@@ -1954,13 +1980,21 @@ export function executeInitialComputation<T>(
   return undefined;
 }
 
-export function getActiveComputedOwnerScope(): Owner | null {
-  return activeComputation ?? null;
+export function getActiveComputedOwnerScope(): Owner | null | undefined {
+  const computation = activeComputation;
+  if (!computation || computation.priority !== 0 || computation.disposed || !computation.running) {
+    return undefined;
+  }
+  return computation.parent ?? (computation as Computation & { computedOwner?: Owner | null }).computedOwner ?? null;
 }
+
+setActiveComputedOwnerResolver(getActiveComputedOwnerScope);
 
 export function assertNotInComputedGetter(name: string): void {
   if (activeComputation?.kind === "computed" || activeComputation?.kind === "resource") {
-    throw new Error("[Vynn] " + name + "() cannot be created inside a computed getter.");
+    throw new Error(
+      `[vynn]: ${name}() cannot be created inside a $computed getter. Create it outside the getter and read its value instead.`
+    );
   }
 }
 
@@ -2438,8 +2472,7 @@ export interface EffectCleanup {
 
 function createEffect(callback: () => void | EffectCleanup | Generator<unknown, void | EffectCleanup, unknown>, priority: 1 | 2): () => void {
   const computation = createBaseComputation("effect", () => callback(), priority);
-  if (priority === 1) runComputation(computation);
-  else enqueue(computation);
+  runComputation(computation);
   return () => disposeComputation(computation);
 }
 
@@ -2859,10 +2892,10 @@ export function runWithRootOwnerScope<T>(callback: () => T): T {
     catch (error) { if (!owner.disposed) disposeOwner(owner); throw error; }
   });
 }
-export function getOwnerContextScope(): Owner | null {
+export function getOwnerContextScope(): Owner | null | undefined {
   return getOwnerScopeValue(activeOwnerScope, "context");
 }
-export function getResourceReadOwnerScope(): Owner | null {
+export function getResourceReadOwnerScope(): Owner | null | undefined {
   return getOwnerScopeValue(activeOwnerScope, "resource");
 }
 export function runWithOwnerContextScope<T>(owner: Owner | null, callback: () => T): T {
@@ -2885,21 +2918,18 @@ export function runWithResourceReadOwnerScope<T>(owner: Owner | null, callback: 
 }
 export function runWithComputedOwnerScopes<T>(owner: Owner | null, computation: object, callback: () => T): T {
   const current = activeOwnerScope;
-  const candidate = computation as Partial<Computation> & { parent?: Owner | null };
-  const isComputation = candidate.kind === "computed" ||
-    candidate.kind === "effect" ||
-    candidate.kind === "resource";
+  const candidate = computation as Partial<Computation> & { parent?: Owner | null; computedOwner?: Owner | null; running?: boolean };
 
-  if (current && isComputation &&
-      getOwnerContextScope() === computation &&
-      getResourceReadOwnerScope() === computation) {
+  if (!current && owner === null) return callback();
+  if (!current && candidate.running === true) return callback();
+  if (current && getOwnerContextScope() === owner && getResourceReadOwnerScope() === owner) {
     return callback();
   }
-  if (!current && owner === null) return callback();
 
-  if (isComputation && candidate.parent === owner) {
-    return runOwnerScope({ parent: owner, computedOwner: computation as Owner }, callback);
+  if (getComputedScopeOwner(candidate as ComputedOwnerScope) === owner) {
+    return runOwnerScope(candidate as ComputedOwnerScope, callback);
   }
+
   return runOwnerScope({
     [OWNER_SCOPE_KIND]: true,
     ownerContext: owner,
