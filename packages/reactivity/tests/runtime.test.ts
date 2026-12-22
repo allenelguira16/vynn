@@ -277,7 +277,7 @@ describe("unified graph", () => {
 
   it("replays hydrated async initializers to capture client dependencies", async () => {
     vi.stubGlobal("window", {
-      [ASYNC_DATA_SSR_KEY]: { "r.0": 7 }
+      [ASYNC_DATA_SSR_KEY]: { "0.": 7 }
     });
 
     const owner = createOwner(null);
