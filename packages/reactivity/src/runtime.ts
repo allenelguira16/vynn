@@ -1495,6 +1495,9 @@ function runComputation(computation: Computation): void {
   const controller = new AbortController();
   computation.controller = controller;
   detachDependencies(computation);
+  const hydrationAttempt = computation.kind === "effect" && computation.priority === 1
+    ? beginRuntimeHydrationAttempt()
+    : undefined;
 
   try {
     const result = executeWithOwner(computation, () =>
@@ -1536,6 +1539,13 @@ function runComputation(computation: Computation): void {
 
     applyResourceValue(computation, value, runID);
   } catch (error) {
+    if (
+      error instanceof NotReadyError &&
+      computation.kind === "effect" &&
+      computation.priority === 1
+    ) {
+      rollbackRuntimeHydrationAttempt(hydrationAttempt);
+    }
     if (computation.kind === "effect") {
       reportEffectError(error, computation);
     } else if (error instanceof NotReadyError) {
