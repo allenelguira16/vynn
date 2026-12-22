@@ -34,6 +34,10 @@ export interface Source {
 export interface Computation extends Source, Owner {
   readonly kind: "computed" | "effect" | "resource";
   hydratedValueWhilePending?: boolean;
+  resourceReadOwner?: Owner | null;
+  resourceReadOwners?: Set<Owner>;
+  refresh?: () => void;
+  exposeOwnerDuringRun?: boolean;
   readonly observers: Computation[];
   readonly observerSlots: number[];
   version: number;
@@ -362,6 +366,31 @@ function disposeComputation(computation: Computation): void {
 }
 
 const NOOP_EXECUTE = (): undefined => undefined;
+
+function stopResourceInitializer(computation: Computation): void {
+  if (computation.kind !== "resource" || !computation.writable) return;
+
+  detachDependencies(computation);
+  disposeOwnerScope(computation);
+  computation.execute = NOOP_EXECUTE;
+  computation.callback = NOOP_EXECUTE;
+  computation.dirty = false;
+  computation.queued = false;
+  computation.controller = undefined;
+  syncQueue.delete(computation);
+  effectQueue.delete(computation);
+
+  const parent = computation.parent;
+  const children = parent?.children;
+  if (children) {
+    const index = children.indexOf(computation);
+    if (index >= 0) children.splice(index, 1);
+    if (children.length === 0) parent!.children = undefined;
+  }
+
+  computation.resourceReadOwner = undefined;
+  computation.resourceReadOwners = undefined;
+}
 
 function disposeComputationGraph(owner: Owner): void {
   const computation = owner as Computation;
@@ -912,7 +941,12 @@ function isEqual(computation: Computation, previous: unknown, next: unknown): bo
   return equals(previous, next);
 }
 
-function applyResourceValue(computation: Computation, value: unknown, runID: number): void {
+function applyResourceValue(
+  computation: Computation,
+  value: unknown,
+  runID: number,
+  asyncSettlement = false
+): void {
   if (computation.disposed || computation.runID !== runID) return;
   const changed = !computation.hasValue || !isEqual(computation, computation.currentValue, value);
   computation.currentValue = value;
@@ -920,13 +954,29 @@ function applyResourceValue(computation: Computation, value: unknown, runID: num
   computation.hydratedValueWhilePending = false;
   computation.pending = false;
   computation.pendingPromise = undefined;
+  computation.controller = undefined;
   computation.hasError = false;
   computation.error = undefined;
-  if (computation.asyncResource && computation.resourceID && typeof window === "undefined" && computation.owner) {
-    writeAsyncResourceValue(computation.resourceID, value, computation.owner);
+
+  if (computation.asyncResource && typeof window === "undefined") {
+    const owners = computation.owner
+      ? [computation.owner]
+      : [...(computation.resourceReadOwners ?? [])];
+    for (const owner of owners) {
+      const resourceID = computation.owner
+        ? computation.resourceID
+        : allocateAsyncResourceIDFor(computation, owner);
+      if (resourceID) writeAsyncResourceValue(resourceID, value, owner);
+    }
   }
+
   if (changed) notify(computation);
   notify(pendingStatusSource(computation));
+
+  if (computation.kind === "resource" && computation.writable &&
+      (asyncSettlement ? computation.dependencies.length === 0 : !computation.asyncResource)) {
+    stopResourceInitializer(computation);
+  }
 }
 
 function applyResourceError(computation: Computation, error: unknown, runID: number): void {
@@ -934,10 +984,15 @@ function applyResourceError(computation: Computation, error: unknown, runID: num
   computation.hydratedValueWhilePending = false;
   computation.pending = false;
   computation.pendingPromise = undefined;
+  computation.controller = undefined;
   computation.error = error;
   computation.hasError = true;
   notify(computation);
   notify(pendingStatusSource(computation));
+  if (computation.kind === "resource" && computation.writable &&
+      computation.dependencies.length === 0) {
+    stopResourceInitializer(computation);
+  }
 }
 
 function executeWithOwner<T>(computation: Computation, callback: () => T): T {
@@ -1738,7 +1793,7 @@ function runComputation(computation: Computation): void {
       if (computation.kind === "resource") {
         computation.asyncResource = true;
         asyncComputedValues.add(computation);
-        const resourceOwner = computation.owner ?? getAsyncResourceReadOwner();
+        const resourceOwner = computation.owner ?? computation.resourceReadOwner ?? getAsyncResourceReadOwner();
         if (resourceOwner && !computation.lazyGetter) {
           const hydrationID = peekAsyncHydrationResourceID(resourceOwner);
           if (!computation.resourceID && computation.owner) {
@@ -1773,6 +1828,9 @@ function runComputation(computation: Computation): void {
         }
       }
       const promise = Promise.resolve(value);
+      if (computation.kind === "resource" && !computation.owner) {
+        ensureOwnerlessComputedRefresh(computation);
+      }
       if (computation.lazyGetter) registerPromiseFromLazy(promise);
       computation.pending = true;
       computation.pendingPromise = promise;
@@ -1782,7 +1840,7 @@ function runComputation(computation: Computation): void {
       notify(pendingStatusSource(computation));
 
       void promise.then(
-        resolved => applyResourceValue(computation, resolved, runID),
+        resolved => applyResourceValue(computation, resolved, runID, true),
         error => applyResourceError(computation, error, runID)
       );
       return;
@@ -1806,6 +1864,23 @@ function runComputation(computation: Computation): void {
       computation.hasError = false;
       notify(computation);
       notify(pendingStatusSource(computation));
+
+      const hasTrackedPendingSource =
+        error instanceof PendingReadError && computation.dependencies.includes(error.source);
+      if (!hasTrackedPendingSource) {
+        const pendingPromise = error.promise;
+        void pendingPromise.then(
+          () => {
+            if (computation.disposed || computation.runID !== runID ||
+                computation.pendingPromise !== pendingPromise) return;
+            computation.pending = false;
+            computation.pendingPromise = undefined;
+            markDirty(computation);
+            if (batchDepth === 0) flushSync();
+          },
+          cause => applyResourceError(computation, cause, runID)
+        );
+      }
     } else {
       computation.pending = false;
       computation.pendingPromise = undefined;
@@ -1813,6 +1888,10 @@ function runComputation(computation: Computation): void {
       computation.hasError = true;
       notify(computation);
       notify(pendingStatusSource(computation));
+      if (computation.kind === "resource" && computation.writable &&
+          computation.dependencies.length === 0) {
+        stopResourceInitializer(computation);
+      }
     }
   } finally {
     computation.running = false;
@@ -2289,17 +2368,14 @@ function createResource<T>(
   equals: ComputedOptions<T>["equals"] = undefined
 ): State<T> | Computed<T> {
   const computation = createBaseComputation("resource", signal => getter(signal as AbortSignal), 0);
-  computation.asyncResource = getter.constructor.name === "AsyncFunction";
   computation.writable = writable;
   computation.equals = equals as Computation["equals"];
   computation.hasValue = false;
   computation.pending = false;
   computation.hasError = false;
   computation.lazyGetter = isAsyncGetterFromLazy(getter);
-  // Resource IDs are allocated when an async result is observed, never for
-  // ordinary synchronous computed values.
-  computation.resourceID = undefined;
-
+  // Async-only identity and refresh fields are materialized only after the
+  // getter actually produces asynchronous work.
   const valueDescriptor: PropertyDescriptor = {
     enumerable: true,
     configurable: true,
@@ -2316,6 +2392,12 @@ function createResource<T>(
       if (activeDraftUpdate) {
         return readDraftResource(computation, activeDraftUpdate) as T;
       }
+      const currentReadOwner = getAsyncResourceReadOwner();
+      if (!computation.owner && currentReadOwner) {
+        computation.resourceReadOwner = currentReadOwner;
+        (computation.resourceReadOwners ??= new Set()).add(currentReadOwner);
+      }
+
       track(computation);
       if (computation.dirty) runComputation(computation);
 
@@ -2323,7 +2405,7 @@ function createResource<T>(
       // Resolve its hydration identity per root rather than caching one root's
       // ID on the shared computation.
       const resourceReadOwner = !computation.owner && computation.asyncResource
-        ? getAsyncResourceReadOwner()
+        ? currentReadOwner ?? computation.resourceReadOwner ?? null
         : null;
       if (resourceReadOwner && !computation.lazyGetter) {
         const resourceID = allocateAsyncResourceIDFor(computation, resourceReadOwner);
@@ -2358,7 +2440,8 @@ function createResource<T>(
       }
 
       if (computation.pending && computation.pendingPromise &&
-          !computation.hasValue && !computation.hydratedValueWhilePending) {
+          (!computation.hasValue || getAsyncBoundary() !== undefined) &&
+          !computation.hydratedValueWhilePending) {
         throw new PendingReadError(
           computation.pendingPromise,
           computation,
@@ -2388,6 +2471,10 @@ function createResource<T>(
       computation.hasValue = true;
       computation.dirty = false;
       if (changed) notify(computation);
+      notify(pendingStatusSource(computation));
+      if (computation.asyncResource && computation.dependencies.length === 0) {
+        stopResourceInitializer(computation);
+      }
     };
   }
   Object.defineProperty(computation, "value", valueDescriptor);
@@ -2429,6 +2516,23 @@ export function $computed<T>(
     asyncComputedValues.add(computed as object);
   }
   return computed as Computed<T>;
+}
+
+function ensureOwnerlessComputedRefresh(computation: Computation): void {
+  if (computation.owner || computation.refresh) return;
+  Object.defineProperty(computation, "refresh", {
+    configurable: true,
+    enumerable: false,
+    value: () => {
+      if (computation.disposed) return;
+      try {
+        void (computation as unknown as ReactiveRef<unknown>).value;
+      } catch {
+        // Pending and failed values remain observable through ordinary reads.
+      }
+      notify(pendingStatusSource(computation));
+    }
+  });
 }
 
 export function isAsyncComputed(value: object): boolean {
