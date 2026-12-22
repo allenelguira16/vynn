@@ -44,6 +44,10 @@ export interface Computation extends Source, Owner {
   readonly nextDependencies: Set<Source>;
   readonly priority: 0 | 1 | 2;
   execute: (signal?: AbortSignal) => unknown;
+  /** Legacy inspection alias retained for existing internal tests/tooling. */
+  callback?: (signal?: AbortSignal) => unknown;
+  /** Manually runs the computation once, matching the previous internal API. */
+  run: () => void;
   dirty: boolean;
   running: boolean;
   queued: boolean;
@@ -288,8 +292,12 @@ function disposeComputation(computation: Computation): void {
   disposeOwner(computation);
 }
 
+const NOOP_EXECUTE = (): undefined => undefined;
+
 function disposeComputationGraph(owner: Owner): void {
   const computation = owner as Computation;
+  computation.callback = undefined;
+  computation.execute = NOOP_EXECUTE;
   releaseDisposedComputationFromUpdate(computation);
   computation.runID++;
   computation.controller?.abort();
@@ -1670,11 +1678,13 @@ function createBaseComputation(
     nextDependencies: new Set<Source>(),
     priority,
     execute,
+    callback: execute,
     dirty: true,
     running: false,
     queued: false,
     runID: 0,
     disposeGraph(owner: Owner) { disposeComputationGraph(owner); },
+    run() { runComputation(computation as Computation); },
     dispose() { disposeComputation(computation as Computation); }
   } as Computation;
   if (owner) (owner.children ??= []).push(computation);
@@ -2533,9 +2543,21 @@ function rootStoreProxy<T extends object>(state: State<T>): Store<T> {
   }) as Store<T>;
 }
 
-export function $store<T extends object>(input: T | (() => T | PromiseLike<T>)): Store<T> {
+type StoreInitializer<T extends object> = (
+  signal: AbortSignal
+) => T | PromiseLike<T> | Generator<unknown, T, unknown>;
+
+type StoreGetter<T extends object> = () =>
+  T | PromiseLike<T> | Generator<unknown, T, unknown>;
+
+export function $store<T extends object>(initializer: StoreInitializer<T>): Store<T>;
+export function $store<T extends object>(initializer: StoreGetter<T>): Store<T>;
+export function $store<T extends object>(value: T): Store<T>;
+export function $store<T extends object>(
+  input: T | StoreInitializer<T> | StoreGetter<T>
+): Store<T> {
   if (typeof input === "function") {
-    return rootStoreProxy($state(input as () => T | PromiseLike<T>) as State<T>);
+    return rootStoreProxy($state(input as StoreInitializer<T>) as State<T>);
   }
   if (input === null || typeof input !== "object") {
     throw new TypeError("[Vynn] $store() expects an object or an initializer function.");
