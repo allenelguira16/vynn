@@ -33,6 +33,7 @@ export interface Source {
 
 export interface Computation extends Source, Owner {
   readonly kind: "computed" | "effect" | "resource";
+  hydratedValueWhilePending?: boolean;
   readonly observers: Computation[];
   readonly observerSlots: number[];
   version: number;
@@ -791,10 +792,8 @@ function markDirty(computation: Computation): void {
   if (computation.disposed || computation.dirty) return;
   computation.dirty = true;
   enqueue(computation);
-  for (let index = 0; index < computation.observers.length; index++) {
-    const observer = computation.observers[index];
-    if (observer && (observer !== activeComputation || notifyingActiveObserver)) markDirty(observer);
-  }
+  // Derived nodes are value boundaries. Their observers are invalidated only
+  // after recomputation publishes a value that is not equal to the old one.
 }
 
 export function notify(source: Source): void {
@@ -897,6 +896,7 @@ function applyResourceValue(computation: Computation, value: unknown, runID: num
   const changed = !computation.hasValue || !isEqual(computation, computation.currentValue, value);
   computation.currentValue = value;
   computation.hasValue = true;
+  computation.hydratedValueWhilePending = false;
   computation.pending = false;
   computation.pendingPromise = undefined;
   computation.hasError = false;
@@ -910,6 +910,7 @@ function applyResourceValue(computation: Computation, value: unknown, runID: num
 
 function applyResourceError(computation: Computation, error: unknown, runID: number): void {
   if (computation.disposed || computation.runID !== runID) return;
+  computation.hydratedValueWhilePending = false;
   computation.pending = false;
   computation.pendingPromise = undefined;
   computation.error = error;
@@ -2215,36 +2216,55 @@ function createResource<T>(
   computation.pending = false;
   computation.hasError = false;
   computation.lazyGetter = isAsyncGetterFromLazy(getter);
-  computation.resourceID = computation.lazyGetter
-    ? undefined
-    : allocateAsyncResourceID(computation.owner);
+  // Resource IDs are allocated when an async result is observed, never for
+  // ordinary synchronous computed values.
+  computation.resourceID = undefined;
 
-  Object.defineProperty(computation, "value", {
+  const valueDescriptor: PropertyDescriptor = {
     enumerable: true,
-    configurable: false,
+    configurable: true,
     get(): T {
+      if (computation.disposed) {
+        if (!computation.hasValue) {
+          throw new Error("[Vynn] Cannot read a computed value after its owner was disposed before initialization.");
+        }
+        return computation.currentValue as T;
+      }
+      if (computation.running && activeComputation === computation) {
+        throw new Error("Circular computed dependency detected.");
+      }
       if (activeDraftUpdate) {
         return readDraftResource(computation, activeDraftUpdate) as T;
       }
       track(computation);
       if (computation.dirty) runComputation(computation);
-      if (computation.pending && computation.pendingPromise) {
-        const update = computationUpdates.get(computation);
-        if (!(update?.active && computation.hasValue)) {
-          throw new PendingReadError(
-            computation.pendingPromise,
-            computation,
-            !(computation.lazyGetter && import.meta.env.SSR)
-          );
-        }
+
+      const update = computationUpdates.get(computation);
+      const stagedPromise = update?.active ? update.pending.get(computation) : undefined;
+      if (stagedPromise) {
+        // latest() deliberately exposes the committed value while a refresh is
+        // held, but ordinary reads suspend so Await can apply suspense policy.
+        throw new PendingReadError(
+          stagedPromise,
+          computation,
+          !(computation.lazyGetter && import.meta.env.SSR)
+        );
+      }
+      if (computation.pending && computation.pendingPromise &&
+          !computation.hydratedValueWhilePending) {
+        throw new PendingReadError(
+          computation.pendingPromise,
+          computation,
+          !(computation.lazyGetter && import.meta.env.SSR)
+        );
       }
       if (computation.hasError) throw computation.error;
       return computation.currentValue as T;
-    },
-    set(next: T) {
-      if (!computation.writable) {
-        throw new TypeError("[Vynn] Cannot assign to a computed value.");
-      }
+    }
+  };
+
+  if (writable) {
+    valueDescriptor.set = (next: T): void => {
       computation.runID++;
       computation.controller?.abort();
       computation.controller = undefined;
@@ -2253,6 +2273,7 @@ function createResource<T>(
       computation.generator = undefined;
       computation.pending = false;
       computation.pendingPromise = undefined;
+      computation.hydratedValueWhilePending = false;
       computation.hasError = false;
       computation.error = undefined;
       const changed = !computation.hasValue || !isEqual(computation, computation.currentValue, next);
@@ -2260,16 +2281,14 @@ function createResource<T>(
       computation.hasValue = true;
       computation.dirty = false;
       if (changed) notify(computation);
-    }
-  });
-
+    };
+  }
+  Object.defineProperty(computation, "value", valueDescriptor);
   markRef(computation, writable);
 
   if (computation.resourceID && computation.owner) {
     const hydrated = readAsyncResourceValue<T>(computation.resourceID, computation.owner);
     if (hydrated.found) {
-      // Keep the server result authoritative, but replay synchronous initializer
-      // reads on the client so the hydrated graph can respond to later changes.
       const probeController = new AbortController();
       try {
         const probeResult = executeWithOwner(computation, () =>
@@ -2313,7 +2332,6 @@ function createResource<T>(
   }
   return computation as unknown as State<T> | Computed<T>;
 }
-
 function isAsyncResource(computation: Computation): boolean {
   return computation.pending === true || computation.pendingPromise !== undefined;
 }
@@ -2322,6 +2340,7 @@ export function $state<T>(initializer: (signal: AbortSignal) => T | PromiseLike<
 export function $state<T>(initializer: () => T | PromiseLike<T>): State<T>;
 export function $state<T>(initial?: T): State<T>;
 export function $state<T>(input?: T | ((signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>)): State<T> {
+  assertNotInComputedGetter("$state");
   if (typeof input === "function") {
     return createResource(input as (signal: AbortSignal) => T | PromiseLike<T>, true) as State<T>;
   }
