@@ -67,6 +67,11 @@ export interface Computation extends Source, Owner {
   /** Excludes lazy module resources from SSR value serialization. */
   lazyGetter?: boolean;
   onDispose?: () => void;
+  /** Active synchronous generator execution; cancelled before rerun/disposal. */
+  generator?: Generator<unknown, unknown, unknown>;
+  cancelGenerator?: () => void;
+  /** A hydration probe may create a generator before its first live step. */
+  initialResult?: unknown;
   dispose: () => void;
 }
 
@@ -129,6 +134,19 @@ export type AsyncBoundaryHandler = (promise: Promise<unknown>) => void;
 let activeOwner: Owner | null = null;
 let hasActiveOwnerOverride = false;
 let activeComputation: Computation | null = null;
+
+const OWNER_SCOPE_KIND = Symbol("vynn.owner-context-scope");
+type OwnerScopeOverlay = {
+  [OWNER_SCOPE_KIND]: true;
+  ownerContext: Owner | null | undefined;
+  resourceReadOwner: Owner | null | undefined;
+};
+type ComputedOwnerScope = {
+  parent: Owner | null;
+  computedOwner?: Owner | null;
+};
+type OwnerScopeValue = OwnerScopeOverlay | ComputedOwnerScope;
+let activeOwnerScope: OwnerScopeValue | undefined;
 let tracking = true;
 /** Boundary state changes must be allowed to invalidate the render effect that read the old boundary state. */
 let notifyingActiveObserver = false;
@@ -181,6 +199,32 @@ function getIdentityOwner(owner: Owner | null): Owner | null {
   return current;
 }
 
+function isOwnerScopeOverlay(scope: OwnerScopeValue): scope is OwnerScopeOverlay {
+  return OWNER_SCOPE_KIND in scope;
+}
+
+function getComputedScopeOwner(scope: ComputedOwnerScope): Owner | null {
+  return scope.parent ?? scope.computedOwner ?? null;
+}
+
+function getOwnerScopeValue(scope: OwnerScopeValue | undefined, kind: "context" | "resource"): Owner | null {
+  if (!scope) return activeComputedOwnerResolver?.() ?? resolveActiveOwner();
+  if (isOwnerScopeOverlay(scope)) {
+    return (kind === "context" ? scope.ownerContext : scope.resourceReadOwner) ?? null;
+  }
+  return getComputedScopeOwner(scope);
+}
+
+function runOwnerScope<T>(scope: OwnerScopeValue, callback: () => T): T {
+  const previous = activeOwnerScope;
+  activeOwnerScope = scope;
+  try {
+    return callback();
+  } finally {
+    activeOwnerScope = previous;
+  }
+}
+
 let activeComputedOwnerResolver: (() => Owner | null | undefined) | undefined;
 let asyncOwnerResolver: (() => Owner | null | undefined) | undefined;
 
@@ -204,13 +248,16 @@ function scheduleOwnerTreeMounts(owner: Owner): void {
 
 function resolveActiveOwner(): Owner | null {
   if (hasActiveOwnerOverride) return activeOwner;
-  return activeComputedOwnerResolver?.() ?? asyncOwnerResolver?.() ?? null;
+  return asyncOwnerResolver?.() ?? null;
 }
 
 export function getOwner(): Owner | null { return resolveActiveOwner(); }
 export function captureOwner(): Owner | null { return resolveActiveOwner(); }
 
 export function runWithOwner<T>(owner: Owner | null, callback: () => T): T {
+  if (owner?.disposed && !owner.disposing) {
+    throw new Error("[Vynn] Cannot run code inside a disposed Owner.");
+  }
   const previous = activeOwner;
   const previousOverride = hasActiveOwnerOverride;
   activeOwner = owner;
@@ -231,12 +278,16 @@ export function bindOwner<Args extends unknown[], Result>(
 }
 
 function createOwnerNode(parent: Owner | null, options: OwnerOptions, attach: boolean): Owner {
-  if (parent?.disposed) throw new Error("[Vynn] Cannot create an Owner inside a disposed Owner.");
+  assertNotInComputedGetter("createOwner");
+  if (parent?.disposed) throw new Error("[Vynn] Cannot create an Owner under a disposed Owner.");
   const identity = options.identity !== false;
-  const identityOwner = identity ? parent : getIdentityOwner(parent);
+  const identityOwner = getIdentityOwner(parent);
   const identityID = identity
-    ? (identityOwner ? identityOwner.identityID + "." + identityOwner.nextChildID++ : "r")
-    : (identityOwner?.identityID ?? "r");
+    ? (identityOwner
+      ? appendOwnerIdentityID(identityOwner.identityID, identityOwner.nextChildID++)
+      : "0")
+    : (identityOwner?.identityID ?? "0");
+  if (identity && identityOwner) identityOwner.nextNodeID = identityOwner.nextChildID;
   const owner: Owner = {
     kind: "owner",
     parent,
@@ -304,6 +355,9 @@ function disposeComputationGraph(owner: Owner): void {
   computation.runID++;
   computation.controller?.abort();
   computation.controller = undefined;
+  computation.cancelGenerator?.();
+  computation.cancelGenerator = undefined;
+  computation.generator = undefined;
   computation.queued = false;
   syncQueue.delete(computation);
   effectQueue.delete(computation);
@@ -453,14 +507,17 @@ export function runOwnerTreeMounts(owner: Owner): void {
   for (const child of [...children]) runOwnerTreeMounts(child);
 }
 export function onMount(callback: () => void | (() => void)): void {
+  if (import.meta.env.SSR) return;
   const owner = resolveActiveOwner();
-  if (!owner || owner.disposed) return;
-  getOwnerMounts(owner).push(callback);
+  if (!owner) throw new Error("onMount must be called within an active owner");
+  if (owner.disposed) throw new Error("[Vynn] Cannot register onMount on a disposed Owner.");
+  getOwnerMounts(owner).push(bindOwner(callback));
 }
 export function onDestroy(callback: () => void): void {
   const owner = resolveActiveOwner();
-  if (!owner || owner.disposed) return;
-  (owner.cleanups ??= []).push(callback);
+  if (!owner) throw new Error("onDestroy must be called within an active owner");
+  if (owner.disposed) throw new Error("[Vynn] Cannot register onDestroy on a disposed Owner.");
+  (owner.cleanups ??= []).push(bindOwner(callback));
 }
 
 export function setOwnerDisposeCallback(
@@ -475,17 +532,55 @@ export function setOwnerDisposeCallback(
   value.onDispose = callback ? () => callback(value) : undefined;
 }
 
-export function allocateOwnerIdentityID(owner: Owner | null = activeOwner): string | undefined {
-  const identityOwner = getIdentityOwner(owner);
-  if (!identityOwner) return undefined;
-  const id = identityOwner.identityID + "." + identityOwner.nextNodeID++;
-  for (const tracker of getOwnerIDTrackers(owner) ?? []) {
-    tracker.set(identityOwner.identityID, Math.max(tracker.get(identityOwner.identityID) ?? 0, identityOwner.nextNodeID));
+function encodeOwnerIdentityIndex(index: number): string {
+  const value = index.toString(36);
+  const width = value.length - 1;
+  return (width > 0 ? String.fromCharCode(64 + width) : "") + value;
+}
+function readTrailingOwnerIDZeroRun(parentID: string): number | undefined {
+  const length = parentID.length;
+  for (let width = 0; width <= 26; width++) {
+    const digitStart = length - (width + 1);
+    const markerIndex = digitStart - 1;
+    if (markerIndex <= 0) return undefined;
+    if (width === 0) {
+      if (parentID.charCodeAt(markerIndex) !== 126) continue;
+    } else if (
+      parentID.charCodeAt(markerIndex) !== 64 + width ||
+      parentID.charCodeAt(markerIndex - 1) !== 126
+    ) continue;
+    for (let index = digitStart; index < length; index++) {
+      const code = parentID.charCodeAt(index);
+      if (!((code >= 48 && code <= 57) || (code >= 97 && code <= 122))) return undefined;
+    }
+    const count = Number.parseInt(parentID.slice(digitStart), 36);
+    return Number.isSafeInteger(count) && count >= 3 ? count : undefined;
   }
-  return id;
+  return undefined;
 }
 export function appendOwnerIdentityID(identityID: string, index: number): string {
-  return identityID + "." + index;
+  if (index !== 0) return identityID + encodeOwnerIdentityIndex(index);
+  const zeroRun = readTrailingOwnerIDZeroRun(identityID);
+  if (zeroRun !== undefined) {
+    const previousCount = encodeOwnerIdentityIndex(zeroRun);
+    return identityID.slice(0, -(previousCount.length + 1)) + "~" + encodeOwnerIdentityIndex(zeroRun + 1);
+  }
+  let trailingZeros = 0;
+  for (let cursor = identityID.length - 1; cursor >= 0 && identityID.charCodeAt(cursor) === 46; cursor--) trailingZeros++;
+  if (trailingZeros >= 2) {
+    return identityID.slice(0, -trailingZeros) + "~" + encodeOwnerIdentityIndex(trailingZeros + 1);
+  }
+  return identityID + ".";
+}
+export function allocateOwnerIdentityID(owner: Owner | null = resolveActiveOwner()): string | undefined {
+  const identityOwner = getIdentityOwner(owner);
+  if (!identityOwner) return undefined;
+  const index = identityOwner.nextChildID++;
+  identityOwner.nextNodeID = identityOwner.nextChildID;
+  for (const tracker of getOwnerIDTrackers(owner) ?? []) {
+    tracker.set(identityOwner.identityID, Math.max(tracker.get(identityOwner.identityID) ?? 0, identityOwner.nextChildID));
+  }
+  return appendOwnerIdentityID(identityOwner.identityID, index);
 }
 
 export function getOwnerIdentityID(owner: Owner | null = activeOwner): string | undefined {
@@ -534,7 +629,7 @@ export function getOwnerContextMap(owner: Owner): Map<string | symbol, unknown> 
 }
 
 export function getOwnerContext<T>(key: string | symbol): T | undefined {
-  let owner = resolveActiveOwner();
+  let owner = getOwnerContextScope();
   while (owner) {
     if (owner.context?.has(key)) return owner.context.get(key) as T;
     owner = owner.parent;
@@ -544,7 +639,7 @@ export function getOwnerContext<T>(key: string | symbol): T | undefined {
 export function getNearestOwnerContext<T>(
   keys: readonly [string | symbol, string | symbol]
 ): { key: string | symbol; value: T } | undefined {
-  let owner = resolveActiveOwner();
+  let owner = getOwnerContextScope();
   while (owner) {
     for (const key of keys) {
       if (owner.context?.has(key)) return { key, value: owner.context.get(key) as T };
@@ -554,13 +649,13 @@ export function getNearestOwnerContext<T>(
   return undefined;
 }
 export function setOwnerContext<T>(key: string | symbol, value: T): void {
-  const owner = resolveActiveOwner();
+  const owner = getOwnerContextScope();
   if (!owner) throw new Error("[Vynn] Context values require an active Owner.");
   (owner.context ??= new Map()).set(key, value);
 }
 
 export function setRootOwnerContext<T>(key: string | symbol, value: T): void {
-  const root = getRootOwner(resolveActiveOwner());
+  const root = getRootOwner(getOwnerContextScope());
   if (root) (root.context ??= new Map()).set(key, value);
 }
 
@@ -568,7 +663,7 @@ export function modifyOwnerContext<T>(
   key: string | symbol,
   updater: (current: T) => T
 ): boolean {
-  let owner = resolveActiveOwner();
+  let owner = getOwnerContextScope();
   while (owner) {
     if (owner.context?.has(key)) {
       owner.context.set(key, updater(owner.context.get(key) as T));
@@ -616,7 +711,7 @@ export function rollbackRuntimeHydrationAttempt(snapshot: unknown): void {
   if (snapshot !== undefined) runtimeIntegration?.rollbackHydrationAttempt?.(snapshot);
 }
 export function enterAsyncBoundary(handler: AsyncBoundaryHandler | null): void {
-  const owner = resolveActiveOwner();
+  const owner = getOwnerContextScope();
   if (!owner) throw new Error("[Vynn] enterAsyncBoundary() requires an active Owner.");
   asyncBoundaries.set(owner, handler);
 }
@@ -624,7 +719,7 @@ export function enterAsyncBoundary(handler: AsyncBoundaryHandler | null): void {
 export function getAsyncBoundary(): AsyncBoundaryHandler | undefined {
   const external = runtimeIntegration?.getAsyncBoundary?.();
   if (external) return external;
-  let owner = resolveActiveOwner();
+  let owner = getOwnerContextScope();
   while (owner) {
     if (asyncBoundaries.has(owner)) return asyncBoundaries.get(owner) ?? undefined;
     owner = owner.parent;
@@ -824,7 +919,12 @@ function applyResourceError(computation: Computation, error: unknown, runID: num
 }
 
 function executeWithOwner<T>(computation: Computation, callback: () => T): T {
-  return runWithOwner(computation, callback);
+  if (computation.kind === "effect") return runWithOwner(computation, callback);
+  // Computed/resource execution carries the parent context and resource scope,
+  // but does not expose a lifecycle Owner through getOwner().
+  return runWithOwner(null, () =>
+    runWithComputedOwnerScopes(computation.parent, computation, callback)
+  );
 }
 
 
@@ -1461,20 +1561,96 @@ function continueGenerator(
   first: IteratorResult<unknown, unknown>,
   runID: number
 ): Promise<unknown> {
-  return (async () => {
-    let step = first;
-    while (!step.done) {
-      const yielded = await step.value;
-      if (computation.disposed || computation.runID !== runID) {
-        try { generator.return?.(undefined); } catch {}
+  let completed = false;
+  let cancelled = false;
+  let closing = false;
+  let resolveCancellation!: () => void;
+  const cancellation = new Promise<void>(resolve => { resolveCancellation = resolve; });
+
+  const invoke = <T>(callback: () => T, shouldTrack = true): T =>
+    executeWithOwner(computation, () =>
+      withTracking(computation, () => shouldTrack ? callback() : untrack(callback))
+    );
+
+  const finishClose = (step: IteratorResult<unknown, unknown>): void => {
+    if (step.done) {
+      completed = true;
+      closing = false;
+      if (computation.generator === generator) computation.generator = undefined;
+      if (computation.cancelGenerator === cancel) computation.cancelGenerator = undefined;
+      return;
+    }
+    void Promise.resolve(step.value).then(
+      value => {
+        if (!closing) return;
+        try { finishClose(invoke(() => generator.next(value), false)); }
+        catch { completed = true; closing = false; }
+      },
+      cause => {
+        if (!closing) return;
+        try { finishClose(invoke(() => generator.throw(cause), false)); }
+        catch { completed = true; closing = false; }
+      }
+    );
+  };
+
+  const cancel = (): void => {
+    if (completed || closing) return;
+    cancelled = true;
+    closing = true;
+    resolveCancellation();
+    try {
+      finishClose(invoke(() => generator.return!(undefined), false));
+    } catch {
+      completed = true;
+      closing = false;
+    }
+  };
+
+  computation.generator = generator;
+  computation.cancelGenerator = cancel;
+
+  const advance = (step: IteratorResult<unknown, unknown>): Promise<unknown> | unknown => {
+    if (step.done) {
+      completed = true;
+      if (computation.generator === generator) computation.generator = undefined;
+      if (computation.cancelGenerator === cancel) computation.cancelGenerator = undefined;
+      return step.value;
+    }
+    if (cancelled || computation.disposed || computation.runID !== runID) {
+      cancel();
+      return undefined;
+    }
+
+    const waiting = Promise.resolve(step.value).then(
+      value => ({ kind: "value" as const, value }),
+      cause => ({ kind: "error" as const, cause })
+    );
+
+    return Promise.race([
+      waiting,
+      cancellation.then(() => ({ kind: "cancelled" as const }))
+    ]).then(result => {
+      if (result.kind === "cancelled" || cancelled ||
+          computation.disposed || computation.runID !== runID) {
+        cancel();
         return undefined;
       }
-      step = executeWithOwner(computation, () =>
-        withTracking(computation, () => generator.next(yielded))
-      );
-    }
-    return step.value;
-  })();
+      try {
+        const next = result.kind === "error"
+          ? invoke(() => generator.throw(result.cause))
+          : invoke(() => generator.next(result.value));
+        return advance(next);
+      } catch (error) {
+        completed = true;
+        if (computation.generator === generator) computation.generator = undefined;
+        if (computation.cancelGenerator === cancel) computation.cancelGenerator = undefined;
+        throw error;
+      }
+    });
+  };
+
+  return Promise.resolve(advance(first));
 }
 
 function runComputation(computation: Computation): void {
@@ -1492,6 +1668,9 @@ function runComputation(computation: Computation): void {
   if (previousCleanup) runWithOwner(computation, () => untrack(previousCleanup));
 
   computation.controller?.abort();
+  computation.cancelGenerator?.();
+  computation.cancelGenerator = undefined;
+  computation.generator = undefined;
   const controller = new AbortController();
   computation.controller = controller;
   detachDependencies(computation);
@@ -1520,6 +1699,9 @@ function runComputation(computation: Computation): void {
       if (computation.kind === "resource") {
         computation.asyncResource = true;
         asyncComputedValues.add(computation);
+        if (!computation.resourceID && !computation.lazyGetter) {
+          computation.resourceID = allocateAsyncResourceID(computation.owner ?? getAsyncResourceReadOwner());
+        }
       }
       const promise = Promise.resolve(value);
       if (computation.lazyGetter) registerPromiseFromLazy(promise);
@@ -1681,7 +1863,7 @@ function createBaseComputation(
     owner,
     parent: owner,
     identity: false,
-    identityID: identityOwner?.identityID ?? "r",
+    identityID: identityOwner?.identityID ?? "0",
     disposed: false,
     nextChildID: 0,
     nextNodeID: 0,
@@ -1894,11 +2076,11 @@ export function peekAsyncHydrationResourceID(owner: Owner | null = activeOwner):
 }
 
 export function getAsyncResourceReadOwner(): Owner | null {
-  return activeOwner;
+  return getResourceReadOwnerScope();
 }
 
 export function withAsyncResourceReadOwner<T>(owner: Owner | null, callback: () => T): T {
-  return runWithOwner(owner, callback);
+  return runWithResourceReadOwnerScope(owner, callback);
 }
 
 export function withAsyncResourceScope<T>(_resourceID: string | undefined, callback: () => T): T {
@@ -2066,6 +2248,9 @@ function createResource<T>(
       computation.runID++;
       computation.controller?.abort();
       computation.controller = undefined;
+      computation.cancelGenerator?.();
+      computation.cancelGenerator = undefined;
+      computation.generator = undefined;
       computation.pending = false;
       computation.pendingPromise = undefined;
       computation.hasError = false;
@@ -2151,6 +2336,8 @@ export function $computed<T>(
   getter: (signal: AbortSignal) => T | PromiseLike<T> | Generator<unknown, T, unknown>,
   options?: ComputedOptions<T>
 ): Computed<T> {
+  assertNotInComputedGetter("$computed");
+  if (typeof getter !== "function") throw new TypeError("[Vynn] $computed() requires a getter function.");
   const computed = createResource(getter, false, options?.equals);
   if (computed && typeof computed === "object" && isAsyncResource(computed as unknown as Computation)) {
     asyncComputedValues.add(computed as object);
@@ -2576,6 +2763,7 @@ export function $store<T extends object>(value: T): Store<T>;
 export function $store<T extends object>(
   input: T | StoreInitializer<T> | StoreGetter<T>
 ): Store<T> {
+  assertNotInComputedGetter("$store");
   if (typeof input === "function") {
     return rootStoreProxy($state(input as StoreInitializer<T>) as State<T>);
   }
@@ -2606,7 +2794,7 @@ function disposeOwnerAfter<T>(owner: Owner, result: T): T {
   return result;
 }
 export function runWithOwnerScope<T>(callback: () => T): T {
-  const owner = createOwner(resolveActiveOwner(), { identity: false });
+  const owner = createOwner(getOwnerContextScope() ?? resolveActiveOwner(), { identity: false });
   return runWithOwner(owner, () => {
     try { return disposeOwnerAfter(owner, callback()); }
     catch (error) { if (!owner.disposed) disposeOwner(owner); throw error; }
@@ -2619,17 +2807,44 @@ export function runWithRootOwnerScope<T>(callback: () => T): T {
     catch (error) { if (!owner.disposed) disposeOwner(owner); throw error; }
   });
 }
-export function getOwnerContextScope(): Owner | null { return resolveActiveOwner(); }
-export function getResourceReadOwnerScope(): Owner | null { return resolveActiveOwner(); }
-export function runWithOwnerContextScope<T>(owner: Owner | null, callback: () => T): T { return runWithOwner(owner, callback); }
-export function runWithResourceReadOwnerScope<T>(owner: Owner | null, callback: () => T): T { return runWithOwner(owner, callback); }
+export function getOwnerContextScope(): Owner | null {
+  return getOwnerScopeValue(activeOwnerScope, "context");
+}
+export function getResourceReadOwnerScope(): Owner | null {
+  return getOwnerScopeValue(activeOwnerScope, "resource");
+}
+export function runWithOwnerContextScope<T>(owner: Owner | null, callback: () => T): T {
+  const current = activeOwnerScope;
+  if (current && getOwnerContextScope() === owner) return callback();
+  return runOwnerScope({
+    [OWNER_SCOPE_KIND]: true,
+    ownerContext: owner,
+    resourceReadOwner: getResourceReadOwnerScope()
+  }, callback);
+}
+export function runWithResourceReadOwnerScope<T>(owner: Owner | null, callback: () => T): T {
+  const current = activeOwnerScope;
+  if (current && getResourceReadOwnerScope() === owner) return callback();
+  return runOwnerScope({
+    [OWNER_SCOPE_KIND]: true,
+    ownerContext: getOwnerContextScope(),
+    resourceReadOwner: owner
+  }, callback);
+}
 export function runWithComputedOwnerScopes<T>(owner: Owner | null, computation: object, callback: () => T): T {
-  const candidate = computation as Partial<Computation>;
-  const isComputation = candidate.kind === "computed" || candidate.kind === "effect" || candidate.kind === "resource";
-  const computedOwner = isComputation
-    ? candidate as Owner
-    : activeComputedOwnerResolver?.() ?? owner;
-  return runWithOwner(computedOwner, callback);
+  const current = activeOwnerScope;
+  if (current && getOwnerContextScope() === owner && getResourceReadOwnerScope() === owner) {
+    return callback();
+  }
+  if (!current && owner === null) return callback();
+
+  const candidate = computation as Partial<Computation> & { parent?: Owner | null; computedOwner?: Owner | null };
+  if (candidate.parent === owner) return runOwnerScope(candidate as ComputedOwnerScope, callback);
+  return runOwnerScope({
+    [OWNER_SCOPE_KIND]: true,
+    ownerContext: owner,
+    resourceReadOwner: owner
+  }, callback);
 }
 export function setActiveComputedOwnerResolver(resolver: (() => Owner | null | undefined) | undefined): void {
   activeComputedOwnerResolver = resolver;
