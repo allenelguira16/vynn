@@ -207,11 +207,11 @@ function isOwnerScopeOverlay(scope: OwnerScopeValue): scope is OwnerScopeOverlay
 }
 
 function getComputedScopeOwner(scope: ComputedOwnerScope): Owner | null {
-  return scope.parent ?? scope.computedOwner ?? null;
+  return scope.computedOwner ?? scope.parent ?? null;
 }
 
 function getOwnerScopeValue(scope: OwnerScopeValue | undefined, kind: "context" | "resource"): Owner | null {
-  if (!scope) return activeComputedOwnerResolver?.() ?? resolveActiveOwner();
+  if (!scope) return resolveActiveOwner() ?? activeComputedOwnerResolver?.() ?? null;
   if (isOwnerScopeOverlay(scope)) {
     return (kind === "context" ? scope.ownerContext : scope.resourceReadOwner) ?? null;
   }
@@ -308,7 +308,7 @@ function createOwnerNode(parent: Owner | null, options: OwnerOptions, attach: bo
   return owner;
 }
 
-export function createOwner(parent: Owner | null = activeOwner ?? activeComputation ?? resolveActiveOwner(), options: OwnerOptions = {}): Owner {
+export function createOwner(parent: Owner | null = getOwnerContextScope() ?? activeOwner ?? activeComputation ?? resolveActiveOwner(), options: OwnerOptions = {}): Owner {
   return createOwnerNode(parent, options, true);
 }
 
@@ -509,16 +509,16 @@ export function runOwnerTreeMounts(owner: Owner): void {
   for (const child of [...children]) runOwnerTreeMounts(child);
 }
 export function onMount(callback: () => void | (() => void)): void {
-  const owner = resolveActiveOwner();
+  const owner = resolveActiveOwner() ?? getOwnerContextScope();
   if (!owner) throw new Error("onMount must be called within an active owner");
   if (owner.disposed) throw new Error("[Vynn] Cannot register onMount on a disposed Owner.");
-  getOwnerMounts(owner).push(bindOwner(callback));
+  getOwnerMounts(owner).push(callback);
 }
 export function onDestroy(callback: () => void): void {
-  const owner = resolveActiveOwner();
+  const owner = resolveActiveOwner() ?? getOwnerContextScope();
   if (!owner) throw new Error("onDestroy must be called within an active owner");
   if (owner.disposed) throw new Error("[Vynn] Cannot register onDestroy on a disposed Owner.");
-  (owner.cleanups ??= []).push(bindOwner(callback));
+  (owner.cleanups ??= []).push(callback);
 }
 
 export function setOwnerDisposeCallback(
@@ -1154,7 +1154,16 @@ function runInDraft<T>(update: AsyncUpdate, computation: Computation, callback: 
   if (!ownerScope) throw new Error("[Vynn] Missing speculative Owner scope.");
   activeDraftUpdate = update;
   try {
-    return runWithOwner(ownerScope, () => withTracking(computation, callback));
+    // Keep the public lifecycle Owner masked inside computed getters, while
+    // context, resource reads and child ownership resolve to the speculative
+    // scope that will either be committed or disposed.
+    return runWithOwner(null, () =>
+      runWithOwnerContextScope(ownerScope, () =>
+        runWithResourceReadOwnerScope(ownerScope, () =>
+          withTracking(computation, callback)
+        )
+      )
+    );
   } finally {
     activeDraftUpdate = previous;
   }
@@ -2881,8 +2890,11 @@ export function runWithComputedOwnerScopes<T>(owner: Owner | null, computation: 
   }
   if (!current && owner === null) return callback();
 
-  const candidate = computation as Partial<Computation> & { parent?: Owner | null; computedOwner?: Owner | null };
-  if (candidate.parent === owner) return runOwnerScope(candidate as ComputedOwnerScope, callback);
+  const candidate = computation as Partial<Computation> & { parent?: Owner | null };
+  if (candidate.parent === owner &&
+      (candidate.kind === "computed" || candidate.kind === "effect" || candidate.kind === "resource")) {
+    return runOwnerScope({ parent: owner, computedOwner: computation as Owner }, callback);
+  }
   return runOwnerScope({
     [OWNER_SCOPE_KIND]: true,
     ownerContext: owner,
