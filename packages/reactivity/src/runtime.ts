@@ -64,6 +64,8 @@ export interface Computation extends Source, Owner {
   equals?: false | ((previous: unknown, next: unknown) => boolean);
   resourceID?: string;
   asyncResource?: boolean;
+  /** Excludes lazy module resources from SSR value serialization. */
+  lazyGetter?: boolean;
   onDispose?: () => void;
   dispose: () => void;
 }
@@ -1517,6 +1519,7 @@ function runComputation(computation: Computation): void {
         asyncComputedValues.add(computation);
       }
       const promise = Promise.resolve(value);
+      if (computation.lazyGetter) registerPromiseFromLazy(promise);
       computation.pending = true;
       computation.pendingPromise = promise;
       computation.hasError = false;
@@ -2019,7 +2022,10 @@ function createResource<T>(
   computation.hasValue = false;
   computation.pending = false;
   computation.hasError = false;
-  computation.resourceID = allocateAsyncResourceID(computation.owner);
+  computation.lazyGetter = isAsyncGetterFromLazy(getter);
+  computation.resourceID = computation.lazyGetter
+    ? undefined
+    : allocateAsyncResourceID(computation.owner);
 
   Object.defineProperty(computation, "value", {
     enumerable: true,
@@ -2033,7 +2039,11 @@ function createResource<T>(
       if (computation.pending && computation.pendingPromise) {
         const update = computationUpdates.get(computation);
         if (!(update?.active && computation.hasValue)) {
-          throw new PendingReadError(computation.pendingPromise, computation);
+          throw new PendingReadError(
+            computation.pendingPromise,
+            computation,
+            !(computation.lazyGetter && import.meta.env.SSR)
+          );
         }
       }
       if (computation.hasError) throw computation.error;
