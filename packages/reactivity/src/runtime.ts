@@ -78,6 +78,10 @@ export interface Owner {
   /** Compatibility alias retained for the existing renderer's mount queue. */
   mount?: Array<() => void | (() => void)>;
   readonly disposed: boolean;
+  /** True while teardown callbacks are running. */
+  disposing?: boolean;
+  /** Compatibility marker and graph-only teardown hook for renderer internals. */
+  disposeGraph?: (owner: Owner) => void;
   nextChildID: number;
   nextNodeID: number;
   mountsRun: boolean;
@@ -284,63 +288,123 @@ function disposeComputation(computation: Computation): void {
   disposeOwner(computation);
 }
 
+function disposeComputationGraph(owner: Owner): void {
+  const computation = owner as Computation;
+  releaseDisposedComputationFromUpdate(computation);
+  computation.runID++;
+  computation.controller?.abort();
+  computation.controller = undefined;
+  computation.queued = false;
+  syncQueue.delete(computation);
+  effectQueue.delete(computation);
+  detachDependencies(computation);
+
+  const cleanup = computation.cleanup;
+  computation.cleanup = undefined;
+  try {
+    if (cleanup) runWithOwner(computation.owner, () => untrack(cleanup));
+  } finally {
+    if (computation.onDispose) {
+      runWithOwner(computation.owner, () => untrack(() => computation.onDispose?.()));
+    }
+    computation.onDispose = undefined;
+  }
+}
+
 export function disposeOwner(owner: Owner): void {
   if (owner.disposed) return;
   (owner as { disposed: boolean }).disposed = true;
-  mountedOwners.delete(owner);
-  queuedOwnerMounts.delete(owner);
+  owner.disposing = true;
+  try {
+    mountedOwners.delete(owner);
+    queuedOwnerMounts.delete(owner);
 
-  const children = owner.children;
-  if (children) {
-    for (let i = children.length - 1; i >= 0; i--) disposeOwner(children[i]);
-    children.length = 0;
-    owner.children = undefined;
-  }
-
-  if (isComputationNode(owner)) {
-    const computation = owner;
-    releaseDisposedComputationFromUpdate(computation);
-    computation.runID++;
-    computation.controller?.abort();
-    computation.controller = undefined;
-    computation.queued = false;
-    syncQueue.delete(computation);
-    effectQueue.delete(computation);
-    detachDependencies(computation);
-    const cleanup = computation.cleanup;
-    computation.cleanup = undefined;
-    try {
-      if (cleanup) runWithOwner(computation.owner, () => untrack(cleanup));
-    } finally {
-      if (computation.onDispose) runWithOwner(computation.owner, () => untrack(() => computation.onDispose?.()));
-      computation.onDispose = undefined;
+    const children = owner.children;
+    if (children) {
+      for (let i = children.length - 1; i >= 0; i--) disposeOwner(children[i]);
+      children.length = 0;
+      owner.children = undefined;
     }
-  }
 
-  const cleanups = owner.cleanups;
-  if (cleanups) {
-    for (let i = cleanups.length - 1; i >= 0; i--) {
-      const cleanup = cleanups[i];
-      runWithOwner(owner.parent, () => untrack(cleanup));
+    if (isComputationNode(owner)) {
+      const disposeGraph = owner.disposeGraph;
+      owner.disposeGraph = undefined;
+      if (disposeGraph) disposeGraph(owner);
     }
-    cleanups.length = 0;
-    owner.cleanups = undefined;
-  }
 
-  if (owner.mounts ?? owner.mount) {
-    const mounts = owner.mounts ?? owner.mount!;
-    mounts.length = 0;
-    owner.mounts = undefined;
-    owner.mount = undefined;
+    const cleanups = owner.cleanups;
+    if (cleanups) {
+      for (let i = cleanups.length - 1; i >= 0; i--) {
+        const cleanup = cleanups[i];
+        runWithOwner(owner.parent, () => untrack(cleanup));
+      }
+      cleanups.length = 0;
+      owner.cleanups = undefined;
+    }
+
+    if (owner.mounts ?? owner.mount) {
+      const mounts = owner.mounts ?? owner.mount!;
+      mounts.length = 0;
+      owner.mounts = undefined;
+      owner.mount = undefined;
+    }
+    owner.mountsRun = false;
+    owner.context = undefined;
+    errorBoundaries.delete(owner);
+    asyncBoundaries.delete(owner);
+  } finally {
+    owner.disposing = false;
   }
-  owner.mountsRun = false;
-  owner.context = undefined;
-  errorBoundaries.delete(owner);
-  asyncBoundaries.delete(owner);
 }
 
-export function disposeOwners(owners: readonly Owner[]): void {
-  for (let index = owners.length - 1; index >= 0; index--) disposeOwner(owners[index]);
+export function disposeOwners(
+  owners: readonly Owner[],
+  aggregateMessage = "[Vynn] Multiple owner cleanups failed."
+): void {
+  if (owners.length === 0) return;
+  let commonParent: Owner | null | undefined;
+  let multipleParents: Set<Owner> | undefined;
+  let errors: unknown[] | undefined;
+
+  for (const owner of owners) {
+    const parent = owner.parent;
+    if (commonParent === undefined) {
+      commonParent = parent;
+    } else if (parent !== commonParent) {
+      if (!multipleParents) {
+        multipleParents = new Set<Owner>();
+        if (commonParent) multipleParents.add(commonParent);
+      }
+      if (parent) multipleParents.add(parent);
+    }
+
+    try {
+      disposeOwner(owner);
+    } catch (error) {
+      (errors ??= []).push(error);
+    }
+  }
+
+  const compactChildren = (parent: Owner): void => {
+    const children = parent.children;
+    if (!children) return;
+    let writeIndex = 0;
+    for (let readIndex = 0; readIndex < children.length; readIndex++) {
+      const child = children[readIndex]!;
+      if (child.disposed) continue;
+      children[writeIndex++] = child;
+    }
+    children.length = writeIndex;
+  };
+
+  if (multipleParents) {
+    for (const parent of multipleParents) compactChildren(parent);
+  } else if (commonParent) {
+    compactChildren(commonParent);
+  }
+
+  if (errors?.length === 1) throw errors[0];
+  if (errors && errors.length > 1) throw new AggregateError(errors, aggregateMessage);
 }
 
 export function getOwnerChildren(owner: Owner): Array<Owner | Computation> {
@@ -1610,6 +1674,7 @@ function createBaseComputation(
     running: false,
     queued: false,
     runID: 0,
+    disposeGraph(owner: Owner) { disposeComputationGraph(owner); },
     dispose() { disposeComputation(computation as Computation); }
   } as Computation;
   if (owner) (owner.children ??= []).push(computation);
