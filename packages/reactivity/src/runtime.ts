@@ -218,7 +218,10 @@ function getOwnerScopeValue(
   scope: OwnerScopeValue | undefined,
   kind: "context" | "resource"
 ): Owner | null | undefined {
-  if (!scope) return activeComputedOwnerResolver?.();
+  if (!scope) {
+    const computedOwner = activeComputedOwnerResolver?.();
+    return computedOwner === undefined ? asyncOwnerResolver?.() : computedOwner;
+  }
   if (isOwnerScopeOverlay(scope)) {
     return kind === "context" ? scope.ownerContext : scope.resourceReadOwner;
   }
@@ -2584,7 +2587,8 @@ export interface EffectCleanup {
 
 function createEffect(callback: () => void | EffectCleanup | Generator<unknown, void | EffectCleanup, unknown>, priority: 1 | 2): () => void {
   const computation = createBaseComputation("effect", () => callback(), priority);
-  runComputation(computation);
+  if (priority === 1) runComputation(computation);
+  else enqueue(computation);
   return () => disposeComputation(computation);
 }
 
