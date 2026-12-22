@@ -4,7 +4,7 @@ import {
   setOwnerContext,
 } from "@vynn/reactivity";
 
-export type AsyncBoundary<T = unknown> = (promise: Promise<T>) => void;
+export type AsyncBoundary<T = unknown> = (promise: Promise<unknown>) => void;
 
 const ASYNC_BOUNDARY = Symbol("vynn.async-boundary");
 const AWAIT_BOUNDARY = Symbol("vynn.await-boundary");
