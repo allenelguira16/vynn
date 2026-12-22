@@ -279,7 +279,6 @@ export function bindOwner<Args extends unknown[], Result>(
 }
 
 function createOwnerNode(parent: Owner | null, options: OwnerOptions, attach: boolean): Owner {
-  assertNotInComputedGetter("createOwner");
   if (parent?.disposed) throw new Error("[Vynn] Cannot create an Owner under a disposed Owner.");
   const identity = options.identity !== false;
   const identityOwner = getIdentityOwner(parent);
