@@ -684,6 +684,10 @@ export function getOwnerContextMap(owner: Owner): Map<string | symbol, unknown> 
 }
 
 function getActiveContextOwner(): Owner | null | undefined {
+  // Explicit runWithOwner(non-null) scopes take precedence over an enclosing
+  // computed scope. A null override still permits the computed getter's
+  // transparent parent scope, but masks async-local fallback outside it.
+  if (hasActiveOwnerOverride && activeOwner) return activeOwner;
   const scopedOwner = getOwnerContextScope();
   if (scopedOwner !== undefined) return scopedOwner;
   return hasActiveOwnerOverride ? activeOwner : resolveActiveOwner();
@@ -740,7 +744,7 @@ export function runWithOwnerContext<T>(
   owner: Owner | null,
   callback: () => T
 ): T {
-  return runWithOwner(owner, callback);
+  return runWithOwnerContextScope(owner, callback);
 }
 
 export function configureReactivityRuntime(options: ReactivityRuntimeIntegration): void {
@@ -1770,9 +1774,11 @@ function runComputation(computation: Computation): void {
   if (previousCleanup) runWithOwner(computation, () => untrack(previousCleanup));
 
   computation.controller?.abort();
-  computation.cancelGenerator?.();
-  computation.cancelGenerator = undefined;
-  computation.generator = undefined;
+  if (computation.cancelGenerator) {
+    computation.cancelGenerator();
+    computation.cancelGenerator = undefined;
+    computation.generator = undefined;
+  }
   const controller = computation.initialController ?? new AbortController();
   computation.initialController = undefined;
   computation.controller = controller;
