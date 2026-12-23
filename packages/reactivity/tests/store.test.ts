@@ -451,8 +451,8 @@ describe("unified runtime store", () => {
     const state = $store({ count: 1 });
     const keys: string[][] = [];
     const values: number[] = [];
-    const stopKeys = $effect(() => keys.push(Object.keys(state)));
-    const stopValues = $effect(() => values.push(state.count));
+    const stopKeys = $effect(() => { keys.push(Object.keys(state)); });
+    const stopValues = $effect(() => { values.push(state.count); });
 
     await flushEffects();
     state.count = 2;
@@ -467,7 +467,7 @@ describe("unified runtime store", () => {
   it("batches multi-index array mutations into one observer update", async () => {
     const items = $store([1, 2, 3]);
     const snapshots: number[][] = [];
-    const stop = $effect(() => snapshots.push([...items]));
+    const stop = $effect(() => { snapshots.push([...items]); });
 
     await flushEffects();
     items.splice(0, 2, 4, 5, 6);
@@ -481,8 +481,8 @@ describe("unified runtime store", () => {
     const state = $store(new Map([["first", 1]]));
     const keys: string[][] = [];
     const values: number[][] = [];
-    const stopKeys = $effect(() => keys.push([...state.keys()]));
-    const stopValues = $effect(() => values.push([...state.values()]));
+    const stopKeys = $effect(() => { keys.push([...state.keys()]); });
+    const stopValues = $effect(() => { values.push([...state.values()]); });
 
     await flushEffects();
     state.set("first", 2);
