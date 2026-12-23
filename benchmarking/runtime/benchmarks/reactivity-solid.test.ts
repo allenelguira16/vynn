@@ -96,16 +96,7 @@ const vynn = vynnRuntime as typeof vynnRuntime & {
   createOwner(parent: null): unknown;
   disposeOwner(owner: unknown): void;
   runWithOwner<T>(owner: unknown, callback: () => T): T;
-  createComputedComputation(
-    callback: () => void,
-    owner: unknown | null,
-    ownerValidated?: boolean,
-  ): unknown;
-  createComputedComputationObjectLiteralForBenchmark(
-    callback: () => void,
-    owner: unknown | null,
-    ownerValidated?: boolean,
-  ): unknown;
+  createComputedComputation(callback: () => void): unknown;
 };
 
 const solidRuntimeAPI = solidRuntime as unknown as {
@@ -1529,9 +1520,14 @@ function profileVynnRawComputedConstruction(): {
       const nodes = new Array<unknown>(count);
       const start = performance.now();
 
-      for (let index = 0; index < count; index++) {
-        nodes[index] = vynn.createComputedComputation(callback, owner, true);
-      }
+      const createNodes = (): void => {
+        for (let index = 0; index < count; index++) {
+          nodes[index] = vynn.createComputedComputation(callback);
+        }
+      };
+
+      if (owner) vynn.runWithOwner(owner, createNodes);
+      else createNodes();
 
       const elapsed = performance.now() - start;
       if (sample >= warmupSamples) {
