@@ -2805,8 +2805,8 @@ export function isPending(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
 
   // Async $store() returns a Proxy around its backing resource. Resolve that
-  // identity before checking REF, because the store has trap delegates to the
-  // loaded object and must not be used to discover internal metadata.
+  // identity before checking REF, because the store Proxy delegates has checks
+  // to the loaded object and must not expose internal metadata through them.
   const ref = storeResourceRefs.get(value) ?? value;
   if (!isRef(ref)) return false;
 
@@ -2828,10 +2828,11 @@ export function latest<T>(value: ReactiveRef<T>): T {
 
 export function isPendingInternal(value: object): boolean {
   if (!value || typeof value !== "object") return false;
-  const computation = value as Computation;
+  const ref = storeResourceRefs.get(value) ?? value;
+  const computation = ref as Computation;
   if (computation.disposed) return false;
   if (Array.isArray(computation.observers)) track(computation);
-  return updateForRef(value)?.active === true || computation.pending === true;
+  return updateForRef(ref)?.active === true || computation.pending === true;
 }
 export function createStateValueInternal<T>(value: T): State<T> {
   return createStateValue(value);
