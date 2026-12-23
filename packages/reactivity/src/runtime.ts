@@ -111,7 +111,7 @@ export interface Owner {
   readonly kind: "owner" | "computed" | "effect" | "resource";
   readonly parent: Owner | null;
   children?: Owner[];
-  cleanups?: Array<() => void>;
+  cleanups?: OwnerCleanup[];
   mounts?: Array<() => void | (() => void)>;
   context?: Map<string | symbol, unknown>;
   readonly identity: boolean;
@@ -399,17 +399,31 @@ function isComputationNode(owner: Owner): owner is Computation {
   return owner.kind === "computed" || owner.kind === "effect" || owner.kind === "resource";
 }
 
-function disposeOwnerScope(owner: Owner): void {
-  disposeOwnerChildren(owner);
+function runOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
+  runWithOwner(owner, () => untrack(() => {
+    if (typeof cleanup === "function") cleanup();
+    else cleanup.dispose();
+  }));
+}
 
+function throwDisposalErrors(errors: unknown[], message: string): void {
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, message);
+}
+
+function disposeOwnerScope(owner: Owner): void {
+  const errors: unknown[] = [];
+  disposeOwnerChildren(owner, errors);
+
+  // Clear the current list before running it. Cleanups registered during
+  // teardown belong to the next scope and must not be consumed by this pass.
   const cleanups = owner.cleanups;
+  owner.cleanups = undefined;
   if (cleanups) {
-    for (let i = cleanups.length - 1; i >= 0; i--) {
-      const cleanup = cleanups[i];
-      runWithOwner(owner, () => untrack(cleanup));
+    for (const cleanup of cleanups) {
+      try { runOwnerCleanup(owner, cleanup); }
+      catch (error) { errors.push(error); }
     }
-    cleanups.length = 0;
-    owner.cleanups = undefined;
   }
 
   if (owner.mounts ?? owner.mount) {
@@ -419,6 +433,7 @@ function disposeOwnerScope(owner: Owner): void {
     owner.mount = undefined;
   }
   owner.mountsRun = false;
+  throwDisposalErrors(errors, "[Vynn] Multiple Owner scope cleanups failed.");
 }
 
 function disposeComputation(computation: Computation): void {
@@ -472,35 +487,42 @@ function disposeComputationGraph(owner: Owner): void {
 
   const cleanup = computation.cleanup;
   computation.cleanup = undefined;
-  try {
-    if (cleanup) runWithOwner(computation, () => untrack(cleanup));
-  } finally {
-    if (computation.onDispose) {
-      runWithOwner(computation, () => untrack(() => computation.onDispose?.()));
-    }
+  const errors: unknown[] = [];
+  if (cleanup) {
+    try { runWithOwner(computation, () => untrack(cleanup)); }
+    catch (error) { errors.push(error); }
+  }
+  if (computation.onDispose) {
+    const onDispose = computation.onDispose;
+    computation.onDispose = undefined;
+    try { runWithOwner(computation, () => untrack(onDispose)); }
+    catch (error) { errors.push(error); }
+  } else {
     computation.onDispose = undefined;
   }
+  throwDisposalErrors(errors, "[Vynn] Multiple Computation cleanups failed.");
 }
 
-function disposeOwnerChildren(owner: Owner): void {
+function disposeOwnerChildren(owner: Owner, errors: unknown[]): void {
   const children = owner.children;
   if (!children) return;
 
   // Snapshot because each child's disposal unlinks itself from this parent.
-  // Visit nested Owner branches before Computations, preserving creation order
-  // within each group for deterministic depth-first cleanup.
+  // Owner siblings tear down in reverse creation order; computation scopes
+  // tear down in creation order, after their nested Owner branches.
   const snapshot = [...children];
   for (let pass = 0; pass < 2; pass++) {
-    for (const child of snapshot) {
-      if (child.disposed || isComputationNode(child) !== (pass === 1)) continue;
-      disposeOwner(child);
+    const group = snapshot.filter(child => isComputationNode(child) === (pass === 1));
+    const ordered = pass === 0 ? group.reverse() : group;
+    for (const child of ordered) {
+      if (child.disposed) continue;
+      try { disposeOwner(child); }
+      catch (error) { errors.push(error); }
     }
   }
 
-  if (owner.children) {
-    owner.children.length = 0;
-    owner.children = undefined;
-  }
+  // Preserve the array identity for callers that retain owner.children.
+  children.length = 0;
 }
 
 export function disposeOwner(owner: Owner): void {
@@ -511,22 +533,26 @@ export function disposeOwner(owner: Owner): void {
     mountedOwners.delete(owner);
     queuedOwnerMounts.delete(owner);
 
-    disposeOwnerChildren(owner);
+    const errors: unknown[] = [];
+    disposeOwnerChildren(owner, errors);
 
     if (isComputationNode(owner)) {
       const disposeGraph = owner.disposeGraph;
       owner.disposeGraph = undefined;
-      if (disposeGraph) disposeGraph(owner);
+      if (disposeGraph) {
+        try { disposeGraph(owner); }
+        catch (error) { errors.push(error); }
+      }
     }
 
+    // Run only the entries captured at the beginning of this teardown.
     const cleanups = owner.cleanups;
+    owner.cleanups = undefined;
     if (cleanups) {
-      for (let i = cleanups.length - 1; i >= 0; i--) {
-        const cleanup = cleanups[i];
-        runWithOwner(owner, () => untrack(cleanup));
+      for (const cleanup of cleanups) {
+        try { runOwnerCleanup(owner, cleanup); }
+        catch (error) { errors.push(error); }
       }
-      cleanups.length = 0;
-      owner.cleanups = undefined;
     }
 
     if (owner.mounts ?? owner.mount) {
@@ -539,6 +565,7 @@ export function disposeOwner(owner: Owner): void {
     owner.context = undefined;
     errorBoundaries.delete(owner);
     asyncBoundaries.delete(owner);
+    throwDisposalErrors(errors, "[Vynn] Multiple Owner cleanups failed.");
   } finally {
     owner.disposing = false;
     const parent = owner.parent;
@@ -604,7 +631,7 @@ export function getOwnerChildren(owner: Owner): Array<Owner | Computation> {
   return owner.children ??= [];
 }
 
-export function getOwnerCleanups(owner: Owner): Array<() => void> {
+export function getOwnerCleanups(owner: Owner): OwnerCleanup[] {
   return owner.cleanups ??= [];
 }
 
@@ -651,13 +678,19 @@ export function onDestroy(callback: () => void): void {
 export function setOwnerDisposeCallback(
   value: Owner,
   callback: ((value: any) => void) | undefined,
-  _before = true
+  before = true
 ): void {
+  const invoke = (): void => {
+    if (!callback) return;
+    if (before) callback(value);
+    else runWithOwner(null, () => callback(value));
+  };
+
   if (!isComputationNode(value)) {
-    if (callback) (value.cleanups ??= []).push(() => callback(value));
+    if (callback) (value.cleanups ??= []).push(invoke);
     return;
   }
-  value.onDispose = callback ? () => callback(value) : undefined;
+  value.onDispose = callback ? invoke : undefined;
 }
 
 function encodeOwnerIdentityIndex(index: number): string {
