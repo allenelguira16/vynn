@@ -423,18 +423,70 @@ describe("unified runtime store", () => {
     expect(state.size).toBe(0);
   });
 
-  it("creates an asynchronous store from an async initializer", async () => {
+  it("reports pending status for an asynchronous store initializer", async () => {
     let resolveInitial!: (value: { count: number }) => void;
     const initial = new Promise<{ count: number }>(resolve => {
       resolveInitial = resolve;
     });
     const state = $store(() => initial);
+    const pending: boolean[] = [];
+    const stop = $effect(() => {
+      pending.push(isPending(state));
+    });
 
-    expect(() => state.count).toThrow();
-    resolveInitial({ count: 4 });
     await flushEffects();
 
-    expect(state.count).toBe(4);
+    expect(isPending(state)).toBe(true);
+    expect(pending).toEqual([true]);
+    expect(() => state.count).toThrow();
+
+    resolveInitial({ count: 4 });
+    await vi.waitFor(() => expect(state.count).toBe(4));
+    await flushEffects();
+
+    expect(isPending(state)).toBe(false);
+    expect(pending).toEqual([true, false]);
+    stop();
+  });
+
+  it("tracks pending status for asynchronous store refreshes", async () => {
+    const refresh = $state(0);
+    const resolvers: Array<(value: { count: number }) => void> = [];
+    const state = $store(async () => {
+      const current = refresh.value;
+      return new Promise<{ count: number }>(resolve => resolvers.push(resolve))
+        .then(() => ({ count: current }));
+    });
+    const pending: boolean[] = [];
+    const stop = $effect(() => {
+      pending.push(isPending(state));
+    });
+
+    await flushEffects();
+
+    expect(isPending(state)).toBe(true);
+    expect(pending).toEqual([true]);
+
+    resolvers.shift()?.({ count: 0 });
+    await vi.waitFor(() => expect(state.count).toBe(0));
+    await flushEffects();
+
+    expect(isPending(state)).toBe(false);
+    expect(pending).toEqual([true, false]);
+
+    refresh.value = 1;
+
+    expect(isPending(state)).toBe(true);
+    await flushEffects();
+    expect(pending).toEqual([true, false, true]);
+
+    resolvers.shift()?.({ count: 1 });
+    await vi.waitFor(() => expect(state.count).toBe(1));
+    await flushEffects();
+
+    expect(isPending(state)).toBe(false);
+    expect(pending).toEqual([true, false, true, false]);
+    stop();
   });
 
   it("rejects primitive values passed to $store", () => {
