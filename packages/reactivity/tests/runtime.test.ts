@@ -342,13 +342,17 @@ describe("unified graph", () => {
     finish(1);
   });
 
-  it("makes each computation an Owner node", () => {
+  it("makes each computation an Owner node without changing effect getOwner semantics", () => {
     const parent = createOwner(null);
     const captured: { current: ReturnType<typeof getOwner> } = { current: null };
     let stop: (() => void) | undefined;
     runWithOwner(parent, () => { stop = $renderEffect(() => { captured.current = getOwner(); }); });
-    const computationOwner = captured.current;
-    expect(computationOwner).not.toBe(parent);
+
+    // Effect callbacks keep the legacy public getOwner() contract (the
+    // captured parent), while the unified Computation itself is an Owner node
+    // attached beneath that parent.
+    const computationOwner = parent.children?.find(child => child.kind === "effect");
+    expect(captured.current).toBe(parent);
     expect(computationOwner?.kind).toBe("effect");
     expect(computationOwner?.parent).toBe(parent);
     expect(parent.children ?? []).toContain(computationOwner);
