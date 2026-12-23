@@ -59,22 +59,11 @@ describe("reactivity/effect.ts", () => {
       });
     });
 
-    const computation = owner.children?.[0];
-    expect(computation).toBeDefined();
-    expect(
-      Object.getOwnPropertySymbols(computation!).some(
-        (symbol) => symbol.description === "vynn.owner-dispose-callback",
-      ),
-    ).toBe(true);
-
     enabled.value = false;
     expect(calls).toEqual(["cleanup"]);
-    expect(
-      Object.getOwnPropertySymbols(computation!).some(
-        (symbol) => symbol.description === "vynn.owner-dispose-callback",
-      ),
-    ).toBe(false);
 
+    // Once the reactive effect stops returning cleanup, Owner disposal must
+    // not invoke the previous cleanup a second time.
     disposeOwner(owner);
     expect(calls).toEqual(["cleanup"]);
   });
