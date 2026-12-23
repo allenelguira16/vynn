@@ -1232,6 +1232,10 @@ class DraftFirstLoadPending extends Error {
 const stateRecords = new WeakMap<object, StateRecord>();
 const stateUpdates = new WeakMap<StateRecord, AsyncUpdate>();
 const computationUpdates = new WeakMap<Computation, AsyncUpdate>();
+// Async stores expose a Proxy facade over a resource-backed State. Keep the
+// resource identity available to APIs such as isPending() without changing
+// the store's public object shape or proxy traps.
+const storeResourceRefs = new WeakMap<object, ReactiveRef<unknown>>();
 const pendingStatusSources = new WeakMap<object, Source>();
 const latestValueSources = new WeakMap<object, Source>();
 const activeAsyncUpdates = new Set<AsyncUpdate>();
@@ -2798,9 +2802,15 @@ export function isAsyncComputed(value: object): boolean {
 }
 
 export function isPending(value: unknown): boolean {
-  if (!value || typeof value !== "object" || !isRef(value)) return false;
-  const ref = value as object;
-  const computation = value as unknown as Computation;
+  if (!value || typeof value !== "object") return false;
+
+  // Async $store() returns a Proxy around its backing resource. Resolve that
+  // identity before checking REF, because the store has trap delegates to the
+  // loaded object and must not be used to discover internal metadata.
+  const ref = storeResourceRefs.get(value) ?? value;
+  if (!isRef(ref)) return false;
+
+  const computation = ref as unknown as Computation;
   if (computation.disposed) return false;
   track(pendingStatusSource(ref));
   const update = updateForRef(ref);
@@ -3381,7 +3391,7 @@ function rootStoreProxy<T extends object>(state: State<T>): Store<T> {
   const target = Object.create(null) as T;
   const getRoot = (): any => toReactive(assertStoreObject(state.value));
 
-  return new Proxy(target, {
+  const proxy = new Proxy(target, {
     get(_target, key) {
       return getRoot()[key];
     },
@@ -3409,7 +3419,12 @@ function rootStoreProxy<T extends object>(state: State<T>): Store<T> {
         value: root[key]
       };
     }
-  }) as Store<T>;
+  });
+
+  // Keep the facade transparent to source-oriented runtime APIs while leaving
+  // normal property access and serialization behavior unchanged.
+  storeResourceRefs.set(proxy, state);
+  return proxy as Store<T>;
 }
 
 type StoreInitializer<T extends object> = (
