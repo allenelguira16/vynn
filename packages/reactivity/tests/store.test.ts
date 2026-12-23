@@ -449,13 +449,15 @@ describe("unified runtime store", () => {
     stop();
   });
 
-  it("tracks pending status for asynchronous store refreshes", async () => {
+  it("tracks pending status when an async store refresh resolves to the same value", async () => {
     const refresh = $state(0);
-    const resolvers: Array<(value: { count: number }) => void> = [];
+    const snapshot = { count: 0 };
+    const resolvers: Array<() => void> = [];
     const state = $store(async () => {
-      const current = refresh.value;
-      return new Promise<{ count: number }>(resolve => resolvers.push(resolve))
-        .then(() => ({ count: current }));
+      void refresh.value;
+      return new Promise<{ count: number }>(resolve => {
+        resolvers.push(() => resolve(snapshot));
+      });
     });
     const pending: boolean[] = [];
     const stop = $effect(() => {
@@ -467,7 +469,7 @@ describe("unified runtime store", () => {
     expect(isPending(state)).toBe(true);
     expect(pending).toEqual([true]);
 
-    resolvers.shift()?.({ count: 0 });
+    resolvers.shift()?.();
     await vi.waitFor(() => expect(state.count).toBe(0));
     await flushEffects();
 
@@ -480,11 +482,13 @@ describe("unified runtime store", () => {
     await flushEffects();
     expect(pending).toEqual([true, false, true]);
 
-    resolvers.shift()?.({ count: 1 });
-    await vi.waitFor(() => expect(state.count).toBe(1));
+    // Resolve to the exact same object reference. Pending status still has to
+    // transition to false even though the resource's value did not change.
+    resolvers.shift()?.();
+    await vi.waitFor(() => expect(isPending(state)).toBe(false));
     await flushEffects();
 
-    expect(isPending(state)).toBe(false);
+    expect(state.count).toBe(0);
     expect(pending).toEqual([true, false, true, false]);
     stop();
   });
