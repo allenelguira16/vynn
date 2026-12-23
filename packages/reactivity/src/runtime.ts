@@ -5,6 +5,7 @@ export const WRITABLE_REF: unique symbol = Symbol("vynn.reactivity.writable-ref"
 export const ASYNC_DATA_SSR_KEY = "$AD";
 
 export interface ReactiveRef<T> {
+  readonly [REF]: T;
   readonly value: T;
 }
 
@@ -3209,19 +3210,6 @@ function createReactiveObject<T extends object>(
   rawValues.set(proxy, value);
   reactiveValues.set(value, proxy);
   return proxy as T;
-}
-
-function reactive<T>(value: T): T {
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    isRef(value) ||
-    !isProxyable(raw(value as object))
-  ) {
-    return value;
-  }
-
-  return createReactiveObject(raw(value as object)) as T;
 }
 
 function reconcile(target: object, next: object): boolean {
