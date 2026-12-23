@@ -370,14 +370,17 @@ function runWithComputationOwnerScope<T>(
   const previousOverride = hasActiveOwnerOverride;
   const previousCreationScope = activeComputationCreationScope;
 
-  activeOwner = exposeParent ? computation.parent : null;
+  const exposedOwner = exposeParent
+    ? computation.parent ?? computation
+    : null;
+  activeOwner = exposedOwner;
   hasActiveOwnerOverride = true;
   activeComputationCreationScope = computation;
 
   try {
     return runOwnerScope({
       [OWNER_EXECUTION_SCOPE_KIND]: true,
-      ownerContext: exposeParent ? computation.parent ?? undefined : undefined,
+      ownerContext: exposedOwner ?? undefined,
       resourceReadOwner: computation.parent ?? undefined,
       parentScope: activeOwnerScope
     }, callback);
