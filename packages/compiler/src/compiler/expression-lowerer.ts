@@ -59,7 +59,6 @@ export type ExpressionLowererOptions = {
   generatedForIndexReferences: WeakSet<object>;
   generatedForItemReferences: WeakSet<object>;
   specializedForCallbacks: WeakSet<object>;
-  keyedForCallbacks: WeakSet<object>;
   getRuntimeHelper(name: ExpressionRuntimeHelperName): NodeOfType<"Identifier">;
   generateUidIdentifier(hint: string): NodeOfType<"Identifier">;
   transformForItemReference(expression: ExpressionNode): ExpressionNode;
@@ -76,15 +75,15 @@ export type ExpressionLowererOptions = {
   isNodesExpression(expression: Node): boolean;
   transformForCallbackItemParameter(parameters: Node[], body: Node): Node;
   transformBlockStatement(block: NodeOfType<"BlockStatement">, allocator: ExpressionLowererAllocator): NodeOfType<"BlockStatement">;
-  withForCallback<T>(parameters: Node[], callback: () => T, keyed?: boolean): T;
+  withForCallback<T>(parameters: Node[], callback: () => T): T;
   withShadowedForIndices<T>(parameters: Node[], callback: () => T): T;
   isTypeOnlyPropRewriteKey(key: string): boolean;
 };
 
 /**
  * Transforms expression AST nodes containing JSX and Vynn render constructs.
- * Keyed-list binding scopes and statement lowering are injected from the
- * compiler state, while recursive expression traversal stays within this pass.
+ * List callback item/index binding scopes and statement lowering are injected
+ * from the compiler state, while recursive expression traversal stays here.
  */
 export class ExpressionLowerer {
   constructor(private readonly options: ExpressionLowererOptions) {}
@@ -343,7 +342,6 @@ export class ExpressionLowerer {
         ? this.options.withForCallback(
             expression.params,
             transformBody,
-            this.options.keyedForCallbacks.has(expression),
           )
         : this.options.withShadowedForIndices(expression.params, transformBody);
     }
@@ -364,7 +362,6 @@ export class ExpressionLowerer {
         ? this.options.withForCallback(
             expression.params,
             transformBody,
-            this.options.keyedForCallbacks.has(expression),
           )
         : this.options.withShadowedForIndices(expression.params, transformBody);
     }
