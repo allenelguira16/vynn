@@ -109,7 +109,7 @@ export interface Computation extends Source, Owner {
 
 export interface Owner {
   readonly kind: "owner" | "computed" | "effect" | "resource";
-  readonly parent: Owner | null;
+  parent: Owner | null;
   children?: Owner[];
   cleanups?: OwnerCleanup[];
   mounts?: Array<() => void | (() => void)>;
@@ -273,23 +273,24 @@ function getOwnerScopeValue(
 }
 
 function getOwnerCreationScope(): Owner | null {
-  // Computation execution has a private lifecycle parent. User-supplied
-  // runWithOwner() temporarily clears this marker, so explicit Owner scopes
-  // (including null) take precedence over the implicit Computation scope.
+  // Effects expose their captured parent through getOwner(), but implicit
+  // lifecycle work created by an effect belongs to the effect Computation.
+  // Explicit nested runWithOwner() calls clear this marker and take priority.
   if (
-    activeComputation &&
+    activeComputation?.kind === "effect" &&
     activeComputationCreationScope === activeComputation &&
     activeComputation.running &&
     !activeComputation.disposed
   ) {
     return activeComputation;
   }
-  if (hasActiveOwnerOverride) return activeOwner;
+
   if (activeOwner) return activeOwner;
   const scope = activeOwnerScope;
   if (scope) {
-    // Computation nodes are Owners for lifecycle attachment, but the public
-    // context/resource scope resolves to their parent Owner.
+    // Owner overlays represent the current committed/draft lifecycle scope.
+    // This must precede the null activeOwner override installed by computed
+    // execution, otherwise speculative children become ownerless.
     return isOwnerScopeOverlay(scope) || isOwnerExecutionScope(scope)
       ? scope.ownerContext ?? null
       : scope as Owner;
@@ -608,6 +609,7 @@ export function disposeOwner(owner: Owner): void {
       const index = children.indexOf(owner);
       if (index >= 0) children.splice(index, 1);
     }
+    owner.parent = null;
   }
 }
 
@@ -1175,12 +1177,11 @@ function executeWithOwner<T>(computation: Computation, callback: () => T): T {
   if ((computation as Computation & { exposeOwnerDuringRun?: boolean }).exposeOwnerDuringRun) {
     return runWithOwner(computation, callback);
   }
-  // Computed/resource execution carries parent context transparently while
-  // retaining the Computation as the implicit lifecycle parent.
-  return runWithComputationOwnerScope(
-    computation,
-    () => runWithComputedOwnerScopes(computation.parent, computation, callback),
-    false
+  // Computed/resource execution carries the parent context and resource
+  // scope, but does not expose a lifecycle Owner through getOwner(). Keep the
+  // existing execution scope so speculative Owner overlays remain authoritative.
+  return runWithOwner(null, () =>
+    runWithComputedOwnerScopes(computation.parent, computation, callback)
   );
 }
 
