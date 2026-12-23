@@ -1121,6 +1121,19 @@ function updateForRef(value: object): AsyncUpdate | undefined {
 
 function notifyUpdateStatus(refs: Iterable<object>, latest = true): void {
   for (const ref of refs) {
+    // A speculative update normally preserves committed values, so ordinary
+    // consumers should not re-render until commit. Consumers inside an async
+    // boundary are different: they must retry the read so the resource can
+    // suspend and the boundary can reveal its fallback.
+    const computation = ref as Partial<Computation>;
+    if (Array.isArray(computation.observers)) {
+      for (const observer of getCurrentObservers(computation as Computation)) {
+        if (observer.disposed) continue;
+        const boundary = runWithOwner(observer, () => getAsyncBoundary());
+        if (boundary) markDirty(observer);
+      }
+    }
+
     notify(pendingStatusSource(ref));
     if (latest) notify(latestValueSource(ref));
   }
@@ -2487,6 +2500,19 @@ function createResource<T>(
                    computation.hasValue && !computation.pending) {
           writeAsyncResourceValue(resourceID, computation.currentValue, resourceReadOwner);
         }
+      }
+
+      const pendingUpdate = updateForRef(computation);
+      const updatePendingPromise = pendingUpdate?.pending.get(computation) ??
+        (pendingUpdate?.blocked.has(computation)
+          ? pendingUpdate.pending.values().next().value
+          : undefined);
+      if (
+        updatePendingPromise &&
+        getAsyncBoundary() !== undefined &&
+        !computation.hydratedValueWhilePending
+      ) {
+        throw new PendingReadError(updatePendingPromise, computation);
       }
 
       if (computation.pending && computation.pendingPromise &&
