@@ -486,20 +486,21 @@ function disposeOwnerChildren(owner: Owner): void {
   const children = owner.children;
   if (!children) return;
 
-  // A computation can own nested lifecycle nodes. Dispose those owner trees
-  // before the current owner's computations so cancellation and cleanup are
-  // depth-first, independent of insertion order between the two node kinds.
+  // Snapshot because each child's disposal unlinks itself from this parent.
+  // Visit nested Owner branches before Computations, preserving creation order
+  // within each group for deterministic depth-first cleanup.
+  const snapshot = [...children];
   for (let pass = 0; pass < 2; pass++) {
-    for (let index = children.length - 1; index >= 0; index--) {
-      const child = children[index];
-      if (!child) continue;
-      if (isComputationNode(child) !== (pass === 1)) continue;
+    for (const child of snapshot) {
+      if (child.disposed || isComputationNode(child) !== (pass === 1)) continue;
       disposeOwner(child);
     }
   }
 
-  children.length = 0;
-  owner.children = undefined;
+  if (owner.children) {
+    owner.children.length = 0;
+    owner.children = undefined;
+  }
 }
 
 export function disposeOwner(owner: Owner): void {
