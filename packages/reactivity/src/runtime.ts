@@ -1632,11 +1632,15 @@ function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
   if (!update.active || update.pending.size > 0 || update.blocked.size > 0 ||
       update.evaluating.size > 0) return;
 
+  const changedRefs: object[] = [];
+  const pendingStatusRefs: object[] = [];
   const changedSources: Source[] = [];
 
   for (const [state, value] of update.rootWrites) {
     if (!Object.is(state.value, value)) {
       state.value = value;
+      changedRefs.push(state.ref);
+      pendingStatusRefs.push(state.ref);
       changedSources.push(state.source);
       state.source.version = (state.source.version ?? 0) + 1;
     }
@@ -1644,6 +1648,7 @@ function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
 
   for (const [computation, value] of update.values) {
     if (computation.disposed) continue;
+    pendingStatusRefs.push(computation);
     const changed = !computation.hasValue || !isEqual(computation, computation.currentValue, value);
     computation.currentValue = value;
     computation.hasValue = true;
@@ -1660,18 +1665,21 @@ function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
     }
     if (changed) {
       computation.version++;
+      changedRefs.push(computation);
       changedSources.push(computation);
     }
   }
 
   for (const [computation, error] of update.errors) {
     if (computation.disposed) continue;
+    pendingStatusRefs.push(computation);
     computation.pending = false;
     computation.pendingPromise = undefined;
     computation.error = error;
     computation.hasError = true;
     computation.dirty = false;
     computation.version++;
+    changedRefs.push(computation);
     changedSources.push(computation);
   }
 
@@ -1701,13 +1709,10 @@ function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
     }
     for (const effect of effects) markDirty(effect);
     // Pending status must settle even when a resource resolves to an equal
-    // value. Value observers are notified selectively above; status observers
-    // subscribe to every resource completed by this async update.
-    notifyUpdateStatus([
-      ...[...update.rootWrites.keys()].map(state => state.ref),
-      ...update.values.keys(),
-      ...update.errors.keys()
-    ]);
+    // value. Keep latest-value notifications selective so equal results do
+    // not wake consumers that only read latest().
+    notifyUpdateStatus(pendingStatusRefs, false);
+    for (const ref of changedRefs) notify(latestValueSource(ref));
   } finally {
     batchDepth--;
     if (batchDepth === 0) {
@@ -1716,7 +1721,6 @@ function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
     }
   }
 }
-
 function createAsyncUpdate(writes: Map<StateRecord, unknown>): AsyncUpdate {
   const update: AsyncUpdate = {
     active: true,
