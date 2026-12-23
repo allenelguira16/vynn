@@ -2793,7 +2793,16 @@ let suppressedStoreNotifications = 0;
 
 function releaseStoreSource(source: Source): void {
   const target = source.storeTarget;
-  if (target === undefined) return;
+  if (target === undefined || source.observers?.length) return;
+
+  // A source can be referenced only by speculative graphs, which keep their
+  // observer edges outside Source.observers until commit. Keep it alive while
+  // any active draft still depends on it.
+  for (const update of activeAsyncUpdates) {
+    for (const dependencies of update.dependencies.values()) {
+      if (dependencies.has(source)) return;
+    }
+  }
 
   const sources = propertySources.get(target);
   if (sources?.get(source.storeKey) !== source) return;
