@@ -1632,13 +1632,11 @@ function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
   if (!update.active || update.pending.size > 0 || update.blocked.size > 0 ||
       update.evaluating.size > 0) return;
 
-  const changedRefs: object[] = [];
   const changedSources: Source[] = [];
 
   for (const [state, value] of update.rootWrites) {
     if (!Object.is(state.value, value)) {
       state.value = value;
-      changedRefs.push(state.ref);
       changedSources.push(state.source);
       state.source.version = (state.source.version ?? 0) + 1;
     }
@@ -1662,7 +1660,6 @@ function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
     }
     if (changed) {
       computation.version++;
-      changedRefs.push(computation);
       changedSources.push(computation);
     }
   }
@@ -1675,7 +1672,6 @@ function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
     computation.hasError = true;
     computation.dirty = false;
     computation.version++;
-    changedRefs.push(computation);
     changedSources.push(computation);
   }
 
@@ -1704,9 +1700,14 @@ function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
       markDirty(firstLoad);
     }
     for (const effect of effects) markDirty(effect);
+    // Pending status must settle even when a resource resolves to an equal
+    // value. Value observers are notified selectively above; status observers
+    // subscribe to every resource completed by this async update.
     notifyUpdateStatus([
-      ...update.rootWrites.keys()].map(state => state.ref).concat(changedRefs)
-    );
+      ...[...update.rootWrites.keys()].map(state => state.ref),
+      ...update.values.keys(),
+      ...update.errors.keys()
+    ]);
   } finally {
     batchDepth--;
     if (batchDepth === 0) {
