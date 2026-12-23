@@ -14,11 +14,31 @@ export interface WritableReactiveRef<T> extends ReactiveRef<T> {
 
 export type State<T> = WritableReactiveRef<T>;
 export type Computed<T> = ReactiveRef<T>;
+type StoreArrayValue<T> = T extends ReactiveRef<unknown> ? T : StoreValue<T>;
+type StoreCollectionValue<T> = T extends ReactiveRef<unknown> ? T : StoreValue<T>;
+
 export type StoreValue<T> =
-  T extends Map<infer K, infer V> ? Map<K, StoreValue<V>> :
-  T extends Set<infer V> ? Set<StoreValue<V>> :
-  T extends readonly (infer V)[] ? StoreValue<V>[] :
-  T extends object ? { [K in keyof T]: StoreValue<T[K]> } : T;
+  T extends ReactiveRef<infer Value>
+    ? Value
+    : T extends Function | Date | Error | RegExp | PromiseLike<unknown>
+      ? T
+      : T extends Map<infer Key, infer Value>
+        ? Map<Key, StoreCollectionValue<Value>>
+        : T extends ReadonlyMap<infer Key, infer Value>
+          ? ReadonlyMap<Key, StoreCollectionValue<Value>>
+          : T extends Set<infer Value>
+            ? Set<StoreCollectionValue<Value>>
+            : T extends ReadonlySet<infer Value>
+              ? ReadonlySet<StoreCollectionValue<Value>>
+              : T extends WeakMap<infer Key extends object, infer Value>
+                ? WeakMap<Key, Value>
+                : T extends WeakSet<infer Value extends object>
+                  ? WeakSet<Value>
+                  : T extends readonly unknown[]
+                    ? { [Key in keyof T]: StoreArrayValue<T[Key]> }
+                    : T extends object
+                      ? { [Key in keyof T]: StoreValue<T[Key]> }
+                      : T;
 export type Store<T extends object> = StoreValue<T>;
 export type Async<T> = State<T>;
 export type OwnerCleanup = (() => void) | { dispose(): void };
@@ -28,6 +48,9 @@ export interface Source {
   observers?: Computation[];
   /** Reverse indices into each observer's dependency list. */
   observerSlots?: number[];
+  /** Metadata lets store property sources release themselves when unobserved. */
+  storeTarget?: object;
+  storeKey?: unknown;
   version?: number;
 }
 
@@ -816,8 +839,13 @@ export function getAsyncBoundary(): AsyncBoundaryHandler | undefined {
   }
   return undefined;
 }
-export function node(): Source {
-  return { observers: [], observerSlots: [], version: 0 };
+export function node(target?: object, key?: unknown): Source {
+  return {
+    observers: [],
+    observerSlots: [],
+    ...(target === undefined ? {} : { storeTarget: target, storeKey: key }),
+    version: 0
+  };
 }
 
 export function track(source: Source): void {
@@ -968,6 +996,7 @@ function detachDependencies(computation: Computation): void {
     }
     observers.pop();
     observerSlots.pop();
+    if (observers.length === 0) releaseStoreSource(dependency);
   }
   computation.dependencies.length = 0;
   computation.dependencySlots.length = 0;
@@ -2705,314 +2734,609 @@ export async function resolve(source: object | (() => unknown)): Promise<unknown
 }
 
 const ITERATE = Symbol("vynn.store.iterate");
+const ARRAY_ITERATE = Symbol("vynn.store.array-iterate");
+const MAP_KEYS = Symbol("vynn.store.map-keys");
+const arrayMutators = new Set<PropertyKey>([
+  "copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift"
+]);
+
+type StoreCollection =
+  | Map<unknown, unknown>
+  | Set<unknown>
+  | WeakMap<object, unknown>
+  | WeakSet<object>;
+
 const rawValues = new WeakMap<object, object>();
 const reactiveValues = new WeakMap<object, object>();
 const propertySources = new WeakMap<object, Map<unknown, Source>>();
+let suppressedStoreNotifications = 0;
+
+function releaseStoreSource(source: Source): void {
+  const target = source.storeTarget;
+  if (target === undefined) return;
+
+  const sources = propertySources.get(target);
+  if (sources?.get(source.storeKey) !== source) return;
+
+  sources.delete(source.storeKey);
+  if (sources.size === 0) propertySources.delete(target);
+}
+
+function isPlainObject(value: unknown): value is Record<PropertyKey, unknown> {
+  if (value === null || typeof value !== "object") return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function isArrayIndex(key: PropertyKey): boolean {
+  if (typeof key !== "string" || key === "") return false;
+  const index = Number(key);
+  return Number.isInteger(index) && index >= 0 && String(index) === key;
+}
+
+function hasOwn(target: object, key: PropertyKey): boolean {
+  return Object.prototype.hasOwnProperty.call(target, key);
+}
+
+function isProxyable(value: object): boolean {
+  return Array.isArray(value) ||
+    isPlainObject(value) ||
+    value instanceof Map ||
+    value instanceof Set ||
+    value instanceof WeakMap ||
+    value instanceof WeakSet;
+}
 
 function raw<T>(value: T): T {
-  return value !== null && typeof value === "object"
-    ? (rawValues.get(value as object) as T | undefined) ?? value
-    : value;
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) {
+    return value;
+  }
+
+  let current = value as object;
+  let previous: object | undefined;
+  while ((previous = rawValues.get(current))) current = previous;
+  return current as T;
 }
 
 function propertySource(target: object, key: unknown): Source {
   let sources = propertySources.get(target);
   if (!sources) propertySources.set(target, sources = new Map());
+
   let source = sources.get(key);
-  if (!source) sources.set(key, source = node());
+  if (!source) {
+    source = node(target, key);
+    sources.set(key, source);
+  }
   return source;
 }
 
-function reactive<T>(value: T): T {
-  if (value === null || typeof value !== "object" || isRef(value)) {
-    return isRef(value) ? (value as ReactiveRef<unknown>).value as T : value;
+function trackKey(target: object, key: unknown): void {
+  track(propertySource(target, key));
+}
+
+function triggerKey(target: object, key: unknown): void {
+  if (suppressedStoreNotifications > 0) return;
+  const source = propertySources.get(target)?.get(key);
+  if (source) notify(source);
+}
+
+function triggerAll(target: object): void {
+  if (suppressedStoreNotifications > 0) return;
+  for (const source of propertySources.get(target)?.values() ?? []) notify(source);
+}
+
+function toReactive<T>(value: T): T {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    isRef(value) ||
+    !isProxyable(value)
+  ) {
+    return value;
   }
-  const target = raw(value as object);
-  const existing = reactiveValues.get(target);
-  if (existing) return existing as T;
 
-  if (target instanceof Map) return reactiveMap(target) as T;
-  if (target instanceof Set) return reactiveSet(target) as T;
-  if (target instanceof WeakMap) return reactiveWeakMap(target) as T;
-  if (target instanceof WeakSet) return reactiveWeakSet(target) as T;
+  return createReactiveObject(value) as T;
+}
 
-  const proxy = new Proxy(target, {
-    get(object, key, receiver) {
-      if (key === "__v_raw") return object;
-      track(propertySource(object, key));
-      const result = Reflect.get(object, key, receiver);
-      return reactive(result);
-    },
-    set(object, key, next, receiver) {
-      const previous = Reflect.get(object, key, receiver);
-      const previousLength = Array.isArray(object) ? object.length : 0;
-      const nextRaw = raw(next);
-      if (Object.is(raw(previous), nextRaw)) return true;
-      const result = Reflect.set(object, key, nextRaw, receiver);
-      if (result) {
-        batch(() => {
-          notify(propertySource(object, key));
-          notify(propertySource(object, ITERATE));
-          if (Array.isArray(object)) {
-            const numericKey = typeof key === "string" && key !== "" &&
-              String(Number(key)) === key && Number.isInteger(Number(key)) && Number(key) >= 0;
-            if (key === "length" || (numericKey && Number(key) >= previousLength)) {
-              notify(propertySource(object, "length"));
-            }
+function triggerAdded(target: object, key: PropertyKey, oldLength?: number): void {
+  if (suppressedStoreNotifications > 0) return;
+  triggerKey(target, key);
+
+  if (Array.isArray(target)) {
+    triggerKey(target, ARRAY_ITERATE);
+    if (isArrayIndex(key) && oldLength !== undefined && Number(key) >= oldLength) {
+      triggerKey(target, "length");
+    }
+  } else {
+    triggerKey(target, ITERATE);
+  }
+}
+
+function triggerChanged(
+  target: object,
+  key: PropertyKey,
+  next: unknown,
+  previous: unknown,
+  oldLength?: number
+): void {
+  if (suppressedStoreNotifications > 0 || Object.is(next, previous)) return;
+
+  if (Array.isArray(target) && key === "length") {
+    const length = Number(next);
+    triggerKey(target, "length");
+
+    if (oldLength !== undefined && length < oldLength) {
+      triggerKey(target, ARRAY_ITERATE);
+      for (const [dependencyKey, source] of propertySources.get(target) ?? []) {
+        if (isArrayIndex(dependencyKey as PropertyKey) && Number(dependencyKey) >= length) {
+          notify(source);
+        }
+      }
+    }
+    return;
+  }
+
+  triggerKey(target, key);
+}
+
+function triggerDeleted(target: object, key: PropertyKey): void {
+  if (suppressedStoreNotifications > 0) return;
+  triggerKey(target, key);
+  triggerKey(target, Array.isArray(target) ? ARRAY_ITERATE : ITERATE);
+}
+
+function ownHasProperty(this: object, key: PropertyKey): boolean {
+  const target = raw(this);
+  trackKey(target, key);
+  return hasOwn(target, key);
+}
+
+function objectHandlers(beforeRead?: () => void): ProxyHandler<object> {
+  return {
+    get(target, key, receiver) {
+      beforeRead?.();
+      if (key === "hasOwnProperty") return ownHasProperty;
+
+      const value = Reflect.get(target, key, receiver);
+      if (typeof key === "symbol" && key === Symbol.toStringTag) return value;
+      trackKey(target, key);
+
+      if (Array.isArray(target) && isArrayIndex(key) && isRef(value)) return value;
+
+      if (
+        Array.isArray(target) &&
+        (key === "includes" || key === "indexOf" || key === "lastIndexOf")
+      ) {
+        return (...args: unknown[]) => {
+          const method = value as (...items: unknown[]) => unknown;
+          const result = Reflect.apply(method, receiver, args);
+          if (result === false || result === -1) {
+            return Reflect.apply(method, target, args.map(argument => raw(argument)));
           }
+          return result;
+        };
+      }
+
+      if (Array.isArray(target) && typeof value === "function" && arrayMutators.has(key)) {
+        return (...args: unknown[]) =>
+          untrack(() => batch(() =>
+            Reflect.apply(value, receiver, args.map(argument => raw(argument)))
+          ));
+      }
+
+      if (isRef(value)) return toReactive(value.value);
+      return toReactive(value);
+    },
+
+    set(target, key, value) {
+      const previous = Reflect.get(target, key, target);
+      if (!Array.isArray(target) && isWritableRef(previous) && !isRef(value)) {
+        previous.value = value;
+        return true;
+      }
+      if (
+        !Array.isArray(target) &&
+        isRef(previous) &&
+        !isWritableRef(previous) &&
+        !isRef(value)
+      ) {
+        return true;
+      }
+
+      const hadKey = hasOwn(target, key);
+      const oldLength = Array.isArray(target) ? target.length : undefined;
+      const next = raw(value);
+
+      return batch(() => {
+        const result = Reflect.set(target, key, next, target);
+        if (result) {
+          if (!hadKey) triggerAdded(target, key, oldLength);
+          else triggerChanged(target, key, next, previous, oldLength);
+        }
+        return result;
+      });
+    },
+
+    deleteProperty(target, key) {
+      const hadKey = hasOwn(target, key);
+      return batch(() => {
+        const result = Reflect.deleteProperty(target, key);
+        if (result && hadKey) triggerDeleted(target, key);
+        return result;
+      });
+    },
+
+    defineProperty(target, key, descriptor) {
+      const hadKey = hasOwn(target, key);
+      const previousDescriptor = Reflect.getOwnPropertyDescriptor(target, key);
+      const previous = Reflect.get(target, key, target);
+      const oldLength = Array.isArray(target) ? target.length : undefined;
+
+      return batch(() => {
+        const result = Reflect.defineProperty(target, key, descriptor);
+        if (!result) return false;
+
+        const next = Reflect.get(target, key, target);
+        const nextDescriptor = Reflect.getOwnPropertyDescriptor(target, key);
+
+        if (!hadKey) triggerAdded(target, key, oldLength);
+        else if (
+          !Object.is(previous, next) ||
+          previousDescriptor?.get !== nextDescriptor?.get ||
+          previousDescriptor?.set !== nextDescriptor?.set
+        ) {
+          triggerChanged(target, key, next, previous, oldLength);
+        }
+
+        if (hadKey && previousDescriptor?.enumerable !== nextDescriptor?.enumerable) {
+          triggerKey(target, Array.isArray(target) ? ARRAY_ITERATE : ITERATE);
+        }
+        return true;
+      });
+    },
+
+    has(target, key) {
+      beforeRead?.();
+      trackKey(target, key);
+      return Reflect.has(target, key);
+    },
+
+    ownKeys(target) {
+      beforeRead?.();
+      trackKey(target, Array.isArray(target) ? ARRAY_ITERATE : ITERATE);
+      return Reflect.ownKeys(target);
+    }
+  };
+}
+
+function collectionIterator(
+  target: Map<unknown, unknown> | Set<unknown>,
+  method: PropertyKey
+): IterableIterator<unknown> {
+  const isMap = target instanceof Map;
+  trackKey(target, isMap && method === "keys" ? MAP_KEYS : ITERATE);
+
+  const iterator = Reflect.apply(
+    Reflect.get(target, method, target) as (...args: never[]) => Iterator<unknown>,
+    target,
+    []
+  );
+
+  return {
+    next() {
+      const result = iterator.next();
+      if (result.done) return result;
+
+      if (
+        (isMap && (method === "entries" || method === Symbol.iterator)) ||
+        (!isMap && method === "entries")
+      ) {
+        const [first, second] = result.value as [unknown, unknown];
+        return { done: false, value: [toReactive(first), toReactive(second)] };
+      }
+
+      return { done: false, value: toReactive(result.value) };
+    },
+    [Symbol.iterator]() {
+      return this;
+    }
+  };
+}
+
+function collectionHandlers(): ProxyHandler<object> {
+  return {
+    get(target, key) {
+      const isMap = target instanceof Map;
+      const isSet = target instanceof Set;
+      const isWeakMap = target instanceof WeakMap;
+      const isWeakSet = target instanceof WeakSet;
+      const isMapLike = isMap || isWeakMap;
+      const isSetLike = isSet || isWeakSet;
+      const collection = target as StoreCollection;
+
+      if (key === "__v_raw") return target;
+
+      if (key === "size" && (isMap || isSet)) {
+        trackKey(target, isMap ? MAP_KEYS : ITERATE);
+        return (target as Map<unknown, unknown> | Set<unknown>).size;
+      }
+
+      if (key === "get" && isMapLike) {
+        return (mapKey: unknown) => {
+          const rawKey = raw(mapKey);
+          trackKey(target, rawKey);
+          return toReactive(
+            (target as Map<unknown, unknown> | WeakMap<object, unknown>).get(rawKey as object)
+          );
+        };
+      }
+
+      if (key === "has") {
+        return (item: unknown) => {
+          const rawItem = raw(item);
+          trackKey(target, rawItem);
+          return collection.has(rawItem as object);
+        };
+      }
+
+      if (key === "set" && isMapLike) {
+        return (mapKey: unknown, value: unknown) => batch(() => {
+          const map = target as Map<unknown, unknown> | WeakMap<object, unknown>;
+          const rawKey = raw(mapKey);
+          const rawValue = raw(value);
+          const existed = map.has(rawKey as object);
+          const previous = map.get(rawKey as object);
+          map.set(rawKey as object, rawValue);
+
+          if (!existed) {
+            triggerKey(target, rawKey);
+            if (isMap) {
+              triggerKey(target, ITERATE);
+              triggerKey(target, MAP_KEYS);
+            }
+          } else if (!Object.is(previous, rawValue)) {
+            triggerKey(target, rawKey);
+            if (isMap) triggerKey(target, ITERATE);
+          }
+
+          return reactiveValues.get(target) ?? target;
         });
       }
-      return result;
-    },
-    deleteProperty(object, key) {
-      if (!Reflect.has(object, key)) return true;
-      const result = Reflect.deleteProperty(object, key);
-      if (result) {
-        notify(propertySource(object, key));
-        notify(propertySource(object, ITERATE));
-      }
-      return result;
-    },
-    has(object, key) {
-      track(propertySource(object, key));
-      return Reflect.has(object, key);
-    },
-    ownKeys(object) {
-      track(propertySource(object, ITERATE));
-      return Reflect.ownKeys(object);
-    }
-  });
 
-  rawValues.set(proxy, target);
-  reactiveValues.set(target, proxy);
+      if (key === "add" && isSetLike) {
+        return (value: unknown) => batch(() => {
+          const set = target as Set<unknown> | WeakSet<object>;
+          const rawValue = raw(value);
+          const existed = set.has(rawValue as object);
+          set.add(rawValue as object);
+          if (!existed) {
+            triggerKey(target, rawValue);
+            if (isSet) triggerKey(target, ITERATE);
+          }
+          return reactiveValues.get(target) ?? target;
+        });
+      }
+
+      if (key === "delete") {
+        return (item: unknown) => batch(() => {
+          const rawItem = raw(item);
+          const existed = collection.has(rawItem as object);
+          const result = collection.delete(rawItem as object);
+          if (existed && result) {
+            triggerKey(target, rawItem);
+            if (isMap || isSet) triggerKey(target, ITERATE);
+            if (isMap) triggerKey(target, MAP_KEYS);
+          }
+          return result;
+        });
+      }
+
+      if (key === "clear" && (isMap || isSet)) {
+        return () => batch(() => {
+          const strongCollection = target as Map<unknown, unknown> | Set<unknown>;
+          if (strongCollection.size === 0) return;
+          strongCollection.clear();
+          triggerAll(target);
+        });
+      }
+
+      if (key === "forEach" && (isMap || isSet)) {
+        return (
+          callback: (value: unknown, key: unknown, collection: unknown) => void,
+          thisArg?: unknown
+        ) => {
+          trackKey(target, ITERATE);
+          if (isMap) {
+            (target as Map<unknown, unknown>).forEach((value, mapKey) => {
+              callback.call(
+                thisArg,
+                toReactive(value),
+                toReactive(mapKey),
+                reactiveValues.get(target) ?? target
+              );
+            });
+          } else {
+            (target as Set<unknown>).forEach(value => {
+              const reactiveValue = toReactive(value);
+              callback.call(
+                thisArg,
+                reactiveValue,
+                reactiveValue,
+                reactiveValues.get(target) ?? target
+              );
+            });
+          }
+        };
+      }
+
+      if (
+        (key === "keys" || key === "values" || key === "entries" || key === Symbol.iterator) &&
+        (isMap || isSet)
+      ) {
+        return () => collectionIterator(target as Map<unknown, unknown> | Set<unknown>, key);
+      }
+
+      return Reflect.get(target, key, target);
+    }
+  };
+}
+
+const sharedObjectHandlers = objectHandlers();
+const sharedCollectionHandlers = collectionHandlers();
+
+function createReactiveObject<T extends object>(
+  target: T,
+  beforeRead?: () => void
+): T {
+  const value = raw(target);
+  if (!isProxyable(value)) return value as T;
+
+  const existing = reactiveValues.get(value);
+  if (existing && !beforeRead) return existing as T;
+
+  const collection =
+    value instanceof Map ||
+    value instanceof Set ||
+    value instanceof WeakMap ||
+    value instanceof WeakSet;
+  const handlers = collection
+    ? sharedCollectionHandlers
+    : beforeRead
+      ? objectHandlers(beforeRead)
+      : sharedObjectHandlers;
+
+  const proxy = new Proxy(value, handlers);
+  rawValues.set(proxy, value);
+  reactiveValues.set(value, proxy);
   return proxy as T;
 }
 
-function reactiveMap<K, V>(target: Map<K, V>): Map<K, V> {
-  const existing = reactiveValues.get(target);
-  if (existing) return existing as Map<K, V>;
-  const proxy = new Proxy(target, {
-    get(map, key) {
-      if (key === "__v_raw") return map;
-      if (key === "size") { track(propertySource(map, ITERATE)); return map.size; }
-      if (key === "get") return (search: K) => {
-        const mapKey = raw(search);
-        track(propertySource(map, mapKey));
-        return reactive(map.get(mapKey));
-      };
-      if (key === "has") return (search: K) => {
-        const mapKey = raw(search);
-        track(propertySource(map, mapKey));
-        return map.has(mapKey);
-      };
-      if (key === "set") return (search: K, value: V) => {
-        const mapKey = raw(search), next = raw(value);
-        const previous = map.get(mapKey);
-        map.set(mapKey, next);
-        if (!Object.is(previous, next)) {
-          notify(propertySource(map, mapKey));
-          notify(propertySource(map, ITERATE));
-        }
-        return proxy;
-      };
-      if (key === "delete") return (search: K) => {
-        const mapKey = raw(search);
-        const had = map.has(mapKey);
-        const result = map.delete(mapKey);
-        if (had) {
-          notify(propertySource(map, mapKey));
-          notify(propertySource(map, ITERATE));
-        }
-        return result;
-      };
-      if (key === "clear") return () => {
-        if (map.size === 0) return;
-        const keys = Array.from(map.keys());
-        map.clear();
-        for (const item of keys) notify(propertySource(map, item));
-        notify(propertySource(map, ITERATE));
-      };
-      if (key === "forEach") return (callback: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown) => {
-        track(propertySource(map, ITERATE));
-        map.forEach((value, item) => callback.call(thisArg, reactive(value), reactive(item), proxy));
-      };
-      if (key === Symbol.iterator || key === "entries") return function* () {
-        track(propertySource(map, ITERATE));
-        for (const [item, value] of map) yield [reactive(item), reactive(value)] as [K, V];
-      };
-      if (key === "keys") return function* () {
-        track(propertySource(map, ITERATE));
-        for (const item of map.keys()) yield reactive(item);
-      };
-      if (key === "values") return function* () {
-        track(propertySource(map, ITERATE));
-        for (const value of map.values()) yield reactive(value);
-      };
-      return Reflect.get(map, key, map);
-    }
-  });
-  rawValues.set(proxy, target);
-  reactiveValues.set(target, proxy);
-  return proxy as Map<K, V>;
+function reactive<T>(value: T): T {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    isRef(value) ||
+    !isProxyable(raw(value as object))
+  ) {
+    return value;
+  }
+
+  return createReactiveObject(raw(value as object)) as T;
 }
 
-function reactiveSet<T>(target: Set<T>): Set<T> {
-  const existing = reactiveValues.get(target);
-  if (existing) return existing as Set<T>;
-  const proxy = new Proxy(target, {
-    get(set, key) {
-      if (key === "__v_raw") return set;
-      if (key === "size") { track(propertySource(set, ITERATE)); return set.size; }
-      if (key === "has") return (item: T) => {
-        const value = raw(item);
-        track(propertySource(set, value));
-        return set.has(value);
-      };
-      if (key === "add") return (item: T) => {
-        const value = raw(item);
-        if (!set.has(value)) {
-          set.add(value);
-          notify(propertySource(set, value));
-          notify(propertySource(set, ITERATE));
+function reconcile(target: object, next: object): boolean {
+  if (Array.isArray(target) && Array.isArray(next)) {
+    let changed = false;
+
+    batch(() => {
+      for (let index = next.length; index < target.length; index++) {
+        const key = String(index);
+        if (hasOwn(target, key)) {
+          Reflect.deleteProperty(target, key);
+          triggerDeleted(target, key);
+          changed = true;
         }
-        return proxy;
-      };
-      if (key === "delete") return (item: T) => {
-        const value = raw(item), had = set.has(value), result = set.delete(value);
-        if (had) {
-          notify(propertySource(set, value));
-          notify(propertySource(set, ITERATE));
+      }
+
+      const oldLength = target.length;
+      target.length = next.length;
+      if (oldLength !== next.length) {
+        triggerChanged(target, "length", next.length, oldLength, oldLength);
+        changed = true;
+      }
+
+      for (let index = 0; index < next.length; index++) {
+        const key = String(index);
+        const previous = target[index];
+        const value = raw(next[index]);
+
+        if (
+          (isPlainObject(previous) && isPlainObject(value)) ||
+          (Array.isArray(previous) && Array.isArray(value))
+        ) {
+          if (reconcile(previous, value)) {
+            triggerKey(target, key);
+            changed = true;
+          }
+        } else if (!Object.is(previous, value) || !hasOwn(target, key)) {
+          const existed = hasOwn(target, key);
+          target[index] = value;
+          if (existed) triggerChanged(target, key, value, previous);
+          else triggerAdded(target, key, oldLength);
+          changed = true;
         }
-        return result;
-      };
-      if (key === "clear") return () => {
-        if (!set.size) return;
-        const values = Array.from(set);
-        set.clear();
-        for (const value of values) notify(propertySource(set, value));
-        notify(propertySource(set, ITERATE));
-      };
-      if (key === Symbol.iterator || key === "values" || key === "keys") return function* () {
-        track(propertySource(set, ITERATE));
-        for (const value of set) yield reactive(value);
-      };
-      if (key === "entries") return function* () {
-        track(propertySource(set, ITERATE));
-        for (const value of set) {
-          const item = reactive(value);
-          yield [item, item] as [T, T];
+      }
+    });
+
+    return changed;
+  }
+
+  if (!isPlainObject(target) || !isPlainObject(next)) return false;
+  let changed = false;
+
+  batch(() => {
+    for (const key of Reflect.ownKeys(target)) {
+      if (!hasOwn(next, key)) {
+        Reflect.deleteProperty(target, key);
+        triggerDeleted(target, key);
+        changed = true;
+      }
+    }
+
+    for (const key of Reflect.ownKeys(next)) {
+      const previous = Reflect.get(target, key, target);
+      const value = raw(Reflect.get(next, key, next));
+      const existed = hasOwn(target, key);
+
+      if (
+        existed &&
+        ((isPlainObject(previous) && isPlainObject(value)) ||
+          (Array.isArray(previous) && Array.isArray(value)))
+      ) {
+        if (reconcile(previous, value)) {
+          triggerKey(target, key);
+          changed = true;
         }
-      };
-      if (key === "forEach") return (callback: (value: T, key: T, set: Set<T>) => void, thisArg?: unknown) => {
-        track(propertySource(set, ITERATE));
-        set.forEach(value => callback.call(thisArg, reactive(value), reactive(value), proxy));
-      };
-      return Reflect.get(set, key, set);
+      } else if (!existed || !Object.is(previous, value)) {
+        Reflect.set(target, key, value, target);
+        if (existed) triggerChanged(target, key, value, previous);
+        else triggerAdded(target, key);
+        changed = true;
+      }
     }
   });
-  rawValues.set(proxy, target);
-  reactiveValues.set(target, proxy);
-  return proxy as Set<T>;
+
+  return changed;
 }
 
-function reactiveWeakMap<K extends WeakKey, V>(target: WeakMap<K, V>): WeakMap<K, V> {
-  const existing = reactiveValues.get(target);
-  if (existing) return existing as WeakMap<K, V>;
-  const proxy = new Proxy(target, {
-    get(map, key) {
-      if (key === "__v_raw") return map;
-      if (key === "get") return (item: K) => {
-        const mapKey = raw(item);
-        track(propertySource(map, mapKey));
-        return reactive(map.get(mapKey));
-      };
-      if (key === "has") return (item: K) => {
-        const mapKey = raw(item);
-        track(propertySource(map, mapKey));
-        return map.has(mapKey);
-      };
-      if (key === "set") return (item: K, value: V) => {
-        const mapKey = raw(item), next = raw(value), previous = map.get(mapKey);
-        map.set(mapKey, next);
-        if (!Object.is(previous, next)) notify(propertySource(map, mapKey));
-        return proxy;
-      };
-      if (key === "delete") return (item: K) => {
-        const mapKey = raw(item), had = map.has(mapKey), result = map.delete(mapKey);
-        if (had) notify(propertySource(map, mapKey));
-        return result;
-      };
-      return Reflect.get(map, key, map);
-    }
-  });
-  rawValues.set(proxy, target);
-  reactiveValues.set(target, proxy);
-  return proxy as WeakMap<K, V>;
-}
+function createAsyncStore<T extends object>(initial: State<T>): Store<T> {
+  const target = Object.create(null) as Record<PropertyKey, unknown>;
+  let hasSyncedValue = false;
+  let syncedValue: T | undefined;
 
-function reactiveWeakSet<T extends WeakKey>(target: WeakSet<T>): WeakSet<T> {
-  const existing = reactiveValues.get(target);
-  if (existing) return existing as WeakSet<T>;
-  const proxy = new Proxy(target, {
-    get(set, key) {
-      if (key === "__v_raw") return set;
-      if (key === "has") return (item: T) => {
-        const value = raw(item);
-        track(propertySource(set, value));
-        return set.has(value);
-      };
-      if (key === "add") return (item: T) => {
-        const value = raw(item), had = set.has(value);
-        set.add(value);
-        if (!had) notify(propertySource(set, value));
-        return proxy;
-      };
-      if (key === "delete") return (item: T) => {
-        const value = raw(item), had = set.has(value), result = set.delete(value);
-        if (had) notify(propertySource(set, value));
-        return result;
-      };
-      return Reflect.get(set, key, set);
+  const syncFromInitial = (): void => {
+    const next = initial.value;
+    if (!isPlainObject(next)) {
+      throw new TypeError("[Vynn] An async $store() initializer must resolve to a plain object.");
     }
-  });
-  rawValues.set(proxy, target);
-  reactiveValues.set(target, proxy);
-  return proxy as WeakSet<T>;
-}
 
-function rootStoreProxy<T extends object>(state: State<T>): Store<T> {
-  const target = Object.create(null) as T;
-  return new Proxy(target, {
-    get(_target, key) {
-      const root = reactive(state.value) as any;
-      return root[key];
-    },
-    set(_target, key, value) {
-      const root = reactive(state.value) as any;
-      root[key] = value;
-      return true;
-    },
-    deleteProperty(_target, key) {
-      const root = reactive(state.value) as any;
-      return delete root[key];
-    },
-    has(_target, key) {
-      return key in (reactive(state.value) as any);
-    },
-    ownKeys() {
-      return Reflect.ownKeys(state.value);
-    },
-    getOwnPropertyDescriptor(_target, key) {
-      const root = state.value as any;
-      if (!Object.prototype.hasOwnProperty.call(root, key)) return undefined;
-      return {
-        configurable: true,
-        enumerable: Object.prototype.propertyIsEnumerable.call(root, key),
-        writable: true,
-        value: root[key]
-      };
+    if (hasSyncedValue && Object.is(syncedValue, next)) return;
+
+    // The resource itself notifies every consumer that reads the store root.
+    // Suppress per-property notifications during reconciliation to avoid
+    // recursively re-running the observer that is currently syncing it.
+    suppressedStoreNotifications++;
+    try {
+      reconcile(target, raw(next));
+    } finally {
+      suppressedStoreNotifications--;
     }
-  }) as Store<T>;
+
+    syncedValue = next;
+    hasSyncedValue = true;
+  };
+
+  return createReactiveObject(target, syncFromInitial) as Store<T>;
 }
 
 type StoreInitializer<T extends object> = (
@@ -3022,6 +3346,13 @@ type StoreInitializer<T extends object> = (
 type StoreGetter<T extends object> = () =>
   T | PromiseLike<T> | Generator<unknown, T, unknown>;
 
+function assertStoreObject<T extends object>(value: T): T {
+  if (value === null || typeof value !== "object") {
+    throw new TypeError("[Vynn] $store() expects an object value.");
+  }
+  return value;
+}
+
 export function $store<T extends object>(initializer: StoreInitializer<T>): Store<T>;
 export function $store<T extends object>(initializer: StoreGetter<T>): Store<T>;
 export function $store<T extends object>(value: T): Store<T>;
@@ -3029,13 +3360,22 @@ export function $store<T extends object>(
   input: T | StoreInitializer<T> | StoreGetter<T>
 ): Store<T> {
   assertNotInComputedGetter("$store");
+
   if (typeof input === "function") {
-    return rootStoreProxy($state(input as StoreInitializer<T>) as State<T>);
+    const initial = $state(input as StoreInitializer<T>);
+    try {
+      const value = initial.value;
+      if (isPlainObject(value)) return createAsyncStore(initial);
+      return toReactive(assertStoreObject(value)) as Store<T>;
+    } catch {
+      return createAsyncStore(initial);
+    }
   }
+
   if (input === null || typeof input !== "object") {
     throw new TypeError("[Vynn] $store() expects an object or an initializer function.");
   }
-  return reactive(input) as Store<T>;
+  return toReactive(assertStoreObject(input)) as Store<T>;
 }
 
 export function getOwnerContextValue<T>(key: string | symbol): T | undefined {
