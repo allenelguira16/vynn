@@ -273,6 +273,10 @@ function getOwnerScopeValue(
 
 function getOwnerCreationScope(): Owner | null {
   if (activeOwner) return activeOwner;
+  // A running Computation is also the lifecycle parent for work created by
+  // its getter. Keep this separate from getOwner(), which remains transparent
+  // for computed/resource callbacks.
+  if (activeComputation?.running && !activeComputation.disposed) return activeComputation;
   const scope = activeOwnerScope;
   if (scope) {
     // Computation nodes are Owners for lifecycle attachment, but the public
@@ -388,12 +392,7 @@ function isComputationNode(owner: Owner): owner is Computation {
 }
 
 function disposeOwnerScope(owner: Owner): void {
-  const children = owner.children;
-  if (children) {
-    for (let i = children.length - 1; i >= 0; i--) disposeOwner(children[i]);
-    children.length = 0;
-    owner.children = undefined;
-  }
+  disposeOwnerChildren(owner);
 
   const cleanups = owner.cleanups;
   if (cleanups) {
@@ -475,6 +474,26 @@ function disposeComputationGraph(owner: Owner): void {
   }
 }
 
+function disposeOwnerChildren(owner: Owner): void {
+  const children = owner.children;
+  if (!children) return;
+
+  // A computation can own nested lifecycle nodes. Dispose those owner trees
+  // before the current owner's computations so cancellation and cleanup are
+  // depth-first, independent of insertion order between the two node kinds.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let index = children.length - 1; index >= 0; index--) {
+      const child = children[index];
+      if (!child) continue;
+      if (isComputationNode(child) !== (pass === 1)) continue;
+      disposeOwner(child);
+    }
+  }
+
+  children.length = 0;
+  owner.children = undefined;
+}
+
 export function disposeOwner(owner: Owner): void {
   if (owner.disposed) return;
   (owner as { disposed: boolean }).disposed = true;
@@ -483,12 +502,7 @@ export function disposeOwner(owner: Owner): void {
     mountedOwners.delete(owner);
     queuedOwnerMounts.delete(owner);
 
-    const children = owner.children;
-    if (children) {
-      for (let i = children.length - 1; i >= 0; i--) disposeOwner(children[i]);
-      children.length = 0;
-      owner.children = undefined;
-    }
+    disposeOwnerChildren(owner);
 
     if (isComputationNode(owner)) {
       const disposeGraph = owner.disposeGraph;
@@ -958,7 +972,13 @@ export function notify(source: Source): void {
         continue;
       }
 
-      if (observer !== activeComputation || notifyingActiveObserver) markDirty(observer);
+      if (
+        observer !== activeComputation ||
+        (observer.kind === "effect" && observer.priority === 1) ||
+        notifyingActiveObserver
+      ) {
+        markDirty(observer);
+      }
     }
   } finally {
     batchDepth--;
@@ -1070,8 +1090,12 @@ function applyResourceError(computation: Computation, error: unknown, runID: num
 }
 
 function executeWithOwner<T>(computation: Computation, callback: () => T): T {
-  if (computation.kind === "effect" ||
-      (computation as Computation & { exposeOwnerDuringRun?: boolean }).exposeOwnerDuringRun) {
+  if (computation.kind === "effect") {
+    // Effects expose their captured parent Owner through getOwner(), while the
+    // running Computation remains the lifecycle parent for nested work.
+    return runWithOwner(computation.parent, callback);
+  }
+  if ((computation as Computation & { exposeOwnerDuringRun?: boolean }).exposeOwnerDuringRun) {
     return runWithOwner(computation, callback);
   }
   // Computed/resource execution carries the parent context and resource scope,
@@ -2196,7 +2220,10 @@ export function getActiveComputedOwnerScope(): Owner | null | undefined {
 setActiveComputedOwnerResolver(getActiveComputedOwnerScope);
 
 export function assertNotInComputedGetter(name: string): void {
-  if (activeComputation?.kind === "computed" || activeComputation?.kind === "resource") {
+  if (
+    activeComputation?.kind === "computed" ||
+    (activeComputation?.kind === "resource" && !activeComputation.writable)
+  ) {
     throw new Error(
       `[vynn]: ${name}() cannot be created inside a $computed getter. Create it outside the getter and read its value instead.`
     );
@@ -2514,6 +2541,9 @@ function createResource<T>(
     get(): T {
       if (computation.disposed) {
         if (!computation.hasValue) {
+          if (computation.writable && computation.pendingPromise) {
+            throw new PendingReadError(computation.pendingPromise, computation);
+          }
           throw new Error("[Vynn] Cannot read a computed value after its owner was disposed before initialization.");
         }
         return computation.currentValue as T;
@@ -2705,8 +2735,9 @@ export function latest<T>(value: ReactiveRef<T>): T {
 export function isPendingInternal(value: object): boolean {
   if (!value || typeof value !== "object") return false;
   const computation = value as Computation;
+  if (computation.disposed) return false;
   if (Array.isArray(computation.observers)) track(computation);
-  return computation.pending === true;
+  return updateForRef(value)?.active === true || computation.pending === true;
 }
 export function createStateValueInternal<T>(value: T): State<T> {
   return createStateValue(value);
@@ -2735,7 +2766,9 @@ export function $renderEffect(callback: () => void): () => void {
   return createEffect(callback, 1);
 }
 
-export const $renderEffectInternal = $renderEffect;
+export function $renderEffectInternal(callback: () => void): void {
+  createEffect(callback, 1);
+}
 
 export function isPromisePending(value: unknown): boolean {
   return isPending(value);
