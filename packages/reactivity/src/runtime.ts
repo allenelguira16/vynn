@@ -1287,6 +1287,15 @@ function closeAsyncUpdate(update: AsyncUpdate, preserveOwnerScopes = false): voi
   for (const computation of update.affected) {
     if (computationUpdates.get(computation) === update) computationUpdates.delete(computation);
   }
+
+  // Draft-only dependency edges are not present in Source.observers. Release
+  // the store key sources they created when the speculative graph is discarded.
+  for (const dependencies of update.dependencies.values()) {
+    for (const dependency of dependencies) {
+      if (!dependency.observers?.length) releaseStoreSource(dependency);
+    }
+  }
+
   if (!preserveOwnerScopes) disposeDraftOwnerScopes(update);
 }
 
