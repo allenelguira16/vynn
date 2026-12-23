@@ -272,6 +272,14 @@ function getOwnerScopeValue(
 }
 
 function getOwnerCreationScope(): Owner | null {
+  // Effect callbacks expose their captured parent through getOwner(), but
+  // nested reactive work belongs to the effect's own lifecycle scope. An
+  // explicit nested runWithOwner() still takes precedence.
+  if (activeComputation?.kind === "effect" &&
+      activeComputation.running && !activeComputation.disposed) {
+    if (hasActiveOwnerOverride && activeOwner !== activeComputation.parent) return activeOwner;
+    return activeComputation;
+  }
   if (activeOwner) return activeOwner;
   // A running Computation is also the lifecycle parent for work created by
   // its getter. Keep this separate from getOwner(), which remains transparent
