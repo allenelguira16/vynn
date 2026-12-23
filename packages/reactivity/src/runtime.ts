@@ -194,7 +194,7 @@ let flushingSync = false;
 let effectFlushScheduled = false;
 let flushingEffects = false;
 
-const syncQueue = new Set<Computation>();
+const syncQueues: [Set<Computation>, Set<Computation>] = [new Set(), new Set()];
 const effectQueue = new Set<Computation>();
 const errorBoundaries = new WeakMap<Owner, ErrorBoundary | null>();
 const asyncBoundaries = new WeakMap<Owner, AsyncBoundaryHandler | null>();
@@ -430,7 +430,8 @@ function stopResourceInitializer(computation: Computation): void {
   computation.dirty = false;
   computation.queued = false;
   computation.controller = undefined;
-  syncQueue.delete(computation);
+  syncQueues[0].delete(computation);
+  syncQueues[1].delete(computation);
   effectQueue.delete(computation);
 
   const parent = computation.parent;
@@ -457,7 +458,8 @@ function disposeComputationGraph(owner: Owner): void {
   computation.cancelGenerator = undefined;
   computation.generator = undefined;
   computation.queued = false;
-  syncQueue.delete(computation);
+  syncQueues[0].delete(computation);
+  syncQueues[1].delete(computation);
   effectQueue.delete(computation);
   detachDependencies(computation);
 
@@ -889,7 +891,7 @@ function enqueue(computation: Computation): void {
     effectQueue.add(computation);
     scheduleEffects();
   } else {
-    syncQueue.add(computation);
+    syncQueues[computation.priority].add(computation);
     // A boundary may invalidate the computation currently running. Defer
     // the flush until it finishes instead of dequeuing a still-running node.
     if (batchDepth === 0 && !computation.running) flushSync();
@@ -2013,27 +2015,61 @@ function reportEffectError(error: unknown, computation: Computation): void {
   }
   throw error;
 }
+function takeRunnable(
+  queue: Set<Computation>,
+  deferred: Computation[]
+): Computation | undefined {
+  while (queue.size > 0) {
+    const candidate = queue.values().next().value as Computation | undefined;
+    if (!candidate) return undefined;
+    queue.delete(candidate);
+
+    if (candidate.disposed) {
+      candidate.queued = false;
+      continue;
+    }
+    if (candidate.running) {
+      // Temporarily rotate active computations so later runnable work is not
+      // blocked behind them. They are restored once this flush has drained.
+      deferred.push(candidate);
+      continue;
+    }
+
+    candidate.queued = false;
+    return candidate;
+  }
+  return undefined;
+}
+
+function restoreDeferred(
+  deferred: Computation[],
+  queueFor: (computation: Computation) => Set<Computation>
+): void {
+  for (const computation of deferred) {
+    if (computation.disposed) {
+      computation.queued = false;
+      continue;
+    }
+    if (computation.queued) queueFor(computation).add(computation);
+  }
+}
+
 function flushSync(): void {
   if (flushingSync || batchDepth > 0) return;
   flushingSync = true;
+  const deferred: Computation[] = [];
   try {
-    while (syncQueue.size > 0) {
-      let next: Computation | undefined;
-      for (const candidate of syncQueue) {
-        // A computation may be invalidated by its own boundary while it is
-        // rendering. Keep it queued until that execution has unwound.
-        if (candidate.running || candidate.disposed) continue;
-        if (!next || candidate.priority < next.priority) next = candidate;
-      }
-      // The queue may contain only currently-running nodes. Their finally
-      // blocks will invoke flushSync again once they become runnable.
+    while (true) {
+      const next =
+        takeRunnable(syncQueues[0], deferred) ??
+        takeRunnable(syncQueues[1], deferred);
       if (!next) break;
-
-      syncQueue.delete(next);
-      next.queued = false;
       if (next.dirty && !next.disposed) runComputation(next);
     }
   } finally {
+    restoreDeferred(deferred, computation =>
+      computation.priority === 0 ? syncQueues[0] : syncQueues[1]
+    );
     flushingSync = false;
   }
 }
@@ -2042,23 +2078,17 @@ function flushEffects(): void {
   effectFlushScheduled = false;
   if (flushingEffects) return;
   flushingEffects = true;
+  const deferred: Computation[] = [];
   try {
     flushSync();
-    while (effectQueue.size > 0) {
-      let next: Computation | undefined;
-      for (const candidate of effectQueue) {
-        if (candidate.running || candidate.disposed) continue;
-        next = candidate;
-        break;
-      }
+    while (true) {
+      const next = takeRunnable(effectQueue, deferred);
       if (!next) break;
-
-      effectQueue.delete(next);
-      next.queued = false;
       if (next.dirty && !next.disposed) runComputation(next);
       flushSync();
     }
   } finally {
+    restoreDeferred(deferred, () => effectQueue);
     flushingEffects = false;
     if (effectQueue.size > 0) scheduleEffects();
   }
