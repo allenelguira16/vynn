@@ -3260,119 +3260,39 @@ function createReactiveObject<T extends object>(
   return proxy as T;
 }
 
-function reconcile(target: object, next: object): boolean {
-  if (Array.isArray(target) && Array.isArray(next)) {
-    let changed = false;
+function rootStoreProxy<T extends object>(state: State<T>): Store<T> {
+  const target = Object.create(null) as T;
+  const getRoot = (): any => toReactive(assertStoreObject(state.value));
 
-    batch(() => {
-      for (let index = next.length; index < target.length; index++) {
-        const key = String(index);
-        if (hasOwn(target, key)) {
-          Reflect.deleteProperty(target, key);
-          triggerDeleted(target, key);
-          changed = true;
-        }
-      }
-
-      const oldLength = target.length;
-      target.length = next.length;
-      if (oldLength !== next.length) {
-        triggerChanged(target, "length", next.length, oldLength, oldLength);
-        changed = true;
-      }
-
-      for (let index = 0; index < next.length; index++) {
-        const key = String(index);
-        const previous = target[index];
-        const value = raw(next[index]);
-
-        if (
-          (isPlainObject(previous) && isPlainObject(value)) ||
-          (Array.isArray(previous) && Array.isArray(value))
-        ) {
-          if (reconcile(previous, value)) {
-            triggerKey(target, key);
-            changed = true;
-          }
-        } else if (!Object.is(previous, value) || !hasOwn(target, key)) {
-          const existed = hasOwn(target, key);
-          target[index] = value;
-          if (existed) triggerChanged(target, key, value, previous);
-          else triggerAdded(target, key, oldLength);
-          changed = true;
-        }
-      }
-    });
-
-    return changed;
-  }
-
-  if (!isPlainObject(target) || !isPlainObject(next)) return false;
-  let changed = false;
-
-  batch(() => {
-    for (const key of Reflect.ownKeys(target)) {
-      if (!hasOwn(next, key)) {
-        Reflect.deleteProperty(target, key);
-        triggerDeleted(target, key);
-        changed = true;
-      }
+  return new Proxy(target, {
+    get(_target, key) {
+      return getRoot()[key];
+    },
+    set(_target, key, value) {
+      getRoot()[key] = value;
+      return true;
+    },
+    deleteProperty(_target, key) {
+      return delete getRoot()[key];
+    },
+    has(_target, key) {
+      return key in getRoot();
+    },
+    ownKeys() {
+      // Delegating to the reactive root records its object/array iteration source.
+      return Reflect.ownKeys(getRoot());
+    },
+    getOwnPropertyDescriptor(_target, key) {
+      const root = getRoot();
+      const descriptor = Reflect.getOwnPropertyDescriptor(root, key);
+      if (!descriptor) return undefined;
+      return {
+        ...descriptor,
+        configurable: true,
+        value: root[key]
+      };
     }
-
-    for (const key of Reflect.ownKeys(next)) {
-      const previous = Reflect.get(target, key, target);
-      const value = raw(Reflect.get(next, key, next));
-      const existed = hasOwn(target, key);
-
-      if (
-        existed &&
-        ((isPlainObject(previous) && isPlainObject(value)) ||
-          (Array.isArray(previous) && Array.isArray(value)))
-      ) {
-        if (reconcile(previous, value)) {
-          triggerKey(target, key);
-          changed = true;
-        }
-      } else if (!existed || !Object.is(previous, value)) {
-        Reflect.set(target, key, value, target);
-        if (existed) triggerChanged(target, key, value, previous);
-        else triggerAdded(target, key);
-        changed = true;
-      }
-    }
-  });
-
-  return changed;
-}
-
-function createAsyncStore<T extends object>(initial: State<T>): Store<T> {
-  const target = Object.create(null) as Record<PropertyKey, unknown>;
-  let hasSyncedValue = false;
-  let syncedValue: T | undefined;
-
-  const syncFromInitial = (): void => {
-    const next = initial.value;
-    if (!isPlainObject(next)) {
-      throw new TypeError("[Vynn] An async $store() initializer must resolve to a plain object.");
-    }
-
-    if (hasSyncedValue && Object.is(syncedValue, next)) return;
-
-    // The resource itself notifies every consumer that reads the store root.
-    // Suppress per-property notifications during reconciliation to avoid
-    // recursively re-running the observer that is currently syncing it.
-    suppressedStoreNotifications++;
-    try {
-      reconcile(target, raw(next));
-    } finally {
-      suppressedStoreNotifications--;
-    }
-
-    syncedValue = next;
-    hasSyncedValue = true;
-  };
-
-  return createReactiveObject(target, syncFromInitial) as Store<T>;
+  }) as Store<T>;
 }
 
 type StoreInitializer<T extends object> = (
@@ -3398,14 +3318,7 @@ export function $store<T extends object>(
   assertNotInComputedGetter("$store");
 
   if (typeof input === "function") {
-    const initial = $state(input as StoreInitializer<T>);
-    try {
-      const value = initial.value;
-      if (isPlainObject(value)) return createAsyncStore(initial);
-      return toReactive(assertStoreObject(value)) as Store<T>;
-    } catch {
-      return createAsyncStore(initial);
-    }
+    return rootStoreProxy($state(input as StoreInitializer<T>) as State<T>);
   }
 
   if (input === null || typeof input !== "object") {
