@@ -13,6 +13,7 @@ import {
   getOwnerCleanups,
   getOwnerContextMap,
   getOwnerMounts,
+  getOwnerIdentityOwner,
   reserveOwnerIDReservations,
   runWithOwner,
   setOwnerDisposeCallback,
@@ -187,12 +188,12 @@ describe("life-cycle/owner.ts", () => {
   it("lazily creates and reuses owner metadata collections", () => {
     const owner = createOwner(null);
 
-    expect(owner.hasLifecycleWork).toBeUndefined();
+    expect(owner.children).toBeUndefined();
+    expect(owner.cleanups).toBeUndefined();
     expect(getOwnerChildren(owner)).toBe(owner.children);
     expect(getOwnerCleanups(owner)).toBe(owner.cleanups);
     expect(getOwnerMounts(owner)).toBe(owner.mount);
     expect(getOwnerContextMap(owner)).toBe(owner.context);
-    expect(owner.hasLifecycleWork).toBe(true);
 
     disposeOwner(owner);
   });
@@ -208,9 +209,9 @@ describe("life-cycle/owner.ts", () => {
     });
 
     expect(transparent.id).toBeUndefined();
-    expect(transparent.identityOwner).toBe(root);
+    expect(getOwnerIdentityOwner(transparent)).toBe(root);
     expect(child.id).toBe("0.");
-    expect(root.nodeCount).toBe(1);
+    expect(root.nextNodeID).toBe(1);
 
     disposeOwner(root);
   });
@@ -262,7 +263,7 @@ describe("life-cycle/owner.ts", () => {
       });
     });
 
-    expect(root.nodeCount).toBe(4);
+    expect(root.nextChildID).toBe(4);
     const next = runWithOwner(root, () => createOwner());
     expect(next.id).toBe("04");
 
@@ -305,9 +306,9 @@ describe("life-cycle/owner.ts", () => {
     const computation = runWithOwner(root, () => createComputation(() => {}));
     const finalize = vi.fn();
 
-    expect(computation.hasLifecycleWork).toBeUndefined();
+    expect(computation.onDispose).toBeUndefined();
     setOwnerDisposeCallback(computation, finalize);
-    expect(computation.hasLifecycleWork).toBe(true);
+    expect(computation.onDispose).toBeDefined();
 
     disposeOwner(root);
 
