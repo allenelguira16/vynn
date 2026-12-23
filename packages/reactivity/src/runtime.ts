@@ -166,7 +166,7 @@ export type AsyncBoundaryHandler = (promise: Promise<unknown>) => void;
 let activeOwner: Owner | null = null;
 let hasActiveOwnerOverride = false;
 let activeComputation: Computation | null = null;
-let activeEffectOwnerScope: Computation | null = null;
+let activeComputationCreationScope: Computation | null = null;
 
 const OWNER_SCOPE_KIND = Symbol("vynn.owner-context-scope");
 const OWNER_EXECUTION_SCOPE_KIND = Symbol("vynn.owner-execution-scope");
@@ -273,19 +273,19 @@ function getOwnerScopeValue(
 }
 
 function getOwnerCreationScope(): Owner | null {
-  // Effect callbacks expose their captured parent through getOwner(), but
-  // nested reactive work belongs to the effect's own lifecycle scope. An
-  // explicit nested runWithOwner() still takes precedence.
-  if (activeComputation?.kind === "effect" &&
-      activeEffectOwnerScope === activeComputation &&
-      activeComputation.running && !activeComputation.disposed) {
+  // Computation execution has a private lifecycle parent. User-supplied
+  // runWithOwner() temporarily clears this marker, so explicit Owner scopes
+  // (including null) take precedence over the implicit Computation scope.
+  if (
+    activeComputation &&
+    activeComputationCreationScope === activeComputation &&
+    activeComputation.running &&
+    !activeComputation.disposed
+  ) {
     return activeComputation;
   }
+  if (hasActiveOwnerOverride) return activeOwner;
   if (activeOwner) return activeOwner;
-  // A running Computation is also the lifecycle parent for work created by
-  // its getter. Keep this separate from getOwner(), which remains transparent
-  // for computed/resource callbacks.
-  if (activeComputation?.running && !activeComputation.disposed) return activeComputation;
   const scope = activeOwnerScope;
   if (scope) {
     // Computation nodes are Owners for lifecycle attachment, but the public
@@ -342,10 +342,10 @@ export function runWithOwner<T>(owner: Owner | null, callback: () => T): T {
   }
   const previous = activeOwner;
   const previousOverride = hasActiveOwnerOverride;
-  const previousEffectScope = activeEffectOwnerScope;
+  const previousCreationScope = activeComputationCreationScope;
   activeOwner = owner;
   hasActiveOwnerOverride = true;
-  activeEffectOwnerScope = null;
+  activeComputationCreationScope = null;
   try {
     return runOwnerScope({
       [OWNER_EXECUTION_SCOPE_KIND]: true,
@@ -356,30 +356,34 @@ export function runWithOwner<T>(owner: Owner | null, callback: () => T): T {
   } finally {
     activeOwner = previous;
     hasActiveOwnerOverride = previousOverride;
-    activeEffectOwnerScope = previousEffectScope;
+    activeComputationCreationScope = previousCreationScope;
   }
 }
 
-function runWithEffectOwnerScope<T>(computation: Computation, callback: () => T): T {
+function runWithComputationOwnerScope<T>(
+  computation: Computation,
+  callback: () => T,
+  exposeParent: boolean
+): T {
   const previousOwner = activeOwner;
   const previousOverride = hasActiveOwnerOverride;
-  const previousEffectScope = activeEffectOwnerScope;
+  const previousCreationScope = activeComputationCreationScope;
 
-  activeOwner = computation.parent;
+  activeOwner = exposeParent ? computation.parent : null;
   hasActiveOwnerOverride = true;
-  activeEffectOwnerScope = computation;
+  activeComputationCreationScope = computation;
 
   try {
     return runOwnerScope({
       [OWNER_EXECUTION_SCOPE_KIND]: true,
-      ownerContext: computation.parent ?? undefined,
+      ownerContext: exposeParent ? computation.parent ?? undefined : undefined,
       resourceReadOwner: computation.parent ?? undefined,
       parentScope: activeOwnerScope
     }, callback);
   } finally {
     activeOwner = previousOwner;
     hasActiveOwnerOverride = previousOverride;
-    activeEffectOwnerScope = previousEffectScope;
+    activeComputationCreationScope = previousCreationScope;
   }
 }
 
@@ -1166,15 +1170,17 @@ function executeWithOwner<T>(computation: Computation, callback: () => T): T {
     // Effects expose their captured parent through getOwner(), while their
     // implicit lifecycle scope remains the Computation. Explicit nested
     // runWithOwner() calls temporarily replace that lifecycle scope.
-    return runWithEffectOwnerScope(computation, callback);
+    return runWithComputationOwnerScope(computation, callback, true);
   }
   if ((computation as Computation & { exposeOwnerDuringRun?: boolean }).exposeOwnerDuringRun) {
     return runWithOwner(computation, callback);
   }
-  // Computed/resource execution carries the parent context and resource scope,
-  // but does not expose a lifecycle Owner through getOwner().
-  return runWithOwner(null, () =>
-    runWithComputedOwnerScopes(computation.parent, computation, callback)
+  // Computed/resource execution carries parent context transparently while
+  // retaining the Computation as the implicit lifecycle parent.
+  return runWithComputationOwnerScope(
+    computation,
+    () => runWithComputedOwnerScopes(computation.parent, computation, callback),
+    false
   );
 }
 
