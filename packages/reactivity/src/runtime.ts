@@ -474,8 +474,11 @@ function disposeComputationGraph(owner: Owner): void {
   computation.execute = NOOP_EXECUTE;
   releaseDisposedComputationFromUpdate(computation);
   computation.runID++;
+  const wasPending = computation.pending;
   computation.controller?.abort();
   computation.controller = undefined;
+  computation.pending = false;
+  if (wasPending) notify(pendingStatusSource(computation));
   computation.cancelGenerator?.();
   computation.cancelGenerator = undefined;
   computation.generator = undefined;
@@ -2759,10 +2762,11 @@ export function isAsyncComputed(value: object): boolean {
 export function isPending(value: unknown): boolean {
   if (!value || typeof value !== "object" || !isRef(value)) return false;
   const ref = value as object;
+  const computation = value as unknown as Computation;
+  if (computation.disposed) return false;
   track(pendingStatusSource(ref));
   const update = updateForRef(ref);
   if (update?.active) return true;
-  const computation = value as unknown as Computation;
   return computation.pending === true;
 }
 
