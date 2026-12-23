@@ -22,5 +22,5 @@ export function enterAsyncBoundary<T>(boundary: AsyncBoundary<T>): void {
   setOwnerContext(AWAIT_BOUNDARY, true);
   // Keep the shared runtime boundary registry in sync even when this component
   // is imported without the app-level runtime integration module.
-  enterRuntimeAsyncBoundary(boundary);
+  enterRuntimeAsyncBoundary((promise) => boundary(promise as Promise<T>));
 }
