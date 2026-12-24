@@ -6,7 +6,7 @@ import {
   isRef,
   isWritableRef,
   markRef,
-} from "../../src/reactivity/ref";
+} from "../src/index.js";
 
 describe("reactivity/ref.ts", () => {
   it("marks an object as a readonly reactive ref", () => {

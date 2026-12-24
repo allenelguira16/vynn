@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { configureReactivityRuntime } from "../../../src/runtime-integration";
-import { PendingReadError } from "../../../src/reactivity/async/pending-error";
-import { node } from "../../../src/reactivity/graph";
+import { configureReactivityRuntime, PendingReadError, node } from "../src/index.js";
 
 afterEach(() => {
   configureReactivityRuntime({ getAsyncBoundary: undefined });

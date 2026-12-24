@@ -1,4 +1,4 @@
-import { bindOwner, getOwner, getOwnerCleanups } from "@vynn/reactivity";
+import { bindOwner, getOwner, getOwnerCleanups, runWithOwner } from "@vynn/reactivity";
 import { $renderEffectInternal } from "@vynn/reactivity";
 import { $attr, setDOMAttributeValue, type AttributeValue } from "./$attr";
 import { addRenderEventListener, removeRenderEventListener } from "../host";
@@ -101,10 +101,10 @@ export function $spread<E extends Element, P extends Record<string, any>>(
       listener: (() => undefined) as EventListener,
     };
 
-    binding.listener = bindOwner((eventObject: Event) => {
+    binding.listener = runWithOwner(owner, () => bindOwner((eventObject: Event) => {
       if (typeof binding.handler !== "function") return;
       (binding.handler as (event: Event) => void)(eventObject);
-    });
+    }));
 
     eventBindings.set(name, binding);
     addRenderEventListener(element, binding.eventName, binding.listener, binding.capture);

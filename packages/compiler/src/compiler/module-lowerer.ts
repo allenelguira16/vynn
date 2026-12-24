@@ -40,8 +40,7 @@ export type ModuleLowererOptions = {
   isComponentFunctionDeclaration(declaration: Node): boolean;
   isComponentName(name: string): boolean;
   specializedForCallbacks: WeakSet<object>;
-  keyedForCallbacks: WeakSet<object>;
-  withForCallback<T>(parameters: Node[], callback: () => T, keyed?: boolean): T;
+  withForCallback<T>(parameters: Node[], callback: () => T): T;
   transformForCallbackItemParameter(
     parameters: Node[],
     body: NodeOfType<"BlockStatement">,
@@ -191,7 +190,6 @@ export class ModuleLowerer {
                   this.options.transformForCallbackItemParameter(node.params ?? [], body),
                   allocator,
                 ),
-              this.options.keyedForCallbacks.has(node),
             )
           : this.options.transformBlockStatement(body, allocator),
       );

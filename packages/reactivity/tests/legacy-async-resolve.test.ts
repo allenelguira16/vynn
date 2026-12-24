@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createOwner, disposeOwner, runWithOwner } from "../../../src/life-cycle/owner";
-import { $computed } from "../../../src/reactivity/computed";
-import { $state, type State } from "../../../src/reactivity/state";
-import { NotReadyError } from "../../../src/reactivity/async/not-ready-error";
-import { resolve } from "../../../src/reactivity/async/resolve";
+import { createOwner, disposeOwner, runWithOwner, $computed, $state, type State, NotReadyError, resolve } from "../src/index.js";
 
 function deferred<T>() {
   let resolvePromise!: (value: T) => void;

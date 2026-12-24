@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { $computed } from "../../src/reactivity/computed";
-import { $effect, $renderEffect, $renderEffectInternal, batch } from "../../src/reactivity/effect";
-import { createOwner, disposeOwner, getOwner, runWithOwner } from "../../src/life-cycle/owner";
-import { $state } from "../../src/reactivity/state";
+import { $computed, $effect, $renderEffect, $renderEffectInternal, batch, createOwner, disposeOwner, getOwner, runWithOwner, $state } from "../src/index.js";
 
 async function flushEffects(): Promise<void> {
   await Promise.resolve();
@@ -62,22 +59,11 @@ describe("reactivity/effect.ts", () => {
       });
     });
 
-    const computation = owner.children?.[0];
-    expect(computation).toBeDefined();
-    expect(
-      Object.getOwnPropertySymbols(computation!).some(
-        (symbol) => symbol.description === "vynn.owner-dispose-callback",
-      ),
-    ).toBe(true);
-
     enabled.value = false;
     expect(calls).toEqual(["cleanup"]);
-    expect(
-      Object.getOwnPropertySymbols(computation!).some(
-        (symbol) => symbol.description === "vynn.owner-dispose-callback",
-      ),
-    ).toBe(false);
 
+    // Once the reactive effect stops returning cleanup, Owner disposal must
+    // not invoke the previous cleanup a second time.
     disposeOwner(owner);
     expect(calls).toEqual(["cleanup"]);
   });

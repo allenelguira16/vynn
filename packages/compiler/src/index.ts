@@ -155,10 +155,6 @@ class TransformState {
   private readonly generatedIfExpressions = new WeakSet<object>();
   private readonly generatedForIndexReferences = new WeakSet<object>();
   private readonly generatedForItemReferences = new WeakSet<object>();
-  private readonly keyedForCallbacks = new WeakSet<object>();
-  /**
-   * Named .map() calls that must use a callback variant with a reactive index.
-   */
   private readonly namedMapCallbacks = new WeakMap<object, Node>();
   private readonly namedMapCallbackKeys = new WeakMap<object, Node>();
   private readonly namedMapCallbackSources = new WeakMap<object, Node>();
@@ -262,8 +258,7 @@ class TransformState {
       transformComponentVariable: (declaration) => this.componentLowerer.transformComponentVariable(declaration),
       transformComponentDeclaration: (node) => this.componentLowerer.transformComponentDeclaration(node),
       specializedForCallbacks: this.specializedForCallbacks,
-      keyedForCallbacks: this.keyedForCallbacks,
-      withForCallback: (parameters, callback, keyed) => this.listLowerer.withForCallback(parameters, callback, keyed),
+      withForCallback: (parameters, callback) => this.listLowerer.withForCallback(parameters, callback),
       transformForCallbackItemParameter: (parameters, body) => this.listLowerer.transformForCallbackItemParameter(parameters, body),
       isTypeOnlyPropRewriteKey: (key) => this.bindingAnalyzer.isTypeOnlyPropRewriteKey(key),
       throwLocatedError: (node, message) => this.throwLocatedError(node, message),
@@ -274,7 +269,6 @@ class TransformState {
       generatedForIndexReferences: this.generatedForIndexReferences,
       generatedForItemReferences: this.generatedForItemReferences,
       specializedForCallbacks: this.specializedForCallbacks,
-      keyedForCallbacks: this.keyedForCallbacks,
       getRuntimeHelper: (name) => this.runtimeImportManager.getRuntimeHelper(name),
       generateUidIdentifier: (hint) => this.nameAllocator.generateUidIdentifier(hint),
       transformForItemReference: (expression) => this.listLowerer.transformForItemReference(expression),
@@ -293,8 +287,8 @@ class TransformState {
       transformForCallbackItemParameter: (parameters, body) =>
         this.listLowerer.transformForCallbackItemParameter(parameters, body),
       transformBlockStatement: (block, allocator) => this.statementLowerer.transformBlockStatement(block, allocator),
-      withForCallback: (parameters, callback, keyed) =>
-        this.listLowerer.withForCallback(parameters, callback, keyed),
+      withForCallback: (parameters, callback) =>
+        this.listLowerer.withForCallback(parameters, callback),
       withShadowedForIndices: (parameters, callback) =>
         this.listLowerer.withShadowedForIndices(parameters, callback),
       isTypeOnlyPropRewriteKey: (key) => this.bindingAnalyzer.isTypeOnlyPropRewriteKey(key),
@@ -302,7 +296,6 @@ class TransformState {
     this.namedMapCallbackLowerer = new NamedMapCallbackLowerer({
       program: this.program,
       jsxKeyAttributes: this.jsxAnalyzer.jsxKeyAttributes,
-      keyedForCallbacks: this.keyedForCallbacks,
       specializedForCallbacks: this.specializedForCallbacks,
       namedMapCallbacks: this.namedMapCallbacks,
       namedMapCallbackKeys: this.namedMapCallbackKeys,
@@ -341,7 +334,6 @@ class TransformState {
       generatedForIndexReferences: this.generatedForIndexReferences,
       generatedForItemReferences: this.generatedForItemReferences,
       jsxKeyAttributes: this.jsxAnalyzer.jsxKeyAttributes,
-      keyedForCallbacks: this.keyedForCallbacks,
       specializedForCallbacks: this.specializedForCallbacks,
       namedMapCallbacks: this.namedMapCallbacks,
       namedMapCallbackKeys: this.namedMapCallbackKeys,
@@ -389,8 +381,7 @@ class TransformState {
       isComponentFunctionDeclaration,
       isComponentName,
       specializedForCallbacks: this.specializedForCallbacks,
-      keyedForCallbacks: this.keyedForCallbacks,
-      withForCallback: (parameters, callback, keyed) => this.listLowerer.withForCallback(parameters, callback, keyed),
+      withForCallback: (parameters, callback) => this.listLowerer.withForCallback(parameters, callback),
       transformForCallbackItemParameter: (parameters, body) =>
         this.listLowerer.transformForCallbackItemParameter(parameters, body),
       collectBindingNames: (node, names) => this.bindingAnalyzer.collectBindingNames(node, names),

@@ -57,6 +57,12 @@ jobs:
         run: pnpm lint
         timeout-minutes: 5
 
+      - name: Test async hydration regression
+        run: |
+          pnpm --filter @vynn/reactivity exec vitest run tests/pending-hydration.test.ts
+          pnpm --filter vynn exec vitest run tests/server/async-pending.test.ts
+        timeout-minutes: 5
+
       - name: Test
         run: pnpm test
         timeout-minutes: 20

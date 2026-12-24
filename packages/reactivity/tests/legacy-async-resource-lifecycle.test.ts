@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createOwner, disposeOwner, runWithOwner } from "../../../src/life-cycle/owner";
-import { $computed } from "../../../src/reactivity/computed";
-import { PendingReadError } from "../../../src/reactivity/async/pending-error";
-import { isPendingInternal } from "../../../src/reactivity/async/pending";
-import { $state } from "../../../src/reactivity/state";
+import { createOwner, disposeOwner, runWithOwner, $computed, PendingReadError, isPendingInternal, $state } from "../src/index.js";
 
 type Deferred<T> = {
   promise: Promise<T>;
