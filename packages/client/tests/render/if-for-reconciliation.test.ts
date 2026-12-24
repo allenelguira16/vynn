@@ -77,6 +77,58 @@ describe("render conditionals and keyed list reconciliation", () => {
     unmount();
   });
 
+  it("allows component-local reactive state inside keyed rows", () => {
+    const container = document.createElement("div");
+    const items = $state<Item[]>([
+      { id: "a", label: "Alpha" },
+      { id: "b", label: "Beta" },
+    ]);
+    const rows = new Map<string, HTMLButtonElement>();
+    const destroyed: string[] = [];
+    let list!: HTMLUListElement;
+
+    const Row = $cmpnt((props: { item: Item }) => {
+      const isOpen = $state(false);
+      const button = document.createElement("button");
+      button.dataset.id = props.item.id;
+      button.addEventListener("click", () => { isOpen.value = !isOpen.value; });
+      $insert(button, () => isOpen.value ? "Open " + props.item.label : "Closed " + props.item.label);
+      onDestroy(() => destroyed.push(props.item.id));
+      rows.set(props.item.id, button);
+      return button;
+    });
+
+    const unmount = renderToDOM(() => {
+      list = document.createElement("ul");
+      $insert(list, () => $for(
+        () => items.value,
+        (item) => Row({ get item() { return item.value; } }),
+        (item) => item.id,
+      ));
+      return list;
+    }, container);
+
+    const alpha = rows.get("a")!;
+    const beta = rows.get("b")!;
+    alpha.click();
+    expect(alpha.textContent).toBe("Open Alpha");
+
+    const [alphaItem, betaItem] = items.value;
+    items.value = [betaItem!, alphaItem!];
+
+    expect([...list.querySelectorAll("button")]).toEqual([beta, alpha]);
+    expect(alpha.textContent).toBe("Open Alpha");
+    expect(destroyed).toEqual([]);
+
+    items.value = [items.value[1]!];
+    expect([...list.querySelectorAll("button")]).toEqual([alpha]);
+    expect(destroyed).toEqual(["b"]);
+
+    unmount();
+    expect(destroyed).toEqual(["b", "a"]);
+    expect(container.childNodes).toHaveLength(0);
+  });
+
   it("keeps a branch's DOM nodes alive when keepAlive is enabled", () => {
     const container = document.createElement("div");
     const visible = $state(true);
@@ -281,8 +333,8 @@ describe("render conditionals and keyed list reconciliation", () => {
           (item, index) => {
             const row = document.createElement("li");
             created.push(row);
-            $insert(row, () => `${item.value.label}:${index}`);
-            const initialId = `position-${index}`;
+            $insert(row, () => `${item.value.label}:${index.value}`);
+            const initialId = `position-${index.value}`;
             onDestroy(() => destroyed.push(initialId));
             return row;
           },
@@ -411,9 +463,6 @@ describe("render conditionals and keyed list reconciliation", () => {
             },
           }),
           (item) => item.id,
-          true,
-          false,
-          true,
         ),
       );
       return list;

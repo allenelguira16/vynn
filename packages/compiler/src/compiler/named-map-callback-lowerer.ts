@@ -5,6 +5,7 @@ import {
   generatedNode,
   getNodeProperty,
   identifier,
+  isAssignmentPattern,
   isBlockStatement,
   isCallExpression,
   isComponentName,
@@ -33,7 +34,6 @@ import {
 export type NamedMapCallbackLowererOptions = {
   program: NodeOfType<"Program">;
   jsxKeyAttributes: WeakSet<object>;
-  keyedForCallbacks: WeakSet<object>;
   specializedForCallbacks: WeakSet<object>;
   namedMapCallbacks: WeakMap<object, Node>;
   namedMapCallbackKeys: WeakMap<object, Node>;
@@ -420,6 +420,11 @@ export class NamedMapCallbackLowerer {
       const variantId = this.options.generateUidIdentifier(binding.name + "For");
       const variantName = variantId.name;
       const clonedCallback = cloneNode(binding.callback);
+      if (isFunctionLike(clonedCallback) && isAssignmentPattern(clonedCallback.params[1])) {
+        const parameters = [...clonedCallback.params];
+        parameters[1] = clonedCallback.params[1].left;
+        setNodeProperty(clonedCallback, "params", parameters);
+      }
       const listKey = this.options.getMapCallbackKey(clonedCallback);
       let keySelectorStatement: Node | null = null;
       let keySelectorName: string | null = null;
@@ -434,7 +439,6 @@ export class NamedMapCallbackLowerer {
         }
 
         this.options.jsxKeyAttributes.add(listKey.attribute);
-        this.options.keyedForCallbacks.add(clonedCallback);
 
         // The original callback remains an ordinary function in the module.
         // Treat its key as compiler metadata too, even though the list uses

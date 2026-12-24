@@ -268,6 +268,12 @@ describe("Vynn JSX compiler", () => {
   });
 
   it("keeps reactive indexes for imported keyed callback companions", () => {
+    const callback = transformVynnOxc(
+      `export function renderUser(user, index) {
+        return <li key={user.id}>{index}</li>;
+      }`,
+      "render-user.tsx",
+    );
     const code = transformVynnOxc(
       `import { renderUser } from "./render-user";
       export function List() {
@@ -276,10 +282,16 @@ describe("Vynn JSX compiler", () => {
       "user-list-keyed-index.tsx",
     );
 
+    // The importing module uses the current three-argument $for API.
     expect(code).toContain("__vynn_key_renderUser");
-    expect(code).toMatch(/_renderUserKey,\s+false,\s+true,\s+true,\s+true/);
-  });
+    expect(code).toContain("_$for(() => users, _renderUserFor, _renderUserKey)");
 
+    // The companion is compiled in its source module, where the index
+    // parameter remains a reactive State rather than a plain map number.
+    expect(callback).toContain("__vynn_for_renderUser");
+    expect(callback).toContain("function _renderUserFor(user, index)");
+    expect(callback).toContain("index.value");
+  });
   it("preserves the map callback thisArg", () => {
     const code = transformVynnOxc(
       "function List() { return <>{users.map((user) => <li>{user.name}</li>, context)}</>; }",

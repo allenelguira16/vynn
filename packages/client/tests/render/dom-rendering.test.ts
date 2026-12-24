@@ -124,7 +124,11 @@ describe("render/dom-rendering.ts", () => {
         list,
         () => $for(
           () => items.value,
-          item => document.createTextNode(item.value),
+          item => {
+            const row = document.createElement("li");
+            $insert(row, () => item.value);
+            return row;
+          },
         ),
       );
       return list;

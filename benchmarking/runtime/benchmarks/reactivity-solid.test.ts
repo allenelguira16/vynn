@@ -13,8 +13,11 @@ import { describe, it } from "vitest";
 
 import * as vynnRuntime from "../.cache/vynn-runtime-bench/runtime.js";
 import {
+  createOwner,
+  disposeOwner,
   getActiveOwner,
   runWithComputedOwnerExecution,
+  runWithOwner,
   runWithOwnerExecution,
 } from "@vynn/reactivity";
 import type { Owner } from "@vynn/reactivity";
@@ -93,16 +96,7 @@ const vynn = vynnRuntime as typeof vynnRuntime & {
   createOwner(parent: null): unknown;
   disposeOwner(owner: unknown): void;
   runWithOwner<T>(owner: unknown, callback: () => T): T;
-  createComputedComputation(
-    callback: () => void,
-    owner: unknown | null,
-    ownerValidated?: boolean,
-  ): unknown;
-  createComputedComputationObjectLiteralForBenchmark(
-    callback: () => void,
-    owner: unknown | null,
-    ownerValidated?: boolean,
-  ): unknown;
+  createComputedComputation(callback: () => void): unknown;
 };
 
 const solidRuntimeAPI = solidRuntime as unknown as {
@@ -1450,28 +1444,32 @@ function profileComputedScopeDispatch(): {
   };
 
   const measure = (mode: "resolver" | "runningFlag"): number => {
-    const owner = { parent: null, children: [] } as Owner;
-    const computation = createComputedComputation(() => {}, owner, true);
+    const owner = createOwner(null);
+    let computation!: ReturnType<typeof createComputedComputation>;
     let elapsed = 0;
     let checksum = 0;
 
-    executeInitialComputation(computation, () => {
-      const start = performance.now();
-      for (let index = 0; index < count; index++) {
-        const matches = mode === "resolver"
-          ? getActiveComputedOwnerScope() === owner
-          : computation.running === true;
-        if (matches) checksum++;
-      }
-      elapsed = performance.now() - start;
+    runWithOwner(owner, () => {
+      computation = createComputedComputation(() => {
+        const start = performance.now();
+        for (let index = 0; index < count; index++) {
+          const matches = mode === "resolver"
+            ? getActiveComputedOwnerScope() === computation
+            : computation.running === true;
+          if (matches) checksum++;
+        }
+        elapsed = performance.now() - start;
+      });
     });
 
+    executeInitialComputation(computation);
+
     if (checksum !== count) {
-      computation.dispose();
-      throw new Error("Computed scope dispatch benchmark lost the active Owner.");
+      disposeOwner(owner);
+      throw new Error("Computed scope dispatch benchmark lost the active computation.");
     }
 
-    computation.dispose();
+    disposeOwner(owner);
     return elapsed;
   };
 
@@ -1522,9 +1520,14 @@ function profileVynnRawComputedConstruction(): {
       const nodes = new Array<unknown>(count);
       const start = performance.now();
 
-      for (let index = 0; index < count; index++) {
-        nodes[index] = vynn.createComputedComputation(callback, owner, true);
-      }
+      const createNodes = (): void => {
+        for (let index = 0; index < count; index++) {
+          nodes[index] = vynn.createComputedComputation(callback);
+        }
+      };
+
+      if (owner) vynn.runWithOwner(owner, createNodes);
+      else createNodes();
 
       const elapsed = performance.now() - start;
       if (sample >= warmupSamples) {

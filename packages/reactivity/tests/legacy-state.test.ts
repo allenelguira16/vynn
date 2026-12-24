@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { PendingReadError } from "../../src/reactivity/async/pending-error";
-import { isPendingInternal } from "../../src/reactivity/async/pending";
-import { node } from "../../src/reactivity/graph";
-import { $effect } from "../../src/reactivity/effect";
-import { $state, createStateValue } from "../../src/reactivity/state";
-import { REF, WRITABLE_REF, isRef, isWritableRef } from "../../src/reactivity/ref";
-import { createOwner, disposeOwner, runWithOwner } from "../../src/life-cycle/owner";
+import { PendingReadError, isPendingInternal, node, $effect, $state, createStateValue, REF, WRITABLE_REF, isRef, isWritableRef, createOwner, disposeOwner, runWithOwner } from "../src/index.js";
 
 async function flushEffects(): Promise<void> {
   await Promise.resolve();

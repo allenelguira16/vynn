@@ -88,8 +88,11 @@ export function $nodes(
 
   runWithOwner(owner, () =>
     $renderEffectInternal(() => {
-      // Resolve first. If NotReadyError occurs, preserve the current DOM.
-      const nextNodes = resolveNode(renderChild);
+      // A render computation owns its subscriptions and cleanup, while
+      // user-authored render callbacks remain scoped to the structural range
+      // Owner. Re-enter that Owner so event handlers, nested rows, and context
+      // providers capture the same lifecycle scope across reactive reruns.
+      const nextNodes = runWithOwner(owner, () => resolveNode(renderChild));
       const previousNodes = nodes;
 
       for (const node of nextNodes) {

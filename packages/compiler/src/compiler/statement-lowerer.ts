@@ -39,8 +39,7 @@ export type StatementLowererOptions = {
   transformComponentVariable(declaration: Node): boolean;
   transformComponentDeclaration(node: NodeOfType<"FunctionDeclaration">): Node;
   specializedForCallbacks: WeakSet<object>;
-  keyedForCallbacks: WeakSet<object>;
-  withForCallback<T>(parameters: Node[], callback: () => T, keyed?: boolean): T;
+  withForCallback<T>(parameters: Node[], callback: () => T): T;
   transformForCallbackItemParameter(parameters: Node[], body: NodeOfType<"BlockStatement">): NodeOfType<"BlockStatement">;
   isTypeOnlyPropRewriteKey(key: string): boolean;
   throwLocatedError(node: Node | null | undefined, message: string): never;
@@ -200,7 +199,6 @@ export class StatementLowerer {
                   ),
                   nestedAllocator,
                 ),
-              this.options.keyedForCallbacks.has(statement),
             )
           : this.transformBlockStatement(body, nestedAllocator),
       );

@@ -1,16 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { $computed, isPending } from "../../src/reactivity/computed";
-import { $effect } from "../../src/reactivity/effect";
-import { $state } from "../../src/reactivity/state";
-import { $store } from "../../src/reactivity/store";
+import { $computed, $effect, $state, $store, isPending } from "../src/index.js";
 
 async function flushEffects(): Promise<void> {
   await Promise.resolve();
   await Promise.resolve();
 }
 
-describe("reactivity/store.ts", () => {
+describe("unified runtime store", () => {
   describe("objects", () => {
     it("creates a reactive object", () => {
       const state = $store({ count: 0 });
@@ -426,18 +423,74 @@ describe("reactivity/store.ts", () => {
     expect(state.size).toBe(0);
   });
 
-  it("creates an asynchronous store from an async initializer", async () => {
+  it("reports pending status for an asynchronous store initializer", async () => {
     let resolveInitial!: (value: { count: number }) => void;
     const initial = new Promise<{ count: number }>(resolve => {
       resolveInitial = resolve;
     });
     const state = $store(() => initial);
+    const pending: boolean[] = [];
+    const stop = $effect(() => {
+      pending.push(isPending(state));
+    });
 
-    expect(() => state.count).toThrow();
-    resolveInitial({ count: 4 });
     await flushEffects();
 
-    expect(state.count).toBe(4);
+    expect(isPending(state)).toBe(true);
+    expect(pending).toEqual([true]);
+    expect(() => state.count).toThrow();
+
+    resolveInitial({ count: 4 });
+    await vi.waitFor(() => expect(state.count).toBe(4));
+    await flushEffects();
+
+    expect(isPending(state)).toBe(false);
+    expect(pending).toEqual([true, false]);
+    stop();
+  });
+
+  it("tracks pending status when an async store refresh resolves to the same value", async () => {
+    const refresh = $state(0);
+    const snapshot = { count: 0 };
+    const resolvers: Array<() => void> = [];
+    const state = $store(async () => {
+      void refresh.value;
+      return new Promise<{ count: number }>(resolve => {
+        resolvers.push(() => resolve(snapshot));
+      });
+    });
+    const pending: boolean[] = [];
+    const stop = $effect(() => {
+      pending.push(isPending(state));
+    });
+
+    await flushEffects();
+
+    expect(isPending(state)).toBe(true);
+    expect(pending).toEqual([true]);
+
+    resolvers.shift()?.();
+    await vi.waitFor(() => expect(state.count).toBe(0));
+    await flushEffects();
+
+    expect(isPending(state)).toBe(false);
+    expect(pending).toEqual([true, false]);
+
+    refresh.value = 1;
+
+    expect(isPending(state)).toBe(true);
+    await flushEffects();
+    expect(pending).toEqual([true, false, true]);
+
+    // Resolve to the exact same object reference. Pending status still has to
+    // transition to false even though the resource's value did not change.
+    resolvers.shift()?.();
+    await vi.waitFor(() => expect(isPending(state)).toBe(false));
+    await flushEffects();
+
+    expect(state.count).toBe(0);
+    expect(pending).toEqual([true, false, true, false]);
+    stop();
   });
 
   it("rejects primitive values passed to $store", () => {
@@ -447,6 +500,88 @@ describe("reactivity/store.ts", () => {
     expect(() => $store(null as never)).toThrow(
       "$store() expects an object or an initializer function.",
     );
+  });
+
+
+  it("does not notify object-key iteration when only an existing value changes", async () => {
+    const state = $store({ count: 1 });
+    const keys: string[][] = [];
+    const values: number[] = [];
+    const stopKeys = $effect(() => { keys.push(Object.keys(state)); });
+    const stopValues = $effect(() => { values.push(state.count); });
+
+    await flushEffects();
+    state.count = 2;
+    await flushEffects();
+
+    expect(keys).toEqual([["count"]]);
+    expect(values).toEqual([1, 2]);
+    stopKeys();
+    stopValues();
+  });
+
+  it("batches multi-index array mutations into one observer update", async () => {
+    const items = $store([1, 2, 3]);
+    const snapshots: number[][] = [];
+    const stop = $effect(() => { snapshots.push([...items]); });
+
+    await flushEffects();
+    items.splice(0, 2, 4, 5, 6);
+    await flushEffects();
+
+    expect(snapshots).toEqual([[1, 2, 3], [4, 5, 6, 3]]);
+    stop();
+  });
+
+  it("separates Map key iteration from value iteration", async () => {
+    const state = $store(new Map([["first", 1]]));
+    const keys: string[][] = [];
+    const values: number[][] = [];
+    const stopKeys = $effect(() => { keys.push([...state.keys()]); });
+    const stopValues = $effect(() => { values.push([...state.values()]); });
+
+    await flushEffects();
+    state.set("first", 2);
+    await flushEffects();
+
+    expect(keys).toEqual([["first"]]);
+    expect(values).toEqual([[1], [2]]);
+
+    state.set("second", 3);
+    await flushEffects();
+
+    expect(keys).toEqual([["first"], ["first", "second"]]);
+    expect(values).toEqual([[1], [2], [2, 3]]);
+    stopKeys();
+    stopValues();
+  });
+
+  it("does not proxy native objects or class instances", () => {
+    class Counter {
+      #value = 1;
+      increment() {
+        this.#value++;
+        return this.#value;
+      }
+    }
+
+    const date = new Date(0);
+    const counter = new Counter();
+    const state = $store({ date, counter });
+
+    expect(state.date).toBe(date);
+    expect(state.counter).toBe(counter);
+    expect(state.date.getTime()).toBe(0);
+    expect(state.counter.increment()).toBe(2);
+  });
+
+  it("preserves refs stored as values in collections", () => {
+    const count = $state(1);
+    const values = $store([count]);
+
+    expect(values[0]).toBe(count);
+    values[0]!.value = 2;
+    expect(count.value).toBe(2);
   });
 
 });
