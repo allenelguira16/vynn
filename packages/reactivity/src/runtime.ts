@@ -3,6 +3,7 @@
 export const REF: unique symbol = Symbol("vynn.reactivity.ref");
 export const WRITABLE_REF: unique symbol = Symbol("vynn.reactivity.writable-ref");
 export const ASYNC_DATA_SSR_KEY = "$AD";
+export const ASYNC_PENDING_STATUS_KEY = "$pending";
 
 export interface ReactiveRef<T> {
   readonly [REF]: T;
@@ -208,6 +209,8 @@ export interface ReactivityRuntimeIntegration {
   getAsyncBoundary?: () => AsyncBoundaryHandler | undefined;
   areHydrationClaimsDisabled?: () => boolean;
   withHydrationClaimsDisabled?: <T>(callback: () => T) => T;
+  /** Schedules a status transition after root and lazy hydration complete. */
+  runAfterHydration?: (callback: () => void) => void;
   beginHydrationAttempt?: () => unknown;
   rollbackHydrationAttempt?: (snapshot: unknown) => void;
 }
@@ -2385,6 +2388,11 @@ interface ResourceRuntime {
   values: Record<string, unknown>;
   hydrationValues: Record<string, unknown>;
   resourceIDs: WeakMap<object, string>;
+  /** Resources whose pending status selected an SSR branch. */
+  pendingStatusIDs: Set<string>;
+  /** SSR pending branches that must be preserved during initial hydration. */
+  hydrationPendingStatusIDs: Set<string>;
+  scheduledHydrationPendingStatusIDs: Set<string>;
 }
 
 const resourceRuntimes = new WeakMap<Owner, ResourceRuntime>();
@@ -2443,7 +2451,10 @@ function ensureResourceRuntime(owner: Owner | null = activeOwner): ResourceRunti
     runtime = {
       values: Object.create(null),
       hydrationValues: Object.create(null),
-      resourceIDs: new WeakMap()
+      resourceIDs: new WeakMap(),
+      pendingStatusIDs: new Set(),
+      hydrationPendingStatusIDs: new Set(),
+      scheduledHydrationPendingStatusIDs: new Set()
     };
     resourceRuntimes.set(root, runtime);
   }
@@ -2558,9 +2569,20 @@ export function initializeAsyncRuntime(): void {
   if (!runtime) return;
   const host = globalThis as typeof globalThis & { window?: Record<string, unknown> };
   const payload = host.window?.[ASYNC_DATA_SSR_KEY];
-  runtime.hydrationValues = payload && typeof payload === "object"
+  const hydrationValues = payload && typeof payload === "object"
     ? { ...(payload as Record<string, unknown>) }
     : Object.create(null);
+  const pendingStatusIDs = hydrationValues[ASYNC_PENDING_STATUS_KEY];
+  delete hydrationValues[ASYNC_PENDING_STATUS_KEY];
+
+  runtime.hydrationValues = hydrationValues;
+  runtime.hydrationPendingStatusIDs = new Set(
+    Array.isArray(pendingStatusIDs)
+      ? pendingStatusIDs.filter((id): id is string => typeof id === "string")
+      : []
+  );
+  runtime.pendingStatusIDs = new Set();
+  runtime.scheduledHydrationPendingStatusIDs = new Set();
   runtime.values = Object.create(null);
 }
 
@@ -2611,6 +2633,10 @@ export function writeAsyncResourceValue(
 
 export function getAsyncResourceValues(owner: Owner | null = activeOwner): Record<string, unknown> | undefined {
   return ensureResourceRuntime(owner)?.values;
+}
+
+export function getAsyncResourcePendingStatusIDs(owner: Owner | null = activeOwner): string[] {
+  return [...(ensureResourceRuntime(owner)?.pendingStatusIDs ?? [])];
 }
 
 function createResource<T>(
@@ -2806,6 +2832,75 @@ export function isAsyncComputed(value: object): boolean {
   return asyncComputedValues.has(value);
 }
 
+function getAsyncResourceHydrationIdentity(
+  computation: Computation
+): { resourceID: string; runtime: ResourceRuntime; owner: Owner } | undefined {
+  const owner = computation.owner ??
+    computation.resourceReadOwner ??
+    getAsyncResourceReadOwner();
+  if (!owner) return undefined;
+
+  if (!computation.owner) {
+    computation.resourceReadOwner = owner;
+    (computation.resourceReadOwners ??= new Set()).add(owner);
+  }
+
+  const resourceID = computation.owner
+    ? (computation.resourceID ??= allocateAsyncResourceID(owner))
+    : allocateAsyncResourceIDFor(computation, owner);
+  if (!resourceID) return undefined;
+
+  const runtime = ensureResourceRuntime(owner);
+  const rootOwner = getRootOwner(owner) ?? owner;
+  return runtime ? { resourceID, runtime, owner: rootOwner } : undefined;
+}
+
+function recordSSRPendingStatus(computation: Computation): void {
+  if (
+    typeof window !== "undefined" ||
+    !computation.asyncResource ||
+    computation.lazyGetter
+  ) return;
+
+  const identity = getAsyncResourceHydrationIdentity(computation);
+  identity?.runtime.pendingStatusIDs.add(identity.resourceID);
+}
+
+function hasHydrationPendingStatus(computation: Computation): boolean {
+  if (
+    typeof window === "undefined" ||
+    !computation.asyncResource ||
+    computation.lazyGetter
+  ) return false;
+
+  const identity = getAsyncResourceHydrationIdentity(computation);
+  if (!identity?.runtime.hydrationPendingStatusIDs.has(identity.resourceID)) {
+    return false;
+  }
+
+  const { runtime, resourceID, owner } = identity;
+
+  if (!runtime.scheduledHydrationPendingStatusIDs.has(resourceID)) {
+    runtime.scheduledHydrationPendingStatusIDs.add(resourceID);
+
+    const releasePendingStatus = (): void => {
+      runtime.scheduledHydrationPendingStatusIDs.delete(resourceID);
+      if (!runtime.hydrationPendingStatusIDs.delete(resourceID)) return;
+      if (!computation.disposed) notify(pendingStatusSource(computation));
+    };
+
+    if (runtimeIntegration?.runAfterHydration) {
+      // Keep the one-shot release attached to the hydration root, not to a
+      // short-lived component that may be disposed before the root finishes.
+      runWithOwner(owner, () => runtimeIntegration!.runAfterHydration!(releasePendingStatus));
+    } else {
+      queueMicrotask(releasePendingStatus);
+    }
+  }
+
+  return true;
+}
+
 export function isPending(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
 
@@ -2818,9 +2913,12 @@ export function isPending(value: unknown): boolean {
   const computation = ref as unknown as Computation;
   if (computation.disposed) return false;
   track(pendingStatusSource(ref));
+
   const update = updateForRef(ref);
-  if (update?.active) return true;
-  return computation.pending === true;
+  const pending = update?.active === true || computation.pending === true;
+
+  if (pending) recordSSRPendingStatus(computation);
+  return pending || hasHydrationPendingStatus(computation);
 }
 
 export function latest<T>(value: ReactiveRef<T>): T {

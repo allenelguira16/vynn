@@ -7,7 +7,11 @@ import {
   TEXT_SSR_SEPARATOR,
   RAW_HTML_SSR_ATTRIBUTE,
 } from "@vynn/render";
-import { getAsyncResourceValues } from "@vynn/reactivity";
+import {
+  ASYNC_PENDING_STATUS_KEY,
+  getAsyncResourcePendingStatusIDs,
+  getAsyncResourceValues,
+} from "@vynn/reactivity";
 import { getErrorBoundaryValues } from "@vynn/render";
 import { assertSafeAttributeName } from "@vynn/render";
 import { assertSafeURLAttribute } from "@vynn/render";
@@ -189,13 +193,15 @@ export function hasNoHTMLTags(str: string) {
 export function renderAsyncUtilities(nonce?: string) {
   const asyncValues = getAsyncResourceValues();
   const errorValues = getErrorBoundaryValues();
+  const pendingStatusIDs = getAsyncResourcePendingStatusIDs();
 
   // Empty hydration registries need no client bootstrap script. The client
   // readers already handle missing globals, so keep plain SSR output free of
   // an otherwise empty inline script.
   if (
     (!asyncValues || Object.keys(asyncValues).length === 0) &&
-    (!errorValues || errorValues.length === 0)
+    (!errorValues || errorValues.length === 0) &&
+    pendingStatusIDs.length === 0
   ) {
     return "";
   }
@@ -206,6 +212,9 @@ export function renderAsyncUtilities(nonce?: string) {
       serializeAsyncHydrationValue(value),
     ]),
   );
+  if (pendingStatusIDs.length > 0) {
+    encodedAsyncValues[ASYNC_PENDING_STATUS_KEY] = pendingStatusIDs;
+  }
 
   const values = {
     async: serializeForInlineScript(encodedAsyncValues),

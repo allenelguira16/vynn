@@ -826,6 +826,7 @@ installHydrationRuntime({
 });
 
 configureReactivityRuntime({
+  runAfterHydration,
   beginHydrationAttempt: () =>
     isHydrationClaimActive() ? beginHydrationClaim() : undefined,
   rollbackHydrationAttempt: (snapshot) => {
