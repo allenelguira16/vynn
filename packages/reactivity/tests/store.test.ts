@@ -57,6 +57,44 @@ describe("unified runtime store", () => {
       expect(isPending(array[0]!)).toBe(false);
     });
 
+    it("tracks two inline property sources and promotes larger property sets", async () => {
+      const state = $store({ id: 1, value: 2, label: "three" });
+      const snapshots: [number, number, string][] = [];
+      const stop = $effect(() => {
+        snapshots.push([state.id, state.value, state.label]);
+      });
+
+      await flushEffects();
+      state.value = 4;
+      await flushEffects();
+      state.label = "updated";
+      await flushEffects();
+
+      expect(snapshots).toEqual([
+        [1, 2, "three"],
+        [1, 4, "three"],
+        [1, 4, "updated"],
+      ]);
+
+      stop();
+      state.value = 5;
+      await flushEffects();
+      expect(snapshots).toHaveLength(3);
+
+      const restart = $effect(() => {
+        snapshots.push([state.id, state.value, state.label]);
+      });
+      await flushEffects();
+      state.id = 9;
+      await flushEffects();
+
+      expect(snapshots.slice(-2)).toEqual([
+        [1, 5, "updated"],
+        [9, 5, "updated"],
+      ]);
+      restart();
+    });
+
     it("tracks property changes", async () => {
       const state = $store({ count: 0 });
       const values: number[] = [];

@@ -11,6 +11,8 @@ import {
   getOwner,
   getOwnerChildren,
   getOwnerCleanups,
+  addOwnerCleanup,
+  removeOwnerCleanup,
   getOwnerContextMap,
   getOwnerMounts,
   getOwnerIdentityOwner,
@@ -22,6 +24,21 @@ import {
 } from "../src/index.js";
 
 describe("life-cycle/owner.ts", () => {
+  it("keeps identity bookkeeping off transparent Owners", () => {
+    const root = createOwner(null);
+    const transparent = runWithOwner(root, () => createOwner(root, { identity: false }));
+
+    expect(root.id).toBe(root.identityID);
+    expect(root.nextChildID).toBe(0);
+    expect(transparent.identityID).toBe(root.identityID);
+    expect(transparent.id).toBeUndefined();
+    expect(Object.hasOwn(transparent, "id")).toBe(false);
+    expect(Object.hasOwn(transparent, "nextChildID")).toBe(false);
+    expect(Object.hasOwn(transparent, "nextNodeID")).toBe(false);
+
+    disposeOwner(root);
+  });
+
   it("creates a root owner", () => {
     const owner = createOwner(null);
 
@@ -136,6 +153,74 @@ describe("life-cycle/owner.ts", () => {
     expect(cleanup).toHaveBeenCalledOnce();
     expect(nested.disposed).toBe(true);
     expect(nested.parent).toBeNull();
+  });
+
+  it("keeps two cleanup registrations inline and promotes the third to an array", () => {
+    const owner = createOwner(null);
+    const calls: string[] = [];
+    const first = () => calls.push("first");
+    const second = { dispose: () => calls.push("second") };
+    const third = () => calls.push("third");
+
+    addOwnerCleanup(owner, first);
+    expect(owner.cleanup1).toBe(first);
+    expect(owner.cleanup2).toBeUndefined();
+    expect(owner.cleanups).toBeUndefined();
+
+    addOwnerCleanup(owner, second);
+    expect(owner.cleanup1).toBe(first);
+    expect(owner.cleanup2).toBe(second);
+    expect(owner.cleanups).toBeUndefined();
+
+    addOwnerCleanup(owner, third);
+    expect(owner.cleanup1).toBeUndefined();
+    expect(owner.cleanup2).toBeUndefined();
+    expect(owner.cleanups).toEqual([first, second, third]);
+
+    disposeOwner(owner);
+    expect(calls).toEqual(["first", "second", "third"]);
+  });
+
+  it("removes inline cleanup entries without materializing the cleanup array", () => {
+    const owner = createOwner(null);
+    const calls: string[] = [];
+    const first = () => calls.push("first");
+    const second = () => calls.push("second");
+
+    addOwnerCleanup(owner, first);
+    addOwnerCleanup(owner, second);
+    removeOwnerCleanup(owner, first);
+
+    expect(owner.cleanup1).toBe(second);
+    expect(owner.cleanup2).toBeUndefined();
+    expect(owner.cleanups).toBeUndefined();
+
+    removeOwnerCleanup(owner, second);
+    expect(owner.cleanup1).toBeUndefined();
+    expect(owner.cleanup2).toBeUndefined();
+    expect(owner.cleanups).toBeUndefined();
+
+    disposeOwner(owner);
+    expect(calls).toEqual([]);
+  });
+
+  it("materializes inline cleanup entries for the public array API", () => {
+    const owner = createOwner(null);
+    const calls: string[] = [];
+    const first = () => calls.push("first");
+    const second = () => calls.push("second");
+
+    addOwnerCleanup(owner, first);
+    addOwnerCleanup(owner, second);
+    const cleanups = getOwnerCleanups(owner);
+
+    expect(cleanups).toEqual([first, second]);
+    expect(owner.cleanup1).toBeUndefined();
+    expect(owner.cleanup2).toBeUndefined();
+    expect(owner.cleanups).toBe(cleanups);
+
+    disposeOwner(owner);
+    expect(calls).toEqual(["first", "second"]);
   });
 
   it("runs disposable cleanup entries in registration order", () => {

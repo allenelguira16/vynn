@@ -8,7 +8,7 @@ import {
   createOwner,
   disposeOwner,
   getOwner,
-  getOwnerCleanups,
+  addOwnerCleanup,
   runWithOwner,
   type Owner,
 } from "@vynn/reactivity";
@@ -174,7 +174,7 @@ export function $if(
 
             // Disposing the branch also removes its complete DOM range. This runs
             // after descendant owners and branch effects have been cleaned up.
-            getOwnerCleanups(owner).push(() => {
+            addOwnerCleanup(owner,() => {
               if (branches?.get(key) === branch) branches.delete(key);
               removeBranchRange(range, fragment, owner);
             });
@@ -329,7 +329,7 @@ export function $if(
         }
       });
 
-      getOwnerCleanups(owner).push(() => {
+      addOwnerCleanup(owner,() => {
         removeManagedNode(marker, { scopeOwner: owner, disposeOwners: false });
       });
 
