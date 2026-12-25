@@ -128,7 +128,7 @@ export class ComponentPropsLowerer {
         propSource,
         replacements,
         prologue,
-        !options.stateItem,
+        !options.stateItem && !options.allowAdditionalParameters,
       )
     )
       return body;

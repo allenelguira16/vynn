@@ -39,6 +39,20 @@ describe("JSX component props", () => {
     expect(code).toContain("props.value");
   });
 
+  it("does not treat named map callback data as forwarded component children", () => {
+    const code = transformVynnOxc(
+      `function renderItem({ children }) {
+        return <Provider>{children}</Provider>;
+      }
+      function Page() {
+        return <>{items.map(renderItem)}</>;
+      }`,
+      "map-callback-children.tsx",
+    );
+
+    expect(code).toMatch(/get children\(\)\s*\{\s*return _\$region/);
+  });
+
   it("rewrites simple destructured props to lazy component accessors", () => {
     const code = transformVynnOxc(
       `function Card({ title, count }) {
