@@ -123,18 +123,29 @@ export class StatementLowerer {
         if (!declaration.init || !isExpression(declaration.init)) continue;
         const initializer = declaration.init;
         const needsHydrationScope = this.containsEagerJSX(initializer);
-        let transformed = this.options.transformExpression(initializer, allocator);
+        let transformed: ExpressionNode;
 
-        // Only eager local initializers need a hydration scope. Scoping every
-        // JSX expression also scopes Await children, props, and dynamic
-        // branches, which can be evaluated again during async rendering.
         if (needsHydrationScope) {
+          // Give eager JSX its own setup-statement context so template creation
+          // can happen directly inside the scope callback instead of requiring
+          // a nested IIFE just to return the rendered root.
+          const setup: Node[] = [];
+          const value = this.options.transformStatementContextExpression(
+            initializer,
+            allocator,
+            setup,
+            isJSXFragment(initializer),
+          );
+
+          setup.push(inheritSourceLocation(returnStatement(value), initializer));
           transformed = inheritSourceLocation(
             callExpression(this.options.getRuntimeHelper("$scope"), [
-              arrowFunctionExpression([], transformed),
+              arrowFunctionExpression([], blockStatement(setup)),
             ]),
             initializer,
           );
+        } else {
+          transformed = this.options.transformExpression(initializer, allocator);
         }
 
         setNodeProperty(declaration, "init", transformed);

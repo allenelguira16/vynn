@@ -3,6 +3,23 @@ import { describe, expect, it } from "vitest";
 import { transformVynnOxc } from "../src/index.ts";
 
 describe("JSX expression and rendering transforms", () => {
+  it("places eager JSX template setup directly inside its hydration scope", () => {
+    const code = transformVynnOxc(
+      `function Input(forms: { name: string }) {
+        const nameEl = <div>Name: {forms.name} Hi </div>;
+        return nameEl;
+      }`,
+      "scoped-jsx-initializer.tsx",
+    );
+
+    expect(code).toContain("const nameEl = _$scope(() => {");
+    expect(code).toContain("const _root = _tmpl1();");
+    expect(code).toContain("_$insert(_root, () => forms.name");
+    expect(code).toContain("_$finishTemplate(_root);");
+    expect(code).toContain("return _root;");
+    expect(code).not.toContain("_$scope(() => (() =>");
+  });
+
   it("turns arrays containing JSX into identity-based lists", () => {
     const code = transformVynnOxc(
       `function Page() {
