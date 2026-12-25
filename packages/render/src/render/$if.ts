@@ -244,7 +244,7 @@ export function $if(
           return;
         }
 
-        // Move the complete live range, not branch.nodes. Nested $nodes
+        // Move the complete live range, not branch.nodes. Nested regions
         // may have inserted siblings after that array was created.
         branch.range.moveTo(branch.fragment);
       }

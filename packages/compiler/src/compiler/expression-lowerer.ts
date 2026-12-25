@@ -73,7 +73,7 @@ export type ExpressionLowererOptions = {
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ExpressionLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
+  isRegionExpression(expression: Node): boolean;
   transformForCallbackItemParameter(parameters: Node[], body: Node): Node;
   transformBlockStatement(block: NodeOfType<"BlockStatement">, allocator: ExpressionLowererAllocator): NodeOfType<"BlockStatement">;
   withForCallback<T>(parameters: Node[], callback: () => T): T;
@@ -121,7 +121,7 @@ export class ExpressionLowerer {
    * Branches stay lazy. Scalar branches need their own dynamic range so
    * reactive values keep updating while that branch is active. Existing
    * control-flow helpers retain their own lifecycle and must not be wrapped
-   * by another $nodes call.
+   * by another region call.
    */
   private createIfExpression(
     test: ExpressionNode,
@@ -134,7 +134,7 @@ export class ExpressionLowerer {
       if (
         this.options.isForExpression(expression) ||
         this.options.isIfExpression(expression) ||
-        this.options.isNodesExpression(expression) ||
+        this.options.isRegionExpression(expression) ||
         this.options.containsJSX(source)
       ) {
         // JSX, lists, conditionals and existing dynamic regions already

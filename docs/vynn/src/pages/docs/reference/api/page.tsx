@@ -330,7 +330,7 @@ const ApiReferencePage = () => (
             <td>
               <code>$attr</code>, <code>$cache</code>, <code>$child</code>, <code>$cmpnt</code>,
               <code>$finishTemplate</code>, <code>$for</code>, <code>$if</code>, <code>$insert</code>,
-              <code>$nodes</code>, <code>$on</code>, <code>$sibling</code>, <code>$spread</code>,
+              <code>$region</code>, <code>$on</code>, <code>$sibling</code>, <code>$spread</code>,
               <code>$template</code>, <code>$text</code>
             </td>
             <td>Low-level JSX runtime helpers imported by generated compiler output.</td>

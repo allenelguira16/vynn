@@ -19,7 +19,7 @@ import {
   runWithOwner,
 } from "@vynn/reactivity";
 import { $state } from "@vynn/reactivity";
-import { $cmpnt, $nodes } from "@vynn/render";
+import { $cmpnt, $region } from "@vynn/render";
 import { createSSRErrorBoundary, resolveNode } from "@vynn/render";
 
 export type CatchSSRState =
@@ -140,8 +140,8 @@ export const Catch = $cmpnt(function Catch(props: {
     error.value = new Error(ssrData.message);
   }
 
-  return $nodes(() => {
-    // $nodes owns the render effect with a separate range Owner. Error
+  return $region(() => {
+    // $region owns the render effect with a separate range Owner. Error
     // reporting happens from that Owner, not from its parent render scope.
     const renderOwner = getOwner();
 
@@ -159,7 +159,7 @@ export const Catch = $cmpnt(function Catch(props: {
       }
 
       // Fallbacks belong to the parent error boundary. Keep it on both the
-      // replaceable view Owner and the $nodes render-effect Owner. The latter
+      // replaceable view Owner and the $region render-effect Owner. The latter
       // is where reportError() looks after a fallback throws.
       enterErrorBoundary(parentErrorBoundary);
       runWithOwner(renderOwner, () => enterErrorBoundary(parentErrorBoundary));

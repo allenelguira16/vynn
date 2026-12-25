@@ -58,7 +58,7 @@ export type HostElementLowererOptions = {
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: HostElementLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
+  isRegionExpression(expression: Node): boolean;
 };
 
 /**
@@ -342,7 +342,7 @@ export class HostElementLowerer {
       isNumericLiteral(expression) ||
       this.options.isForExpression(expression) ||
       this.options.isIfExpression(expression) ||
-      this.options.isNodesExpression(expression)
+      this.options.isRegionExpression(expression)
     ) {
       child = expression;
     } else if (
