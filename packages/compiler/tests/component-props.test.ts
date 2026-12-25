@@ -3,6 +3,41 @@ import { describe, expect, it } from "vitest";
 import { transformVynnOxc } from "../src/index.ts";
 
 describe("JSX component props", () => {
+  it("forwards a destructured children prop without adding another reactive region", () => {
+    const code = transformVynnOxc(
+      `function Form({ children }) {
+        return <Provider>{children}</Provider>;
+      }`,
+      "forwarded-children.tsx",
+    );
+
+    expect(code).toMatch(/get children\\(\\)\\s*\\{\\s*return [A-Za-z_$][\\w$]*\\.children;\\s*\\}/);
+    expect(code).not.toMatch(/return _\\$region\\(\\(\\) => [A-Za-z_$][\\w$]*\\.children\\)/);
+  });
+
+  it("keeps conditional children behind a conditional boundary", () => {
+    const code = transformVynnOxc(
+      `function Form({ children, enabled }) {
+        return <Provider>{enabled ? children : null}</Provider>;
+      }`,
+      "conditional-children.tsx",
+    );
+
+    expect(code).toContain("_$if");
+  });
+
+  it("keeps ordinary scalar child expressions reactive", () => {
+    const code = transformVynnOxc(
+      `function Form({ value }) {
+        return <Provider>{value}</Provider>;
+      }`,
+      "scalar-component-child.tsx",
+    );
+
+    expect(code).toContain("_$region");
+    expect(code).toContain("props.value");
+  });
+
   it("rewrites simple destructured props to lazy component accessors", () => {
     const code = transformVynnOxc(
       `function Card({ title, count }) {

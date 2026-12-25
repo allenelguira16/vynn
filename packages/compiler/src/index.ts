@@ -156,6 +156,7 @@ class TransformState {
   private readonly templateFactories = new Map<string, NodeOfType<"Identifier">>();
   private readonly generatedForExpressions = new WeakSet<object>();
   private readonly generatedIfExpressions = new WeakSet<object>();
+  private readonly forwardedChildrenReferences = new WeakSet<object>();
   private readonly generatedForIndexReferences = new WeakSet<object>();
   private readonly generatedForItemReferences = new WeakSet<object>();
   private readonly namedMapCallbacks = new WeakMap<object, Node>();
@@ -250,6 +251,8 @@ class TransformState {
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
       isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
+      isForwardedChildrenExpression: (expression) =>
+        this.forwardedChildrenReferences.has(expression),
       createDynamicExpression: (expression) => this.expressionLowerer.createDynamicExpression(expression),
     });
     this.statementLowerer = new StatementLowerer({
@@ -321,6 +324,7 @@ class TransformState {
       collectSwitchBindings: (statement, names) => this.bindingAnalyzer.collectSwitchBindings(statement, names),
       collectFunctionVarBindings: (node, names) => this.bindingAnalyzer.collectFunctionVarBindings(node, names),
       isTypeOnlyPropRewriteKey: (key) => this.bindingAnalyzer.isTypeOnlyPropRewriteKey(key),
+      forwardedChildrenReferences: this.forwardedChildrenReferences,
     });
     this.componentPropsLowerer = new ComponentPropsLowerer({
       usedNames: this.nameAllocator.usedNames,
@@ -329,6 +333,7 @@ class TransformState {
       collectBindingNames: (node, names) => this.bindingAnalyzer.collectBindingNames(node, names),
       collectDirectBlockBindings: (block, names) => this.bindingAnalyzer.collectDirectBlockBindings(block, names),
       collectFunctionVarBindings: (node, names) => this.bindingAnalyzer.collectFunctionVarBindings(node, names),
+      forwardedChildrenReferences: this.forwardedChildrenReferences,
       collectWritableComponentPropReferences: (node, names, writes, shadowed) =>
         this.componentPropReferenceRewriter.collectWritableComponentPropReferences(node, names, writes, shadowed),
       rewriteComponentPropReferences: (node, replacements, shadowed) =>
@@ -358,6 +363,7 @@ class TransformState {
       filename: this.filename,
       componentPropsLowerer: this.componentPropsLowerer,
       jsxKeyAttributes: this.jsxAnalyzer.jsxKeyAttributes,
+      forwardedChildrenReferences: this.forwardedChildrenReferences,
       createIdentifierAllocator: () => this.nameAllocator.createIdentifierAllocator(),
       generateUidIdentifier: (hint) => this.nameAllocator.generateUidIdentifier(hint),
       getRuntimeHelper: (name) => this.runtimeImportManager.getRuntimeHelper(name),
