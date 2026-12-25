@@ -23,6 +23,7 @@ describe("render/$for.ts", () => {
       { id: "b", label: "B" },
     ]);
     const disposed: string[] = [];
+    let removedRowOwner: object | undefined;
 
     const rendered = runWithOwner(owner, () =>
       $for(
@@ -31,6 +32,7 @@ describe("render/$for.ts", () => {
           const id = item.value.id;
           const rowOwner = getOwner();
           if (!rowOwner) throw new Error("Expected the list mapper to run in its row Owner.");
+          if (id === "b") removedRowOwner = rowOwner;
           getOwnerCleanups(rowOwner).push(() => disposed.push(id));
 
           return $region(() => `${item.value.label}:${index.value}`);
@@ -74,6 +76,12 @@ describe("render/$for.ts", () => {
 
     expect(rowTexts()).toEqual([aText]);
     expect(bText!.parentNode).toBeNull();
+    expect(removedRowOwner).toBeDefined();
+    expect(
+      Object.getOwnPropertySymbols(removedRowOwner!).some(
+        (symbol) => symbol.description === "vynn.for.rendered",
+      ),
+    ).toBe(false);
     expect(aText!.data).toBe("A updated:0");
 
     items.value = [
@@ -93,6 +101,37 @@ describe("render/$for.ts", () => {
 
     expect(parent.childNodes).toHaveLength(0);
     expect(disposed.sort()).toEqual(["a", "b", "c"]);
+  });
+
+  it("omits unused per-row item and index state fields", () => {
+    const owner = createOwner(null);
+    const items = createStateValue<Item[]>([{ id: "a", label: "A" }]);
+    let rowOwner: object | undefined;
+
+    runWithOwner(owner, () =>
+      $for(
+        () => items.value,
+        (item) => {
+          rowOwner = getOwner() ?? undefined;
+          return $region(() => item.value.label);
+        },
+        (item) => item.id,
+      ),
+    );
+
+    expect(rowOwner).toBeDefined();
+    const ownerFields = rowOwner as { cleanups?: unknown[]; disposeCallback?: unknown };
+    expect(ownerFields.cleanups).toBeUndefined();
+    expect(typeof ownerFields.disposeCallback).toBe("function");
+    const descriptions = Object.getOwnPropertySymbols(rowOwner!).map(
+      (symbol) => symbol.description,
+    );
+    expect(descriptions).not.toContain("vynn.for.item-state");
+    expect(descriptions).not.toContain("vynn.for.index-state");
+    expect(descriptions).toContain("vynn.for.item-value");
+
+    disposeOwner(owner);
+    expect(ownerFields.disposeCallback).toBeUndefined();
   });
 
   it("uses positional identity when no key selector is provided", async () => {

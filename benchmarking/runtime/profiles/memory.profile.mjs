@@ -116,6 +116,82 @@ function createVynnRowsView(runtime, rowCount, mode = "keyed") {
   return Page({ rowCount });
 }
 
+function createSolidRowsView(solid, templates, rowCount, mode = "keyed") {
+  const [rows] = solid.createStore(createItems(rowCount));
+  const table = templates.table();
+  const body = table.querySelector("tbody");
+  if (!body) throw new Error("Solid memory-profile template is missing tbody.");
+
+  const list = solid.createComponent(solid.For, {
+    get each() {
+      return rows;
+    },
+    keyed: mode === "keyed" ? (row) => row.id : false,
+    children: (row) => {
+      const element = templates.row();
+      const idCell = element.children.item(0);
+      const valueCell = element.children.item(1);
+      if (!idCell || !valueCell) {
+        throw new Error("Solid memory-profile row template is missing a cell.");
+      }
+
+      solid.createRenderEffect(
+        () => String(row().id),
+        (value) => { idCell.textContent = value; },
+      );
+      solid.createRenderEffect(
+        () => "Hi key-" + row().value,
+        (value) => { valueCell.textContent = value; },
+      );
+      return element;
+    },
+  });
+
+  const marker = document.createTextNode("");
+  body.appendChild(marker);
+  let previousNodes = [];
+  solid.createRenderEffect(
+    () => list(),
+    (nextNodes) => {
+      const nextSet = new Set(nextNodes);
+      for (const previous of previousNodes) {
+        if (!nextSet.has(previous) && previous.parentNode === body) {
+          body.removeChild(previous);
+        }
+      }
+
+      let cursor = body.firstChild;
+      for (const node of nextNodes) {
+        if (node === cursor) {
+          cursor = cursor?.nextSibling ?? null;
+        } else {
+          body.insertBefore(node, cursor && cursor !== marker ? cursor : marker);
+        }
+      }
+      while (cursor && cursor !== marker) {
+        const next = cursor.nextSibling;
+        body.removeChild(cursor);
+        cursor = next;
+      }
+      previousNodes = nextNodes;
+    },
+  );
+
+  return table;
+}
+
+function mountSolid(solid, createView, mountPoint) {
+  let dispose;
+  solid.createRoot((disposeRoot) => {
+    dispose = disposeRoot;
+    mountPoint.append(createView());
+  });
+  return () => {
+    dispose();
+    mountPoint.textContent = "";
+  };
+}
+
 function mountDOMOnly(createView, mountPoint) {
   const view = createView();
   mountPoint.append(view);
@@ -184,50 +260,69 @@ function getMedianDelta(samples, phase, metric) {
   return median(samples.map((sample) => sample[phase][metric] - sample.before[metric]));
 }
 
-async function profileRowCount(runtime, rowCount, sampleCount, mode) {
+async function profileRowCount(runtime, solid, templates, rowCount, sampleCount, mode) {
   const domSamples = [];
+  const solidSamples = [];
   const vynnSamples = [];
 
-  for (let index = 0; index < sampleCount; index++) {
-    const measureDOM = () =>
-      profileSample(
-        createDOMOnlyRowsView,
-        (createView, mountPoint) => mountDOMOnly(createView, mountPoint),
-        rowCount,
-      );
-    const measureVynn = () =>
-      profileSample(
-        (count) => createVynnRowsView(runtime, count, mode),
-        (createView, mountPoint) => mountVynn(runtime, createView, mountPoint),
-        rowCount,
-      );
+  const measureDOM = () =>
+    profileSample(
+      createDOMOnlyRowsView,
+      (createView, mountPoint) => mountDOMOnly(createView, mountPoint),
+      rowCount,
+    );
+  const measureSolid = () =>
+    profileSample(
+      (count) => createSolidRowsView(solid, templates, count, mode),
+      (createView, mountPoint) => mountSolid(solid, createView, mountPoint),
+      rowCount,
+    );
+  const measureVynn = () =>
+    profileSample(
+      (count) => createVynnRowsView(runtime, count, mode),
+      (createView, mountPoint) => mountVynn(runtime, createView, mountPoint),
+      rowCount,
+    );
 
-    // Alternating order reduces systematic warm-up and allocator bias.
-    if (index % 2 === 0) {
-      domSamples.push(await measureDOM());
-      vynnSamples.push(await measureVynn());
-    } else {
-      vynnSamples.push(await measureVynn());
-      domSamples.push(await measureDOM());
+  const orders = [
+    [measureDOM, measureSolid, measureVynn],
+    [measureSolid, measureVynn, measureDOM],
+    [measureVynn, measureDOM, measureSolid],
+  ];
+  for (let index = 0; index < sampleCount; index++) {
+    for (const measure of orders[index % orders.length]) {
+      const sample = await measure();
+      if (measure === measureDOM) domSamples.push(sample);
+      else if (measure === measureSolid) solidSamples.push(sample);
+      else vynnSamples.push(sample);
     }
   }
 
   const domLiveHeap = getMedianDelta(domSamples, "mounted", "heapUsed");
+  const solidLiveHeap = getMedianDelta(solidSamples, "mounted", "heapUsed");
   const vynnLiveHeap = getMedianDelta(vynnSamples, "mounted", "heapUsed");
+  const solidDisposedHeap = getMedianDelta(solidSamples, "disposed", "heapUsed");
   const vynnDisposedHeap = getMedianDelta(vynnSamples, "disposed", "heapUsed");
+  const solidLiveRss = getMedianDelta(solidSamples, "mounted", "rss");
   const vynnLiveRss = getMedianDelta(vynnSamples, "mounted", "rss");
+  const solidDisposedRss = getMedianDelta(solidSamples, "disposed", "rss");
   const vynnDisposedRss = getMedianDelta(vynnSamples, "disposed", "rss");
-  const incrementalHeap = vynnLiveHeap - domLiveHeap;
 
   return {
     rows: rowCount,
     "DOM-only heap MiB": roundMiB(domLiveHeap),
+    "Solid component heap MiB": roundMiB(solidLiveHeap),
     "Vynn component heap MiB": roundMiB(vynnLiveHeap),
-    "Vynn component heap bytes/row": Math.round(vynnLiveHeap / rowCount),
-    "Vynn over DOM MiB": roundMiB(incrementalHeap),
-    "over DOM bytes/row": Math.round(incrementalHeap / rowCount),
+    "Solid over DOM MiB": roundMiB(solidLiveHeap - domLiveHeap),
+    "Vynn over DOM MiB": roundMiB(vynnLiveHeap - domLiveHeap),
+    "Vynn over Solid MiB": roundMiB(vynnLiveHeap - solidLiveHeap),
+    "Solid bytes/row": Math.round(solidLiveHeap / rowCount),
+    "Vynn bytes/row": Math.round(vynnLiveHeap / rowCount),
+    "Solid residual heap MiB": roundMiB(solidDisposedHeap),
     "Vynn residual heap MiB": roundMiB(vynnDisposedHeap),
+    "Solid live RSS MiB": roundMiB(solidLiveRss),
     "Vynn live RSS MiB": roundMiB(vynnLiveRss),
+    "Solid residual RSS MiB": roundMiB(solidDisposedRss),
     "Vynn residual RSS MiB": roundMiB(vynnDisposedRss),
   };
 }
@@ -333,7 +428,7 @@ async function profileVynnAllocations(runtime, rowCount, mode) {
 
   console.log(
     "\\nVynn allocation profile: " + rowCount.toLocaleString() +
-      " component rows, 1 KiB sampling interval",
+      " inline-template rows, 1 KiB sampling interval",
   );
   console.log(
     "Sampled allocations are grouped by allocation stack leaf. The values are statistical estimates, " +
@@ -439,7 +534,21 @@ async function main() {
     CustomEvent: dom.window.CustomEvent,
   });
 
-  // Measure module evaluation separately. The compiled RowItem and RowsPage
+  // Load the same pinned Solid 2 runtime used by the renderer benchmark. Imports
+  // happen only after the jsdom globals exist, as both renderers capture them.
+  const [solidModule, webModule] = await Promise.all([
+    import("../.cache/solid/node_modules/solid-js/dist/solid.js"),
+    import("../.cache/solid/node_modules/@solidjs/web/dist/web.js"),
+  ]);
+  const solid = solidModule;
+  const templates = {
+    table: webModule.template(
+      '<div class="max-h-[70vh] overflow-auto rounded-box border border-base-300"><table class="table table-sm table-zebra"><thead class="sticky top-0 z-10"><tr><th class="w-24">ID</th><th>Value</th></tr></thead><tbody></tbody></table></div>',
+    ),
+    row: webModule.template('<tr><td class="font-mono"></td><td></td></tr>'),
+  };
+
+  // Measure module evaluation separately. The compiled inline row callbacks and RowsPage
   // declare their reusable $template factories at module scope, so this delta
   // includes those one-time factory closures and the runtime bundle setup.
   await collectGarbage();
@@ -509,7 +618,7 @@ async function main() {
     for (const mode of ["keyed", "positional"]) {
       const results = [];
       for (const rowCount of rowCounts) {
-        results.push(await profileRowCount(runtime, rowCount, sampleCount, mode));
+        results.push(await profileRowCount(runtime, solid, templates, rowCount, sampleCount, mode));
       }
 
       console.log(
@@ -518,10 +627,8 @@ async function main() {
           " rows, " + sampleCount + " samples per workload",
       );
       console.log(
-        "Both modes use the same $store data shape, compiled RowItem component, templates, and table DOM. " +
-          (mode === "keyed"
-            ? "The keyed workload supplies key={row.id}."
-            : "The positional workload omits the JSX key and uses array indexes as row identity."),
+        "Solid and Vynn both render the same $store rows, keyed/positional list mode, inline <tr> template, " +
+          "two dynamic cells, and table DOM. Solid uses <For>; Vynn uses compiler-lowered rows.map().",
       );
       console.log(
         "The DOM-only control creates the matching table structure and row text without Vynn runtime paths.",
