@@ -8,7 +8,7 @@ import {
   allocateOwnerIdentityID,
   createOwner,
   getOwner,
-  getOwnerCleanups,
+  addOwnerCleanup,
   runWithOwner,
 } from "@vynn/reactivity";
 import {
@@ -100,7 +100,7 @@ export function $scope(render: () => JSX.Element): JSX.Element {
 
       if (!import.meta.env.SSR) {
         registerScopeNodes(content, owner);
-        getOwnerCleanups(owner).push(() => removeScopeNodes(content, owner));
+        addOwnerCleanup(owner,() => removeScopeNodes(content, owner));
       }
 
       return content;
@@ -128,7 +128,7 @@ export function $scope(render: () => JSX.Element): JSX.Element {
   return withServerRenderedHydrationScope(id, owner, () => {
     const content = render();
     registerScopeNodes(content, owner);
-    getOwnerCleanups(owner).push(() => removeScopeRange(managedRange, owner));
+    addOwnerCleanup(owner,() => removeScopeRange(managedRange, owner));
 
     return [start, content, end] as JSX.Element;
   });

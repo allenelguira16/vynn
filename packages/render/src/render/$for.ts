@@ -11,20 +11,18 @@ import {
   markRef,
   notify,
   runWithOwner,
-  setOwnerDisposeCallback,
   track,
   untrack,
   type Owner,
   type Source,
   type State,
 } from "@vynn/reactivity";
-import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
+import { hasRegisteredOwnerNode, registerOwnerNode, unregisterOwnerNodes } from "./$cmpnt.util";
 import { $region } from "./$region";
 import { isRenderNode } from "../dom/node-operations";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
 import { normalizeListKey, reconcileListEntries } from "./list-reconciler";
 
-const FOR_ITEM_STATE = Symbol("vynn.for.item-state");
 const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
 const FOR_INDEX_STATE = Symbol("vynn.for.index-state");
 const FOR_RENDERED = Symbol("vynn.for.rendered");
@@ -32,7 +30,6 @@ const FOR_RENDERED = Symbol("vynn.for.rendered");
 type ListKey = string | number;
 
 type ForRow<T> = Owner & Source & {
-  [FOR_ITEM_STATE]?: State<T>;
   [FOR_ITEM_VALUE]?: T;
   [FOR_INDEX_STATE]?: State<number>;
   [FOR_RENDERED]?: JSX.Element;
@@ -103,13 +100,17 @@ function createForItemState<T>(owner: ForRow<T>, value: T): State<T> {
   return markRef<ForItemOwner<T>, T>(source, true) as State<T>;
 }
 
-function releaseForRow(owner: Owner): void {
+function releaseForRow(): void {
+  // Owner cleanups execute inside their owning scope, so this shared callback
+  // can find the row without allocating one closure per item.
+  const owner = getOwner();
+  if (!owner) return;
   const row = owner as ForRow<unknown>;
-  const itemState = row[FOR_ITEM_STATE];
-  delete row[FOR_ITEM_STATE];
+  // The row's shared dispose callback releases node associations, so its
+  // rendered root does not need a separate owner-cleanup closure.
+  unregisterOwnerNodes(row);
   delete row[FOR_INDEX_STATE];
   delete row[FOR_RENDERED];
-  if (itemState !== (owner as unknown as State<unknown>)) delete row[FOR_ITEM_VALUE];
 }
 
 function registerRenderedNodes(value: JSX.Element, owner: Owner): void {
@@ -119,7 +120,7 @@ function registerRenderedNodes(value: JSX.Element, owner: Owner): void {
   }
   if (isRenderNode(value)) {
     const node = value as Node;
-    if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);
+    if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner, false);
   }
 }
 
@@ -150,14 +151,13 @@ export function $for<T>(
   const createRow = (value: T, index: number): ForRow<T> => {
     const owner = createOwner(listOwner, { identity: false });
     const row = owner as ForRow<T>;
-    setOwnerDisposeCallback(owner, releaseForRow, false);
+    owner.disposeCallback = releaseForRow;
 
     try {
       return runWithOwner(owner, () => {
         const itemState = createForItemState(row, value);
         const indexState = tracksIndex ? createStateValue(index) : undefined;
-        row[FOR_ITEM_STATE] = itemState;
-        row[FOR_INDEX_STATE] = indexState;
+        if (indexState) row[FOR_INDEX_STATE] = indexState;
         const rendered = renderItem(itemState, indexState);
         row[FOR_RENDERED] = rendered;
         registerRenderedNodes(rendered, owner);
@@ -174,9 +174,11 @@ export function $for<T>(
   };
 
   const updateRow = (row: ForRow<T>, value: T, index: number): void => {
-    const itemState = row[FOR_ITEM_STATE];
-    // Avoid subscribing the list effect to row sources during reconciliation.
-    if (itemState && !Object.is(row[FOR_ITEM_VALUE], value)) itemState.value = value;
+    // The row Owner is also its item State. Avoid a self-reference field and
+    // avoid subscribing the list effect to row sources during reconciliation.
+    if (!Object.is(row[FOR_ITEM_VALUE], value)) {
+      (row as ForItemOwner<T>).value = value;
+    }
     const indexState = row[FOR_INDEX_STATE];
     if (indexState && indexState.value !== index) indexState.value = index;
   };

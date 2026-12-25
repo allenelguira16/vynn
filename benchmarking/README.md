@@ -37,9 +37,9 @@ This avoids counting Vitest's export-getter wrappers as compiler work.
 
 ## Memory profiling
 
-Run `pnpm profile:memory` to profile the compiled, keyed 1,000-row component workload. The script compares it with matching DOM-only rows, forces V8 garbage collection before each sample, and reports mounted heap usage separately from post-unmount residual heap. It also repeats mount/unmount cycles to reveal retained-heap trends.
+Run `pnpm profile:memory` to compare the compiled, keyed 1,000-row inline-template workload in Vynn and Solid 2.0.5. The script also measures matching DOM-only rows, forces V8 garbage collection before each sample, and reports mounted heap usage separately from post-unmount residual heap. It repeats Vynn mount/unmount cycles to reveal retained-heap trends and samples Vynn allocation stacks.
 
-The workload is defined in `benchmarking/runtime/src/RowsPage.tsx`: it creates row objects, wraps them in `$store`, and renders a keyed `rows.map()` of `RowItem` components. Each row renders two dynamic text bindings. The Vite profile build uses the Vynn Oxc compiler and aliases the runtime imports to the source under test.
+The workload is defined in `benchmarking/runtime/src/RowsPage.tsx`: it creates row objects, wraps them in `$store`, and renders keyed `rows.map()` callbacks that return the `<tr>` directly. The Solid control now uses the same store shape and a real `For each={rows} keyed={(row) => row.id}` list, with an item accessor and the same two dynamic cell effects. The profile command installs pinned Solid 2.0.5 and `@solidjs/web` before running the comparison.
 
 The default profile covers 100, 500, 1,000, 2,000, and 5,000 rows with five samples each, followed by ten 1,000-row mount/unmount cycles. To focus on the 1,000-row comparison, run:
 
@@ -155,9 +155,9 @@ comparison under Vitest + jsdom. Solid is not added as a production or
 workspace dependency.
 
 Both workloads render a table with two dynamic cells per keyed row. Vynn uses
-its compiled `rows.map()` component path. Solid uses keyed `For`, a matching
-`SolidRowItem` component created through `createComponent`, fine-grained
-render effects for the cells, and a range-commit effect for DOM placement.
+its compiler-lowered keyed `rows.map()` inline-row path. Solid uses keyed `For`
+with an inline row callback, fine-grained render effects for the cells, and a
+range-commit effect for DOM placement.
 The suite validates rendered row count, order, and values after each operation.
 
 The suite measures initial mount at 100, 1,000, and 5,000 rows; single-row and

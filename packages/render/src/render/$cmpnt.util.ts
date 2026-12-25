@@ -1,4 +1,4 @@
-import { disposeOwner, getOwnerCleanups, type Owner } from "@vynn/reactivity";
+import { addOwnerCleanup, disposeOwner, type Owner } from "@vynn/reactivity";
 import {
   getRenderNodeFirstChild as getManagedNodeFirstChild,
   getRenderNodeKind as getManagedNodeKind,
@@ -30,7 +30,7 @@ const childOwnerScopes = new WeakMap<Element, Set<Owner>>();
  * rootNodes retains the first Owner for managed scope lookups. nodeOwners
  * tracks every scope associated with the same Node.
  */
-export function registerOwnerNode(node: Node, owner: Owner): void {
+export function registerOwnerNode(node: Node, owner: Owner, releaseOnDispose = true): void {
   if (owner.disposed) return;
 
   const registeredNodes = ownerNodes.get(owner);
@@ -41,21 +41,12 @@ export function registerOwnerNode(node: Node, owner: Owner): void {
     // is registered.
     ownerNodes.set(owner, node);
 
-    // Release reverse references when this Owner is disposed. This matters
-    // when a renderer reuses a DOM node for a later list row or branch.
-    getOwnerCleanups(owner).push(() => {
-      const currentNodes = ownerNodes.get(owner);
-
-      if (currentNodes instanceof Set) {
-        for (const registeredNode of currentNodes) {
-          unregisterOwnerNode(registeredNode, owner);
-        }
-      } else if (currentNodes) {
-        unregisterOwnerNode(currentNodes, owner);
-      }
-
-      ownerNodes.delete(owner);
-    });
+    // Most owners use this cleanup so associations are released even when the
+    // DOM node is reused. Structural owners with a shared dispose callback can
+    // opt into releasing their associations there and avoid this closure.
+    if (releaseOnDispose) {
+      addOwnerCleanup(owner, () => unregisterOwnerNodes(owner));
+    }
   } else if (registeredNodes instanceof Set) {
     if (registeredNodes.has(node)) return;
     registeredNodes.add(node);
@@ -92,7 +83,7 @@ export function registerChildOwnerScope(element: Element, owner: Owner): void {
   }
 
   scopes.add(owner);
-  getOwnerCleanups(owner).push(() => {
+  addOwnerCleanup(owner,() => {
     scopes!.delete(owner);
     if (scopes!.size === 0) childOwnerScopes.delete(element);
   });
@@ -281,6 +272,18 @@ export function unregisterOwnerNode(node: Node, owner: Owner): void {
     nodeOwners.delete(node);
     rootNodes.delete(node);
   }
+}
+
+/** Releases every node association owned by an Owner. */
+export function unregisterOwnerNodes(owner: Owner): void {
+  const nodes = ownerNodes.get(owner);
+  if (nodes instanceof Set) {
+    // unregisterOwnerNode mutates the Set, so iterate a stable snapshot.
+    for (const node of [...nodes]) unregisterOwnerNode(node, owner);
+  } else if (nodes) {
+    unregisterOwnerNode(nodes, owner);
+  }
+  ownerNodes.delete(owner);
 }
 
 /** Returns whether a node is a registered managed scope or range marker. */

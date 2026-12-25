@@ -5,7 +5,6 @@ import { performance } from "node:perf_hooks";
 import {
   createComponent,
   createRenderEffect,
-  createSignal,
   createStore,
   For,
   flush,
@@ -87,11 +86,19 @@ const vynn = vynnRuntime as typeof vynnRuntime & {
 const solidTable = template("<table><tbody></tbody></table>");
 const solidRow = template("<tr><td></td><td></td></tr>");
 
+// The Solid 2.0.5 runtime supports accessor children for a custom key
+// function, while its published For declaration still types the child as raw.
+const SolidKeyedFor = For as unknown as (props: {
+  each: readonly Row[];
+  keyed: (row: Row) => number;
+  children: (row: () => Row, index: () => number) => Element;
+}) => Element;
+
 function SolidRowItem({
   row,
   onDispose,
 }: {
-  row: Row;
+  row: () => Row;
   onDispose?: () => void;
 }): Element {
   if (onDispose) onCleanup(onDispose);
@@ -105,13 +112,13 @@ function SolidRowItem({
   }
 
   createRenderEffect(
-    () => String(row.id),
+    () => String(row().id),
     (value) => {
       idCell.textContent = value;
     },
   );
   createRenderEffect(
-    () => "Hi key-" + row.value,
+    () => "Hi key-" + row().value,
     (value) => {
       valueCell.textContent = value;
     },
@@ -123,25 +130,12 @@ function SolidRowItem({
 function createSolidHarness(rowCount: number, trackDisposal = false): Harness {
   let disposedRows = 0;
   let rows: Row[] = [];
-  let getRowOrder: () => number[] = () => [];
-  let setRowOrder: (next: number[]) => void = () => {};
-  let mutateRows: (recipe: (draft: Row[]) => void) => void;
+  let mutateRows: (recipe: (draft: Row[]) => void) => void = () => {};
   let nextId = rowCount + 1;
-
-  const getRow = (id: number): Row => {
-    const row = rows[id - 1];
-    if (!row) throw new Error("Solid benchmark row " + id + " was not found.");
-    return row;
-  };
 
   const App = (): Element => {
     const [store, setStore] = createStore(createRows(rowCount));
-    const [order, setOrder] = createSignal<number[]>(
-      Array.from({ length: rowCount }, (_, index) => index + 1),
-    );
     rows = store;
-    getRowOrder = order;
-    setRowOrder = setOrder;
     mutateRows = (recipe) => setStore(recipe);
 
     const table = solidTable();
@@ -151,13 +145,16 @@ function createSolidHarness(rowCount: number, trackDisposal = false): Harness {
       throw new Error("Solid benchmark template is missing its tbody.");
     }
 
-    const list = createComponent(For<number>, {
+    // Match the user's workload: For iterates the $store array itself and
+    // extracts row identity from row.id. The callback receives an accessor.
+    const list = createComponent(SolidKeyedFor, {
       get each() {
-        return getRowOrder();
+        return rows;
       },
-      children: (id: number) =>
-        createComponent(SolidRowItem, {
-          row: getRow(id),
+      keyed: (row: Row) => row.id,
+      children: (row: () => Row) =>
+        SolidRowItem({
+          row,
           onDispose: trackDisposal ? () => disposedRows++ : undefined,
         }) as Element,
     }) as () => Node[];
@@ -202,9 +199,9 @@ function createSolidHarness(rowCount: number, trackDisposal = false): Harness {
   return {
     App,
     updateOne(): void {
-      const targetId = getRowOrder()[Math.floor(getRowOrder().length / 2)]!;
+      const index = Math.floor(rows.length / 2);
       mutateRows((draft) => {
-        draft[targetId - 1]!.value++;
+        draft[index]!.value++;
       });
     },
     updateAll(): void {
@@ -213,53 +210,53 @@ function createSolidHarness(rowCount: number, trackDisposal = false): Harness {
       });
     },
     reverse(): void {
-      setRowOrder([...getRowOrder()].reverse());
+      mutateRows((draft) => {
+        draft.reverse();
+      });
     },
     append(count: number): void {
-      const firstId = nextId;
       mutateRows((draft) => {
         for (let index = 0; index < count; index++) {
           draft.push({ id: nextId, value: nextId });
           nextId++;
         }
       });
-      const additions = Array.from({ length: count }, (_, index) => firstId + index);
-      setRowOrder([...getRowOrder(), ...additions]);
     },
     appendRows(items: Row[]): void {
-      setRowOrder([...getRowOrder(), ...items.map((row) => row.id)]);
+      mutateRows((draft) => {
+        draft.push(...items);
+      });
     },
     removeFirst(count: number): Row[] {
-      const current = getRowOrder();
-      const removedIds = current.slice(0, count);
-      setRowOrder(current.slice(count));
-      return removedIds.map(getRow);
+      const removed = rows.slice(0, count);
+      mutateRows((draft) => {
+        draft.splice(0, count);
+      });
+      return removed;
     },
     removeLast(count: number): Row[] {
-      const current = getRowOrder();
-      const removedIds = current.slice(-count);
-      setRowOrder(current.slice(0, -count));
-      return removedIds.map(getRow);
+      const removed = rows.slice(-count);
+      mutateRows((draft) => {
+        draft.splice(-count, count);
+      });
+      return removed;
     },
     prepend(items: Row[]): void {
-      setRowOrder([...items.map((row) => row.id), ...getRowOrder()]);
+      mutateRows((draft) => {
+        draft.unshift(...items);
+      });
     },
     get length(): number {
-      return getRowOrder().length;
+      return rows.length;
     },
     get firstRow(): Row | undefined {
-      const id = getRowOrder()[0];
-      return id === undefined ? undefined : getRow(id);
+      return rows[0];
     },
     get middleRow(): Row | undefined {
-      const order = getRowOrder();
-      const id = order[Math.floor(order.length / 2)];
-      return id === undefined ? undefined : getRow(id);
+      return rows[Math.floor(rows.length / 2)];
     },
     get lastRow(): Row | undefined {
-      const order = getRowOrder();
-      const id = order[order.length - 1];
-      return id === undefined ? undefined : getRow(id);
+      return rows[rows.length - 1];
     },
     get disposedRows(): number {
       return disposedRows;
@@ -319,7 +316,7 @@ function createSolidUnkeyedHarness(rowCount: number, trackDisposal = false): Har
     const list = solidMapArray(
       () => rows,
       (item: () => Row) =>
-        createComponent(SolidUnkeyedRowItem, {
+        SolidUnkeyedRowItem({
           row: item,
           onDispose: trackDisposal ? () => disposedRows++ : undefined,
         }) as Element,

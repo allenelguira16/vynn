@@ -9,12 +9,13 @@ import {
 import { $claimTemplateAnchor } from "./$template";
 import { withTitleText } from "./title-text-context";
 
-import { $renderEffect } from "@vynn/reactivity";
+import { $renderEffectInternalHandle } from "@vynn/reactivity";
 import {
   createOwner,
   disposeOwner,
   getOwner,
-  getOwnerCleanups,
+  addOwnerCleanup,
+  removeOwnerCleanup,
   runWithOwner,
   type Owner,
 } from "@vynn/reactivity";
@@ -195,8 +196,8 @@ export function $insert<E extends Element>(
 
   let renderOwner: Owner | undefined;
 
-  const stopRenderEffect = runWithOwner(scopeOwner, () =>
-    $renderEffect(() => {
+  const renderComputation = runWithOwner(scopeOwner, () =>
+    $renderEffectInternalHandle(() => {
       const previousRenderOwner = renderOwner;
       const currentRenderOwner = requiresRenderOwner
         ? createOwner(scopeOwner, { identity: false })
@@ -446,18 +447,14 @@ export function $insert<E extends Element>(
     disposed = true;
     unregisterNodeCleanup(cleanupTarget, cleanup);
 
-    const cleanups = scopeOwner.cleanups;
-    if (cleanups) {
-      const index = cleanups.indexOf(cleanup);
-      if (index !== -1) cleanups.splice(index, 1);
-    }
+    removeOwnerCleanup(scopeOwner, cleanup);
 
     const currentRenderOwner = renderOwner;
     renderOwner = undefined;
 
     const errors: unknown[] = [];
     try {
-      stopRenderEffect();
+      disposeOwner(renderComputation);
     } catch (error) {
       errors.push(error);
     }
@@ -499,7 +496,7 @@ export function $insert<E extends Element>(
     }
   };
 
-  getOwnerCleanups(scopeOwner).push(cleanup);
+  addOwnerCleanup(scopeOwner, cleanup);
   registerNodeCleanup(cleanupTarget, cleanup);
 
   return typeof before === "string" ? slotAnchor! : cleanup;

@@ -3,6 +3,7 @@ import {
   $computed,
   $effect,
   $renderEffect,
+  $renderEffectInternalHandle,
   $state,
   $store,
   batch,
@@ -15,6 +16,8 @@ import {
   ASYNC_DATA_SSR_KEY,
   initializeAsyncHydrationRuntime,
   createOwner,
+  createComputation,
+  executeInitialComputation,
   disposeOwner,
   getOwner,
   getOwnerContext,
@@ -351,11 +354,18 @@ describe("unified graph", () => {
     // Effect callbacks keep the legacy public getOwner() contract (the
     // captured parent), while the unified Computation itself is an Owner node
     // attached beneath that parent.
-    const computationOwner = parent.children?.find(child => child.kind === "effect");
+    const computationOwner = parent.children?.find(child => child.kind === "effect") as
+      ReturnType<typeof createComputation> | undefined;
     expect(captured.current).toBe(parent);
     expect(computationOwner?.kind).toBe("effect");
     expect(computationOwner?.parent).toBe(parent);
     expect(parent.children ?? []).toContain(computationOwner);
+    expect(Object.hasOwn(computationOwner!, "owner")).toBe(false);
+    expect(Object.hasOwn(computationOwner!, "callback")).toBe(false);
+    expect(computationOwner!.owner).toBe(computationOwner!.parent);
+    expect(computationOwner!.identity).toBe(false);
+    expect(Object.hasOwn(computationOwner!, "identity")).toBe(false);
+    expect(computationOwner!.callback).toBe(computationOwner!.execute);
     stop?.();
     disposeOwner(parent);
   });
@@ -1282,5 +1292,195 @@ describe("unified graph", () => {
     } finally {
       disposeOwner(owner);
     }
+  });
+});
+
+
+describe("lazy dependency bookkeeping", () => {
+  it("keeps unobserved computation outputs free of observer arrays and uses an inline single dependency", () => {
+    const owner = createOwner(null);
+    const source = node();
+    expect(source.observers).toBeUndefined();
+    expect(source.observerSlots).toBeUndefined();
+    const computation = runWithOwner(owner, () =>
+      createComputation(() => {
+        track(source);
+      }),
+    );
+
+    executeInitialComputation(computation);
+
+    expect(computation.observers).toBeUndefined();
+    expect(computation.observerSlots).toBeUndefined();
+    expect(computation.dependency0).toBe(source);
+    expect(computation.dependencyList).toBeUndefined();
+    expect(computation.dependency0).toBe(source);
+    expect(computation.dependencyList).toBeUndefined();
+    expect(computation.dependencies).toEqual([source]);
+    expect(computation.dependencySlots).toEqual([0]);
+    expect(Object.hasOwn(computation, "nextChildID")).toBe(false);
+    expect(Object.hasOwn(computation, "nextNodeID")).toBe(false);
+    expect(source.observer).toBe(computation);
+    expect(source.observerSlot).toBe(0);
+    expect(source.observers).toBeUndefined();
+    expect(source.observerSlots).toBeUndefined();
+
+    disposeOwner(owner);
+  });
+
+  it("keeps two source observers inline and promotes only a third subscriber to arrays", () => {
+    const source = node();
+    const firstOwner = createOwner(null);
+    const secondOwner = createOwner(null);
+    const thirdOwner = createOwner(null);
+    let firstRuns = 0;
+    let secondRuns = 0;
+    let thirdRuns = 0;
+
+    const first = runWithOwner(firstOwner, () =>
+      createComputation(() => {
+        track(source);
+        firstRuns++;
+      }),
+    );
+    const second = runWithOwner(secondOwner, () =>
+      createComputation(() => {
+        track(source);
+        secondRuns++;
+      }),
+    );
+    const third = runWithOwner(thirdOwner, () =>
+      createComputation(() => {
+        track(source);
+        thirdRuns++;
+      }),
+    );
+
+    executeInitialComputation(first);
+    expect(source.observer).toBe(first);
+    expect(source.observer2).toBeUndefined();
+    expect(source.observers).toBeUndefined();
+
+    executeInitialComputation(second);
+    expect(source.observer).toBe(first);
+    expect(source.observerSlot).toBe(0);
+    expect(source.observer2).toBe(second);
+    expect(source.observerSlot2).toBe(0);
+    expect(source.observers).toBeUndefined();
+    expect(source.observerSlots).toBeUndefined();
+
+    executeInitialComputation(third);
+    expect(source.observer).toBeUndefined();
+    expect(source.observer2).toBeUndefined();
+    expect(source.observers).toEqual([first, second, third]);
+    expect(source.observerSlots).toEqual([0, 0, 0]);
+
+    // Array removal swaps the last observer into the removed position,
+    // then demotes the remaining two subscribers back into inline slots.
+    disposeOwner(firstOwner);
+    expect(source.observers).toBeUndefined();
+    expect(source.observer).toBe(third);
+    expect(source.observerSlot).toBe(0);
+    expect(source.observer2).toBe(second);
+    expect(source.observerSlot2).toBe(0);
+
+    notify(source);
+    expect(firstRuns).toBe(1);
+    expect(secondRuns).toBe(2);
+    expect(thirdRuns).toBe(2);
+
+    disposeOwner(secondOwner);
+    expect(source.observer).toBe(third);
+    expect(source.observer2).toBeUndefined();
+    expect(source.observerSlot2).toBeUndefined();
+
+    notify(source);
+    expect(secondRuns).toBe(2);
+    expect(thirdRuns).toBe(3);
+
+    disposeOwner(thirdOwner);
+    expect(source.observer).toBeUndefined();
+    expect(source.observerSlot).toBeUndefined();
+    expect(source.observer2).toBeUndefined();
+    expect(source.observerSlot2).toBeUndefined();
+  });
+
+  it("deduplicates dependencies inline and promotes storage only after two sources", () => {
+    const owner = createOwner(null);
+    const first = node();
+    const second = node();
+    const third = node();
+    const computation = runWithOwner(owner, () =>
+      createComputation(() => {
+        track(first);
+        track(first);
+        track(second);
+        track(second);
+        track(third);
+        track(third);
+      }),
+    );
+
+    executeInitialComputation(computation);
+
+    expect(computation.dependency0).toBeUndefined();
+    expect(computation.dependency1).toBeUndefined();
+    expect(computation.dependencyList).toEqual([first, second, third]);
+    expect(computation.dependencies).toEqual([first, second, third]);
+    expect(computation.dependencySlots).toEqual([0, 0, 0]);
+    expect(first.observer).toBe(computation);
+    expect(first.observerSlot).toBe(0);
+    expect(second.observer).toBe(computation);
+    expect(second.observerSlot).toBe(1);
+    expect(third.observer).toBe(computation);
+    expect(third.observerSlot).toBe(2);
+
+    disposeOwner(owner);
+  });
+});
+
+
+describe("effect allocation", () => {
+  it("does not create AbortControllers for render effects", () => {
+    const owner = createOwner(null);
+    let stop!: () => void;
+
+    runWithOwner(owner, () => {
+      stop = $renderEffect(() => {});
+    });
+
+    const effect = owner.children?.find((child) => child.kind === "effect");
+    expect(effect).toBeDefined();
+    expect(Object.hasOwn(effect!, "controller")).toBe(false);
+    expect(Object.hasOwn(effect!, "initialController")).toBe(false);
+
+    stop();
+    disposeOwner(owner);
+  });
+});
+
+
+describe("internal render-effect allocation", () => {
+  it("uses the computation prototype for disposal and exposes the owned computation", () => {
+    const owner = createOwner(null);
+    let runs = 0;
+    let computation!: ReturnType<typeof $renderEffectInternalHandle>;
+
+    runWithOwner(owner, () => {
+      computation = $renderEffectInternalHandle(() => {
+        runs++;
+      });
+    });
+
+    expect(runs).toBe(1);
+    expect(owner.children).toContain(computation);
+    expect(Object.hasOwn(computation, "dispose")).toBe(false);
+    expect(typeof computation.dispose).toBe("function");
+
+    computation.dispose();
+
+    expect(computation.disposed).toBe(true);
+    expect(owner.children).not.toContain(computation);
+    disposeOwner(owner);
   });
 });

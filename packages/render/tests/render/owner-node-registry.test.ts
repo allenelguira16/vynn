@@ -10,6 +10,7 @@ import {
   registerOwnerNode,
   rootNodes,
   unregisterOwnerNode,
+  unregisterOwnerNodes,
 } from "@vynn/render";
 
 describe("render owner node registry", () => {
@@ -92,6 +93,30 @@ describe("render owner node registry", () => {
     disposeOwner(firstOwner);
     disposeOwner(secondOwner);
     disposeOwner(thirdOwner);
+  });
+
+  it("supports structural owners that release node associations from their finalizer", () => {
+    const owner = createOwner(null, { identity: false });
+    const first = document.createElement("div");
+    const second = document.createElement("span");
+
+    registerOwnerNode(first, owner, false);
+    registerOwnerNode(second, owner, false);
+
+    expect(hasRegisteredOwnerNode(first)).toBe(true);
+    expect(hasRegisteredOwnerNode(second)).toBe(true);
+    expect(owner.cleanup1).toBeUndefined();
+    expect(owner.cleanup2).toBeUndefined();
+    expect(owner.cleanups).toBeUndefined();
+
+    unregisterOwnerNodes(owner);
+
+    expect(rootNodes.has(first)).toBe(false);
+    expect(rootNodes.has(second)).toBe(false);
+    expect(hasRegisteredOwnerNode(first)).toBe(false);
+    expect(hasRegisteredOwnerNode(second)).toBe(false);
+
+    disposeOwner(owner);
   });
 
   it("releases every registered node when its owner is disposed", () => {

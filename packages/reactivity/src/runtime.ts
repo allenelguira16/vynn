@@ -46,7 +46,15 @@ export type Async<T> = State<T>;
 export type OwnerCleanup = (() => void) | { dispose(): void };
 
 export interface Source {
-  /** Observer storage is created lazily for owner-backed row state sources. */
+  /** The common one-subscriber case stays inline. */
+  observer?: Computation;
+  /** Reverse dependency index for the first inline observer. */
+  observerSlot?: number;
+  /** The second subscriber also stays inline. */
+  observer2?: Computation;
+  /** Reverse dependency index for the second inline observer. */
+  observerSlot2?: number;
+  /** Three or more subscribers promote to indexed arrays. */
   observers?: Computation[];
   /** Reverse indices into each observer's dependency list. */
   observerSlots?: number[];
@@ -64,15 +72,19 @@ export interface Computation extends Source, Owner {
   resourceReadOwners?: Set<Owner>;
   refresh?: () => void;
   exposeOwnerDuringRun?: boolean;
-  readonly observers: Computation[];
-  readonly observerSlots: number[];
   version: number;
   /** Compatibility alias for parent. Computations are themselves owner nodes. */
   readonly owner: Owner | null;
+  /** Dependency storage is inline for the common one- and two-source cases. */
+  dependency0?: Source;
+  dependency1?: Source;
+  dependencySlot0?: number;
+  dependencySlot1?: number;
+  dependencyList?: Source[];
+  dependencySlotList?: number[];
+  /** Read-only snapshots retained for internal tooling compatibility. */
   readonly dependencies: Source[];
-  /** Each dependency slot points back to the observer index. */
   readonly dependencySlots: number[];
-  readonly nextDependencies: Set<Source>;
   readonly priority: 0 | 1 | 2;
   execute: (signal?: AbortSignal) => unknown;
   /** Legacy inspection alias retained for existing internal tests/tooling. */
@@ -112,7 +124,13 @@ export interface Owner {
   readonly kind: "owner" | "computed" | "effect" | "resource";
   parent: Owner | null;
   children?: Owner[];
+  /** The first two cleanup registrations stay inline on the Owner. */
+  cleanup1?: OwnerCleanup;
+  cleanup2?: OwnerCleanup;
+  /** Promoted storage for three or more cleanup registrations or array access. */
   cleanups?: OwnerCleanup[];
+  /** One shared finalizer without allocating a cleanup array for single-callback Owners. */
+  disposeCallback?: OwnerCleanup;
   mounts?: Array<() => void | (() => void)>;
   context?: Map<string | symbol, unknown>;
   readonly identity: boolean;
@@ -126,8 +144,9 @@ export interface Owner {
   disposing?: boolean;
   /** Compatibility marker and graph-only teardown hook for renderer internals. */
   disposeGraph?: (owner: Owner) => void;
-  nextChildID: number;
-  nextNodeID: number;
+  /** Identity-bearing Owners lazily own child ID compatibility counters. */
+  nextChildID?: number;
+  nextNodeID?: number;
   mountsRun: boolean;
 }
 
@@ -407,7 +426,7 @@ function createOwnerNode(parent: Owner | null, options: OwnerOptions, attach: bo
   const identityOwner = getIdentityOwner(parent);
   const identityID = identity
     ? (identityOwner
-      ? appendOwnerIdentityID(identityOwner.identityID, identityOwner.nextChildID++)
+      ? appendOwnerIdentityID(identityOwner.identityID, identityOwner.nextChildID!++)
       : "0")
     : (identityOwner?.identityID ?? "0");
   if (identity && identityOwner) identityOwner.nextNodeID = identityOwner.nextChildID;
@@ -416,10 +435,8 @@ function createOwnerNode(parent: Owner | null, options: OwnerOptions, attach: bo
     parent,
     identity,
     identityID,
-    id: identity ? identityID : undefined,
+    ...(identity ? { id: identityID, nextChildID: 0, nextNodeID: 0 } : {}),
     disposed: false,
-    nextChildID: 0,
-    nextNodeID: 0,
     mountsRun: false
   };
   if (attach && parent) {
@@ -444,6 +461,71 @@ function runOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
   }));
 }
 
+/** Adds a cleanup without allocating an array for the common one/two callback cases. */
+export function addOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
+  if (owner.cleanups) {
+    owner.cleanups.push(cleanup);
+  } else if (owner.cleanup1 === undefined) {
+    owner.cleanup1 = cleanup;
+  } else if (owner.cleanup2 === undefined) {
+    owner.cleanup2 = cleanup;
+  } else {
+    owner.cleanups = [owner.cleanup1, owner.cleanup2, cleanup];
+    owner.cleanup1 = undefined;
+    owner.cleanup2 = undefined;
+  }
+}
+
+/** Removes one cleanup, including either inline slot, without materializing an array. */
+export function removeOwnerCleanup(owner: Owner, cleanup: OwnerCleanup): void {
+  if (owner.cleanup1 === cleanup) {
+    owner.cleanup1 = owner.cleanup2;
+    owner.cleanup2 = undefined;
+    return;
+  }
+  if (owner.cleanup2 === cleanup) {
+    owner.cleanup2 = undefined;
+    return;
+  }
+  const cleanups = owner.cleanups;
+  if (!cleanups) return;
+  const index = cleanups.indexOf(cleanup);
+  if (index !== -1) cleanups.splice(index, 1);
+}
+
+/** Snapshots cleanup entries before executing them so late registrations are deferred. */
+function runOwnerCleanups(owner: Owner, errors: unknown[]): void {
+  const first = owner.cleanup1;
+  const second = owner.cleanup2;
+  const cleanups = owner.cleanups;
+  owner.cleanup1 = undefined;
+  owner.cleanup2 = undefined;
+  owner.cleanups = undefined;
+
+  if (first !== undefined) {
+    try { runOwnerCleanup(owner, first); }
+    catch (error) { errors.push(error); }
+  }
+  if (second !== undefined) {
+    try { runOwnerCleanup(owner, second); }
+    catch (error) { errors.push(error); }
+  }
+  if (cleanups) {
+    for (const cleanup of cleanups) {
+      try { runOwnerCleanup(owner, cleanup); }
+      catch (error) { errors.push(error); }
+    }
+  }
+}
+
+function runOwnerDisposeCallback(owner: Owner, errors: unknown[]): void {
+  const callback = owner.disposeCallback;
+  owner.disposeCallback = undefined;
+  if (!callback) return;
+  try { runOwnerCleanup(owner, callback); }
+  catch (error) { errors.push(error); }
+}
+
 function throwDisposalErrors(errors: unknown[], message: string): void {
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) throw new AggregateError(errors, message);
@@ -452,17 +534,11 @@ function throwDisposalErrors(errors: unknown[], message: string): void {
 function disposeOwnerScope(owner: Owner): void {
   const errors: unknown[] = [];
   disposeOwnerChildren(owner, errors);
+  runOwnerDisposeCallback(owner, errors);
 
-  // Clear the current list before running it. Cleanups registered during
-  // teardown belong to the next scope and must not be consumed by this pass.
-  const cleanups = owner.cleanups;
-  owner.cleanups = undefined;
-  if (cleanups) {
-    for (const cleanup of cleanups) {
-      try { runOwnerCleanup(owner, cleanup); }
-      catch (error) { errors.push(error); }
-    }
-  }
+  // Clear all current cleanup entries before running them. Registrations made
+  // during teardown belong to the next scope and are not consumed by this pass.
+  runOwnerCleanups(owner, errors);
 
   if (owner.mounts ?? owner.mount) {
     const mounts = owner.mounts ?? owner.mount!;
@@ -586,15 +662,10 @@ export function disposeOwner(owner: Owner): void {
       }
     }
 
+    runOwnerDisposeCallback(owner, errors);
+
     // Run only the entries captured at the beginning of this teardown.
-    const cleanups = owner.cleanups;
-    owner.cleanups = undefined;
-    if (cleanups) {
-      for (const cleanup of cleanups) {
-        try { runOwnerCleanup(owner, cleanup); }
-        catch (error) { errors.push(error); }
-      }
-    }
+    runOwnerCleanups(owner, errors);
 
     if (owner.mounts ?? owner.mount) {
       const mounts = owner.mounts ?? owner.mount!;
@@ -674,7 +745,16 @@ export function getOwnerChildren(owner: Owner): Array<Owner | Computation> {
 }
 
 export function getOwnerCleanups(owner: Owner): OwnerCleanup[] {
-  return owner.cleanups ??= [];
+  if (owner.cleanups) return owner.cleanups;
+
+  // Preserve the public mutable-array API by materializing inline entries only
+  // when a caller explicitly requests the cleanup collection.
+  const cleanups: OwnerCleanup[] = [];
+  if (owner.cleanup1 !== undefined) cleanups.push(owner.cleanup1);
+  if (owner.cleanup2 !== undefined) cleanups.push(owner.cleanup2);
+  owner.cleanup1 = undefined;
+  owner.cleanup2 = undefined;
+  return owner.cleanups = cleanups;
 }
 
 export function getOwnerMounts(owner: Owner): Array<() => void | (() => void)> {
@@ -692,7 +772,7 @@ export function runOwnerMounts(owner: Owner): void {
   if (!mounts.length) return;
   for (const mount of mounts) {
     const cleanup = runWithOwner(owner, mount);
-    if (typeof cleanup === "function") (owner.cleanups ??= []).push(cleanup);
+    if (typeof cleanup === "function") addOwnerCleanup(owner, cleanup);
   }
 }
 
@@ -714,7 +794,7 @@ export function onDestroy(callback: () => void): void {
   const owner = resolveActiveOwner() ?? getOwnerCreationScope();
   if (!owner) throw new Error("onDestroy must be called within an active owner");
   if (owner.disposed) throw new Error("[Vynn] Cannot register onDestroy on a disposed Owner.");
-  (owner.cleanups ??= []).push(callback);
+  addOwnerCleanup(owner, callback);
 }
 
 export function setOwnerDisposeCallback(
@@ -729,7 +809,7 @@ export function setOwnerDisposeCallback(
   };
 
   if (!isComputationNode(value)) {
-    if (callback) (value.cleanups ??= []).push(invoke);
+    if (callback) addOwnerCleanup(value, invoke);
     return;
   }
   value.onDispose = callback ? invoke : undefined;
@@ -778,7 +858,8 @@ export function appendOwnerIdentityID(identityID: string, index: number): string
 export function allocateOwnerIdentityID(owner: Owner | null = resolveActiveOwner()): string | undefined {
   const identityOwner = getIdentityOwner(owner);
   if (!identityOwner) return undefined;
-  const index = identityOwner.nextChildID++;
+  const index = identityOwner.nextChildID ?? 0;
+  identityOwner.nextChildID = index + 1;
   identityOwner.nextNodeID = identityOwner.nextChildID;
   for (const tracker of getOwnerIDTrackers(owner) ?? []) {
     tracker.set(identityOwner.identityID, Math.max(tracker.get(identityOwner.identityID) ?? 0, identityOwner.nextChildID));
@@ -821,7 +902,7 @@ export function reserveOwnerIDReservations(reservations?: Record<string, number>
   for (const [id, next] of Object.entries(reservations)) {
     if (!Number.isSafeInteger(next) || next < 0) continue;
     registry.set(id, Math.max(registry.get(id) ?? 0, next));
-    if (identityOwner?.identityID === id && next > identityOwner.nextChildID) {
+    if (identityOwner?.identityID === id && next > (identityOwner.nextChildID ?? 0)) {
       identityOwner.nextChildID = next;
     }
   }
@@ -941,12 +1022,232 @@ export function getAsyncBoundary(): AsyncBoundaryHandler | undefined {
   return undefined;
 }
 export function node(target?: object, key?: unknown): Source {
+  // Observer arrays are allocated by track() on first subscription. Most
+  // sources are never observed, and sink computations are never read as sources.
   return {
-    observers: [],
-    observerSlots: [],
     ...(target === undefined ? {} : { storeTarget: target, storeKey: key }),
     version: 0
   };
+}
+
+function getDependencyCount(computation: Computation): number {
+  return computation.dependencyList?.length ?? (
+    computation.dependency1 ? 2 : computation.dependency0 ? 1 : 0
+  );
+}
+
+function getDependency(computation: Computation, index: number): Source | undefined {
+  return computation.dependencyList
+    ? computation.dependencyList[index]
+    : index === 0 ? computation.dependency0 : index === 1 ? computation.dependency1 : undefined;
+}
+
+function getDependencySlot(computation: Computation, index: number): number | undefined {
+  return computation.dependencySlotList
+    ? computation.dependencySlotList[index]
+    : index === 0 ? computation.dependencySlot0 : index === 1 ? computation.dependencySlot1 : undefined;
+}
+
+function setDependencySlot(computation: Computation, index: number, value: number): void {
+  if (computation.dependencySlotList) {
+    computation.dependencySlotList[index] = value;
+  } else if (index === 0) {
+    computation.dependencySlot0 = value;
+  } else if (index === 1) {
+    computation.dependencySlot1 = value;
+  }
+}
+
+function addDependency(computation: Computation, source: Source, observerIndex: number): void {
+  if (computation.dependencyList) {
+    computation.dependencyList.push(source);
+    computation.dependencySlotList!.push(observerIndex);
+    return;
+  }
+  if (!computation.dependency0) {
+    computation.dependency0 = source;
+    computation.dependencySlot0 = observerIndex;
+    return;
+  }
+  if (!computation.dependency1) {
+    computation.dependency1 = source;
+    computation.dependencySlot1 = observerIndex;
+    return;
+  }
+  computation.dependencyList = [computation.dependency0, computation.dependency1, source];
+  computation.dependencySlotList = [computation.dependencySlot0 ?? 0, computation.dependencySlot1 ?? 0, observerIndex];
+  computation.dependency0 = undefined;
+  computation.dependency1 = undefined;
+  computation.dependencySlot0 = undefined;
+  computation.dependencySlot1 = undefined;
+}
+
+function clearDependencies(computation: Computation): void {
+  computation.dependency0 = undefined;
+  computation.dependency1 = undefined;
+  computation.dependencySlot0 = undefined;
+  computation.dependencySlot1 = undefined;
+  computation.dependencyList = undefined;
+  computation.dependencySlotList = undefined;
+}
+
+function hasDependency(computation: Computation, source: Source): boolean {
+  for (let index = 0, count = getDependencyCount(computation); index < count; index++) {
+    if (getDependency(computation, index) === source) return true;
+  }
+  return false;
+}
+
+function getDependencySnapshot(computation: Computation, slots = false): Source[] | number[] {
+  const count = getDependencyCount(computation);
+  const result = new Array<Source | number>(count);
+  for (let index = 0; index < count; index++) {
+    result[index] = slots ? getDependencySlot(computation, index) ?? 0 : getDependency(computation, index)!;
+  }
+  return result as Source[] | number[];
+}
+
+const computationPrototype: ThisType<Computation> & {
+  disposeGraph: (owner: Owner) => void;
+  dispose: (this: Computation) => void;
+  run: (this: Computation) => void;
+  owner: Owner | null;
+  identity: boolean;
+  callback: Computation["callback"];
+  dependencies: Source[];
+  dependencySlots: number[];
+} = {
+  disposeGraph: disposeComputationGraphForOwner,
+  dispose(this: Computation): void {
+    disposeComputation(this);
+  },
+  run(this: Computation): void {
+    runComputation(this);
+  },
+  identity: false,
+  get owner(): Owner | null {
+    return this.parent;
+  },
+  get callback(): Computation["callback"] {
+    return this.disposed ? undefined : this.execute as Computation["callback"];
+  },
+  set callback(callback: Computation["callback"]) {
+    this.execute = callback ?? NOOP_EXECUTE;
+  },
+  get dependencies(): Source[] {
+    return getDependencySnapshot(this as Computation) as Source[];
+  },
+  get dependencySlots(): number[] {
+    return getDependencySnapshot(this as Computation, true) as number[];
+  },
+};
+
+function getSourceObserverCount(source: Source): number {
+  return source.observers?.length ?? (
+    source.observer2 ? 2 : source.observer ? 1 : 0
+  );
+}
+
+function getSourceObserver(source: Source, index: number): Computation | undefined {
+  if (source.observers) return source.observers[index];
+  return index === 0 ? source.observer : index === 1 ? source.observer2 : undefined;
+}
+
+function addSourceObserver(source: Source, computation: Computation, dependencyIndex: number): number {
+  const observers = source.observers;
+  if (observers) {
+    const index = observers.length;
+    observers.push(computation);
+    source.observerSlots!.push(dependencyIndex);
+    return index;
+  }
+
+  if (!source.observer) {
+    source.observer = computation;
+    source.observerSlot = dependencyIndex;
+    return 0;
+  }
+
+  if (!source.observer2) {
+    source.observer2 = computation;
+    source.observerSlot2 = dependencyIndex;
+    return 1;
+  }
+
+  source.observers = [source.observer, source.observer2, computation];
+  source.observerSlots = [
+    source.observerSlot ?? 0,
+    source.observerSlot2 ?? 0,
+    dependencyIndex,
+  ];
+  source.observer = undefined;
+  source.observerSlot = undefined;
+  source.observer2 = undefined;
+  source.observerSlot2 = undefined;
+  return 2;
+}
+
+function removeSourceObserver(source: Source, index: number): void {
+  const observers = source.observers;
+  const slots = source.observerSlots;
+  if (!observers || !slots) {
+    if (index === 0) {
+      if (source.observer2) {
+        const promotedObserver = source.observer2;
+        const promotedDependencyIndex = source.observerSlot2 ?? 0;
+        // The second inline observer becomes index zero when promoted.
+        setDependencySlot(promotedObserver, promotedDependencyIndex, 0);
+        source.observer = promotedObserver;
+        source.observerSlot = promotedDependencyIndex;
+      } else {
+        source.observer = undefined;
+        source.observerSlot = undefined;
+      }
+      source.observer2 = undefined;
+      source.observerSlot2 = undefined;
+    } else if (index === 1) {
+      source.observer2 = undefined;
+      source.observerSlot2 = undefined;
+    }
+    return;
+  }
+
+  const last = observers.length - 1;
+  if (index < 0 || index > last) return;
+  if (index !== last) {
+    const movedObserver = observers[last];
+    const movedDependencyIndex = slots[last];
+    if (movedObserver && movedDependencyIndex !== undefined) {
+      observers[index] = movedObserver;
+      slots[index] = movedDependencyIndex;
+      setDependencySlot(movedObserver, movedDependencyIndex, index);
+    }
+  }
+  observers.pop();
+  slots.pop();
+
+  if (observers.length === 2) {
+    source.observer = observers[0];
+    source.observerSlot = slots[0];
+    source.observer2 = observers[1];
+    source.observerSlot2 = slots[1];
+    source.observers = undefined;
+    source.observerSlots = undefined;
+  } else if (observers.length === 1) {
+    source.observer = observers[0];
+    source.observerSlot = slots[0];
+    source.observer2 = undefined;
+    source.observerSlot2 = undefined;
+    source.observers = undefined;
+    source.observerSlots = undefined;
+  } else if (observers.length === 0) {
+    source.observer = undefined;
+    source.observerSlot = undefined;
+    source.observer2 = undefined;
+    source.observerSlot2 = undefined;
+    source.observers = undefined;
+    source.observerSlots = undefined;
+  }
 }
 
 export function track(source: Source): void {
@@ -964,16 +1265,10 @@ export function track(source: Source): void {
     return;
   }
 
-  if (computation.nextDependencies.has(source)) return;
-  computation.nextDependencies.add(source);
-  const dependencyIndex = computation.dependencies.length;
-  const observers = source.observers ??= [];
-  const observerSlots = source.observerSlots ??= [];
-  const observerIndex = observers.length;
-  computation.dependencies.push(source);
-  computation.dependencySlots.push(observerIndex);
-  observers.push(computation);
-  observerSlots.push(dependencyIndex);
+  if (hasDependency(computation, source)) return;
+  const dependencyIndex = getDependencyCount(computation);
+  const observerIndex = addSourceObserver(source, computation, dependencyIndex);
+  addDependency(computation, source, observerIndex);
 }
 
 function scheduleEffects(): void {
@@ -1016,8 +1311,7 @@ function markDirty(computation: Computation): void {
 
 export function notify(source: Source): void {
   source.version = (source.version ?? 0) + 1;
-  const observers = source.observers;
-  if (!observers?.length && activeAsyncUpdates.size === 0) return;
+  if (getSourceObserverCount(source) === 0 && activeAsyncUpdates.size === 0) return;
 
   batchDepth++;
   try {
@@ -1038,8 +1332,8 @@ export function notify(source: Source): void {
       }
     }
 
-    for (let index = 0; index < (observers?.length ?? 0); index++) {
-      const observer = observers?.[index];
+    for (let index = 0; index < getSourceObserverCount(source); index++) {
+      const observer = getSourceObserver(source, index);
       if (!observer) continue;
 
       if (observer.kind !== "effect" && draftObservers.has(observer)) continue;
@@ -1084,30 +1378,16 @@ function withTracking<T>(computation: Computation, callback: () => T): T {
 
 function detachDependencies(computation: Computation): void {
   // Remove reverse edges in O(1), repairing the moved observer's back pointer.
-  for (let index = computation.dependencies.length - 1; index >= 0; index--) {
-    const dependency = computation.dependencies[index];
-    const observerIndex = computation.dependencySlots[index];
+  for (let index = getDependencyCount(computation) - 1; index >= 0; index--) {
+    const dependency = getDependency(computation, index);
+    const observerIndex = getDependencySlot(computation, index);
     if (!dependency || observerIndex === undefined) continue;
-    const observers = dependency.observers;
-    const observerSlots = dependency.observerSlots;
-    if (!observers || !observerSlots) continue;
-    const lastObserverIndex = observers.length - 1;
-    if (observerIndex !== lastObserverIndex) {
-      const movedObserver = observers[lastObserverIndex];
-      const movedDependencyIndex = observerSlots[lastObserverIndex];
-      if (movedObserver && movedDependencyIndex !== undefined) {
-        observers[observerIndex] = movedObserver;
-        observerSlots[observerIndex] = movedDependencyIndex;
-        movedObserver.dependencySlots[movedDependencyIndex] = observerIndex;
-      }
+    if (getSourceObserver(dependency, observerIndex)) {
+      removeSourceObserver(dependency, observerIndex);
     }
-    observers.pop();
-    observerSlots.pop();
-    if (observers.length === 0) releaseStoreSource(dependency);
+    if (getSourceObserverCount(dependency) === 0) releaseStoreSource(dependency);
   }
-  computation.dependencies.length = 0;
-  computation.dependencySlots.length = 0;
-  computation.nextDependencies.clear();
+  clearDependencies(computation);
 }
 
 function isEqual(computation: Computation, previous: unknown, next: unknown): boolean {
@@ -1152,7 +1432,7 @@ function applyResourceValue(
   notify(pendingStatusSource(computation));
 
   if (computation.kind === "resource" && computation.writable &&
-      (asyncSettlement ? computation.dependencies.length === 0 : !computation.asyncResource)) {
+      (asyncSettlement ? getDependencyCount(computation) === 0 : !computation.asyncResource)) {
     stopResourceInitializer(computation);
   }
 }
@@ -1168,7 +1448,7 @@ function applyResourceError(computation: Computation, error: unknown, runID: num
   notify(computation);
   notify(pendingStatusSource(computation));
   if (computation.kind === "resource" && computation.writable &&
-      computation.dependencies.length === 0) {
+      getDependencyCount(computation) === 0) {
     stopResourceInitializer(computation);
   }
 }
@@ -1272,7 +1552,7 @@ function notifyUpdateStatus(refs: Iterable<object>, latest = true): void {
     // boundary are different: they must retry the read so the resource can
     // suspend and the boundary can reveal its fallback.
     const computation = ref as Partial<Computation>;
-    if (Array.isArray(computation.observers)) {
+    if (getSourceObserverCount(computation as Source) > 0) {
       for (const observer of getCurrentObservers(computation as Computation)) {
         if (observer.disposed) continue;
         const boundary = runWithOwner(observer, () => getAsyncBoundary());
@@ -1287,7 +1567,8 @@ function notifyUpdateStatus(refs: Iterable<object>, latest = true): void {
 
 function getUpdateObservers(update: AsyncUpdate, source: Source): Set<Computation> {
   const result = new Set<Computation>();
-  for (const observer of source.observers ?? []) {
+  for (let index = 0; index < getSourceObserverCount(source); index++) {
+    const observer = getSourceObserver(source, index);
     if (!observer || observer.disposed) continue;
     const replacement = update.dependencies.get(observer);
     if (!replacement || replacement.has(source)) result.add(observer);
@@ -1300,7 +1581,8 @@ function getUpdateObservers(update: AsyncUpdate, source: Source): Set<Computatio
 
 function getCurrentObservers(source: Source): Set<Computation> {
   const result = new Set<Computation>();
-  for (const observer of source.observers ?? []) {
+  for (let index = 0; index < getSourceObserverCount(source); index++) {
+    const observer = getSourceObserver(source, index);
     if (!observer || observer.disposed) continue;
     const update = computationUpdates.get(observer);
     if (update?.active && update.affected.has(observer)) {
@@ -1408,7 +1690,7 @@ function closeAsyncUpdate(update: AsyncUpdate, preserveOwnerScopes = false): voi
   // the store key sources they created when the speculative graph is discarded.
   for (const dependencies of update.dependencies.values()) {
     for (const dependency of dependencies) {
-      if (!dependency.observers?.length) releaseStoreSource(dependency);
+      if (getSourceObserverCount(dependency) === 0) releaseStoreSource(dependency);
     }
   }
 
@@ -1419,15 +1701,9 @@ function replaceDependencies(computation: Computation, dependencies: Set<Source>
   detachDependencies(computation);
   for (const dependency of dependencies) {
     if (dependency === computation) continue;
-    const dependencyIndex = computation.dependencies.length;
-    const observers = dependency.observers ??= [];
-    const observerSlots = dependency.observerSlots ??= [];
-    const observerIndex = observers.length;
-    computation.dependencies.push(dependency);
-    computation.dependencySlots.push(observerIndex);
-    observers.push(computation);
-    observerSlots.push(dependencyIndex);
-    computation.nextDependencies.add(dependency);
+    const dependencyIndex = getDependencyCount(computation);
+    const observerIndex = addSourceObserver(dependency, computation, dependencyIndex);
+    addDependency(computation, dependency, observerIndex);
   }
 }
 
@@ -1701,7 +1977,8 @@ function finishAsyncUpdateIfReady(update: AsyncUpdate): void {
   try {
     commitDraftOwnerScopes(update);
     for (const source of changedSources) {
-      for (const observer of source.observers ?? []) {
+      for (let index = 0; index < getSourceObserverCount(source); index++) {
+        const observer = getSourceObserver(source, index);
         if (observer && !update.affected.has(observer)) markDirty(observer);
       }
     }
@@ -1977,9 +2254,12 @@ function runComputation(computation: Computation): void {
     computation.cancelGenerator = undefined;
     computation.generator = undefined;
   }
-  const controller = computation.initialController ?? new AbortController();
-  computation.initialController = undefined;
-  computation.controller = controller;
+  let controller: AbortController | undefined;
+  if (computation.kind !== "effect") {
+    controller = computation.initialController ?? new AbortController();
+    computation.initialController = undefined;
+    computation.controller = controller;
+  }
   detachDependencies(computation);
   const hydrationAttempt = computation.kind === "effect" && computation.priority === 1
     ? beginRuntimeHydrationAttempt()
@@ -1989,7 +2269,7 @@ function runComputation(computation: Computation): void {
     const result = computation.initialResultReady
       ? computation.initialResult
       : executeWithOwner(computation, () =>
-          withTracking(computation, () => computation.execute(controller.signal))
+          withTracking(computation, () => computation.execute(controller?.signal))
         );
     computation.initialResultReady = false;
     computation.initialResult = undefined;
@@ -2025,7 +2305,7 @@ function runComputation(computation: Computation): void {
                 computation.hydratedValueWhilePending = true;
               } else {
                 computation.runID++;
-                controller.abort();
+                controller?.abort();
                 computation.controller = undefined;
                 computation.currentValue = hydrated.value;
                 computation.hasValue = true;
@@ -2083,7 +2363,7 @@ function runComputation(computation: Computation): void {
       notify(pendingStatusSource(computation));
 
       const hasTrackedPendingSource =
-        error instanceof PendingReadError && computation.dependencies.includes(error.source);
+        error instanceof PendingReadError && hasDependency(computation, error.source);
       if (!hasTrackedPendingSource) {
         const pendingPromise = error.promise;
         void pendingPromise.then(
@@ -2106,7 +2386,7 @@ function runComputation(computation: Computation): void {
       notify(computation);
       notify(pendingStatusSource(computation));
       if (computation.kind === "resource" && computation.writable &&
-          computation.dependencies.length === 0) {
+          getDependencyCount(computation) === 0) {
         stopResourceInitializer(computation);
       }
     }
@@ -2240,41 +2520,42 @@ export function untrack<T>(callback: () => T): T {
   }
 }
 
+function disposeComputationGraphForOwner(owner: Owner): void {
+  disposeComputationGraph(owner);
+}
+
 function createBaseComputation(
   kind: Computation["kind"],
   execute: (signal?: AbortSignal) => unknown,
-  priority: 0 | 1 | 2
+  priority: 0 | 1 | 2,
+  bindDispose = true
 ): Computation {
   const owner = getOwnerCreationScope();
   if (owner?.disposed) throw new Error("[Vynn] Cannot create reactive work inside a disposed Owner.");
-  const identityOwner = getIdentityOwner(owner);
-  const computation = {
-    observers: [],
-    observerSlots: [],
-    version: 0,
-    kind,
-    owner,
-    parent: owner,
-    identity: false,
-    identityID: identityOwner?.identityID ?? "0",
-    disposed: false,
-    nextChildID: 0,
-    nextNodeID: 0,
-    mountsRun: false,
-    dependencies: [],
-    dependencySlots: [],
-    nextDependencies: new Set<Source>(),
-    priority,
-    execute,
-    callback: execute,
-    dirty: true,
-    running: false,
-    queued: false,
-    runID: 0,
-    disposeGraph(owner: Owner) { disposeComputationGraph(owner); },
-    run() { runComputation(computation as Computation); },
-    dispose() { disposeComputation(computation as Computation); }
-  } as Computation;
+  // Assign directly onto the computation instance. Object.assign with an
+  // object literal creates a second short-lived object for every effect.
+  type MutableComputation = {
+    -readonly [Key in keyof Computation]: Computation[Key];
+  };
+  const computation = Object.create(computationPrototype) as MutableComputation;
+  computation.version = 0;
+  computation.kind = kind;
+  computation.parent = owner;
+  computation.identityID = getIdentityOwner(owner)?.identityID ?? "0";
+  computation.disposed = false;
+  computation.mountsRun = false;
+  computation.priority = priority;
+  computation.execute = execute;
+  computation.dirty = true;
+  computation.running = false;
+  computation.queued = false;
+  computation.runID = 0;
+  // Public computations retain a bound cleanup callback for compatibility.
+  // Internal render effects use the prototype method and are disposed through
+  // their owning scope, avoiding one closure per dynamic DOM binding.
+  if (bindDispose) {
+    computation.dispose = () => disposeComputation(computation);
+  }
   if (owner) (owner.children ??= []).push(computation);
   return computation;
 }
@@ -2481,7 +2762,7 @@ export function allocateAsyncResourceIDFor(
 export function peekAsyncResourceID(owner: Owner | null = activeOwner): string | undefined {
   const identityOwner = getIdentityOwner(owner);
   return identityOwner
-    ? appendOwnerIdentityID(identityOwner.identityID, identityOwner.nextChildID)
+    ? appendOwnerIdentityID(identityOwner.identityID, identityOwner.nextChildID ?? 0)
     : undefined;
 }
 
@@ -2765,7 +3046,7 @@ function createResource<T>(
       computation.dirty = false;
       if (changed) notify(computation);
       notify(pendingStatusSource(computation));
-      if (computation.asyncResource && computation.dependencies.length === 0) {
+      if (computation.asyncResource && getDependencyCount(computation) === 0) {
         stopResourceInitializer(computation);
       }
     };
@@ -2934,7 +3215,7 @@ export function isPendingInternal(value: object): boolean {
   const ref = storeResourceRefs.get(value) ?? value;
   const computation = ref as Computation;
   if (computation.disposed) return false;
-  if (Array.isArray(computation.observers)) track(computation);
+  if (isComputationNode(computation)) track(computation);
   return updateForRef(ref)?.active === true || computation.pending === true;
 }
 export function createStateValueInternal<T>(value: T): State<T> {
@@ -2945,13 +3226,24 @@ export interface EffectCleanup {
   (): void;
 }
 
-function createEffect(callback: () => void | EffectCleanup | Generator<unknown, void | EffectCleanup, unknown>, priority: 1 | 2): () => void {
+function createEffectComputation(
+  callback: () => void | EffectCleanup | Generator<unknown, void | EffectCleanup, unknown>,
+  priority: 1 | 2,
+  bindDispose = true
+): Computation {
   if (priority === 2) assertNotInComputedGetter("$effect");
-  const computation = createBaseComputation("effect", () => callback(), priority);
+  const computation = createBaseComputation("effect", callback, priority, bindDispose);
   // Vynn executes the initial effect callback immediately. Later invalidations
   // still flow through the priority-specific scheduler.
   runComputation(computation);
-  return () => disposeComputation(computation);
+  return computation;
+}
+
+function createEffect(
+  callback: () => void | EffectCleanup | Generator<unknown, void | EffectCleanup, unknown>,
+  priority: 1 | 2
+): () => void {
+  return createEffectComputation(callback, priority).dispose;
 }
 
 export function $effect(
@@ -2964,8 +3256,14 @@ export function $renderEffect(callback: () => void): () => void {
   return createEffect(callback, 1);
 }
 
+export function $renderEffectInternalHandle(callback: () => void): Computation {
+  // Internal renderer paths that may remove a DOM slot before its parent scope
+  // is disposed need the computation handle, but no bound per-effect disposer.
+  return createEffectComputation(callback, 1, false);
+}
+
 export function $renderEffectInternal(callback: () => void): void {
-  createEffect(callback, 1);
+  createEffectComputation(callback, 1, false);
 }
 
 export function isPromisePending(value: unknown): boolean {
@@ -3019,12 +3317,47 @@ type StoreCollection =
 
 const rawValues = new WeakMap<object, object>();
 const reactiveValues = new WeakMap<object, object>();
-const propertySources = new WeakMap<object, Map<unknown, Source>>();
+type PropertySourceCache = Source | Source[] | Map<unknown, Source>;
+const propertySources = new WeakMap<object, PropertySourceCache>();
 let suppressedStoreNotifications = 0;
+
+function sameStoreKey(left: unknown, right: unknown): boolean {
+  // Match Map's SameValueZero key semantics for NaN and signed zero.
+  return left === right || (left !== left && right !== right);
+}
+
+function getCachedPropertySource(
+  cache: PropertySourceCache | undefined,
+  key: unknown
+): Source | undefined {
+  if (!cache) return undefined;
+  if (cache instanceof Map) return cache.get(key);
+  if (Array.isArray(cache)) {
+    for (const source of cache) {
+      if (sameStoreKey(source.storeKey, key)) return source;
+    }
+    return undefined;
+  }
+  return sameStoreKey(cache.storeKey, key) ? cache : undefined;
+}
+
+function forEachPropertySource(
+  cache: PropertySourceCache | undefined,
+  callback: (source: Source) => void
+): void {
+  if (!cache) return;
+  if (cache instanceof Map) {
+    for (const source of cache.values()) callback(source);
+  } else if (Array.isArray(cache)) {
+    for (const source of cache) callback(source);
+  } else {
+    callback(cache);
+  }
+}
 
 function releaseStoreSource(source: Source): void {
   const target = source.storeTarget;
-  if (target === undefined || source.observers?.length) return;
+  if (target === undefined || getSourceObserverCount(source) > 0) return;
 
   // A source can be referenced only by speculative graphs, which keep their
   // observer edges outside Source.observers until commit. Keep it alive while
@@ -3035,11 +3368,34 @@ function releaseStoreSource(source: Source): void {
     }
   }
 
-  const sources = propertySources.get(target);
-  if (sources?.get(source.storeKey) !== source) return;
+  const cache = propertySources.get(target);
+  if (!cache) return;
 
-  sources.delete(source.storeKey);
-  if (sources.size === 0) propertySources.delete(target);
+  if (cache === source) {
+    propertySources.delete(target);
+    return;
+  }
+
+  if (cache instanceof Map) {
+    if (cache.get(source.storeKey) !== source) return;
+    cache.delete(source.storeKey);
+    if (cache.size === 0) {
+      propertySources.delete(target);
+    } else if (cache.size <= 2) {
+      const remaining = [...cache.values()];
+      propertySources.set(target, remaining.length === 1 ? remaining[0]! : remaining);
+    }
+    return;
+  }
+
+  if (!Array.isArray(cache)) return;
+  const index = cache.indexOf(source);
+  if (index === -1) return;
+  if (cache.length === 2) {
+    propertySources.set(target, cache[index === 0 ? 1 : 0]!);
+  } else {
+    cache.splice(index, 1);
+  }
 }
 
 function isPlainObject(value: unknown): value is Record<PropertyKey, unknown> {
@@ -3079,13 +3435,29 @@ function raw<T>(value: T): T {
 }
 
 function propertySource(target: object, key: unknown): Source {
-  let sources = propertySources.get(target);
-  if (!sources) propertySources.set(target, sources = new Map());
+  const cache = propertySources.get(target);
+  const existing = getCachedPropertySource(cache, key);
+  if (existing) return existing;
 
-  let source = sources.get(key);
-  if (!source) {
-    source = node(target, key);
-    sources.set(key, source);
+  const source = node(target, key);
+  if (!cache) {
+    // Most store objects are only read through one or two properties. Keep
+    // those sources directly in the WeakMap value rather than allocating a Map.
+    propertySources.set(target, source);
+  } else if (cache instanceof Map) {
+    cache.set(key, source);
+  } else if (Array.isArray(cache)) {
+    if (cache.length < 2) {
+      cache.push(source);
+    } else {
+      // Promote only when a third distinct property becomes reactive.
+      const promoted = new Map<unknown, Source>();
+      for (const previous of cache) promoted.set(previous.storeKey, previous);
+      promoted.set(key, source);
+      propertySources.set(target, promoted);
+    }
+  } else {
+    propertySources.set(target, [cache, source]);
   }
   return source;
 }
@@ -3096,13 +3468,13 @@ function trackKey(target: object, key: unknown): void {
 
 function triggerKey(target: object, key: unknown): void {
   if (suppressedStoreNotifications > 0) return;
-  const source = propertySources.get(target)?.get(key);
+  const source = getCachedPropertySource(propertySources.get(target), key);
   if (source) notify(source);
 }
 
 function triggerAll(target: object): void {
   if (suppressedStoreNotifications > 0) return;
-  for (const source of propertySources.get(target)?.values() ?? []) notify(source);
+  forEachPropertySource(propertySources.get(target), notify);
 }
 
 function toReactive<T>(value: T): T {
@@ -3147,11 +3519,12 @@ function triggerChanged(
 
     if (oldLength !== undefined && length < oldLength) {
       triggerKey(target, ARRAY_ITERATE);
-      for (const [dependencyKey, source] of propertySources.get(target) ?? []) {
-        if (isArrayIndex(dependencyKey as PropertyKey) && Number(dependencyKey) >= length) {
+      forEachPropertySource(propertySources.get(target), (source) => {
+        const dependencyKey = source.storeKey as PropertyKey;
+        if (isArrayIndex(dependencyKey) && Number(dependencyKey) >= length) {
           notify(source);
         }
-      }
+      });
     }
     return;
   }

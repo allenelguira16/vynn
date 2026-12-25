@@ -1,4 +1,4 @@
-import { bindOwner, getOwner, getOwnerCleanups } from "@vynn/reactivity";
+import { addOwnerCleanup, bindOwner, getOwner } from "@vynn/reactivity";
 import { addRenderEventListener, removeRenderEventListener } from "../host";
 
 type VynnHTMLElementEventMap = Omit<
@@ -56,7 +56,7 @@ export function $on<E extends Element, K extends keyof VynnHTMLElementEventMap>(
 
   addRenderEventListener(element, event, handle, capture);
 
-  getOwnerCleanups(owner).push(() => {
+  addOwnerCleanup(owner,() => {
     removeRenderEventListener(element, event, handle, capture);
   });
 }
