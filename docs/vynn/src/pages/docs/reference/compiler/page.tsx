@@ -262,9 +262,9 @@ export default function Document(props: { children: JSX.Element }) {
           </tr>
           <tr>
             <td>
-              <code>$nodes()</code>
+              <code>$region()</code>
             </td>
-            <td>Maintains a dynamic node range across reactive updates and hydration.</td>
+            <td>Maintains a dynamic render region across reactive updates and hydration.</td>
           </tr>
           <tr>
             <td>
