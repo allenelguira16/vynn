@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  $attr,
   $child,
   $claimTemplateAnchor,
   $finishTemplate,
   $sibling,
   $staticTemplate,
   $template,
+  $templateTarget,
 } from "@vynn/render";
 import {
   SSR_COMMENT,
@@ -28,6 +30,17 @@ describe("server template factories", () => {
     expect(result.body).toBe(
       '<section class="a &amp; b"><img src="/cover.png"><p>Text &lt;Vynn&gt;</p></section>',
     );
+  });
+
+  it("serializes a standalone table-row template without synthetic wrappers", async () => {
+    const result = await renderToServer(() => {
+      const createRow = $template(
+        "<tr><td>First</td><td>Second</td></tr>",
+      );
+      return createRow() as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe("<tr><td>First</td><td>Second</td></tr>");
   });
 
   it("builds dynamic SSR templates with text, empty-text markers, and slot anchors", async () => {
@@ -53,6 +66,26 @@ describe("server template factories", () => {
 
     expect(result.body).toBe(
       '<main class="page"><span>First</span><b>Second</b><!--$v~slot--><!--$vslabel--><!--$0--></main>',
+    );
+  });
+
+  it("resolves direct template target ids during SSR", async () => {
+    const result = await renderToServer(() => {
+      const createTemplate = $template(
+        "<div><span>Static</span><button>Run</button></div>",
+        [[], [1]],
+      );
+      const root = createTemplate() as unknown as SSR_ELEMENT;
+      const button = $templateTarget(root, 1) as unknown as SSR_ELEMENT;
+
+      expect(button.type).toBe("button");
+      $attr(button as unknown as Element, "title", "Direct target");
+      $finishTemplate(root);
+      return root as unknown as JSX.Element;
+    }, "string");
+
+    expect(result.body).toBe(
+      '<div><span>Static</span><button title="Direct target">Run</button></div>',
     );
   });
 

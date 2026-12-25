@@ -411,12 +411,26 @@ export class TemplateSerializer {
       // fallback content whose parsing could differ, so it is safe to serialize.
       const isEmptyIframe = lowerTagName === "iframe" && current.children.length === 0;
 
+      // Standalone table fragments are compiled in the context where HTML
+      // expects them to be mounted. This mirrors Solid's table-partial
+      // handling: a row is validated under <tbody>, while a cell is
+      // validated under <tr>. The emitted template remains the fragment
+      // itself, so list callbacks can clone one complete <tr> subtree.
+      const tableParentContext =
+        current === node && parentTag === null
+          ? lowerTagName === "tr"
+            ? "tbody"
+            : lowerTagName === "td" || lowerTagName === "th"
+              ? "tr"
+              : parentTag
+          : parentTag;
+
       if (
         !/^[a-z][A-Za-z0-9._-]*$/.test(tagName) ||
         (unsupportedContextElements.has(lowerTagName) &&
           !isDocumentContextElement &&
           !isEmptyIframe) ||
-        !isValidTableContext(lowerTagName, parentTag)
+        !isValidTableContext(lowerTagName, tableParentContext)
       ) {
         return undefined;
       }

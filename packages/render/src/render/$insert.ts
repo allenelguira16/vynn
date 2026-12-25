@@ -29,6 +29,20 @@ import { removeRenderedNode } from "./$nodes";
 import { hasRawHTMLContent } from "./$attr";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import { getRenderHostOrUndefined } from "../host";
+import { reconcileChildRegionNodes, type ChildRegionOperations } from "../dom/child-region";
+import {
+  createRenderText as createTextNode,
+  getRenderElementName as getElementName,
+  getRenderElementNamespace as getElementNamespace,
+  getRenderNodeFirstChild as getNodeFirstChild,
+  getRenderNodeKind,
+  getRenderNodeNextSibling as getNodeNextSibling,
+  getRenderNodeParent as getNodeParent,
+  getRenderNodeText as getNodeText,
+  insertRenderNodeBefore as insertNodeBefore,
+  isRenderTextNode as isTextNode,
+  setRenderText as setTextNode,
+} from "../dom/node-operations";
 import {
   createSSRText,
   resolveNode,
@@ -38,85 +52,20 @@ import {
   type SSR_NODE,
 } from "./resolve-node";
 
-function getNodeParent(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.parent(node) as Node | null;
-  return node.parentNode;
-}
-
-function getNodeFirstChild(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
-  return node.firstChild;
-}
-
-function getNodeNextSibling(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
-  return node.nextSibling;
-}
-
-function insertNodeBefore(parent: Node, node: Node, before: Node | null): void {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (
-    operations?.isNode(parent) &&
-    operations.isNode(node) &&
-    (before === null || operations.isNode(before))
-  ) {
-    operations.insertBefore(parent, node, before);
-    return;
-  }
-  parent.insertBefore(node, before);
-}
-
-function createTextNode(value: string): Text {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  return (operations ? operations.createText(value) : document.createTextNode(value)) as Text;
-}
-
-function setTextNode(node: Text, value: string): void {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) operations.setText(node, value);
-  else node.data = value;
-}
-
-function getNodeText(node: Node): string {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.text(node);
-  return node.textContent ?? "";
-}
-
-function getElementName(node: Node): string {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.elementName(node);
-  return (node as Element).localName;
-}
-
-function getElementNamespace(node: Node): string | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.namespace(node);
-  return (node as Element).namespaceURI;
-}
-
-function isTextNode(node: Node): node is Text {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.kind(node) === "text";
-  return node.nodeType === Node.TEXT_NODE;
-}
-
 function getSSRTextContent(node: SSR_NODE): string {
   const operations = getRenderHostOrUndefined()?.nodes;
   if (operations?.isNode(node)) {
-    const kind = operations.kind(node);
-    if (kind === "text") return operations.text(node);
+    const renderNode = node as unknown as Node;
+    const kind = getRenderNodeKind(renderNode);
+    if (kind === "text") return getNodeText(renderNode);
 
     if (kind === "element" || kind === "fragment") {
       let value = "";
-      let child = operations.firstChild(node);
+      let child = getNodeFirstChild(renderNode);
 
       while (child) {
-        value += getSSRTextContent(child as SSR_NODE);
-        child = operations.nextSibling(child);
+        value += getSSRTextContent(child as unknown as SSR_NODE);
+        child = getNodeNextSibling(child);
       }
 
       return value;
@@ -131,47 +80,6 @@ function getSSRTextContent(node: SSR_NODE): string {
     return node.children.map(getSSRTextContent).join("");
   }
   return "";
-}
-
-/**
- * Inserts missing nodes around hydrated nodes without moving nodes that are
- * already in their correct parent.
- */
-function insertInitialNodes<E extends Element>(
-  element: E,
-  nodes: Node[],
-  before: Node | null,
-): void {
-  let previous: Node | null = null;
-
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-
-    if (getNodeParent(node) === element) {
-      previous = node;
-      continue;
-    }
-
-    let anchor: Node | null = null;
-
-    if (previous && getNodeParent(previous) === element) {
-      anchor = getNodeNextSibling(previous);
-    } else {
-      for (let j = i + 1; j < nodes.length; j++) {
-        if (getNodeParent(nodes[j]!) === element) {
-          anchor = nodes[j];
-          break;
-        }
-      }
-
-      if (anchor === null && before && getNodeParent(before) === element) {
-        anchor = before;
-      }
-    }
-
-    insertNodeBefore(element, node, anchor);
-    previous = node;
-  }
 }
 
 /**
@@ -281,6 +189,9 @@ export function $insert<E extends Element>(
   const parentOwner = getOwner();
   const ownsScopeOwner = !parentOwner;
   const scopeOwner = parentOwner ?? createOwner(undefined, { identity: false });
+  // Scalar text children never reconcile node arrays, so defer this adapter
+  // until a slot first renders structural nodes.
+  let childRegionOperations: ChildRegionOperations | undefined;
 
   let renderOwner: Owner | undefined;
 
@@ -319,7 +230,14 @@ export function $insert<E extends Element>(
             // RCDATA, so compiler comment markers would become visible characters.
             const initialTitleNodes: Node[] = [];
 
-            if (initialHydration) {
+            // The title render effect may be scheduled after the root
+            // hydration queues have been released. Dynamic title templates
+            // serialize without children, so an existing child here is the
+            // server-rendered RCDATA value even when isHydrating() is already false.
+            const hasExistingTitleContent =
+              !rendered && getNodeFirstChild(element) !== null;
+
+            if (initialHydration || hasExistingTitleContent) {
               if (
                 slotStartAnchor && getNodeParent(slotStartAnchor) === element &&
                 slotAnchor && getNodeParent(slotAnchor) === element
@@ -412,21 +330,47 @@ export function $insert<E extends Element>(
 
           if (resolved.kind === "text") {
             let text = oldText;
+            let preserveParserAdjustedText = false;
 
             if (!text) {
               if (resolved.claimText) {
                 const hydrating = isHydrationClaimActive();
                 const claimed = claimHydrationText();
+                const parentTag = getElementName(element).toLowerCase();
+                const parserIgnoresLeadingLineFeed =
+                  getElementNamespace(element) === HTML_NAMESPACE &&
+                  (parentTag === "pre" || parentTag === "listing" || parentTag === "textarea");
+                const normalizedExpectedText = resolved.textValue.replace(/\r\n?/g, "\n");
+                const parserDroppedLeadingLineFeed =
+                  hydrating &&
+                  parserIgnoresLeadingLineFeed &&
+                  claimed !== undefined &&
+                  normalizedExpectedText.startsWith("\n") &&
+                  claimed.data === normalizedExpectedText.slice(1);
 
-                if (claimed && (!hydrating || synchronizeHydrationText(claimed, resolved.textValue))) {
+                if (
+                  claimed &&
+                  (
+                    !hydrating ||
+                    parserDroppedLeadingLineFeed ||
+                    synchronizeHydrationText(claimed, resolved.textValue)
+                  )
+                ) {
                   text = claimed;
+                  preserveParserAdjustedText = parserDroppedLeadingLineFeed;
                 }
               }
 
               text ??= createTextNode(resolved.textValue);
             }
 
-            setTextNode(text, resolved.textValue);
+            // The HTML parser discards one leading line feed immediately after
+            // <pre>, <listing>, or <textarea>. Keep that browser-parsed text
+            // untouched during the initial claim, then apply the complete
+            // reactive value normally on the next update.
+            if (!preserveParserAdjustedText) {
+              setTextNode(text, resolved.textValue);
+            }
             if (
               currentRenderOwner &&
               !slotAnchor &&
@@ -457,66 +401,21 @@ export function $insert<E extends Element>(
           const newNodes = resolved.nodes;
           const previousNodes = oldNodes ?? (oldText ? [oldText] : []);
 
-          if (previousNodes.length === 0) {
-            if (initialHydration) {
-              insertInitialNodes(element, newNodes, slotAnchor);
-            } else {
-              // Preserve the original CSR insertion behavior. In CSR, nested
-              // render effects may already have inserted nodes that need positioning.
-              const reference = slotAnchor && getNodeParent(slotAnchor) === element ? slotAnchor : null;
-              for (const node of newNodes) {
-                insertNodeBefore(element, node, reference);
-              }
-            }
-          } else {
-            // Preserve the slot's original right boundary. For an unanchored
-            // slot this is the sibling immediately after its previous output,
-            // which keeps adjacent dynamic slots in their original order.
-            let lastPreviousNode: Node | undefined;
-            for (let i = previousNodes.length - 1; i >= 0; i--) {
-              const candidate = previousNodes[i]!;
-              if (getNodeParent(candidate) === element) {
-                lastPreviousNode = candidate;
-                break;
-              }
-            }
-            let reference =
-              slotAnchor && getNodeParent(slotAnchor) === element
-                ? slotAnchor
-                : lastPreviousNode
-                  ? getNodeNextSibling(lastPreviousNode)
-                  : null;
+          childRegionOperations ??= {
+            getParent: getNodeParent,
+            getNextSibling: getNodeNextSibling,
+            insertBefore: insertNodeBefore,
+            remove: (node: Node) => removeRenderedNode(element, node, scopeOwner),
+          };
 
-            // Reconcile from right to left. insertBefore moves an existing node
-            // without replacing or destroying it, so permutations keep every
-            // reused node and its lifecycle scope intact.
-            for (let i = newNodes.length - 1; i >= 0; i--) {
-              const nextNode = newNodes[i]!;
-
-              if (
-                getNodeParent(nextNode) === element &&
-                getNodeNextSibling(nextNode) === reference
-              ) {
-                reference = nextNode;
-                continue;
-              }
-
-              insertNodeBefore(element, nextNode, reference);
-              reference = nextNode;
-            }
-
-            const nextSet = new Set(newNodes);
-
-            // Remove nodes and complete nested ranges that no longer exist.
-            for (const previousNode of previousNodes) {
-              if (
-                !nextSet.has(previousNode) &&
-                getNodeParent(previousNode) === element
-              ) {
-                removeRenderedNode(element, previousNode, scopeOwner);
-              }
-            }
-          }
+          reconcileChildRegionNodes(
+            element,
+            previousNodes,
+            newNodes,
+            slotAnchor,
+            initialHydration,
+            childRegionOperations,
+          );
 
           oldNodes = newNodes;
           oldText = undefined;

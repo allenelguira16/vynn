@@ -1,44 +1,11 @@
 import { disposeOwner, getOwnerCleanups, type Owner } from "@vynn/reactivity";
-import { getRenderHostOrUndefined } from "../host";
-
-function getManagedNodeParent(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.parent(node) as Node | null;
-  return node.parentNode;
-}
-
-function getManagedNodeFirstChild(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.firstChild(node) as Node | null;
-  return node.firstChild;
-}
-
-function getManagedNodeNextSibling(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
-  return node.nextSibling;
-}
-
-function getManagedNodeKind(node: Node): string {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.kind(node);
-  switch (node.nodeType) {
-    case Node.ELEMENT_NODE: return "element";
-    case Node.TEXT_NODE: return "text";
-    case Node.COMMENT_NODE: return "comment";
-    case Node.DOCUMENT_FRAGMENT_NODE: return "fragment";
-    default: return "other";
-  }
-}
-
-function removeManagedDOMNode(node: Node): void {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) {
-    operations.remove(node);
-    return;
-  }
-  node.parentNode?.removeChild(node);
-}
+import {
+  getRenderNodeFirstChild as getManagedNodeFirstChild,
+  getRenderNodeKind as getManagedNodeKind,
+  getRenderNodeNextSibling as getManagedNodeNextSibling,
+  getRenderNodeParent as getManagedNodeParent,
+  removeRenderNode as removeManagedDOMNode,
+} from "../dom/node-operations";
 
 /**
  * Associates renderer anchors and managed slot ranges with their owning scopes.

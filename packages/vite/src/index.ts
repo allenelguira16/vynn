@@ -24,6 +24,8 @@ export type VynnPluginOptions = {
   ssr?: boolean;
   /** SSR render mode. Defaults to "stream". */
   ssrMode?: RenderMode;
+  /** Set false to use native .map() inside a reactive region instead of compiler-generated $for lists. */
+  useFor?: boolean;
   /** Enable "use server" RPC handling. */
   serverFunctions?: boolean | VynnServerFunctionsOptions;
 };
@@ -38,7 +40,10 @@ export type VynnPluginOptions = {
  * Server functions are optional and can also be used without SSR.
  */
 export default function vynn(options: VynnPluginOptions = {}) {
-  const plugins: Plugin[] = [vynnFileRouterPlugin(), vynnOxcPlugin()];
+  const plugins: Plugin[] = [
+    vynnFileRouterPlugin(),
+    vynnOxcPlugin({ useFor: options.useFor }),
+  ];
   const ssrCss = options.ssr ? createVynnSsrCssPlugin() : undefined;
   const ssrPreload = options.ssr ? vynnSsrPreloadPlugin() : undefined;
   const serverFunctionsOptions =

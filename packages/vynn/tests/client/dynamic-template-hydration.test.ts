@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { hydrateToDOM } from "@vynn/client";
 import type { JSX } from "vynn/jsx-runtime";
 import { $state } from "@vynn/reactivity";
-import { $finishTemplate, $template } from "@vynn/render";
+import { $finishTemplate, $template, $templateTarget } from "@vynn/render";
 import { $cmpnt } from "@vynn/render";
 import { $insert } from "@vynn/render";
 
@@ -62,6 +62,44 @@ describe("client dynamic template hydration", () => {
     expect(layout.textContent).toBe(
       "BeforeFirst updatedBetweenSecond updatedAfter",
     );
+
+    unmount();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("reuses server nodes when resolving compiled target ids around dynamic slots", () => {
+    const container = document.createElement("main");
+    container.innerHTML =
+      "<div>" +
+      "<span>Before</span>First from server<!--$vfirst-->" +
+      "<strong>Between</strong>Second from server<!--$vsecond-->" +
+      "</div>";
+
+    const serverRoot = container.firstElementChild as HTMLDivElement;
+    const serverSpan = serverRoot.querySelector("span")!;
+    const serverStrong = serverRoot.querySelector("strong")!;
+    const createLayout = $template<HTMLDivElement>(
+      "<div><span>Before</span><!--$vfirst--><strong>Between</strong><!--$vsecond--></div>",
+      [[], [0], [2]],
+    );
+
+    let layout!: HTMLDivElement;
+    let claimedSpan!: Node;
+    let claimedStrong!: Node;
+
+    const unmount = hydrateToDOM(() => {
+      layout = createLayout();
+      claimedSpan = $templateTarget(layout, 1);
+      claimedStrong = $templateTarget(layout, 2);
+      $finishTemplate(layout);
+      return layout;
+    }, container);
+
+    expect(layout).toBe(serverRoot);
+    expect(claimedSpan).toBe(serverSpan);
+    expect(claimedStrong).toBe(serverStrong);
+    expect(layout.querySelector("span")).toBe(serverSpan);
+    expect(layout.querySelector("strong")).toBe(serverStrong);
 
     unmount();
     expect(container.childNodes).toHaveLength(0);

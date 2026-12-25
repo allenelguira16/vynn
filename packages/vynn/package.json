@@ -61,7 +61,7 @@
   "scripts": {
     "build": "rolldown --config rolldown.config.ts --configLoader native",
     "check": "tsc --noEmit",
-    "test": "pnpm --filter @vynn/reactivity build && pnpm --filter @vynn/server-function build && pnpm --filter @vynn/render build && pnpm --filter @vynn/client build && pnpm --filter @vynn/server build && vitest run",
+    "test": "pnpm --filter @vynn/reactivity build && pnpm --filter @vynn/server-function build && pnpm --filter @vynn/render build && pnpm --filter @vynn/client build && pnpm --filter @vynn/server build && vitest run && vitest run --config vitest.ssr.config.ts",
     "test:watch": "vitest",
     "test:coverage": "pnpm --filter @vynn/reactivity build && pnpm --filter @vynn/server-function build && pnpm --filter @vynn/render build && pnpm --filter @vynn/client build && pnpm --filter @vynn/server build && vitest run --coverage"
   },

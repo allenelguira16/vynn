@@ -3,9 +3,9 @@
   "compilerOptions": {
     "declaration": true,
     "rewriteRelativeImportExtensions": true,
-    // "paths": {
-    //   "~/*": ["./src/*"]
-    // },
+    "paths": {
+      "src/*": ["./src/*"]
+    },
     "composite": true,
     "jsx": "preserve",
     "jsxImportSource": "src",

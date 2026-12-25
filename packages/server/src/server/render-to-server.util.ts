@@ -82,7 +82,38 @@ export function waitForRequest<T>(
   });
 }
 
-export function renderText(node: SSR_TEXT) {
+const rawTextElements = new Set([
+  "script",
+  "style",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+]);
+const rcdataElements = new Set(["textarea", "title"]);
+
+/**
+ * Serializes text according to its HTML parsing context.
+ *
+ * RCDATA elements decode character references, while raw-text elements do
+ * not. Escaping quotes and ampersands inside <style> or <script> therefore
+ * changes the text the browser receives instead of protecting an attribute.
+ */
+function escapeRawText(value: string, tag: string): string {
+  const closingTag = new RegExp("</" + tag + "(?=[\\t\\n\\f\\r />])", "gi");
+  return value.replace(closingTag, (match) => "<\\/" + match.slice(2));
+}
+
+export function renderText(node: SSR_TEXT, parentTag?: string) {
+  const tag = parentTag?.toLowerCase();
+
+  if (tag && (rawTextElements.has(tag) || rcdataElements.has(tag) || tag === "plaintext")) {
+    if (node.value === "") return "";
+    return tag && rawTextElements.has(tag)
+      ? escapeRawText(node.value, tag)
+      : escapeHtml(node.value);
+  }
+
   return node.value === "" ? `<!--${EMPTY_TEXT_SSR_MARKER}-->` : escapeHtml(node.value);
 }
 

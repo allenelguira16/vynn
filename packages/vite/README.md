@@ -32,6 +32,12 @@ Enable `ssr: true` for server rendering, automatic hydration, lazy-module
 preloads, and a generated request handler. The SSR render mode is configured
 with `ssrMode`, which accepts `"string"` or `"stream"`. It defaults to `"stream"`.
 
+Set `useFor: false` to keep JSX-producing `.map()` calls as native JavaScript
+`.map()` calls instead of compiling them to `$for`. The compiler wraps those
+calls in a reactive region, so collection reads still trigger updates; each
+update reruns the native map rather than reconciling stable keyed rows. The
+option defaults to `true`.
+
 Vynn discovers the application component from `src/App.*` or `src/app.*` and the
 document component from `src/_document.*`. When the plugin generates an entry, the document
 component is required. The application component returns the page content; the document component

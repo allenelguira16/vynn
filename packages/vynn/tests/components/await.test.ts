@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Await } from "../../src/components/await";
 import { renderToDOM } from "@vynn/client";
-import { $insert } from "@vynn/render";
-import { $state } from "@vynn/reactivity";
+import { $cmpnt, $insert } from "@vynn/render";
+import { $state, onDestroy } from "@vynn/reactivity";
 import type { JSX } from "../../src/types/jsx";
 
 async function flushUpdates(): Promise<void> {
@@ -184,4 +184,56 @@ describe("components/await.ts", () => {
     unmount();
   });
 
+  it("disposes a kept-alive resolved child when unmounted during a pending refresh", async () => {
+    const container = document.createElement("div");
+    const revision = $state(0);
+    const resolvers: Array<(value: string) => void> = [];
+    const cleanup = vi.fn();
+
+    const Child = $cmpnt(() => {
+      onDestroy(cleanup);
+      const output = document.createElement("span");
+      $insert(output, () => value.value);
+      return output;
+    });
+
+    let value!: ReturnType<typeof $state<string>>;
+    const unmount = renderToDOM(() => {
+      value = $state(() => {
+        const current = revision.value;
+        return new Promise<string>((resolve) => {
+          resolvers[current] = resolve;
+        });
+      });
+
+      return Await({
+        fallback: "Loading",
+        suspense: true,
+        children: (() => Child()) as unknown as JSX.Element,
+      });
+    }, container);
+
+    expect(container.textContent).toBe("Loading");
+    expect(resolvers[0]).toBeDefined();
+
+    resolvers[0]!("First result");
+    await flushUpdates();
+    await vi.waitFor(() => expect(container.textContent).toBe("First result"));
+    expect(cleanup).not.toHaveBeenCalled();
+
+    revision.value = 1;
+    expect(container.textContent).toBe("Loading");
+    expect(resolvers[1]).toBeDefined();
+
+    unmount();
+
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(container.childNodes).toHaveLength(0);
+
+    resolvers[1]!("Late result");
+    await flushUpdates();
+
+    expect(container.childNodes).toHaveLength(0);
+    expect(cleanup).toHaveBeenCalledOnce();
+  });
 });

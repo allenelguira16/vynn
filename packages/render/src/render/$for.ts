@@ -19,8 +19,10 @@ import {
   type State,
 } from "@vynn/reactivity";
 import { hasRegisteredOwnerNode, registerOwnerNode } from "./$cmpnt.util";
-import { $nodes } from "./$nodes";
+import { $region } from "./$region";
+import { isRenderNode } from "../dom/node-operations";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
+import { normalizeListKey, reconcileListEntries } from "./list-reconciler";
 
 const FOR_ITEM_STATE = Symbol("vynn.for.item-state");
 const FOR_ITEM_VALUE = Symbol("vynn.for.item-value");
@@ -110,22 +112,12 @@ function releaseForRow(owner: Owner): void {
   if (itemState !== (owner as unknown as State<unknown>)) delete row[FOR_ITEM_VALUE];
 }
 
-const negativeZeroKey = Symbol("vynn.for.negative-zero");
-
-function normalizeKey(key: ListKey): unknown {
-  return typeof key === "number" && Object.is(key, -0) ? negativeZeroKey : key;
-}
-
-function sameKey(left: ListKey, right: ListKey): boolean {
-  return Object.is(normalizeKey(left), normalizeKey(right));
-}
-
 function registerRenderedNodes(value: JSX.Element, owner: Owner): void {
   if (Array.isArray(value)) {
     for (const child of value) registerRenderedNodes(child as JSX.Element, owner);
     return;
   }
-  if (value && typeof value === "object" && "nodeType" in value) {
+  if (isRenderNode(value)) {
     const node = value as Node;
     if (!hasRegisteredOwnerNode(node)) registerOwnerNode(node, owner);
   }
@@ -205,7 +197,7 @@ export function $for<T>(
     if (import.meta.env.DEV) {
       const seen = new Set<unknown>();
       for (const identity of keys) {
-        const normalized = normalizeKey(identity);
+        const normalized = normalizeListKey(identity);
         if (seen.has(normalized)) {
           console.warn("[vynn] Duplicate key detected in a $for list. Keys should be unique among sibling rows.");
         } else {
@@ -242,7 +234,7 @@ export function $for<T>(
         oldKeys = keys ?? [];
         renderedNodes = rows.map((row) => row[FOR_RENDERED]!);
       });
-      return runWithOwner(listOwner, () => $nodes(() => renderedNodes, undefined, listOwner));
+      return runWithOwner(listOwner, () => $region(() => renderedNodes, undefined, listOwner));
     } catch (cause) {
       try {
         disposeOwner(listOwner);
@@ -262,68 +254,20 @@ export function $for<T>(
     const nextKeys = collectKeys(nextItems);
 
     untrack(() => {
-      const oldLength = oldEntries.length;
       const newLength = nextItems.length;
-      const nextEntries = new Array<ForRow<T>>(newLength);
-      const removedEntries: ForRow<T>[] = [];
-
-      if (!nextKeys) {
-        // Default positional identity: rows stay at their array positions.
-        const sharedLength = Math.min(oldLength, newLength);
-        for (let index = 0; index < sharedLength; index++) nextEntries[index] = oldEntries[index]!;
-        for (let index = newLength; index < oldLength; index++) removedEntries.push(oldEntries[index]!);
-      } else {
-        let start = 0;
-        let oldEnd = oldLength - 1;
-        let newEnd = newLength - 1;
-
-        // Reuse the common prefix.
-        while (start <= oldEnd && start <= newEnd && sameKey(oldKeys[start]!, nextKeys[start]!)) {
-          nextEntries[start] = oldEntries[start]!;
-          start++;
-        }
-
-        // Reuse the common suffix.
-        while (oldEnd >= start && newEnd >= start && sameKey(oldKeys[oldEnd]!, nextKeys[newEnd]!)) {
-          nextEntries[newEnd] = oldEntries[oldEnd]!;
-          oldEnd--;
-          newEnd--;
-        }
-
-        if (start <= oldEnd && start <= newEnd) {
-          // Reverse chains give duplicate keys deterministic FIFO matches.
-          const nextIndexByKey = new Map<unknown, number>();
-          const nextIndexChain = new Array<number>(newEnd - start + 1);
-
-          for (let index = newEnd; index >= start; index--) {
-            const identity = normalizeKey(nextKeys[index]!);
-            const previous = nextIndexByKey.get(identity);
-            nextIndexChain[index - start] = previous === undefined ? -1 : previous;
-            nextIndexByKey.set(identity, index);
-          }
-
-          for (let index = start; index <= oldEnd; index++) {
-            const row = oldEntries[index]!;
-            const identity = normalizeKey(oldKeys[index]!);
-            const nextIndex = nextIndexByKey.get(identity);
-            if (nextIndex !== undefined && nextIndex !== -1) {
-              nextEntries[nextIndex] = row;
-              nextIndexByKey.set(identity, nextIndexChain[nextIndex - start]!);
-            } else {
-              removedEntries.push(row);
-            }
-          }
-        } else {
-          for (let index = start; index <= oldEnd; index++) removedEntries.push(oldEntries[index]!);
-        }
-      }
+      const { nextEntries, removedEntries } = reconcileListEntries(
+        oldEntries,
+        oldKeys,
+        nextKeys,
+        newLength,
+      );
 
       // Create new rows before touching retained rows so a throwing mapper
       // leaves the previous committed list intact.
       const createdEntries: ForRow<T>[] = [];
       try {
         for (let index = 0; index < newLength; index++) {
-          if (nextEntries[index]) continue;
+          if (nextEntries[index] !== undefined) continue;
           const row = createRow(nextItems[index]!, index);
           nextEntries[index] = row;
           createdEntries.push(row);
@@ -339,14 +283,23 @@ export function $for<T>(
         throw cause;
       }
 
+      const nextRows = new Array<ForRow<T>>(newLength);
+      for (let index = 0; index < newLength; index++) {
+        const row = nextEntries[index];
+        if (!row) {
+          throw new Error("[Vynn] List reconciliation did not produce a row for index " + index + ".");
+        }
+        nextRows[index] = row;
+      }
+
       const nextNodes = new Array<JSX.Element>(newLength);
       batch(() => {
         for (let index = 0; index < newLength; index++) {
-          const row = nextEntries[index]!;
+          const row = nextRows[index]!;
           updateRow(row, nextItems[index]!, index);
           nextNodes[index] = row[FOR_RENDERED]!;
         }
-        oldEntries = nextEntries;
+        oldEntries = nextRows;
         oldKeys = nextKeys ?? [];
 
         if (!sameNodes(renderedNodes, nextNodes)) {
@@ -360,7 +313,7 @@ export function $for<T>(
 
   try {
     runWithOwner(listOwner, () => $renderEffectInternal(reconcile));
-    return $nodes(() => output.value, undefined, listOwner);
+    return $region(() => output.value, undefined, listOwner);
   } catch (cause) {
     try {
       disposeOwner(listOwner);
@@ -369,119 +322,4 @@ export function $for<T>(
     }
     throw cause;
   }
-}
-
-export function isEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) {
-    return true;
-  }
-
-  if (typeof a !== typeof b) {
-    return false;
-  }
-
-  if (a === null || b === null) {
-    return false;
-  }
-
-  if (typeof a !== "object") {
-    return false;
-  }
-
-  if (typeof b !== "object") {
-    return false;
-  }
-
-  if (a instanceof Date && b instanceof Date) {
-    return a.getTime() === b.getTime();
-  }
-
-  if (a instanceof RegExp && b instanceof RegExp) {
-    return a.source === b.source && a.flags === b.flags;
-  }
-
-  if (a instanceof Map && b instanceof Map) {
-    if (a.size !== b.size) {
-      return false;
-    }
-
-    for (const [keyA, valueA] of a) {
-      let found = false;
-
-      for (const [keyB, valueB] of b) {
-        if (isEqual(keyA, keyB) && isEqual(valueA, valueB)) {
-          found = true;
-          break;
-        }
-      }
-
-      if (!found) {
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  if (a instanceof Set && b instanceof Set) {
-    if (a.size !== b.size) {
-      return false;
-    }
-
-    for (const valueA of a) {
-      let found = false;
-
-      for (const valueB of b) {
-        if (isEqual(valueA, valueB)) {
-          found = true;
-          break;
-        }
-      }
-
-      if (!found) {
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b)) {
-      return false;
-    }
-
-    if (a.length !== b.length) {
-      return false;
-    }
-
-    for (let i = 0; i < a.length; i++) {
-      if (!isEqual(a[i], b[i])) {
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  const keysA = Reflect.ownKeys(a);
-  const keysB = Reflect.ownKeys(b);
-
-  if (keysA.length !== keysB.length) {
-    return false;
-  }
-
-  for (const key of keysA) {
-    if (!Object.prototype.hasOwnProperty.call(b, key)) {
-      return false;
-    }
-
-    if (
-      !isEqual((a as Record<PropertyKey, unknown>)[key], (b as Record<PropertyKey, unknown>)[key])
-    ) {
-      return false;
-    }
-  }
-
-  return true;
 }

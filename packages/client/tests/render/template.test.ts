@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
 import { $insert } from "@vynn/render";
-import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $staticTemplate, $template } from "@vynn/render";
+import { $child, $claimTemplateAnchor, $finishTemplate, $sibling, $staticTemplate, $template, $templateTarget } from "@vynn/render";
 import { $state } from "@vynn/reactivity";
 
 describe("render/$template.ts", () => {
@@ -24,6 +24,22 @@ describe("render/$template.ts", () => {
     first.querySelector("span")!.textContent = "Changed";
 
     expect(second.querySelector("span")?.textContent).toBe("Vynn");
+  });
+
+  it("creates a standalone table row from one complete template", () => {
+    const createRow = $template<HTMLTableRowElement>(
+      "<tr><td>First</td><td>Second</td></tr>",
+    );
+
+    const first = createRow();
+    const second = createRow();
+
+    expect(first.localName).toBe("tr");
+    expect(first.cells).toHaveLength(2);
+    expect(first.cells[0]?.textContent).toBe("First");
+    expect(first.cells[1]?.textContent).toBe("Second");
+    expect(first).not.toBe(second);
+    expect(first.cells[0]).not.toBe(second.cells[0]);
   });
 
   it("updates a dynamic template slot when its value changes", () => {
@@ -50,6 +66,33 @@ describe("render/$template.ts", () => {
 
     unmount();
     expect(container.childNodes).toHaveLength(0);
+  });
+
+  it("resolves compiled target ids directly for each dynamic template instance", () => {
+    const createCard = $template<HTMLDivElement>(
+      "<div><span>Static</span><button>Click</button></div>",
+      [[], [0], [1]],
+    );
+
+    const first = createCard();
+    const firstRoot = $templateTarget(first, 0);
+    const firstLabel = $templateTarget(first, 1);
+    const firstButton = $templateTarget(first, 2);
+
+    expect(firstRoot).toBe(first);
+    expect(firstLabel).toBe(first.firstElementChild);
+    expect(firstButton).toBe(first.lastElementChild);
+
+    const second = createCard();
+    expect($templateTarget(second, 1)).toBe(second.firstElementChild);
+    expect($templateTarget(second, 1)).not.toBe(firstLabel);
+
+    $finishTemplate(first);
+    expect(() => $templateTarget(first, 1)).toThrow(
+      "A compiled template target was requested after its target table was released",
+    );
+
+    $finishTemplate(second);
   });
 
   it("creates SVG templates in the SVG namespace", () => {
