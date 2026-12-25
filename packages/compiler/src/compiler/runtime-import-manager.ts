@@ -14,7 +14,6 @@ import {
 
 export type RuntimeHelperName =
   | "$region"
-  | "$nodes"
   | "$scope"
   | "$text"
   | "$template"
@@ -105,13 +104,8 @@ export class RuntimeImportManager {
     return this.isRuntimeHelperCall(expression, "$if");
   }
 
-  isNodesExpression(expression: Node): boolean {
-    // $nodes remains recognized for hand-written legacy code, while newly
-    // compiled regions use the dedicated $region runtime helper.
-    return (
-      this.isRuntimeHelperCall(expression, "$region") ||
-      this.isRuntimeHelperCall(expression, "$nodes")
-    );
+  isRegionExpression(expression: Node): boolean {
+    return this.isRuntimeHelperCall(expression, "$region");
   }
 
   injectRuntimeImports(): void {

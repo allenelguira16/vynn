@@ -11,7 +11,7 @@ import { createOwner, disposeOwner, getOwner, runWithOwner } from "@vynn/reactiv
 import { regsterAsyncGetterFromLazy } from "./lazy-metadata";
 import { registerSsrModule } from "@vynn/render";
 import { $computed } from "@vynn/reactivity";
-import { $cmpnt, $nodes } from "@vynn/render";
+import { $cmpnt, $region } from "@vynn/render";
 import { createSSRComment } from "@vynn/render";
 
 type AnyComponent = (props: never) => JSX.Element;
@@ -98,7 +98,7 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
         regsterAsyncGetterFromLazy(loadComponent);
         const component = $computed(loadComponent);
 
-        return $nodes(() => [
+        return $region(() => [
           createSSRComment(`${LAZY_START_SSR_MARKER}:${lazyID}`),
           component.value(props),
           createSSRComment(`${LAZY_END_SSR_MARKER}:${lazyID}`),
@@ -119,7 +119,7 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
       const component = $computed(loadComponent);
 
       return withServerRenderedLazy(lazyID, () =>
-        $nodes(() => {
+        $region(() => {
           const rendered = component.value(props);
           finishServerRenderedLazy(lazyID);
           return rendered;

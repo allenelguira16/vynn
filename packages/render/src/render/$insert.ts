@@ -26,7 +26,7 @@ import {
   registerOwnerNode,
   unregisterNodeCleanup,
 } from "./$cmpnt.util";
-import { removeRenderedNode } from "./$nodes";
+import { removeRenderedNode } from "./$region";
 import { hasRawHTMLContent } from "./$attr";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "./namespace";
 import { getRenderHostOrUndefined } from "../host";

@@ -60,7 +60,7 @@ export type ComponentLowererOptions = {
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ComponentLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
+  isRegionExpression(expression: Node): boolean;
   createDynamicExpression(expression: ExpressionNode): ExpressionNode;
   throwLocatedError(node: Node | null | undefined, message: string): never;
 };
@@ -338,7 +338,7 @@ export class ComponentLowerer {
           isStringLiteral(child.expression) ||
           this.options.isForExpression(transformed) ||
           this.options.isIfExpression(transformed) ||
-          this.options.isNodesExpression(transformed)
+          this.options.isRegionExpression(transformed)
             ? transformed
             : this.options.createDynamicExpression(transformed);
         children.push(

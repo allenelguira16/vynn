@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { renderToDOM } from "@vynn/client";
 import { $state } from "@vynn/reactivity";
 import { $insert } from "@vynn/render";
-import { $nodes } from "@vynn/render";
+import { $region } from "@vynn/render";
 
-describe("render/$nodes.ts range behavior", () => {
+describe("render/$region.ts range behavior", () => {
   it("updates nested range content while preserving its boundary markers", () => {
     const container = document.createElement("div");
     const value = $state("Before");
@@ -16,7 +16,7 @@ describe("render/$nodes.ts range behavior", () => {
 
     const unmount = renderToDOM(() => {
       root = document.createElement("main");
-      range = $nodes(() => document.createTextNode(value.value)) as unknown as Node[];
+      range = $region(() => document.createTextNode(value.value)) as unknown as Node[];
       $insert(root, () => range);
       return root;
     }, container);
@@ -51,12 +51,12 @@ describe("render/$nodes.ts range behavior", () => {
     const unmount = renderToDOM(() => {
       root = document.createElement("main");
 
-      const nested = $nodes(
+      const nested = $region(
         () => document.createTextNode(nestedValue.value),
       );
       nestedRange = nested as unknown as Node[];
 
-      const parentRange = $nodes(
+      const parentRange = $region(
         () =>
           visible.value
             ? nested
@@ -95,7 +95,7 @@ describe("render/$nodes.ts range behavior", () => {
     const unmount = renderToDOM(() => {
       root = document.createElement("main");
 
-      const range = $nodes(() => document.createTextNode(value.value));
+      const range = $region(() => document.createTextNode(value.value));
       $insert(root, () => range);
 
       // The initial range commit was queued before its markers were mounted.

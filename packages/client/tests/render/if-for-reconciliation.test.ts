@@ -9,7 +9,7 @@ import { $cmpnt } from "@vynn/render";
 import { $for, $forItemProps } from "@vynn/render";
 import { $if } from "@vynn/render";
 import { $insert } from "@vynn/render";
-import { $nodes } from "@vynn/render";
+import { $region } from "@vynn/render";
 import { createStateValue, $state, type State } from "@vynn/reactivity";
 
 type Item = { id: string; label: string };
@@ -208,7 +208,7 @@ describe("render conditionals and keyed list reconciliation", () => {
       $insert(
         section,
         () => show.value
-          ? $nodes(() => Child())
+          ? $region(() => Child())
           : document.createTextNode("hidden"),
       );
       return section;
