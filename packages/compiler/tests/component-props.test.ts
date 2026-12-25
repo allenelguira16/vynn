@@ -11,8 +11,8 @@ describe("JSX component props", () => {
       "forwarded-children.tsx",
     );
 
-    expect(code).toMatch(/get children\\(\\)\\s*\\{\\s*return [A-Za-z_$][\\w$]*\\.children;\\s*\\}/);
-    expect(code).not.toMatch(/return _\\$region\\(\\(\\) => [A-Za-z_$][\\w$]*\\.children\\)/);
+    expect(code).toMatch(/get children\(\)\s*\{\s*return [A-Za-z_$][\w$]*\.children;\s*\}/);
+    expect(code).not.toMatch(/return _\$region\(\(\) => [A-Za-z_$][\w$]*\.children\)/);
   });
 
   it("keeps conditional children behind a conditional boundary", () => {

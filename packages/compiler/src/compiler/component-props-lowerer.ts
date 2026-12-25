@@ -256,6 +256,7 @@ export class ComponentPropsLowerer {
       const isDirectChildrenProp =
         markForwardedChildren &&
         path.length === 1 &&
+        step !== undefined &&
         ((isIdentifier(step.key) && step.key.name === "children") ||
           (isType(step.key, "Literal") && step.key.value === "children"));
 

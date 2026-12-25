@@ -35,7 +35,6 @@ export type FragmentLowererOptions = {
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
   isNodesExpression(expression: Node): boolean;
-  isForwardedChildrenExpression(expression: Node): boolean;
   createDynamicExpression(expression: ExpressionNode): ExpressionNode;
 };
 
@@ -90,11 +89,9 @@ export class FragmentLowerer {
         ]);
       }
 
-      const isForwardedChildren = this.options.isForwardedChildrenExpression(expression);
       const transformed = this.options.transformEmbeddedExpression(expression, allocator);
       if (
         dynamicExpressions &&
-        !isForwardedChildren &&
         !this.options.isForExpression(transformed) &&
         !this.options.isIfExpression(transformed) &&
         !this.options.isNodesExpression(transformed)

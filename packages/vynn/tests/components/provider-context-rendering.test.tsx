@@ -9,27 +9,21 @@ import type { JSX } from "../../src/types/jsx";
 
 const [NameProvider, useNameContext] = createContext<{ name: string }>();
 
-function Form({
-  initialName,
-  children,
-}: {
-  initialName: string;
-  children: JSX.Element;
-}) {
-  const state = $store(() => ({ name: initialName }));
+function Form(props: { initialName: string; children: JSX.Element }) {
+  const state = $store(() => ({ name: props.initialName }));
 
   return (
     <NameProvider value={state}>
-      {children}
+      {props.children}
     </NameProvider>
   );
 }
 
-function Wrapper({ children }: { children: JSX.Element }) {
+function Wrapper(props: { children: JSX.Element }) {
   return (
     <>
       <div>Wrapper</div>
-      {children}
+      {props.children}
     </>
   );
 }
