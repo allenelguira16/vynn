@@ -33,6 +33,7 @@ import {
 
 export type NamedMapCallbackLowererOptions = {
   program: NodeOfType<"Program">;
+  useFor: boolean;
   jsxKeyAttributes: WeakSet<object>;
   specializedForCallbacks: WeakSet<object>;
   namedMapCallbacks: WeakMap<object, Node>;
@@ -367,6 +368,16 @@ export class NamedMapCallbackLowerer {
       });
 
     const createVariant = (binding: CallbackBinding): string | null => {
+      if (!this.options.useFor) {
+        if (isComponentName(binding.name)) return binding.name;
+        return binding.callback &&
+          !binding.callback.async &&
+          !binding.callback.generator &&
+          callbackReturnsJSX(binding.callback)
+          ? binding.name
+          : null;
+      }
+
       // A default-exported named component can expose its existing $cmpnt
       // wrapper as the default companion. Other components aren't list callbacks.
       if (isComponentName(binding.name)) {
@@ -644,15 +655,19 @@ export class NamedMapCallbackLowerer {
                 this.options.namedMapCallbackSources.set(node, binding.callback);
               }
             }
-          } else if (renderChild && binding?.imported) {
-            const importedCallback = getImportedCompanion(binding);
-            if (importedCallback) {
-              this.options.namedMapCallbacks.set(node, importedCallback);
-              if (binding.imported?.companionKeyLocal) {
-                this.options.namedMapCallbackKeys.set(
-                  node,
-                  cloneNode(binding.imported.companionKeyLocal),
-                );
+          } else if (renderChild && binding?.imported && !binding.imported.typeOnly) {
+            if (!this.options.useFor) {
+              this.options.namedMapCallbacks.set(node, identifier(callbackArgument.name));
+            } else {
+              const importedCallback = getImportedCompanion(binding);
+              if (importedCallback) {
+                this.options.namedMapCallbacks.set(node, importedCallback);
+                if (binding.imported?.companionKeyLocal) {
+                  this.options.namedMapCallbackKeys.set(
+                    node,
+                    cloneNode(binding.imported.companionKeyLocal),
+                  );
+                }
               }
             }
           }
@@ -676,18 +691,22 @@ export class NamedMapCallbackLowerer {
           ) {
             this.options.namedMapCallbacks.set(
               node,
-              memberExpression(
-                identifier(callbackArgument.object.name),
-                identifier(companionName(propertyName)),
-              ),
+              this.options.useFor
+                ? memberExpression(
+                    identifier(callbackArgument.object.name),
+                    identifier(companionName(propertyName)),
+                  )
+                : cloneNode(callbackArgument),
             );
-            this.options.namedMapCallbackKeys.set(
-              node,
-              memberExpression(
-                identifier(callbackArgument.object.name),
-                identifier(companionKeyName(propertyName)),
-              ),
-            );
+            if (this.options.useFor) {
+              this.options.namedMapCallbackKeys.set(
+                node,
+                memberExpression(
+                  identifier(callbackArgument.object.name),
+                  identifier(companionKeyName(propertyName)),
+                ),
+              );
+            }
           }
         }
       }

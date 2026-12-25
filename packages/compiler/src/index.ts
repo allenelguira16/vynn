@@ -45,6 +45,8 @@ export type VynnCompilerOptions = {
   lang?: "js" | "jsx" | "ts" | "tsx";
   /** Source module type; Vynn modules are normally ESM. */
   sourceType?: "module" | "script" | "unambiguous";
+  /** Set false to preserve JSX-producing Array#map calls as native .map inside a reactive region. Defaults to true. */
+  useFor?: boolean;
 };
 
 export type VynnSourceMap = {
@@ -120,7 +122,7 @@ function compileVynnOxc(
   }
   if (!programContainsJSX(program)) return { code: source, map: null };
   addSourceLocations(program, source);
-  const state = new TransformState(program, filename);
+  const state = new TransformState(program, filename, options);
   state.transformProgram();
 
   // Oxc exposes comment spans as offsets. esrap accepts ESTree-style comment
@@ -149,6 +151,7 @@ class TransformState {
   private readonly nameAllocator: NameAllocator;
   private readonly runtimeImportManager: RuntimeImportManager;
   private readonly filename: string;
+  private readonly useFor: boolean;
   private readonly templateStatements: Node[] = [];
   private readonly templateFactories = new Map<string, NodeOfType<"Identifier">>();
   private readonly generatedForExpressions = new WeakSet<object>();
@@ -176,9 +179,10 @@ class TransformState {
   private readonly elementLowerer: ElementLowerer;
   private readonly fragmentLowerer: FragmentLowerer;
 
-  constructor(program: NodeOfType<"Program">, filename: string) {
+  constructor(program: NodeOfType<"Program">, filename: string, options: VynnCompilerOptions = {}) {
     this.program = program;
     this.filename = filename;
+    this.useFor = options.useFor !== false;
     this.bindingAnalyzer = new BindingAnalyzer();
     this.jsxAnalyzer = new JSXAnalyzer({
       namedMapCallbacks: this.namedMapCallbacks,
@@ -264,6 +268,7 @@ class TransformState {
       throwLocatedError: (node, message) => this.throwLocatedError(node, message),
     });
     this.expressionLowerer = new ExpressionLowerer({
+      useFor: this.useFor,
       generatedForExpressions: this.generatedForExpressions,
       generatedIfExpressions: this.generatedIfExpressions,
       generatedForIndexReferences: this.generatedForIndexReferences,
@@ -295,6 +300,7 @@ class TransformState {
     });
     this.namedMapCallbackLowerer = new NamedMapCallbackLowerer({
       program: this.program,
+      useFor: this.useFor,
       jsxKeyAttributes: this.jsxAnalyzer.jsxKeyAttributes,
       specializedForCallbacks: this.specializedForCallbacks,
       namedMapCallbacks: this.namedMapCallbacks,

@@ -19,6 +19,19 @@ import {
   type RenderNodeKind,
 } from "../host";
 import {
+  createRenderComment,
+  createRenderText,
+  getRenderElementName,
+  getRenderElementNamespace,
+  getRenderNodeFirstChild,
+  getRenderNodeKind,
+  getRenderNodeNextSibling,
+  getRenderNodeParent,
+  getRenderNodeText,
+  insertRenderNodeBefore,
+  removeRenderNode,
+} from "../dom/node-operations";
+import {
   createSSRComment,
   createSSRNode,
   createSSRText,
@@ -59,18 +72,18 @@ type TemplateRuntimeNode = Node | SSR_NODE;
 
 function createTemplateText(value: string): TemplateRuntimeNode {
   const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations) return operations.createText(value) as TemplateRuntimeNode;
-  return import.meta.env.SSR
-    ? createSSRText(value)
-    : document.createTextNode(value);
+  if (import.meta.env.SSR) {
+    return (operations ? operations.createText(value) : createSSRText(value)) as TemplateRuntimeNode;
+  }
+  return createRenderText(value);
 }
 
 function createTemplateComment(value: string): TemplateRuntimeNode {
   const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations) return operations.createComment(value) as TemplateRuntimeNode;
-  return import.meta.env.SSR
-    ? createSSRComment(value)
-    : document.createComment(value);
+  if (import.meta.env.SSR) {
+    return (operations ? operations.createComment(value) : createSSRComment(value)) as TemplateRuntimeNode;
+  }
+  return createRenderComment(value);
 }
 
 function createTemplateElement(tag: string, namespace: string): TemplateRuntimeNode {
@@ -95,7 +108,11 @@ function insertTemplateNode(
     operations.isNode(child) &&
     (before === null || operations.isNode(before))
   ) {
-    operations.insertBefore(parent, child, before);
+    insertRenderNodeBefore(
+      parent as unknown as Node,
+      child as unknown as Node,
+      before as unknown as Node | null,
+    );
     return;
   }
 
@@ -104,7 +121,11 @@ function insertTemplateNode(
     return;
   }
 
-  (parent as Node).insertBefore(child as Node, before as Node | null);
+  insertRenderNodeBefore(
+    parent as Node,
+    child as Node,
+    before as Node | null,
+  );
 }
 
 function isTemplateNode(value: unknown): value is TemplateRuntimeNode {
@@ -115,77 +136,49 @@ function isTemplateNode(value: unknown): value is TemplateRuntimeNode {
 }
 
 function getTemplateNodeKind(node: TemplateRuntimeNode): RenderNodeKind {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.kind(node);
-  if (node instanceof SSR_ELEMENT ||
-    (typeof Node !== "undefined" && node instanceof Node && node.nodeType === Node.ELEMENT_NODE)) {
-    return "element";
-  }
-  if (node instanceof SSR_TEXT ||
-    (typeof Node !== "undefined" && node instanceof Node && node.nodeType === Node.TEXT_NODE)) {
-    return "text";
-  }
-  if (node instanceof SSR_COMMENT ||
-    (typeof Node !== "undefined" && node instanceof Node && node.nodeType === Node.COMMENT_NODE)) {
-    return "comment";
-  }
-  if (typeof Node !== "undefined" && node instanceof Node &&
-    node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
-    return "fragment";
-  }
-  return "other";
+  if (node instanceof SSR_ELEMENT) return "element";
+  if (node instanceof SSR_TEXT) return "text";
+  if (node instanceof SSR_COMMENT) return "comment";
+  return getRenderNodeKind(node as Node);
 }
 
 function getTemplateElementName(node: TemplateRuntimeNode): string {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.elementName(node);
   if (node instanceof SSR_ELEMENT) return node.type;
-  return (node as Element).localName;
+  return getRenderElementName(node as Node);
 }
 
 function getTemplateNodeNamespace(node: TemplateRuntimeNode): string | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.namespace(node);
-  return node instanceof SSR_ELEMENT
-    ? node.namespaceURI
-    : (node as Element).namespaceURI ?? null;
+  if (node instanceof SSR_ELEMENT) return node.namespaceURI;
+  return getRenderElementNamespace(node as Node);
 }
 
 function getTemplateNodeParent(node: TemplateRuntimeNode): TemplateRuntimeNode | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.parent(node) as TemplateRuntimeNode | null;
-  return (node as Node).parentNode;
+  if (node instanceof SSR_NODE) return node.parent;
+  return getRenderNodeParent(node as Node) as TemplateRuntimeNode | null;
 }
 
 function getTemplateNodeFirstChild(node: TemplateRuntimeNode): TemplateRuntimeNode | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.firstChild(node) as TemplateRuntimeNode | null;
-  return (node as Node).firstChild;
+  if (node instanceof SSR_ELEMENT) return node.firstChild;
+  return getRenderNodeFirstChild(node as Node) as TemplateRuntimeNode | null;
 }
 
 function getTemplateNodeNextSibling(node: TemplateRuntimeNode): TemplateRuntimeNode | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.nextSibling(node) as TemplateRuntimeNode | null;
-  return (node as Node).nextSibling;
+  if (node instanceof SSR_NODE) return node.nextSibling;
+  return getRenderNodeNextSibling(node as Node) as TemplateRuntimeNode | null;
 }
 
 function getTemplateNodeText(node: TemplateRuntimeNode): string {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.text(node);
   if (node instanceof SSR_TEXT || node instanceof SSR_COMMENT) return node.value;
-  if (node instanceof Comment) return node.data;
-  return (node as Node).textContent ?? "";
+  return getRenderNodeText(node as Node);
 }
 
 function removeTemplateNode(node: TemplateRuntimeNode): void {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) {
-    operations.remove(node);
+  if (node instanceof SSR_NODE) {
+    node.parent?.removeChild(node);
     return;
   }
 
-  const target = node as Node;
-  target.parentNode?.removeChild(target);
+  removeRenderNode(node as Node);
 }
 
 function clearTemplateChildren(parent: TemplateRuntimeNode): void {
@@ -253,6 +246,12 @@ type TemplateInstance = TemplateBlueprint & {
   hydrating: boolean;
 };
 
+type TemplateTargetTable = {
+  readonly nodes: Array<TemplateRuntimeNode | undefined>;
+  readonly instance?: TemplateInstance;
+  readonly descriptors?: readonly TemplateNodeDescriptor[];
+};
+
 type TemplateData = {
   descriptor?: TemplateElementDescriptor;
   blueprint?: TemplateBlueprint;
@@ -270,6 +269,7 @@ type StaticTemplateData = {
 
 const templateInstances = new WeakMap<object, TemplateInstance>();
 const templateDescriptors = new WeakMap<object, TemplateNodeDescriptor>();
+const templateTargetTables = new WeakMap<object, TemplateTargetTable>();
 const templateDataCache = new Map<string, TemplateData>();
 const staticTemplateDataCache = new Map<string, StaticTemplateData>();
 
@@ -278,6 +278,7 @@ type DynamicTemplateHydrator = (
   root: Element,
   namespace: string,
   data: TemplateData,
+  targetPaths: readonly (readonly number[])[],
 ) => Element;
 
 let staticTemplateHydrator: StaticTemplateHydrator | undefined;
@@ -795,6 +796,86 @@ function createTemplateInstance(blueprint: TemplateBlueprint): TemplateInstance 
   };
 }
 
+function getTemplateDescriptorAtPath(
+  root: TemplateNodeDescriptor,
+  path: readonly number[],
+): TemplateNodeDescriptor {
+  let descriptor = root;
+
+  for (const index of path) {
+    if (descriptor.kind !== "element") {
+      throw new Error("[vynn]: A compiled template target traverses through a non-element node.");
+    }
+
+    const child = descriptor.children[index];
+    if (!child) {
+      throw new Error("[vynn]: A compiled template target is missing from its template.");
+    }
+
+    descriptor = child;
+  }
+
+  return descriptor;
+}
+
+function getTemplateChildAt(
+  parent: TemplateRuntimeNode,
+  index: number,
+): TemplateRuntimeNode | undefined {
+  const operations = getRenderHostOrUndefined()?.nodes;
+
+  // Native DOM exposes indexed childNodes access. Retain the RenderHost
+  // fallback for hosts whose nodes are opaque objects.
+  if (!operations || (typeof Node !== "undefined" && parent instanceof Node)) {
+    return (parent as Node).childNodes.item(index) ?? undefined;
+  }
+
+  let child = operations.firstChild(parent as RenderNode);
+  for (let current = 0; child && current < index; current++) {
+    child = operations.nextSibling(child);
+  }
+
+  return child ? (child as TemplateRuntimeNode) : undefined;
+}
+
+function resolveTemplateTargetsFromDOM(
+  root: Element,
+  targetPaths: readonly (readonly number[])[],
+): TemplateRuntimeNode[] {
+  const nodes = new Array<TemplateRuntimeNode>(targetPaths.length);
+  const paths = new Map<string, TemplateRuntimeNode>();
+  paths.set("", root);
+
+  for (let targetId = 0; targetId < targetPaths.length; targetId++) {
+    const path = targetPaths[targetId]!;
+    let parentPath: number[] = [];
+    let parent = root;
+
+    for (const index of path) {
+      const key = [...parentPath, index].join(".");
+      let node = paths.get(key);
+
+      if (!node) {
+        const next = getTemplateChildAt(parent, index);
+        if (!next) {
+          throw new Error(
+            "[vynn]: A compiled template target path does not exist in the instantiated template.",
+          );
+        }
+        node = next;
+        paths.set(key, node);
+      }
+
+      parent = node as Element;
+      parentPath = [...parentPath, index];
+    }
+
+    nodes[targetId] = parent;
+  }
+
+  return nodes;
+}
+
 function getTemplateNode(
   instance: TemplateInstance,
   descriptor: TemplateNodeDescriptor,
@@ -887,7 +968,11 @@ function createHydratedTemplatePlaceholder(
     return createTemplateComment(getTemplateAnchorMarker(descriptor.id)) as Node;
   }
 
-  const namespace = getChildDOMNamespace(parent.namespaceURI, parent.localName, descriptor.tag);
+  const namespace = getChildDOMNamespace(
+    getTemplateNodeNamespace(parent) ?? HTML_NAMESPACE,
+    getTemplateElementName(parent),
+    descriptor.tag,
+  );
   const element = createDOMElement(descriptor.tag, namespace);
 
   for (const [name, value] of descriptor.attributes) {
@@ -916,7 +1001,28 @@ function findHydrationAnchor(
     current = getTemplateNodeNextSibling(current) as Node | null;
   }
 
-  throw new Error("[vynn]: Missing dynamic child anchor " + JSON.stringify(marker) + ".");
+  const children: string[] = [];
+  let child = getTemplateNodeFirstChild(parent as unknown as TemplateRuntimeNode);
+
+  while (child) {
+    const kind = getTemplateNodeKind(child);
+    const value = kind === "element"
+      ? "<" + getTemplateElementName(child) + ">"
+      : getTemplateNodeText(child);
+    children.push(kind + ":" + JSON.stringify(value));
+    child = getTemplateNodeNextSibling(child);
+  }
+
+  throw new Error(
+    "[vynn]: Missing dynamic child anchor " +
+      JSON.stringify(marker) +
+      " under <" +
+      getTemplateElementName(parent as unknown as TemplateRuntimeNode) +
+      "> (" +
+      (parent.namespaceURI || "unknown namespace") +
+      "). Children: " +
+      children.join(", "),
+  );
 }
 
 /**
@@ -944,11 +1050,14 @@ function isHydrationTemplateNodeCompatible(
   const parentName = getTemplateElementName(parent as TemplateRuntimeNode);
   const namespace = getChildDOMNamespace(parentNamespace, parentName, descriptor.tag);
 
-  return (
+  const actualName = getTemplateElementName(node);
+  const actualNamespace = getTemplateNodeNamespace(node);
+  const compatible =
     kind === "element" &&
-    getTemplateElementName(node) === descriptor.tag.toLowerCase() &&
-    getTemplateNodeNamespace(node) === namespace
-  );
+    actualName.toLowerCase() === descriptor.tag.toLowerCase() &&
+    actualNamespace === namespace;
+
+  return compatible;
 }
 
 function mapHydratedTemplateNode(
@@ -1398,6 +1507,7 @@ function createStaticTemplateFactory<T extends Element = Element>(
  */
 function createDynamicTemplateFactory<T extends Element = Element>(
   markup: string,
+  targetPaths: readonly (readonly number[])[] = [],
 ): () => T {
   const rootTag = /^<([A-Za-z][A-Za-z0-9:._-]*)/.exec(markup)?.[1] ?? "div";
 
@@ -1407,7 +1517,16 @@ function createDynamicTemplateFactory<T extends Element = Element>(
 
     if (import.meta.env.SSR) {
       const instance = createTemplateInstance(data.blueprint!);
-      return createSSRTemplateNode(data.descriptor!, instance, namespace) as unknown as T;
+      const descriptors = targetPaths.map((path) =>
+        getTemplateDescriptorAtPath(data.descriptor!, path),
+      );
+      const root = createSSRTemplateNode(data.descriptor!, instance, namespace);
+      templateTargetTables.set(root, {
+        nodes: descriptors.map((target) => getTemplateNode(instance, target)),
+        instance,
+        descriptors,
+      });
+      return root as unknown as T;
     }
 
     const fragment = data.template ? cloneTemplateNode(data.template) : undefined;
@@ -1424,7 +1543,16 @@ function createDynamicTemplateFactory<T extends Element = Element>(
     }
 
     normalizeTemplateTextAnchors(root);
-    return (dynamicTemplateHydrator?.(root as Element, namespace, data) ?? root) as T;
+    const hydratedRoot =
+      dynamicTemplateHydrator?.(root as Element, namespace, data, targetPaths) ?? root;
+
+    if (!templateTargetTables.has(hydratedRoot)) {
+      templateTargetTables.set(hydratedRoot, {
+        nodes: resolveTemplateTargetsFromDOM(hydratedRoot as Element, targetPaths),
+      });
+    }
+
+    return hydratedRoot as T;
   };
 }
 
@@ -1436,6 +1564,7 @@ function hydrateDynamicTemplate(
   root: Element,
   namespace: string,
   data: TemplateData,
+  targetPaths: readonly (readonly number[])[],
 ): Element {
   if (!isHydrationClaimActive()) return root;
 
@@ -1495,6 +1624,18 @@ function hydrateDynamicTemplate(
   normalizeTemplateTextAnchors(hydratedRoot);
   registerTemplateNode(instance, descriptor, hydratedRoot);
   mapHydratedTemplateNode(descriptor, hydratedRoot, instance);
+
+  const targetDescriptors = targetPaths.map((path) =>
+    getTemplateDescriptorAtPath(descriptor, path),
+  );
+  const targetNodes = targetDescriptors.map((target) =>
+    getTemplateNode(instance, target),
+  );
+  templateTargetTables.set(hydratedRoot, {
+    nodes: targetNodes,
+    instance,
+    descriptors: targetDescriptors,
+  });
 
   if (!instance.steps.some((step) => step.kind === "anchor")) {
     const last = instance.steps.at(-1);
@@ -1571,8 +1712,43 @@ export function $staticTemplate<T extends Element = Element>(markup: string): ()
 }
 
 /** Creates a reusable factory for a JSX template with runtime bindings. */
-export function $template<T extends Element = Element>(markup: string): () => T {
-  return createDynamicTemplateFactory<T>(markup);
+export function $template<T extends Element = Element>(
+  markup: string,
+  targetPaths: readonly (readonly number[])[] = [],
+): () => T {
+  return createDynamicTemplateFactory<T>(markup, targetPaths);
+}
+
+/**
+ * Retrieves a compiler-planned node reference from one template instance.
+ * The lookup is O(1); hydration claims the corresponding descriptor lazily so
+ * dynamic children are still processed in authored order.
+ */
+export function $templateTarget<E extends Element = Element>(
+  root: Element | SSR_ELEMENT,
+  targetId: number,
+): E {
+  const table = templateTargetTables.get(root as object);
+  if (!table) {
+    throw new Error("[vynn]: A compiled template target was requested after its target table was released.");
+  }
+
+  const descriptor = table.descriptors?.[targetId];
+  if (table.instance && descriptor?.index !== undefined) {
+    if (table.instance.hydrating) {
+      claimTemplateThrough(table.instance, descriptor);
+    }
+
+    const claimed = getTemplateNode(table.instance, descriptor);
+    if (claimed) return claimed as unknown as E;
+  }
+
+  const target = table.nodes[targetId];
+  if (!target) {
+    throw new Error("[vynn]: A compiled template target is missing from its template instance.");
+  }
+
+  return target as unknown as E;
 }
 
 /** Gets the first child in a template's authored child sequence. */
@@ -1669,8 +1845,10 @@ export function $claimTemplateAnchor(parent: Element | SSR_ELEMENT, id: string):
   throw new Error("[vynn]: Missing dynamic child anchor " + JSON.stringify(marker) + ".");
 }
 
-/** Completes remaining static hydration claims after the template bindings. */
+/** Completes remaining static hydration claims and releases target references. */
 export function $finishTemplate(root: Element | SSR_ELEMENT): void {
-  if (import.meta.env.SSR) return;
-  dynamicTemplateFinisher?.(root as Element);
+  if (!import.meta.env.SSR) {
+    dynamicTemplateFinisher?.(root as Element);
+  }
+  templateTargetTables.delete(root as object);
 }

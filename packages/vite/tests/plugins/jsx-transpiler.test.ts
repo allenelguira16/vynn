@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import vynn from "../../src/index.ts";
 import { vynnOxcPlugin } from "../../src/plugins/jsx-transpiler.ts";
 
 describe("Vynn Vite JSX adapter", () => {
@@ -71,5 +72,35 @@ describe("Vynn JSX adapter options", () => {
 
     expect(result?.code).toContain("main");
     expect(result?.map).toBeTruthy();
+  });
+});
+
+
+describe("Vynn integrated plugin list mode", () => {
+  it("passes useFor false through to the JSX compiler", () => {
+    const plugin = vynn({ useFor: false }).find(
+      (candidate) => candidate.name === "vynn-jsx-transpiler",
+    );
+    const transform = plugin?.transform;
+
+    if (!plugin || typeof transform !== "function") {
+      throw new Error("Expected the integrated Vynn plugin to expose its JSX transform hook.");
+    }
+
+    const result = transform.call(
+      {} as never,
+      `function Page() {
+        return <ul>{items.map((item) => <li>{item.name}</li>)}</ul>;
+      }`,
+      "/project/src/page.tsx",
+    );
+
+    if (!result || typeof result === "string") {
+      throw new Error("Expected the JSX transform to return generated code.");
+    }
+
+    expect(result.code).toContain("items.map");
+    expect(result.code).toContain("_$region");
+    expect(result.code).not.toContain("_$for");
   });
 });

@@ -119,16 +119,16 @@ export function resolveStream(
     }
   }
 
-  async function renderAsyncNode(node: SSR_ASYNC): Promise<string> {
+  async function renderAsyncNode(node: SSR_ASYNC, parentTag?: string): Promise<string> {
     const id = nextBoundaryId++;
     const fallbackNodes = runWithOwner(owner, node.fallback);
-    const fallbackHTML = await resolve(fallbackNodes);
+    const fallbackHTML = await resolve(fallbackNodes, parentTag);
 
     if (streamClosed) return "";
 
     // Keep the fallback in the initial HTML while the real children resolve.
     pendingTasks++;
-    void renderAsyncChildren(node, id);
+    void renderAsyncChildren(node, id, parentTag);
 
     return (
       `<!--${FALLBACK_START_SSR_MARKER}:${id}-->` +
@@ -137,7 +137,11 @@ export function resolveStream(
     );
   }
 
-  async function renderAsyncChildren(node: SSR_ASYNC, boundaryId: number): Promise<void> {
+  async function renderAsyncChildren(
+    node: SSR_ASYNC,
+    boundaryId: number,
+    parentTag?: string,
+  ): Promise<void> {
     try {
       // Rejections become render errors only when the retry still reads the
       // failed resource. The resource stores its rejection before this retry.
@@ -147,7 +151,7 @@ export function resolveStream(
       // disposed the render owner while this boundary was waiting.
       if (streamClosed) return;
 
-      const html = await runWithOwner(owner, () => resolve(node.children()));
+      const html = await runWithOwner(owner, () => resolve(node.children(), parentTag));
       enqueuePatch(renderPatch(boundaryId, html, getNonce()));
     } catch (error) {
       if (streamClosed) return;
@@ -162,7 +166,7 @@ export function resolveStream(
           return;
         }
 
-        const fallbackHTML = await runWithOwner(owner, () => resolve(boundary.fallback()));
+        const fallbackHTML = await runWithOwner(owner, () => resolve(boundary.fallback(), parentTag));
         enqueuePatch(renderErrorBoundaryPatch(boundary.id, fallbackHTML, getNonce()));
       } catch (boundaryError) {
         failStream(boundaryError);
@@ -172,7 +176,7 @@ export function resolveStream(
     }
   }
 
-  async function renderDeferredNode(node: SSR_DEFERRED): Promise<string> {
+  async function renderDeferredNode(node: SSR_DEFERRED, parentTag?: string): Promise<string> {
     // Preserve control-flow failures such as redirects for blocking work.
     // Otherwise retry after settlement so stale rejected resources are ignored.
     if (node.blocking) {
@@ -186,22 +190,22 @@ export function resolveStream(
     // been released.
     if (streamClosed) return "";
 
-    return await runWithOwner(owner, () => resolve(node.children()));
+    return await runWithOwner(owner, () => resolve(node.children(), parentTag));
   }
 
-  async function resolve(app: SSR_NODE[]): Promise<string> {
+  async function resolve(app: SSR_NODE[], parentTag?: string): Promise<string> {
     const html: string[] = [];
 
     for (const node of flattenSSRNodes(app)) {
       if (streamClosed) break;
 
       if (node instanceof SSR_ASYNC) {
-        html.push(await renderAsyncNode(node));
+        html.push(await renderAsyncNode(node, parentTag));
         continue;
       }
 
       if (node instanceof SSR_DEFERRED) {
-        html.push(await renderDeferredNode(node));
+        html.push(await renderDeferredNode(node, parentTag));
         continue;
       }
 
@@ -210,7 +214,7 @@ export function resolveStream(
           await runWithOwner(owner, () =>
             renderErrorBoundaryAsync(
               node,
-              resolve,
+              (nodes) => resolve(nodes, parentTag),
               () => requestSignal?.aborted ?? false,
               owner,
             ),
@@ -220,7 +224,7 @@ export function resolveStream(
       }
 
       if (node instanceof SSR_TEXT) {
-        html.push(renderText(node));
+        html.push(renderText(node, parentTag));
         continue;
       }
 
@@ -230,7 +234,7 @@ export function resolveStream(
       }
 
       if (node instanceof SSR_ELEMENT) {
-        const children = await resolve(node.children);
+        const children = await resolve(node.children, node.type);
         html.push(runWithOwner(owner, () => renderElement(node, children)));
       }
     }

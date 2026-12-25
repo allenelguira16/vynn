@@ -13,6 +13,7 @@ import {
 } from "../ast.ts";
 
 export type RuntimeHelperName =
+  | "$region"
   | "$nodes"
   | "$scope"
   | "$text"
@@ -20,6 +21,7 @@ export type RuntimeHelperName =
   | "$staticTemplate"
   | "$child"
   | "$sibling"
+  | "$templateTarget"
   | "$finishTemplate"
   | "$cmpnt"
   | "$insert"
@@ -58,7 +60,16 @@ export class RuntimeImportManager {
   }
 
   getExistingRuntimeHelper(name: RuntimeHelperName): NodeOfType<"Identifier"> | null {
-    return this.runtimeHelpers.get(name) ?? null;
+    const cached = this.runtimeHelpers.get(name);
+    if (cached) return cached;
+
+    const imported = this.findExistingRuntimeImport(name);
+    if (imported) {
+      this.runtimeHelpers.set(name, imported);
+      return imported;
+    }
+
+    return null;
   }
 
   getRuntimeHelper(name: RuntimeHelperName): NodeOfType<"Identifier"> {
@@ -95,7 +106,12 @@ export class RuntimeImportManager {
   }
 
   isNodesExpression(expression: Node): boolean {
-    return this.isRuntimeHelperCall(expression, "$nodes");
+    // $nodes remains recognized for hand-written legacy code, while newly
+    // compiled regions use the dedicated $region runtime helper.
+    return (
+      this.isRuntimeHelperCall(expression, "$region") ||
+      this.isRuntimeHelperCall(expression, "$nodes")
+    );
   }
 
   injectRuntimeImports(): void {

@@ -9,6 +9,7 @@ import {
 import { isCreatingTitleText } from "./title-text-context";
 import { createSSRText } from "./resolve-node";
 import { getRenderHostOrUndefined } from "../host";
+import { createRenderText } from "../dom/node-operations";
 
 /**
  * Creates a text node for static JSX text.
@@ -23,8 +24,7 @@ export function $text(value: string): JSX.Element {
     return (hostNodes ? hostNodes.createText(value) : createSSRText(value)) as unknown as JSX.Element;
   }
 
-  const createText = () =>
-    (hostNodes ? hostNodes.createText(value) : document.createTextNode(value)) as Text;
+  const createText = () => createRenderText(value);
 
   if (isCreatingTitleText()) return createText();
 
