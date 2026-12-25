@@ -23,7 +23,8 @@ describe("JSX component props", () => {
       "conditional-children.tsx",
     );
 
-    expect(code).toContain("_$if");
+    expect(code).toContain("_$region");
+    expect(code).toContain("props.enabled ? props.children : null");
   });
 
   it("keeps ordinary scalar child expressions reactive", () => {
