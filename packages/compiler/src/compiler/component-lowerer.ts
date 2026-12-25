@@ -50,6 +50,7 @@ export type ComponentLowererOptions = {
   filename: string;
   componentPropsLowerer: ComponentPropsLowerer;
   jsxKeyAttributes: WeakSet<object>;
+  forwardedChildrenReferences: WeakSet<object>;
   createIdentifierAllocator(): ComponentLowererAllocator;
   generateUidIdentifier(hint: string): NodeOfType<"Identifier">;
   getRuntimeHelper(name: ComponentRuntimeHelperName): NodeOfType<"Identifier">;
@@ -334,8 +335,12 @@ export class ComponentLowerer {
         const transformed = isStringLiteral(child.expression)
           ? stringLiteral(child.expression.value)
           : this.options.transformExpression(child.expression, allocator);
+        const isForwardedChildren = this.options.forwardedChildrenReferences.has(
+          child.expression,
+        );
         const value =
           isStringLiteral(child.expression) ||
+          isForwardedChildren ||
           this.options.isForExpression(transformed) ||
           this.options.isIfExpression(transformed) ||
           this.options.isNodesExpression(transformed)

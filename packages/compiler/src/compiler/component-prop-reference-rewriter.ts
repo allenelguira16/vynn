@@ -27,6 +27,7 @@ export type ComponentPropReferenceRewriterOptions = {
   collectSwitchBindings(statement: Node, names: Set<string>): void;
   collectFunctionVarBindings(node: Node, names: Set<string>): void;
   isTypeOnlyPropRewriteKey(key: string): boolean;
+  forwardedChildrenReferences: WeakSet<object>;
 };
 
 /**
@@ -360,7 +361,12 @@ export class ComponentPropReferenceRewriter {
       ) {
         if (parent && isType(parent, "Property") && parentKey === "value" && parent.shorthand)
           setNodeProperty(parent, "shorthand", false);
-        return inheritSourceLocation(cloneNode(replacement), node);
+
+        const rewritten = inheritSourceLocation(cloneNode(replacement), node);
+        if (this.options.forwardedChildrenReferences.has(replacement)) {
+          this.options.forwardedChildrenReferences.add(rewritten);
+        }
+        return rewritten;
       }
       return node;
     }
