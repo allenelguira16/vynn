@@ -253,6 +253,49 @@ describe("Vynn JSX compiler", () => {
     expect(source).toContain("__vynn_key_renderUser");
   });
 
+  it("does not create named-list companions for exported components", () => {
+    const code = transformVynnOxc(
+      `export function Counter(props: { label: string }) {
+        return <li>{props.label}</li>;
+      }`,
+      "exported-component.tsx",
+    );
+
+    expect(code).toContain("Counter = _$cmpnt(");
+    expect(code).not.toContain("__vynn_for_Counter");
+    expect(code).not.toContain("__vynn_key_Counter");
+  });
+
+  it("uses an imported component directly when its local name is aliased", () => {
+    const code = transformVynnOxc(
+      `import { Counter as row } from "./counter";
+      function List() {
+        return <ul>{users.map(row)}</ul>;
+      }`,
+      "aliased-component-callback.tsx",
+    );
+
+    expect(code).toContain("_$for(() => users, row)");
+    expect(code).not.toContain("__vynn_for_Counter");
+    expect(code).not.toContain("__vynn_key_Counter");
+    expect(code).not.toContain("_$forItemProps");
+  });
+
+  it("uses namespace-imported components directly as map callbacks", () => {
+    const code = transformVynnOxc(
+      `import * as components from "./components";
+      function List() {
+        return <ul>{users.map(components.Counter)}</ul>;
+      }`,
+      "namespace-component-callback.tsx",
+    );
+
+    expect(code).toContain("_$for(() => users, components.Counter)");
+    expect(code).not.toContain("__vynn_for_Counter");
+    expect(code).not.toContain("__vynn_key_Counter");
+    expect(code).not.toContain("_$forItemProps");
+  });
+
   it("reuses companions when an imported callback is passed to map", () => {
     const code = transformVynnOxc(
       `import { renderUser as renderRow } from "./render-user";

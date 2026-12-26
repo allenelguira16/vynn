@@ -3,7 +3,7 @@ import type { JSX } from "../jsx-runtime";
 import { runAfterHydration } from "../client/hydration-runtime";
 import { addOwnerCleanup, bindOwner, getOwner } from "@vynn/reactivity";
 import { untrack } from "@vynn/reactivity";
-import { isRootNode, rootNodes } from "./$cmpnt.util";
+import { isRootNode, markComponentWrapper, rootNodes } from "./$cmpnt.util";
 
 /**
  * Wraps a component so each invocation runs without tracking reads made by
@@ -15,7 +15,7 @@ export function $cmpnt(Component: () => JSX.Element): () => JSX.Element;
 export function $cmpnt<P>(Component: (props: P) => JSX.Element): (props?: P) => JSX.Element;
 
 export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.Element)) {
-  return (props?: P): JSX.Element => {
+  return markComponentWrapper((props?: P): JSX.Element => {
     const owner = getOwner();
     const mountStart = owner?.mount?.length ?? 0;
     let completed = false;
@@ -47,7 +47,7 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
         }
       }
     }
-  };
+  });
 }
 
 export { rootNodes, isRootNode };

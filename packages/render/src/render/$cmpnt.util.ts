@@ -7,6 +7,19 @@ import {
   removeRenderNode as removeManagedDOMNode,
 } from "../dom/node-operations";
 
+const componentWrappers = new WeakSet<object>();
+
+/** Marks a $cmpnt wrapper so $for can pass row values as component props. */
+export function markComponentWrapper<T extends object>(component: T): T {
+  componentWrappers.add(component);
+  return component;
+}
+
+/** Returns whether a function is a wrapper created by $cmpnt(). */
+export function isComponentWrapper(value: unknown): boolean {
+  return typeof value === "function" && componentWrappers.has(value);
+}
+
 /**
  * Associates renderer anchors and managed slot ranges with their owning scopes.
  *

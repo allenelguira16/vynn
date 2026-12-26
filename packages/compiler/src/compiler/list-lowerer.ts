@@ -13,7 +13,6 @@ import {
   isArrowFunctionExpression,
   isAssignmentPattern,
   isBlockStatement,
-  isComponentName,
   isExpression,
   isFunctionExpression,
   isFunctionLike,
@@ -49,7 +48,7 @@ export type ListLowererOptions = {
   namedMapCallbacks: WeakMap<object, Node>;
   namedMapCallbackKeys: WeakMap<object, Node>;
   namedMapCallbackSources: WeakMap<object, Node>;
-  getRuntimeHelper(name: "$for" | "$forItemProps"): NodeOfType<"Identifier">;
+  getRuntimeHelper(name: "$for"): NodeOfType<"Identifier">;
   generateUidIdentifier(hint: string): NodeOfType<"Identifier">;
   collectBindingNames(node: Node | null | undefined, names?: Set<string>): Set<string>;
   transformExpression(expression: ExpressionNode, allocator: ListLowererAllocator): ExpressionNode;
@@ -319,17 +318,6 @@ export class ListLowerer {
     // generated even though the call site points at a specialized variant.
     const callbackSource = this.options.namedMapCallbackSources.get(expression) ?? callback;
     const listKey = this.getMapCallbackKey(callbackSource);
-    // Determine this before transforming the callback body into runtime calls.
-    const directComponentPropertyName = isMemberExpression(callbackSource)
-      ? isIdentifier(callbackSource.property)
-        ? callbackSource.property.name
-        : isLiteralString(callbackSource.property)
-          ? callbackSource.property.value
-          : null
-      : null;
-    const isDirectComponentCallback =
-      (isIdentifier(callbackSource) && isComponentName(callbackSource.name)) ||
-      (directComponentPropertyName !== null && isComponentName(directComponentPropertyName));
     if (!listKey && isFunctionLike(callbackSource) && this.containsJSXKey(callbackSource)) {
       this.options.throwLocatedError(
         callbackSource,
@@ -397,17 +385,6 @@ export class ListLowerer {
 
     if (namedCallback) {
       transformedCallback = cloneNode(namedCallback);
-
-      if (isDirectComponentCallback) {
-        const item = this.options.generateUidIdentifier("item");
-        const props = callExpression(this.options.getRuntimeHelper("$forItemProps"), [
-          cloneNode(item),
-        ]);
-        transformedCallback = arrowFunctionExpression(
-          [item],
-          callExpression(transformedCallback, [props]),
-        );
-      }
     } else {
       if (!isArrowFunctionExpression(callback) && !isFunctionExpression(callback)) {
         this.options.throwLocatedError(callback, "Vynn `$for` requires a function callback.");

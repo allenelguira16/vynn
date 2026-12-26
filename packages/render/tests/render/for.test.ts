@@ -11,6 +11,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { $for } from "../../src/render/$for";
+import { $cmpnt } from "../../src/render/$cmpnt";
 import { $region } from "../../src/render/$region";
 
 type Item = { id: string; label: string };
@@ -132,6 +133,25 @@ describe("render/$for.ts", () => {
 
     disposeOwner(owner);
     expect(ownerFields.disposeCallback).toBeUndefined();
+  });
+
+  it("passes live row props to $cmpnt callbacks at runtime", async () => {
+    const owner = createOwner(null);
+    const items = createStateValue<Item[]>([{ id: "a", label: "A" }]);
+    const Component = $cmpnt((props: Item) => $region(() => props.label));
+    const rendered = runWithOwner(owner, () =>
+      $for<Item>(() => items.value, Component as never),
+    );
+    const parent = document.createElement("div");
+    parent.append(...(rendered as unknown as Node[]));
+
+    expect(parent.textContent).toBe("A");
+
+    items.value = [{ id: "a", label: "Updated" }];
+    await vi.waitFor(() => expect(parent.textContent).toBe("Updated"));
+
+    disposeOwner(owner);
+    expect(parent.childNodes).toHaveLength(0);
   });
 
   it("uses positional identity when no key selector is provided", async () => {

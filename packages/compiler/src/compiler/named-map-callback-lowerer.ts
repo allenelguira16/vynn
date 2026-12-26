@@ -381,13 +381,19 @@ export class NamedMapCallbackLowerer {
       // A default-exported named component can expose its existing $cmpnt
       // wrapper as the default companion. Other components aren't list callbacks.
       if (isComponentName(binding.name)) {
-        // Components already have a compiled $cmpnt wrapper. It can serve as
-        // the render callback directly; component-internal JSX keys are not
-        // keys for the parent array, so this companion remains unkeyed.
+        // Components already have $cmpnt wrappers. Named PascalCase exports
+        // can be imported directly; $for recognizes the wrapper at runtime
+        // and supplies its live item props proxy. Default and lowercase aliases
+        // retain companions because their component identity is not apparent
+        // from the importing binding name.
         if (binding.variantName) return binding.variantName;
 
+        const companionNames = [...new Set(binding.exportNames)].filter(
+          (name) => name === "default" || !isComponentName(name),
+        );
+
         if (
-          binding.exportNames.length > 0 &&
+          companionNames.length > 0 &&
           binding.statement &&
           binding.statementList
         ) {
@@ -397,15 +403,14 @@ export class NamedMapCallbackLowerer {
             insertions.set(binding.statementList, byAnchor);
           }
           const added = byAnchor.get(binding.statement) ?? [];
-          const exportNames = [...new Set(binding.exportNames)];
           const selectorId = this.options.generateUidIdentifier(binding.name + "Key");
 
           added.push(
-            createCompanionExport(binding.name, exportNames),
+            createCompanionExport(binding.name, companionNames),
             variableDeclaration("const", [
               variableDeclarator(cloneNode(selectorId), voidZero()),
             ]),
-            createCompanionKeyExport(selectorId.name, exportNames),
+            createCompanionKeyExport(selectorId.name, companionNames),
           );
           byAnchor.set(binding.statement, added);
         }
@@ -656,7 +661,12 @@ export class NamedMapCallbackLowerer {
               }
             }
           } else if (renderChild && binding?.imported && !binding.imported.typeOnly) {
-            if (!this.options.useFor) {
+            if (
+              !this.options.useFor ||
+              (binding.imported.importedName !== null &&
+                binding.imported.importedName !== "default" &&
+                isComponentName(binding.imported.importedName))
+            ) {
               this.options.namedMapCallbacks.set(node, identifier(callbackArgument.name));
             } else {
               const importedCallback = getImportedCompanion(binding);
@@ -691,14 +701,14 @@ export class NamedMapCallbackLowerer {
           ) {
             this.options.namedMapCallbacks.set(
               node,
-              this.options.useFor
+              this.options.useFor && !isComponentName(propertyName)
                 ? memberExpression(
                     identifier(callbackArgument.object.name),
                     identifier(companionName(propertyName)),
                   )
                 : cloneNode(callbackArgument),
             );
-            if (this.options.useFor) {
+            if (this.options.useFor && !isComponentName(propertyName)) {
               this.options.namedMapCallbackKeys.set(
                 node,
                 memberExpression(

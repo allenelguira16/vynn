@@ -17,7 +17,7 @@ import {
   type Source,
   type State,
 } from "@vynn/reactivity";
-import { hasRegisteredOwnerNode, registerOwnerNode, unregisterOwnerNodes } from "./$cmpnt.util";
+import { hasRegisteredOwnerNode, isComponentWrapper, registerOwnerNode, unregisterOwnerNodes } from "./$cmpnt.util";
 import { $region } from "./$region";
 import { isRenderNode } from "../dom/node-operations";
 import { getCurrentDOMNamespace, withDOMNamespace } from "./namespace";
@@ -146,7 +146,13 @@ export function $for<T>(
   const tracksIndex = each.length > 1;
 
   const renderItem = (item: State<T>, index: State<number> | undefined): JSX.Element =>
-    withDOMNamespace(namespace, () => untrack(() => each(item, index as State<number>)));
+    withDOMNamespace(namespace, () =>
+      untrack(() =>
+        isComponentWrapper(each)
+          ? (each as unknown as (props: T) => JSX.Element)($forItemProps(item))
+          : each(item, index as State<number>),
+      ),
+    );
 
   const createRow = (value: T, index: number): ForRow<T> => {
     const owner = createOwner(listOwner, { identity: false });
