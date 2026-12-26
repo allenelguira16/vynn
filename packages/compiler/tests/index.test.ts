@@ -145,11 +145,27 @@ describe("Vynn JSX compiler", () => {
       "components.tsx",
     );
 
-    expect(code).toContain("Card(");
+    expect(code).toContain("_$mount(Card,");
     expect(code).toContain("get title()");
     expect(code).toContain("get active()");
     expect(code).toContain("get children()");
     expect(code).toContain("props.name");
+  });
+
+  it("keeps component definitions plain and mounts component invocations", () => {
+    const code = transformVynnOxc(
+      `function Card(props) {
+        return <article>{props.name}</article>;
+      }
+      export function Page() {
+        return <Card name="Ada" />;
+      }`,
+      "component-mount.tsx",
+    );
+
+    expect(code).toContain("function Card");
+    expect(code).toContain("_$mount(Card,");
+    expect(code).not.toContain("_$cmpnt");
   });
 
   it("supports component member expressions", () => {
@@ -158,7 +174,7 @@ describe("Vynn JSX compiler", () => {
       "member-component.tsx",
     );
 
-    expect(code).toContain("UI.Card(");
+    expect(code).toContain("_$mount(UI.Card,");
   });
 
   it("lowers fragments without adding a wrapper element", () => {
@@ -697,7 +713,7 @@ describe("Vynn JSX compiler", () => {
   });
 
 
-  it("wraps named default-exported components and keeps the default export", () => {
+  it("keeps named default-exported components as ordinary functions", () => {
     const code = transformVynnOxc(
       `export default function Page() {
         return <main>Home</main>;
@@ -705,11 +721,11 @@ describe("Vynn JSX compiler", () => {
       "named-default-component.tsx",
     );
 
-    expect(code).toContain("_$cmpnt");
-    expect(code).toContain("export default Page");
+    expect(code).toContain("export default function Page");
+    expect(code).not.toContain("_$cmpnt");
   });
 
-  it("wraps anonymous default-exported functions as components", () => {
+  it("keeps anonymous default-exported component functions plain", () => {
     const code = transformVynnOxc(
       `export default function () {
         return <main>Home</main>;
@@ -717,17 +733,19 @@ describe("Vynn JSX compiler", () => {
       "anonymous-default-component.tsx",
     );
 
-    expect(code).toContain("_$cmpnt");
+    expect(code).toContain("export default function");
+    expect(code).not.toContain("_$cmpnt");
     expect(code).toContain("<main>Home</main>");
   });
 
-  it("wraps default-exported arrow functions as components", () => {
+  it("keeps default-exported arrow components as plain functions", () => {
     const code = transformVynnOxc(
       "export default () => <main>Home</main>;",
       "default-arrow-component.tsx",
     );
 
-    expect(code).toContain("_$cmpnt");
+    expect(code).toContain("export default function");
+    expect(code).not.toContain("_$cmpnt");
     expect(code).toContain("<main>Home</main>");
   });
 
