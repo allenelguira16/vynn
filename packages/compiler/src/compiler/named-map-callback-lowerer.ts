@@ -70,6 +70,7 @@ export class NamedMapCallbackLowerer {
       typeOnly: boolean;
       companionLocal?: Node;
       companionKeyLocal?: Node;
+      companionNamespaceLocal?: Node;
     };
 
     type CallbackBinding = {
@@ -94,6 +95,7 @@ export class NamedMapCallbackLowerer {
     const insertions = new Map<Node[], Map<Node, Node[]>>();
     const exportCandidates = new Set<CallbackBinding>();
     const extraImports: Node[] = [];
+    const namespaceImports = new Map<string, Node>();
 
     const createScope = (parent: Scope | null, isFunctionScope = false): Scope => {
       const scope = {
@@ -584,6 +586,45 @@ export class NamedMapCallbackLowerer {
       return cloneNode(imported.companionLocal);
     };
 
+    const getImportedNamespace = (binding: CallbackBinding): Node | null => {
+      const imported = binding.imported;
+      if (
+        !imported ||
+        imported.typeOnly ||
+        imported.namespace ||
+        !imported.importedName ||
+        !isLocalModuleSource(imported.source)
+      ) {
+        return null;
+      }
+
+      if (!imported.companionNamespaceLocal) {
+        let local = namespaceImports.get(imported.source);
+        if (!local) {
+          local = this.options.generateUidIdentifier(binding.name + "Module");
+          namespaceImports.set(imported.source, local);
+          extraImports.push(
+            generatedNode({
+              type: "ImportDeclaration",
+              specifiers: [
+                generatedNode({
+                  type: "ImportNamespaceSpecifier",
+                  local: cloneNode(local),
+                }),
+              ],
+              source: stringLiteral(imported.source),
+              importKind: "value",
+              assertions: [],
+              attributes: [],
+            }),
+          );
+        }
+        imported.companionNamespaceLocal = local;
+      }
+
+      return cloneNode(imported.companionNamespaceLocal);
+    };
+
     const visitStatements = (statements: Node[], parent: Scope | null, isRoot = false): void => {
       const scope = createScope(parent, isRoot || !parent);
       collectStatements(statements, scope);
@@ -661,14 +702,40 @@ export class NamedMapCallbackLowerer {
               }
             }
           } else if (renderChild && binding?.imported && !binding.imported.typeOnly) {
-            if (
-              !this.options.useFor ||
-              (binding.imported.importedName !== null &&
-                binding.imported.importedName !== "default" &&
-                isComponentName(binding.imported.importedName))
-            ) {
+            const importedName = binding.imported.importedName;
+            const isLocalSource = isLocalModuleSource(binding.imported.source);
+
+            if (!this.options.useFor) {
               this.options.namedMapCallbacks.set(node, identifier(callbackArgument.name));
-            } else {
+            } else if (
+              isLocalSource &&
+              importedName !== null &&
+              importedName !== "default" &&
+              isComponentName(importedName)
+            ) {
+              const importedNamespace = getImportedNamespace(binding);
+              if (importedNamespace) {
+                this.options.namedMapCallbacks.set(
+                  node,
+                  generatedNode({
+                    type: "LogicalExpression",
+                    operator: "??",
+                    left: memberExpression(
+                      cloneNode(importedNamespace),
+                      identifier(companionName(importedName)),
+                    ),
+                    right: identifier(callbackArgument.name),
+                  }),
+                );
+                this.options.namedMapCallbackKeys.set(
+                  node,
+                  memberExpression(
+                    cloneNode(importedNamespace),
+                    identifier(companionKeyName(importedName)),
+                  ),
+                );
+              }
+            } else if (isLocalSource) {
               const importedCallback = getImportedCompanion(binding);
               if (importedCallback) {
                 this.options.namedMapCallbacks.set(node, importedCallback);
@@ -699,16 +766,19 @@ export class NamedMapCallbackLowerer {
             isLocalModuleSource(namespace.imported.source) &&
             propertyName
           ) {
-            this.options.namedMapCallbacks.set(
-              node,
-              this.options.useFor && !isComponentName(propertyName)
-                ? memberExpression(
+            if (this.options.useFor && isComponentName(propertyName)) {
+              this.options.namedMapCallbacks.set(
+                node,
+                generatedNode({
+                  type: "LogicalExpression",
+                  operator: "??",
+                  left: memberExpression(
                     identifier(callbackArgument.object.name),
                     identifier(companionName(propertyName)),
-                  )
-                : cloneNode(callbackArgument),
-            );
-            if (this.options.useFor && !isComponentName(propertyName)) {
+                  ),
+                  right: cloneNode(callbackArgument),
+                }),
+              );
               this.options.namedMapCallbackKeys.set(
                 node,
                 memberExpression(
@@ -716,6 +786,25 @@ export class NamedMapCallbackLowerer {
                   identifier(companionKeyName(propertyName)),
                 ),
               );
+            } else {
+              this.options.namedMapCallbacks.set(
+                node,
+                this.options.useFor
+                  ? memberExpression(
+                      identifier(callbackArgument.object.name),
+                      identifier(companionName(propertyName)),
+                    )
+                  : cloneNode(callbackArgument),
+              );
+              if (this.options.useFor) {
+                this.options.namedMapCallbackKeys.set(
+                  node,
+                  memberExpression(
+                    identifier(callbackArgument.object.name),
+                    identifier(companionKeyName(propertyName)),
+                  ),
+                );
+              }
             }
           }
         }

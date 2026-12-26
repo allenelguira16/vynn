@@ -275,10 +275,23 @@ describe("Vynn JSX compiler", () => {
       "aliased-component-callback.tsx",
     );
 
-    expect(code).toContain("_$for(() => users, row)");
-    expect(code).not.toContain("__vynn_for_Counter");
-    expect(code).not.toContain("__vynn_key_Counter");
+    expect(code).toContain("__vynn_for_Counter ?? row");
+    expect(code).toContain("__vynn_key_Counter");
+    expect(code).not.toContain("import { __vynn_for_Counter");
     expect(code).not.toContain("_$forItemProps");
+  });
+
+  it("resolves a PascalCase export alias to its specialized callback when present", () => {
+    const code = transformVynnOxc(
+      `import { UserRow } from "./users";
+      function List() {
+        return <ul>{users.map(UserRow)}</ul>;
+      }`,
+      "pascal-case-render-callback-alias.tsx",
+    );
+
+    expect(code).toContain("__vynn_for_UserRow ?? UserRow");
+    expect(code).toContain("__vynn_key_UserRow");
   });
 
   it("uses namespace-imported components directly as map callbacks", () => {
@@ -290,9 +303,8 @@ describe("Vynn JSX compiler", () => {
       "namespace-component-callback.tsx",
     );
 
-    expect(code).toContain("_$for(() => users, components.Counter)");
-    expect(code).not.toContain("__vynn_for_Counter");
-    expect(code).not.toContain("__vynn_key_Counter");
+    expect(code).toContain("components.__vynn_for_Counter ?? components.Counter");
+    expect(code).toContain("components.__vynn_key_Counter");
     expect(code).not.toContain("_$forItemProps");
   });
 
