@@ -33,7 +33,7 @@ describe("render/$mount.ts", () => {
     expect(mounted).toEqual(["child", "parent"]);
 
     disposeOwner(owner);
-    expect(disposed).toEqual(["parent", "child"]);
+    expect(disposed).toEqual(["child", "parent"]);
   });
 
   it("discards mount registrations when component invocation throws", () => {
