@@ -19,7 +19,7 @@ import {
   runWithOwner,
 } from "@vynn/reactivity";
 import { $state } from "@vynn/reactivity";
-import { $cmpnt, $region } from "@vynn/render";
+import { $region } from "@vynn/render";
 import { createSSRErrorBoundary, resolveNode } from "@vynn/render";
 
 export type CatchSSRState =
@@ -31,7 +31,7 @@ export type CatchSSRState =
       ownerIDs?: Record<string, number>;
     };
 
-export const Catch = $cmpnt(function Catch(props: {
+export function Catch(props: {
   fallback?: (error: Error, reset: () => void) => JSX.Element;
   children: JSX.Element;
 }) {
@@ -179,4 +179,4 @@ export const Catch = $cmpnt(function Catch(props: {
     });
   });
   });
-});
+}
