@@ -46,6 +46,10 @@ jobs:
         run: pnpm build
         timeout-minutes: 10
 
+      - name: Build Member List example
+        run: pnpm --filter ./examples/member-list build
+        timeout-minutes: 10
+
       - name: Check packages
         run: pnpm -r --no-sort --if-present check
         timeout-minutes: 10
