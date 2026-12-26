@@ -534,6 +534,43 @@ importers:
         specifier: ^8.4.1
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
+  examples/member-list:
+    dependencies:
+      '@tailwindcss/vite':
+        specifier: ^4.3.5
+        version: 4.3.5(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+      '@vynn/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@vynn/render':
+        specifier: workspace:*
+        version: link:../../packages/render
+      '@vynn/server':
+        specifier: workspace:*
+        version: link:../../packages/server
+      '@vynn/vite':
+        specifier: workspace:*
+        version: link:../../packages/vite
+      tailwindcss:
+        specifier: ^4.3.5
+        version: 4.3.5
+      vynn:
+        specifier: workspace:*
+        version: link:../../packages/vynn
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      daisyui:
+        specifier: ^5.8.3
+        version: 5.8.3
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+      vite:
+        specifier: ^8.4.1
+        version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+
   packages/client:
     dependencies:
       '@vynn/reactivity':

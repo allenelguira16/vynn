@@ -209,6 +209,24 @@ describe("Vynn JSX compiler", () => {
     expect(code).not.toContain("key=");
   });
 
+  it("extracts index keys from imported components rendered in map callbacks", () => {
+    const code = transformVynnOxc(
+      `import { MemberCard } from "./member-card";
+      function MemberPage() {
+        return <ul>{members.map((member, index) => (
+          <MemberCard key={index} member={member} rowIndex={index} />
+        ))}</ul>;
+      }`,
+      "imported-component-index-key.tsx",
+    );
+
+    expect(code).toMatch(/_\$for\([\s\S]*?\(\) => members/);
+    expect(code).toContain("return index;");
+    expect(code).toContain("index.value");
+    expect(code).not.toContain('"key"');
+    expect(code).not.toContain("key=");
+  });
+
   it("uses positional item accessors for unkeyed list callbacks", () => {
     const code = transformVynnOxc(
       "function List() { return users.map((user) => <li>{user.name}</li>); }",
@@ -251,6 +269,78 @@ describe("Vynn JSX compiler", () => {
 
     expect(source).toContain("__vynn_for_renderUser");
     expect(source).toContain("__vynn_key_renderUser");
+  });
+
+  it("does not create named-list companions for exported components", () => {
+    const code = transformVynnOxc(
+      `export function Counter(props: { label: string }) {
+        return <li>{props.label}</li>;
+      }`,
+      "exported-component.tsx",
+    );
+
+    expect(code).toContain("Counter = _$cmpnt(");
+    expect(code).not.toContain("__vynn_for_Counter");
+    expect(code).not.toContain("__vynn_key_Counter");
+  });
+
+  it("uses an imported component directly when its local name is aliased", () => {
+    const code = transformVynnOxc(
+      `import { Counter as row } from "./counter";
+      function List() {
+        return <ul>{users.map(row)}</ul>;
+      }`,
+      "aliased-component-callback.tsx",
+    );
+
+    expect(code).toContain("__vynn_for_Counter ?? row");
+    expect(code).toContain("__vynn_key_Counter");
+    expect(code).not.toContain("import { __vynn_for_Counter");
+    expect(code).not.toContain("_$forItemProps");
+  });
+
+  it("resolves a PascalCase export alias to its specialized callback when present", () => {
+    const code = transformVynnOxc(
+      `import { UserRow } from "./users";
+      function List() {
+        return <ul>{users.map(UserRow)}</ul>;
+      }`,
+      "pascal-case-render-callback-alias.tsx",
+    );
+
+    expect(code).toContain("__vynn_for_UserRow ?? UserRow");
+    expect(code).toContain("__vynn_key_UserRow");
+  });
+
+  it("places generated component companion namespace imports before executable statements", () => {
+    const code = transformVynnOxc(
+      `import { MemberCard } from "./member-card";
+      function List() {
+        return <ul>{users.map(MemberCard)}</ul>;
+      }`,
+      "component-callback-import-order.tsx",
+    );
+
+    const namespaceImport = code.indexOf('_MemberCardModule from "./member-card"');
+    const templateFactory = code.indexOf("const _tmpl");
+    expect(namespaceImport).toBeGreaterThanOrEqual(0);
+    expect(namespaceImport).toBeLessThan(templateFactory);
+    expect(templateFactory).toBeLessThan(code.indexOf("function List"));
+  });
+
+  it("uses namespace-imported components directly as map callbacks", () => {
+    const code = transformVynnOxc(
+      `import * as components from "./components";
+      function List() {
+        return <ul>{users.map(components.Counter)}</ul>;
+      }`,
+      "namespace-component-callback.tsx",
+    );
+
+    expect(code).toContain("components.__vynn_for_Counter ?? components.Counter");
+    expect(code).toContain("components.__vynn_key_Counter");
+    expect(code).not.toContain("_$forItemProps");
+
   });
 
   it("reuses companions when an imported callback is passed to map", () => {
@@ -624,6 +714,19 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("users");
   });
 
+  it("uses default-exported components directly when no list companion exists", () => {
+    const code = transformVynnOxc(
+      `import Page from "./page";
+      function List() {
+        return <ul>{users.map(Page)}</ul>;
+      }`,
+      "default-component-map-callback.tsx",
+    );
+
+    expect(code).toContain("__vynn_for_default ?? Page");
+    expect(code).toContain("__vynn_key_default");
+  });
+
   it("does not rewrite callbacks imported from external packages", () => {
     const code = transformVynnOxc(
       `import renderUser from "ui-kit";
@@ -707,6 +810,8 @@ describe("Vynn JSX compiler", () => {
 
     expect(code).toContain("_$cmpnt");
     expect(code).toContain("export default Page");
+    expect(code).not.toContain("__vynn_for_default");
+    expect(code).not.toContain("__vynn_key_default");
   });
 
   it("wraps anonymous default-exported functions as components", () => {

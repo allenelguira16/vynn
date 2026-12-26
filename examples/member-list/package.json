@@ -1,0 +1,27 @@
+{
+  "name": "member-list",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "vite",
+    "dev": "vite dev",
+    "build": "tsc && vite build",
+    "preview": "pnpm build && vite preview"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vynn/client": "workspace:*",
+    "@vynn/render": "workspace:*",
+    "@vynn/server": "workspace:*",
+    "@vynn/vite": "workspace:*",
+    "tailwindcss": "^4.3.5",
+    "vynn": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "daisyui": "^5.8.3",
+    "typescript": "7.1.2",
+    "vite": "^8.4.1"
+  }
+}
