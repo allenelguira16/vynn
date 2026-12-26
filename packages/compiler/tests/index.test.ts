@@ -269,6 +269,23 @@ describe("Vynn JSX compiler", () => {
     expect(source).toContain("__vynn_key_renderUser");
   });
 
+  it("mounts imported components in inline keyed map callbacks", () => {
+    const code = transformVynnOxc(
+      `import { MemberCard } from "./member-card";
+      export function MemberPage() {
+        return <ul>{members.map((member, index) => (
+          <MemberCard key={index} id={member.id} name={member.name} />
+        ))}</ul>;
+      }`,
+      "imported-component-index-key.tsx",
+    );
+
+    expect(code).toContain("_$mount(MemberCard,");
+    expect(code).toContain("index.value");
+    expect(code).toContain("return index;");
+    expect(code).not.toContain('"key"');
+  });
+
   it("creates a mounted row adapter for direct component map callbacks", () => {
     const code = transformVynnOxc(
       `export function MemberCard(props) {
