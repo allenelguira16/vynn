@@ -209,6 +209,24 @@ describe("Vynn JSX compiler", () => {
     expect(code).not.toContain("key=");
   });
 
+  it("extracts index keys from imported components rendered in map callbacks", () => {
+    const code = transformVynnOxc(
+      `import { MemberCard } from "./member-card";
+      function MemberPage() {
+        return <ul>{members.map((member, index) => (
+          <MemberCard key={index} member={member} rowIndex={index} />
+        ))}</ul>;
+      }`,
+      "imported-component-index-key.tsx",
+    );
+
+    expect(code).toContain("_$for(() => members");
+    expect(code).toContain("return index;");
+    expect(code).toContain("index.value");
+    expect(code).not.toContain('"key"');
+    expect(code).not.toContain("key=");
+  });
+
   it("uses positional item accessors for unkeyed list callbacks", () => {
     const code = transformVynnOxc(
       "function List() { return users.map((user) => <li>{user.name}</li>); }",
