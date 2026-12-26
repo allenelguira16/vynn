@@ -102,7 +102,7 @@ describe("render conditionals and keyed list reconciliation", () => {
       list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        (item) => $mount(Row, $forItemProps(item)),
+        (item) => $mount(Row, { get item() { return item.value; } }),
         (item) => item.id,
       ));
       return list;
@@ -404,7 +404,7 @@ describe("render conditionals and keyed list reconciliation", () => {
         list,
         () => $for(
           () => items.value,
-          (item: State<Item>) => $mount(Row, $forItemProps(item)),
+          (item: State<Item>) => $mount(Row, { get item() { return item.value; } }),
           (item) => item.id,
         ),
       );
@@ -453,7 +453,7 @@ describe("render conditionals and keyed list reconciliation", () => {
         list,
         () => $for(
           () => items.value,
-          (item: State<Item>) => $mount(Row, $forItemProps(item)),
+          (item: State<Item>) => $mount(Row, { get item() { return item.value; } }),
           (item) => item.id,
         ),
       );
