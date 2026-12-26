@@ -245,7 +245,7 @@ export function resolveStream(
 
   async function renderInitialHTML(): Promise<void> {
     try {
-      const app = runWithOwner(owner, () => resolveNode($mount(App))) as unknown as SSR_NODE[];
+      const app = runWithOwner(owner, () => resolveNode(() => $mount(App))) as unknown as SSR_NODE[];
 
       const html = await runWithOwner(owner, () => resolve(app));
       if (streamClosed) return;
