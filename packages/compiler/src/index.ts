@@ -164,6 +164,7 @@ class TransformState {
   private readonly useFor: boolean;
   private readonly templateStatements: Node[] = [];
   private readonly templateFactories = new Map<string, NodeOfType<"Identifier">>();
+  private readonly pureTemplateCalls = new WeakSet<object>();
   private readonly generatedForExpressions = new WeakSet<object>();
   private readonly generatedIfExpressions = new WeakSet<object>();
   private readonly generatedForIndexReferences = new WeakSet<object>();
@@ -236,6 +237,9 @@ class TransformState {
       templateFactories: this.templateFactories,
       generateUidIdentifier: (hint) => this.nameAllocator.generateUidIdentifier(hint),
       getRuntimeHelper: (name) => this.runtimeImportManager.getRuntimeHelper(name),
+      markPureTemplateCall: (expression) => {
+        this.pureTemplateCalls.add(expression);
+      },
       transformEmbeddedExpression: (expression, allocator) =>
         this.expressionLowerer.transform(expression, allocator),
       createComponentCall: (node, allocator) => this.elementLowerer.createComponentCall(node, allocator),
@@ -413,6 +417,10 @@ class TransformState {
       transformExpression: (expression, allocator) => this.expressionLowerer.transform(expression, allocator),
     });
 
+  }
+
+  isPureTemplateCall(node: object): boolean {
+    return this.pureTemplateCalls.has(node);
   }
 
   private throwLocatedError(node: Node | null | undefined, message: string): never {
