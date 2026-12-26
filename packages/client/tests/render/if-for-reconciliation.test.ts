@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { renderToDOM } from "@vynn/client";
 import { onDestroy } from "@vynn/reactivity";
 import { getOwner } from "@vynn/reactivity";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 import { $for, $forItemProps } from "@vynn/render";
 import { $if } from "@vynn/render";
 import { $insert } from "@vynn/render";
@@ -87,7 +87,7 @@ describe("render conditionals and keyed list reconciliation", () => {
     const destroyed: string[] = [];
     let list!: HTMLUListElement;
 
-    const Row = $cmpnt((props: { item: Item }) => {
+    const Row = (props: { item: Item }) => {
       const isOpen = $state(false);
       const button = document.createElement("button");
       button.dataset.id = props.item.id;
@@ -96,13 +96,13 @@ describe("render conditionals and keyed list reconciliation", () => {
       onDestroy(() => destroyed.push(props.item.id));
       rows.set(props.item.id, button);
       return button;
-    });
+    };
 
     const unmount = renderToDOM(() => {
       list = document.createElement("ul");
       $insert(list, () => $for(
         () => items.value,
-        (item) => Row({ get item() { return item.value; } }),
+        (item) => $mount(Row, $forItemProps(item)),
         (item) => item.id,
       ));
       return list;
@@ -168,15 +168,15 @@ describe("render conditionals and keyed list reconciliation", () => {
     const container = document.createElement("div");
     const visible = $state(true);
     const destroyed: string[] = [];
-    const Child = $cmpnt(() => {
+    const Child = () => {
       onDestroy(() => destroyed.push("child"));
       return document.createElement("span");
-    });
+    };
     let section!: HTMLElement;
 
     const unmount = renderToDOM(() => {
       section = document.createElement("section");
-      $insert(section, () => $if(() => visible.value, () => Child()));
+      $insert(section, () => $if(() => visible.value, () => $mount(Child)));
       return section;
     }, container);
 
@@ -197,10 +197,10 @@ describe("render conditionals and keyed list reconciliation", () => {
     const container = document.createElement("div");
     const show = $state(true);
     const destroyed: string[] = [];
-    const Child = $cmpnt(() => {
+    const Child = () => {
       onDestroy(() => destroyed.push("child"));
       return document.createElement("span");
-    });
+    };
     let section!: HTMLElement;
 
     const unmount = renderToDOM(() => {
@@ -208,7 +208,7 @@ describe("render conditionals and keyed list reconciliation", () => {
       $insert(
         section,
         () => show.value
-          ? $region(() => Child())
+          ? $region(() => $mount(Child))
           : document.createTextNode("hidden"),
       );
       return section;
@@ -232,12 +232,12 @@ describe("render conditionals and keyed list reconciliation", () => {
     const container = document.createElement("div");
     const visible = $state(true);
     const destroyed: string[] = [];
-    const Child = $cmpnt(() => {
+    const Child = () => {
       onDestroy(() => destroyed.push("child"));
       const span = document.createElement("span");
       span.textContent = "preserved";
       return span;
-    });
+    };
     let section!: HTMLElement;
 
     const unmount = renderToDOM(() => {
@@ -246,7 +246,7 @@ describe("render conditionals and keyed list reconciliation", () => {
         section,
         () => $if(
           () => visible.value,
-          () => Child(),
+          () => $mount(Child),
           undefined,
           { keepAlive: true },
         ),
@@ -389,13 +389,13 @@ describe("render conditionals and keyed list reconciliation", () => {
     ]);
     const rows = new Map<string, HTMLLIElement>();
     const destroyed: string[] = [];
-    const Row = $cmpnt((props: { item: Item }) => {
+    const Row = (props: { item: Item }) => {
       const row = document.createElement("li");
       rows.set(props.item.id, row);
       $insert(row, () => props.item.label);
       onDestroy(() => destroyed.push(props.item.id));
       return row;
-    });
+    };
     let list!: HTMLUListElement;
 
     const unmount = renderToDOM(() => {
@@ -404,11 +404,7 @@ describe("render conditionals and keyed list reconciliation", () => {
         list,
         () => $for(
           () => items.value,
-          (item: State<Item>) => Row({
-            get item() {
-              return item.value;
-            },
-          }),
+          (item: State<Item>) => $mount(Row, $forItemProps(item)),
           (item) => item.id,
         ),
       );
@@ -443,12 +439,12 @@ describe("render conditionals and keyed list reconciliation", () => {
       { id: "b", label: "Beta" },
     ]);
     const destroyed: string[] = [];
-    const Row = $cmpnt((props: { item: Item }) => {
+    const Row = (props: { item: Item }) => {
       const row = document.createElement("li");
       $insert(row, () => props.item.label);
       onDestroy(() => destroyed.push(props.item.id));
       return row;
-    });
+    };
     let list!: HTMLUListElement;
 
     const unmount = renderToDOM(() => {
@@ -457,11 +453,7 @@ describe("render conditionals and keyed list reconciliation", () => {
         list,
         () => $for(
           () => items.value,
-          (item: State<Item>) => Row({
-            get item() {
-              return item.value;
-            },
-          }),
+          (item: State<Item>) => $mount(Row, $forItemProps(item)),
           (item) => item.id,
         ),
       );
