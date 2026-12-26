@@ -3,7 +3,7 @@ import { allocateOwnerIdentityID, getOwner, runWithOwner, type Owner } from "@vy
 import { removeManagedNode } from "@vynn/render";
 import { removeRenderedNode } from "@vynn/render";
 import { PORTAL_END_SSR_MARKER, PORTAL_START_SSR_MARKER } from "@vynn/render";
-import { $cmpnt, $insert } from "@vynn/render";
+import { $insert } from "@vynn/render";
 import { createSSRComment, SSR_ELEMENT } from "@vynn/render";
 import { JSX } from "../types/jsx";
 import { PropsWithChildren } from "../types/props";
@@ -75,7 +75,7 @@ function clearPortalContents(start: Node, end: Node, owner: Owner): void {
  * @param props The portal mount node and child content to render.
  * @returns null because the portal does not render at its original location.
  */
-export const Portal = $cmpnt(function Portal<E extends Element>(
+export function Portal<E extends Element>(
   props: PropsWithChildren<{ mount: E }>,
 ): JSX.Element {
   if (!props.mount) return null;
@@ -139,4 +139,4 @@ export const Portal = $cmpnt(function Portal<E extends Element>(
   );
 
   return null;
-});
+}
