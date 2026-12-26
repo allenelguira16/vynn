@@ -35,6 +35,9 @@ import {
   inferLang,
   isComponentFunctionDeclaration,
   isComponentName,
+  isExpressionStatement,
+  isImportDeclaration,
+  isLiteralString,
   isType,
   programContainsJSX,
   setNodeProperty,
@@ -440,11 +443,26 @@ class TransformState {
       return Array.isArray(transformed) ? transformed : [transformed];
     });
 
-    // Initialize module-scoped template factories before user code can invoke
-    // components during module evaluation.
+    // Keep all ESM imports and directive prologues at the top of the module.
+    // Template factories must follow imports, but still precede user declarations
+    // so components can safely use them during module evaluation.
+    let templateInsertionIndex = 0;
+    while (templateInsertionIndex < transformedBody.length) {
+      const statement = transformedBody[templateInsertionIndex]!;
+      if (
+        isImportDeclaration(statement) ||
+        (isExpressionStatement(statement) && isLiteralString(statement.expression))
+      ) {
+        templateInsertionIndex++;
+        continue;
+      }
+      break;
+    }
+
     setNodeProperty(this.program, "body", [
+      ...transformedBody.slice(0, templateInsertionIndex),
       ...this.templateStatements,
-      ...transformedBody,
+      ...transformedBody.slice(templateInsertionIndex),
     ]);
     this.runtimeImportManager.injectRuntimeImports();
   }

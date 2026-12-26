@@ -304,8 +304,10 @@ describe("Vynn JSX compiler", () => {
     );
 
     const namespaceImport = code.indexOf('_MemberCardModule from "./member-card"');
+    const templateFactory = code.indexOf("const _tmpl");
     expect(namespaceImport).toBeGreaterThanOrEqual(0);
-    expect(namespaceImport).toBeLessThan(code.indexOf("function List"));
+    expect(namespaceImport).toBeLessThan(templateFactory);
+    expect(templateFactory).toBeLessThan(code.indexOf("function List"));
   });
 
   it("uses namespace-imported components directly as map callbacks", () => {
