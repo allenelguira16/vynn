@@ -136,10 +136,20 @@ function compileVynnOxc(
       end: positionAt(comment.end),
     },
   }));
-  const output = print(program, tsx({ comments }), {
-    sourceMapSource: filename,
-    sourceMapContent: source,
-  });
+  const output = print(
+    program,
+    tsx({
+      comments,
+      getLeadingComments: (node) =>
+        state.isPureTemplateCall(node)
+          ? [{ type: "Block", value: " @__PURE__ " }]
+          : undefined,
+    }),
+    {
+      sourceMapSource: filename,
+      sourceMapContent: source,
+    },
+  );
   // esrap currently exposes its generated map as `unknown`. The generated
   // object follows the standard source-map shape consumed by build tools.
   const map = output.map as VynnSourceMap | undefined;

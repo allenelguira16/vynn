@@ -45,6 +45,7 @@ export type TemplateLowererOptions = {
   templateFactories: Map<string, NodeOfType<"Identifier">>;
   generateUidIdentifier(hint: string): NodeOfType<"Identifier">;
   getRuntimeHelper(name: TemplateRuntimeHelperName): NodeOfType<"Identifier">;
+  markPureTemplateCall(expression: ExpressionNode): void;
   transformEmbeddedExpression(
     expression: ExpressionNode,
     allocator: TemplateLowererAllocator,
@@ -94,24 +95,21 @@ export class TemplateLowerer {
     const templateHelper = useStaticTemplate ? "$staticTemplate" : "$template";
 
     if (!existingTemplate) {
+      const factoryCall = callExpression(this.options.getRuntimeHelper(templateHelper), [
+        stringLiteral(markup),
+        ...(!useStaticTemplate
+          ? [
+              arrayExpression(
+                targetPaths.map((path) =>
+                  arrayExpression(path.map((index) => numericLiteral(index))),
+                ),
+              ),
+            ]
+          : []),
+      ]);
+      this.options.markPureTemplateCall(factoryCall);
       this.options.templateStatements.push(
-        variableDeclaration("const", [
-          variableDeclarator(
-            templateName,
-            callExpression(this.options.getRuntimeHelper(templateHelper), [
-              stringLiteral(markup),
-              ...(!useStaticTemplate
-                ? [
-                    arrayExpression(
-                      targetPaths.map((path) =>
-                        arrayExpression(path.map((index) => numericLiteral(index))),
-                      ),
-                    ),
-                  ]
-                : []),
-            ]),
-          ),
-        ]),
+        variableDeclaration("const", [variableDeclarator(templateName, factoryCall)]),
       );
       this.options.templateFactories.set(templateKey, templateName);
     }
