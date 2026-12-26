@@ -15,7 +15,7 @@ const entryPaths = [
   "index",
   "render/$attr",
   "render/$cache",
-  "render/$cmpnt",
+  "render/$mount",
   "render/$cmpnt.util",
   "render/$for",
   "render/$if",
