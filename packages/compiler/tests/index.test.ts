@@ -283,7 +283,6 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("_$mount(MemberCard,");
     // The key selector receives the raw numeric index, unlike reactive row props.
     expect(code).toContain("return index;");
-    expect(code).toContain("return index;");
     expect(code).not.toContain('"key"');
   });
 
@@ -320,7 +319,6 @@ describe("Vynn JSX compiler", () => {
 
     expect(definition).toContain("__vynn_for_MemberCard");
     expect(usage).toContain("__vynn_for_MemberCard as");
-    expect(usage).toContain("_$for(() => members");
     expect(usage).toContain("_$for(() => members, _cardFor, _cardKey)");
   });
 
