@@ -93,7 +93,7 @@ export async function resolveString(
     return joinHTMLElements(html);
   }
 
-  const app = runWithOwner(owner, () => resolveNode($mount(App))) as unknown as SSR_NODE[];
+  const app = runWithOwner(owner, () => resolveNode(() => $mount(App))) as unknown as SSR_NODE[];
   const html = await resolve(app);
   const utilities = runWithOwner(owner, () => renderAsyncUtilities(getNonce()));
 
