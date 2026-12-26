@@ -6,7 +6,7 @@ import {
   disposeOwner,
   runWithOwner,
 } from "@vynn/reactivity";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 
 describe("life-cycle/on-destroy.ts", () => {
   it("runs the callback when its owner is disposed", () => {
@@ -23,12 +23,12 @@ describe("life-cycle/on-destroy.ts", () => {
   it("registers component cleanup on the active scope without creating a component owner", () => {
     const owner = createOwner(null);
     const callback = vi.fn();
-    const component = $cmpnt(() => {
+    const component = () => {
       onDestroy(callback);
       return null;
-    });
+    };
 
-    runWithOwner(owner, component);
+    runWithOwner(owner, () => $mount(component));
     expect(callback).not.toHaveBeenCalled();
 
     disposeOwner(owner);
