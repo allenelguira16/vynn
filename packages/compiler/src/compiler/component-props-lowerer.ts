@@ -215,13 +215,7 @@ export class ComponentPropsLowerer {
     replacements: Map<string, Node>,
     prologue: NodeOfType<"VariableDeclaration">[],
   ): boolean {
-    return this.collectComponentPropBindingsAtPath(
-      pattern,
-      access,
-      [],
-      replacements,
-      prologue,
-    );
+    return this.collectComponentPropBindingsAtPath(pattern, access, [], replacements, prologue);
   }
 
   private collectComponentPropBindingsAtPath(
@@ -233,13 +227,11 @@ export class ComponentPropsLowerer {
   ): boolean {
     if (isIdentifier(pattern)) {
       const capitalized = pattern.name.charAt(0).toUpperCase() + pattern.name.slice(1);
-      const access = this.createComponentPropPathAccess(
-        baseAccess,
-        path,
-        prologue,
-        `get${capitalized}`,
+
+      replacements.set(
+        pattern.name,
+        this.createComponentPropPathAccess(baseAccess, path, prologue, `get${capitalized}`),
       );
-      replacements.set(pattern.name, access);
 
       return true;
     }

@@ -17,11 +17,11 @@ function Form(props: { initialName: string; children: JSX.Element }) {
   );
 }
 
-function Wrapper({ children }: { children: JSX.Element }) {
+function Wrapper(props: { children: JSX.Element }) {
   return (
     <>
       <div>Wrapper</div>
-      {children}
+      {props.children}
     </>
   );
 }

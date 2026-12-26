@@ -360,7 +360,6 @@ export class ComponentPropReferenceRewriter {
       ) {
         if (parent && isType(parent, "Property") && parentKey === "value" && parent.shorthand)
           setNodeProperty(parent, "shorthand", false);
-
         return inheritSourceLocation(cloneNode(replacement), node);
       }
       return node;

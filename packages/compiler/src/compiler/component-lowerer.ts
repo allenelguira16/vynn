@@ -21,8 +21,6 @@ import {
   isJSXEmptyExpression,
   isJSXExpressionContainer,
   isJSXFragment,
-  isConditionalExpression,
-  isLogicalExpression,
   isJSXIdentifier,
   isJSXMemberExpression,
   isJSXSpreadAttribute,
@@ -56,10 +54,10 @@ export type ComponentLowererOptions = {
   generateUidIdentifier(hint: string): NodeOfType<"Identifier">;
   getRuntimeHelper(name: ComponentRuntimeHelperName): NodeOfType<"Identifier">;
   transformComponentBody(body: NodeOfType<"BlockStatement">, allocator: ComponentLowererAllocator): void;
-  transformStatementContextExpression(expression: ExpressionNode, allocator: ComponentLowererAllocator, statements: Node[], dynamicExpressions?: boolean | "conditional"): ExpressionNode;
+  transformStatementContextExpression(expression: ExpressionNode, allocator: ComponentLowererAllocator, statements: Node[], dynamicExpressions?: boolean): ExpressionNode;
   transformExpression(expression: ExpressionNode, allocator: ComponentLowererAllocator): ExpressionNode;
   createElement(node: NodeOfType<"JSXElement">, allocator: ComponentLowererAllocator, outerStatements?: Node[]): ExpressionNode;
-  transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ComponentLowererAllocator, dynamicExpressions: boolean | "conditional"): ExpressionNode;
+  transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ComponentLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
   isNodesExpression(expression: Node): boolean;
@@ -299,7 +297,7 @@ export class ComponentLowerer {
       expression,
       allocator,
       statements,
-      isJSXFragment(expression) ? "conditional" : false,
+      isJSXFragment(expression),
     );
     statements.push(returnStatement(transformed));
     return blockStatement(statements);
@@ -336,17 +334,13 @@ export class ComponentLowerer {
         const transformed = isStringLiteral(child.expression)
           ? stringLiteral(child.expression.value)
           : this.options.transformExpression(child.expression, allocator);
-        const requiresConditionalRegion =
-          isConditionalExpression(child.expression) || isLogicalExpression(child.expression);
         const value =
           isStringLiteral(child.expression) ||
           this.options.isForExpression(transformed) ||
           this.options.isIfExpression(transformed) ||
           this.options.isNodesExpression(transformed)
             ? transformed
-            : requiresConditionalRegion
-              ? this.options.createDynamicExpression(transformed)
-              : transformed;
+            : this.options.createDynamicExpression(transformed);
         children.push(
           child.captureBeforeLaterHost ? captureChild(value) : value,
         );
@@ -375,7 +369,7 @@ export class ComponentLowerer {
         continue;
       }
 
-      const fragment = this.options.transformFragment(child.fragment, allocator, "conditional");
+      const fragment = this.options.transformFragment(child.fragment, allocator, true);
       children.push(
         child.captureBeforeLaterHost ? captureChild(fragment) : fragment,
       );

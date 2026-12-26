@@ -29,7 +29,7 @@ export type ElementLowererOptions = {
   transformFragment(
     fragment: NodeOfType<"JSXFragment">,
     allocator: ElementLowererAllocator,
-    dynamicExpressions: boolean | "conditional",
+    dynamicExpressions: boolean,
   ): ExpressionNode;
   transformExpression(expression: ExpressionNode, allocator: ElementLowererAllocator): ExpressionNode;
 };
@@ -46,7 +46,7 @@ export class ElementLowerer {
     expression: ExpressionNode,
     allocator: ElementLowererAllocator,
     statements: Node[],
-    dynamicExpressions: boolean | "conditional" = false,
+    dynamicExpressions = false,
   ): ExpressionNode {
     if (isJSXElement(expression)) {
       if (isComponentElement(expression)) return this.options.createComponentCall(expression, allocator);
