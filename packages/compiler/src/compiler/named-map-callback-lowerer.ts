@@ -849,7 +849,11 @@ export class NamedMapCallbackLowerer {
         break;
       }
 
-      body.splice(insertionIndex, 0, ...extraImports);
+      setNodeProperty(this.options.program, "body", [
+        ...body.slice(0, insertionIndex),
+        ...extraImports,
+        ...body.slice(insertionIndex),
+      ]);
     }
   }
 
