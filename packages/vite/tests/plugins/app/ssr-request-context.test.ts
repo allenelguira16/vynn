@@ -11,7 +11,8 @@ describe("SSR request context integration", () => {
     const entry = createServerEntry("/src/App.tsx", "/src/_document.tsx", "stream");
 
     expect(entry).toContain("export function render(url, request)");
-    expect(entry).toContain('renderToServer(() => Document({ children: () => App({ url }) }), "stream", request)');
+    expect(entry).toContain('import { $mount } from "@vynn/render"');
+    expect(entry).toContain('renderToServer(() => $mount(Document, { children: () => $mount(App, { url }) }), "stream", request)');
   });
 
   it("passes the request to authored server entries", () => {

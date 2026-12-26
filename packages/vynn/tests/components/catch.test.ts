@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Catch } from "vynn";
 import { renderToDOM } from "@vynn/client";
 import { $state, onDestroy } from "@vynn/reactivity";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 import type { JSX } from "../../src/types/jsx";
 
 describe("components/catch.ts", () => {
@@ -25,7 +25,7 @@ describe("components/catch.ts", () => {
         return document.createTextNode("Recovered");
       }) as unknown as JSX.Element;
 
-      return Catch({
+      return $mount(Catch, {
         children,
         fallback(error, resetView) {
           reset = resetView;
@@ -47,7 +47,7 @@ describe("components/catch.ts", () => {
   it("renders an empty branch when a child fails and no fallback is provided", () => {
     const container = document.createElement("div");
 
-    const unmount = renderToDOM(() => Catch({
+    const unmount = renderToDOM(() => $mount(Catch, {
       children: (() => {
         throw new Error("no fallback");
       }) as unknown as JSX.Element,
@@ -62,9 +62,9 @@ describe("components/catch.ts", () => {
   it("bubbles a failing fallback to the parent error boundary", () => {
     const container = document.createElement("div");
 
-    const unmount = renderToDOM(() => Catch({
+    const unmount = renderToDOM(() => $mount(Catch, {
       fallback: error => document.createTextNode(`Parent fallback: ${error.message}`),
-      children: (() => Catch({
+      children: (() => $mount(Catch, {
         fallback: () => {
           throw new Error("Inner fallback failed");
         },
@@ -82,17 +82,17 @@ describe("components/catch.ts", () => {
   it("disposes the fallback subtree when Catch is unmounted while recovering", () => {
     const container = document.createElement("div");
     const cleanup = vi.fn();
-    const Fallback = $cmpnt(() => {
+    const Fallback = () => {
       onDestroy(cleanup);
       return document.createElement("strong");
-    });
+    };
 
     const unmount = renderToDOM(
-      () => Catch({
+      () => $mount(Catch, {
         children: (() => {
           throw new Error("Child failed");
         }) as unknown as JSX.Element,
-        fallback: () => Fallback(),
+        fallback: () => $mount(Fallback),
       }),
       container,
     );

@@ -1,5 +1,7 @@
 import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
 import {
+  arrowFunctionExpression,
+  callExpression,
   cloneNode,
   forEachChild,
   generatedNode,
@@ -47,6 +49,7 @@ export type NamedMapCallbackLowererOptions = {
   isSupportedForItemParameter(parameter: Node | null | undefined): boolean;
   getMapCallbackKey(callback: Node): { expression: ExpressionNode; attribute: Node } | null;
   createMapKeySelector(callback: Node, expression: ExpressionNode): Node;
+  getRuntimeHelper(name: "$mount" | "$forItemProps"): NodeOfType<"Identifier">;
 };
 
 /**
@@ -378,39 +381,51 @@ export class NamedMapCallbackLowerer {
           : null;
       }
 
-      // A default-exported named component can expose its existing $cmpnt
-      // wrapper as the default companion. Other components aren't list callbacks.
+      // Component definitions remain plain functions. A direct component map
+      // callback therefore gets an explicit row adapter that converts the
+      // reactive item State into lazy component props and invokes $mount.
       if (isComponentName(binding.name)) {
-        // Components already have a compiled $cmpnt wrapper. It can serve as
-        // the render callback directly; component-internal JSX keys are not
-        // keys for the parent array, so this companion remains unkeyed.
         if (binding.variantName) return binding.variantName;
+        if (!binding.statement || !binding.statementList) return binding.name;
 
-        if (
-          binding.exportNames.length > 0 &&
-          binding.statement &&
-          binding.statementList
-        ) {
-          let byAnchor = insertions.get(binding.statementList);
-          if (!byAnchor) {
-            byAnchor = new Map<Node, Node[]>();
-            insertions.set(binding.statementList, byAnchor);
-          }
-          const added = byAnchor.get(binding.statement) ?? [];
+        const variantId = this.options.generateUidIdentifier(binding.name + "For");
+        const itemId = this.options.generateUidIdentifier(binding.name + "Item");
+        const props = callExpression(this.options.getRuntimeHelper("$forItemProps"), [
+          cloneNode(itemId),
+        ]);
+        const mounted = callExpression(this.options.getRuntimeHelper("$mount"), [
+          identifier(binding.name),
+          props,
+        ]);
+        const variantStatement = variableDeclaration("const", [
+          variableDeclarator(
+            cloneNode(variantId),
+            arrowFunctionExpression([cloneNode(itemId)], mounted),
+          ),
+        ]);
+
+        let byAnchor = insertions.get(binding.statementList);
+        if (!byAnchor) {
+          byAnchor = new Map<Node, Node[]>();
+          insertions.set(binding.statementList, byAnchor);
+        }
+        const added = byAnchor.get(binding.statement) ?? [];
+        added.push(variantStatement);
+
+        if (binding.exportNames.length > 0) {
           const exportNames = [...new Set(binding.exportNames)];
           const selectorId = this.options.generateUidIdentifier(binding.name + "Key");
-
           added.push(
-            createCompanionExport(binding.name, exportNames),
+            createCompanionExport(variantId.name, exportNames),
             variableDeclaration("const", [
               variableDeclarator(cloneNode(selectorId), voidZero()),
             ]),
             createCompanionKeyExport(selectorId.name, exportNames),
           );
-          byAnchor.set(binding.statement, added);
         }
 
-        binding.variantName = binding.name;
+        byAnchor.set(binding.statement, added);
+        binding.variantName = variantId.name;
         return binding.variantName;
       }
 

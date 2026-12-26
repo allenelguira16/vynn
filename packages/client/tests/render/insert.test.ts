@@ -12,7 +12,7 @@ import {
   hasRegisteredOwnerNode,
   removeManagedNode,
 } from "@vynn/render";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 import { $state } from "@vynn/reactivity";
 import { getOwner } from "@vynn/reactivity";
 import type { JSX } from "@vynn/render";
@@ -206,17 +206,17 @@ describe("render/$insert.ts", () => {
     let childNode!: HTMLSpanElement;
     let destroyCount = 0;
 
-    const Child = $cmpnt(() => {
+    const Child = () => {
       onDestroy(() => destroyCount++);
       childNode = document.createElement("span");
       return childNode;
-    });
+    };
 
     const unmount = renderToDOM(() => {
       element = document.createElement("div");
       anchor = document.createComment("slot");
       element.append(anchor);
-      $insert(element, () => Child(), anchor);
+      $insert(element, () => $mount(Child), anchor);
       return element;
     }, container);
 

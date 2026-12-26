@@ -61,7 +61,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$region");
     expect(code).not.toContain("_$nodes");
     expect(code).toContain("props.fallback");
-    expect(code).toContain("Fallback(");
+    expect(code).toContain("_$mount(Fallback,");
   });
 
   it("preserves the native result of nullish coalescing with JSX", () => {
@@ -74,7 +74,7 @@ describe("JSX expression and rendering transforms", () => {
 
     expect(code).toContain("_$region");
     expect(code).toContain("??");
-    expect(code).toContain("Fallback(");
+    expect(code).toContain("_$mount(Fallback,");
   });
 
   it("lowers logical AND with JSX into a conditional boundary", () => {
@@ -315,7 +315,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$forItemProps");
-    expect(code).toContain("Row(_$forItemProps(_item))");
+    expect(code).toContain("_$mount(Row, _$forItemProps(_RowItem))");
   });
 
   it("keeps keyed rows containing nested components on the reactive row path", () => {
@@ -327,7 +327,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$for");
-    expect(code).toContain("Row(");
+    expect(code).toContain("_$mount(Row,");
     expect(code).toContain("item");
   });
 
@@ -448,7 +448,7 @@ describe("JSX expression and rendering transforms", () => {
       "component-child-owner.tsx",
     );
 
-    expect(code).toContain("Cell(");
+    expect(code).toContain("_$mount(Cell,");
     expect(code).toContain("true");
   });
 
@@ -700,7 +700,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).not.toContain("_$registerHead");
-    expect(code).toContain("TitleParts(");
+    expect(code).toContain("_$mount(TitleParts,");
     expect(code).toContain("_$staticTemplate");
   });
 
@@ -784,7 +784,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$insert");
     expect(code).toContain("_$for");
     expect(code).toContain("props.label");
-    expect(code).toContain("Child(");
+    expect(code).toContain("_$mount(Child,");
     expect(code).toContain("Nested");
     expect(code).toContain("props.tail");
   });
@@ -825,13 +825,13 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("const _child");
-    expect(code).toContain("Child(");
+    expect(code).toContain("_$mount(Child,");
     expect(code).toContain("Nested");
     expect(code).toContain("Last host");
     expect(code).toContain('"literal"');
     expect(code).toContain("_$if");
     expect(code).toContain("_$region");
-    expect(code).toContain("Fallback(");
+    expect(code).toContain("_$mount(Fallback,");
   });
 
   it("keeps static siblings in a fallback element's child setup", () => {

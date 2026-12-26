@@ -6,7 +6,7 @@ import { hydrateToDOM } from "@vynn/client";
 import type { JSX } from "vynn/jsx-runtime";
 import { $state } from "@vynn/reactivity";
 import { $finishTemplate, $template, $templateTarget } from "@vynn/render";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 import { $insert } from "@vynn/render";
 
 describe("client dynamic template hydration", () => {
@@ -257,21 +257,21 @@ describe("client dynamic template hydration", () => {
     const createApp = $template<HTMLDivElement>("<div>Hi</div>");
     let appCalls = 0;
 
-    const App = $cmpnt(() => {
+    const App = () => {
       appCalls++;
       return createApp();
-    });
-    const Document = $cmpnt((props: { children: () => JSX.Element }) => {
+    };
+    const Document = (props: { children: () => JSX.Element }) => {
       const layout = createDocument();
       const body = layout.querySelector("body")!;
       $insert(body, props.children, "children");
       $finishTemplate(layout);
       return layout;
-    });
+    };
 
     let layout!: JSX.Element;
     const unmount = hydrateToDOM(() => {
-      layout = Document({ children: () => App() });
+      layout = $mount(Document, { children: () => $mount(App) });
       return layout;
     }, document);
 

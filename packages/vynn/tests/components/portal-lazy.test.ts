@@ -6,7 +6,7 @@ import { lazy } from "../../src/components/lazy";
 import { Portal } from "../../src/components/portal";
 import { getOwner } from "@vynn/reactivity";
 import { onDestroy } from "@vynn/reactivity";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 import { renderToDOM } from "@vynn/client";
 import type { JSX } from "../../src/types/jsx";
 
@@ -53,15 +53,15 @@ describe("components/portal and lazy", () => {
     document.body.append(appRoot, mount);
 
     let cleanupCount = 0;
-    const Child = $cmpnt(() => {
+    const Child = () => {
       onDestroy(() => cleanupCount++);
       return document.createTextNode("Portal child");
-    });
+    };
 
     const unmount = renderToDOM(
-      () => Portal({
+      () => $mount(Portal, {
         mount,
-        children: Child(),
+        children: $mount(Child),
       }),
       appRoot,
     );

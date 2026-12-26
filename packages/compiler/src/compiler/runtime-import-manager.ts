@@ -22,7 +22,7 @@ export type RuntimeHelperName =
   | "$sibling"
   | "$templateTarget"
   | "$finishTemplate"
-  | "$cmpnt"
+  | "$mount"
   | "$insert"
   | "$attr"
   | "$on"

@@ -6,13 +6,13 @@ import { renderToDOM } from "@vynn/client";
 import { onDestroy } from "@vynn/reactivity";
 import { $renderEffect } from "@vynn/reactivity";
 import { $state } from "@vynn/reactivity";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 
 function componentWithCleanup(cleanup: () => void) {
-  return $cmpnt(() => {
+  return () => {
     onDestroy(cleanup);
     return document.createTextNode("Component");
-  });
+  };
 }
 
 describe("owner-driven component disposal", () => {
@@ -21,17 +21,17 @@ describe("owner-driven component disposal", () => {
     let parentCleanupCount = 0;
     let childCleanupCount = 0;
 
-    const Child = $cmpnt(() => {
+    const Child = () => {
       onDestroy(() => childCleanupCount++);
       return document.createElement("span");
-    });
+    };
 
-    const Parent = $cmpnt(() => {
+    const Parent = () => {
       onDestroy(() => parentCleanupCount++);
       const section = document.createElement("section");
-      section.append(Child() as Node);
+      section.append($mount(Child) as Node);
       return section;
-    });
+    };
 
     const unmount = renderToDOM(Parent, host);
 
@@ -74,13 +74,13 @@ describe("owner-driven component disposal", () => {
     const observed: number[] = [];
     const failure = new Error("component initialization failed");
 
-    const Component = $cmpnt(() => {
+    const Component = () => {
       onDestroy(cleanup);
       $renderEffect(() => {
         observed.push(source.value);
       });
       throw failure;
-    });
+    };
 
     expect(() => renderToDOM(Component, host)).toThrow(failure);
     expect(cleanup).toHaveBeenCalledOnce();
