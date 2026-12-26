@@ -294,6 +294,20 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("__vynn_key_UserRow");
   });
 
+  it("places generated component companion namespace imports before executable statements", () => {
+    const code = transformVynnOxc(
+      `import { MemberCard } from "./member-card";
+      function List() {
+        return <ul>{users.map(MemberCard)}</ul>;
+      }`,
+      "component-callback-import-order.tsx",
+    );
+
+    const namespaceImport = code.indexOf('_MemberCardModule from "./member-card"');
+    expect(namespaceImport).toBeGreaterThanOrEqual(0);
+    expect(namespaceImport).toBeLessThan(code.indexOf("function List"));
+  });
+
   it("uses namespace-imported components directly as map callbacks", () => {
     const code = transformVynnOxc(
       `import * as components from "./components";
@@ -307,9 +321,6 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("components.__vynn_key_Counter");
     expect(code).not.toContain("_$forItemProps");
 
-    const namespaceImport = code.indexOf('_CounterModule from "./components"');
-    expect(namespaceImport).toBeGreaterThanOrEqual(0);
-    expect(namespaceImport).toBeLessThan(code.indexOf("function List"));
   });
 
   it("reuses companions when an imported callback is passed to map", () => {
