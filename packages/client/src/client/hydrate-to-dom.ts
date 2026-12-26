@@ -131,7 +131,7 @@ export function hydrateToDOM(
             node instanceof Element
               ? getChildDOMNamespace(node.namespaceURI, node.localName)
               : HTML_NAMESPACE,
-            () => resolveNode($mount(App)),
+            () => resolveNode(() => $mount(App)),
           );
         }, node);
 
