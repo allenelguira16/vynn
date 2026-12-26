@@ -3,6 +3,28 @@ import { describe, expect, it } from "vitest";
 import { transformVynnOxc } from "../src/index.ts";
 
 describe("JSX expression and rendering transforms", () => {
+  it("marks generated dynamic template factories as pure", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { title: string }) {
+        return <button title={props.title}>Try Again</button>;
+      }`,
+      "pure-dynamic-template.tsx",
+    );
+
+    expect(code).toContain("/* @__PURE__ */ _$template(");
+  });
+
+  it("marks generated static template factories as pure", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <div>Static</div>;
+      }`,
+      "pure-static-template.tsx",
+    );
+
+    expect(code).toContain("/* @__PURE__ */ _$staticTemplate(");
+  });
+
   it("turns arrays containing JSX into identity-based lists", () => {
     const code = transformVynnOxc(
       `function Page() {
