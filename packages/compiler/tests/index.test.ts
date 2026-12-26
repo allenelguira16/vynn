@@ -269,6 +269,43 @@ describe("Vynn JSX compiler", () => {
     expect(source).toContain("__vynn_key_renderUser");
   });
 
+  it("creates a mounted row adapter for direct component map callbacks", () => {
+    const code = transformVynnOxc(
+      `export function MemberCard(props) {
+        return <li>{props.name}</li>;
+      }
+      export function List() {
+        return <ul>{members.map(MemberCard)}</ul>;
+      }`,
+      "component-map-callback.tsx",
+    );
+
+    expect(code).toContain("__vynn_for_MemberCard");
+    expect(code).toContain("_$mount(MemberCard, _$forItemProps(");
+    expect(code).not.toContain("_$cmpnt");
+  });
+
+  it("resolves imported component map callbacks through generated companions, not alias casing", () => {
+    const definition = transformVynnOxc(
+      `export function MemberCard(props) {
+        return <li>{props.name}</li>;
+      }`,
+      "member-card.tsx",
+    );
+    const usage = transformVynnOxc(
+      `import { MemberCard as card } from "./member-card";
+      export function List() {
+        return <ul>{members.map(card)}</ul>;
+      }`,
+      "member-list.tsx",
+    );
+
+    expect(definition).toContain("__vynn_for_MemberCard");
+    expect(usage).toContain("__vynn_for_MemberCard as");
+    expect(usage).toContain("_$for(() => members");
+    expect(usage).not.toContain("_$forItemProps");
+  });
+
   it("reuses companions when an imported callback is passed to map", () => {
     const code = transformVynnOxc(
       `import { renderUser as renderRow } from "./render-user";
