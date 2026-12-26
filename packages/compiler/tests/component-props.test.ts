@@ -15,6 +15,30 @@ describe("JSX component props", () => {
     expect(code).not.toMatch(/return _\$region\(\(\) => [A-Za-z_$][\w$]*\.children\)/);
   });
 
+  it("forwards props.children directly without adding a caller-side region", () => {
+    const code = transformVynnOxc(
+      `function Form(props) {
+        return <Provider>{props.children}</Provider>;
+      }`,
+      "forwarded-member-children.tsx",
+    );
+
+    expect(code).not.toContain("_$region");
+    expect(code).toContain("props.children");
+  });
+
+  it("does not wrap a scalar passed through nested component props", () => {
+    const code = transformVynnOxc(
+      `function Layout() {
+        return <Portal><Template title="Portal">{name.firstName}</Template></Portal>;
+      }`,
+      "nested-component-prop.tsx",
+    );
+
+    expect(code).not.toContain("_$region");
+    expect(code).toContain("name.firstName");
+  });
+
   it("keeps conditional children behind a conditional boundary", () => {
     const code = transformVynnOxc(
       `function Form({ children, enabled }) {
@@ -27,7 +51,7 @@ describe("JSX component props", () => {
     expect(code).toContain("props.enabled ? props.children : null");
   });
 
-  it("keeps ordinary scalar child expressions reactive", () => {
+  it("forwards ordinary scalar child expressions without a caller-side region", () => {
     const code = transformVynnOxc(
       `function Form({ value }) {
         return <Provider>{value}</Provider>;
@@ -35,11 +59,11 @@ describe("JSX component props", () => {
       "scalar-component-child.tsx",
     );
 
-    expect(code).toContain("_$region");
+    expect(code).not.toContain("_$region");
     expect(code).toContain("props.value");
   });
 
-  it("does not treat named map callback data as forwarded component children", () => {
+  it("lets a consuming component handle children forwarded by a named map callback", () => {
     const code = transformVynnOxc(
       `function renderItem({ children }) {
         return <Provider>{children}</Provider>;
@@ -50,7 +74,8 @@ describe("JSX component props", () => {
       "map-callback-children.tsx",
     );
 
-    expect(code).toMatch(/get children\(\)\s*\{\s*return _\$region/);
+    expect(code).not.toContain("_$region");
+    expect(code).toContain("children");
   });
 
   it("rewrites simple destructured props to lazy component accessors", () => {

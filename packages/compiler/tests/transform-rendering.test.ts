@@ -3,6 +3,38 @@ import { describe, expect, it } from "vitest";
 import { transformVynnOxc } from "../src/index.ts";
 
 describe("JSX expression and rendering transforms", () => {
+  it("does not wrap ordinary expressions inside fragments passed as component children", () => {
+    const code = transformVynnOxc(
+      `function Form({ value }) {
+        return <Provider>
+          <>
+            <span>Value</span>
+            {value}
+          </>
+        </Provider>;
+      }`,
+      "component-child-fragment.tsx",
+    );
+
+    expect(code).not.toContain("_$region");
+    expect(code).toContain("props.value");
+  });
+
+  it("keeps conditional expressions inside component child fragments reactive", () => {
+    const code = transformVynnOxc(
+      `function Form({ value, enabled }) {
+        return <Provider>
+          <>
+            {enabled ? value : null}
+          </>
+        </Provider>;
+      }`,
+      "conditional-component-child-fragment.tsx",
+    );
+
+    expect(code).toContain("_$region");
+    expect(code).toContain("props.enabled ? props.value : null");
+  });
   it("places eager JSX template setup directly inside its hydration scope", () => {
     const code = transformVynnOxc(
       `function Input(forms: { name: string }) {

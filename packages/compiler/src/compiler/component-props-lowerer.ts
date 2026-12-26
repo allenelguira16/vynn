@@ -57,7 +57,6 @@ export type ComponentPropsLowererOptions = {
     replacements: Map<string, Node>,
     shadowed: Set<string>,
   ): Node;
-  forwardedChildrenReferences: WeakSet<object>;
 };
 
 /**
@@ -122,16 +121,7 @@ export class ComponentPropsLowerer {
       : props;
     const replacements = new Map<string, Node>();
     const prologue: NodeOfType<"VariableDeclaration">[] = [];
-    if (
-      !this.collectComponentPropBindings(
-        pattern,
-        propSource,
-        replacements,
-        prologue,
-        !options.stateItem && !options.allowAdditionalParameters,
-      )
-    )
-      return body;
+    if (!this.collectComponentPropBindings(pattern, propSource, replacements, prologue)) return body;
 
     const functionVars = new Set<string>();
     if (isBlockStatement(body)) this.options.collectFunctionVarBindings(body, functionVars);
@@ -224,7 +214,6 @@ export class ComponentPropsLowerer {
     access: Node,
     replacements: Map<string, Node>,
     prologue: NodeOfType<"VariableDeclaration">[],
-    markForwardedChildren: boolean,
   ): boolean {
     return this.collectComponentPropBindingsAtPath(
       pattern,
@@ -232,7 +221,6 @@ export class ComponentPropsLowerer {
       [],
       replacements,
       prologue,
-      markForwardedChildren,
     );
   }
 
@@ -242,7 +230,6 @@ export class ComponentPropsLowerer {
     path: ComponentPropAccessStep[],
     replacements: Map<string, Node>,
     prologue: NodeOfType<"VariableDeclaration">[],
-    markForwardedChildren: boolean,
   ): boolean {
     if (isIdentifier(pattern)) {
       const capitalized = pattern.name.charAt(0).toUpperCase() + pattern.name.slice(1);
@@ -252,15 +239,6 @@ export class ComponentPropsLowerer {
         prologue,
         `get${capitalized}`,
       );
-      const step = path[0];
-      const isDirectChildrenProp =
-        markForwardedChildren &&
-        path.length === 1 &&
-        step !== undefined &&
-        ((isIdentifier(step.key) && step.key.name === "children") ||
-          (isType(step.key, "Literal") && step.key.value === "children"));
-
-      if (isDirectChildrenProp) this.options.forwardedChildrenReferences.add(access);
       replacements.set(pattern.name, access);
 
       return true;
@@ -295,7 +273,6 @@ export class ComponentPropsLowerer {
         nextPath,
         replacements,
         prologue,
-        markForwardedChildren,
       );
     }
 
@@ -375,7 +352,6 @@ export class ComponentPropsLowerer {
             nextPath,
             replacements,
             prologue,
-            markForwardedChildren,
           )
         ) {
           return false;

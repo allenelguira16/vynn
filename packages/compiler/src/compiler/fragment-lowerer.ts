@@ -8,6 +8,8 @@ import {
   isJSXEmptyExpression,
   isJSXExpressionContainer,
   isJSXFragment,
+  isConditionalExpression,
+  isLogicalExpression,
   isJSXText,
   isStringLiteral,
   normalizeJSXText,
@@ -35,7 +37,6 @@ export type FragmentLowererOptions = {
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
   isNodesExpression(expression: Node): boolean;
-  isForwardedChildrenExpression(expression: Node): boolean;
   createDynamicExpression(expression: ExpressionNode): ExpressionNode;
 };
 
@@ -50,7 +51,7 @@ export class FragmentLowerer {
   transform(
     fragment: NodeOfType<"JSXFragment">,
     allocator: FragmentLowererAllocator,
-    dynamicExpressions = false,
+    dynamicExpressions: boolean | "conditional" = false,
   ): ExpressionNode {
     const children: ExpressionNode[] = [];
 
@@ -65,7 +66,7 @@ export class FragmentLowerer {
   private transformChild(
     child: Node,
     allocator: FragmentLowererAllocator,
-    dynamicExpressions: boolean,
+    dynamicExpressions: boolean | "conditional",
   ): ExpressionNode | null {
     if (isJSXElement(child)) {
       return isComponentElement(child)
@@ -90,11 +91,13 @@ export class FragmentLowerer {
         ]);
       }
 
-      const isForwardedChildren = this.options.isForwardedChildrenExpression(expression);
       const transformed = this.options.transformEmbeddedExpression(expression, allocator);
+      const requiresDynamicRegion =
+        dynamicExpressions === true ||
+        (dynamicExpressions === "conditional" &&
+          (isConditionalExpression(expression) || isLogicalExpression(expression)));
       if (
-        dynamicExpressions &&
-        !isForwardedChildren &&
+        requiresDynamicRegion &&
         !this.options.isForExpression(transformed) &&
         !this.options.isIfExpression(transformed) &&
         !this.options.isNodesExpression(transformed)

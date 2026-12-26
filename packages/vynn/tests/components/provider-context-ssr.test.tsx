@@ -7,18 +7,12 @@ import { renderToServer } from "@vynn/server";
 
 const [NameProvider, useNameContext] = createContext<{ name: string }>();
 
-function Form({
-  initialName,
-  children,
-}: {
-  initialName: string;
-  children: JSX.Element;
-}) {
-  const state = $store(() => ({ name: initialName }));
+function Form(props: { initialName: string; children: JSX.Element }) {
+  const state = $store(() => ({ name: props.initialName }));
 
   return (
     <NameProvider value={state}>
-      {children}
+      {props.children}
     </NameProvider>
   );
 }
