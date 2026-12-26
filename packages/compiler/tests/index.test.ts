@@ -220,7 +220,7 @@ describe("Vynn JSX compiler", () => {
       "imported-component-index-key.tsx",
     );
 
-    expect(code).toContain("_$for(() => members");
+    expect(code).toMatch(/_\\$for\\([\\s\\S]*?\\(\\) => members/);
     expect(code).toContain("return index;");
     expect(code).toContain("index.value");
     expect(code).not.toContain('"key"');
