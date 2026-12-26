@@ -71,7 +71,7 @@ export function renderToDOM(
           node instanceof Element
             ? getChildDOMNamespace(node.namespaceURI, node.localName)
             : HTML_NAMESPACE,
-          () => resolveNode($mount(App)),
+          () => resolveNode(() => $mount(App)),
         );
         const nodes = app;
         mountedNodes = nodes;
