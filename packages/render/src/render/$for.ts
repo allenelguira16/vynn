@@ -143,12 +143,13 @@ export function $for<T>(
 ): JSX.Element {
   const namespace = getCurrentDOMNamespace();
   const listOwner = createOwner(getOwner(), { identity: false });
+  const componentEach = isComponentWrapper(each);
   const tracksIndex = each.length > 1;
 
   const renderItem = (item: State<T>, index: State<number> | undefined): JSX.Element =>
     withDOMNamespace(namespace, () =>
       untrack(() =>
-        isComponentWrapper(each)
+        componentEach
           ? (each as unknown as (props: T) => JSX.Element)($forItemProps(item))
           : each(item, index as State<number>),
       ),

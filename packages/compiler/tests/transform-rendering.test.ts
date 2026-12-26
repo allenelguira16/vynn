@@ -314,8 +314,8 @@ describe("JSX expression and rendering transforms", () => {
       "direct-component-map.tsx",
     );
 
-    expect(code).toContain("_$forItemProps");
-    expect(code).toContain("Row(_$forItemProps(_item))");
+    expect(code).toContain("_$for(() => items, Row)");
+    expect(code).not.toContain("_$forItemProps");
   });
 
   it("keeps keyed rows containing nested components on the reactive row path", () => {
