@@ -2,7 +2,7 @@ import type { JSX } from "@vynn/render";
 import { createOwner, disposeOwner } from "@vynn/reactivity";
 import { withRenderHost } from "@vynn/render";
 import { createDOMRenderHost } from "./render-host";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "@vynn/render";
 import { resolveNode } from "@vynn/render";
 
@@ -71,7 +71,7 @@ export function renderToDOM(
           node instanceof Element
             ? getChildDOMNamespace(node.namespaceURI, node.localName)
             : HTML_NAMESPACE,
-          () => resolveNode($cmpnt(App)),
+          () => resolveNode($mount(App)),
         );
         const nodes = app;
         mountedNodes = nodes;
