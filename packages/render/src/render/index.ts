@@ -1,6 +1,6 @@
 export { $attr, hasRawHTMLContent, serializeStyleValue, setDOMAttributeValue } from "./$attr";
 export { $cache } from "./$cache";
-export { $cmpnt } from "./$cmpnt";
+export { $mount } from "./$mount";
 export { $for, $forItemProps } from "./$for";
 export { isEqual } from "../utils/is-equal";
 export { $if } from "./$if";
