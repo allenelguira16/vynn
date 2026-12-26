@@ -6,7 +6,6 @@ import { isPromiseFromLazy } from "./lazy-metadata";
 import { createOwner, getOwner, runWithOwner } from "@vynn/reactivity";
 import { untrack } from "@vynn/reactivity";
 import { $state } from "@vynn/reactivity";
-import { $cmpnt } from "@vynn/render";
 import { $if } from "@vynn/render";
 import { SSR_NODE, createSSRAsync, resolveNode } from "@vynn/render";
 import { memo } from "@vynn/render";
@@ -21,7 +20,7 @@ import { memo } from "@vynn/render";
  * @param props The fallback content, children, and suspense behavior.
  * @returns The rendered content.
  */
-export const Await = $cmpnt(function Await(props: {
+export function Await(props: {
   fallback?: JSX.Element;
   suspense?: boolean;
   children: JSX.Element;
@@ -107,4 +106,4 @@ export const Await = $cmpnt(function Await(props: {
       isResolved = true;
     }
   }));
-});
+}
