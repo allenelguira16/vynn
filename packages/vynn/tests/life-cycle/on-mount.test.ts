@@ -129,7 +129,7 @@ describe("life-cycle/on-mount.ts", () => {
 
     runWithOwner(owner, () =>
       $renderEffect(() => {
-        component();
+        $mount(component);
       }),
     );
     expect(executions).toBe(1);
