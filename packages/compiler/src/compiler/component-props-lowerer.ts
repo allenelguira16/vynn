@@ -307,7 +307,6 @@ export class ComponentPropsLowerer {
               [],
               replacements,
               prologue,
-              false,
             )
           ) {
             return false;
