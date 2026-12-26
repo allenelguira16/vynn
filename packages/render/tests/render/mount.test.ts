@@ -5,35 +5,41 @@ import { $mount } from "../../src/render/$mount";
 
 describe("render/$mount.ts", () => {
   it("invokes components in the current Owner and isolates nested mount registrations", () => {
-    const owner = createOwner(null);
-    const mounted: string[] = [];
-    const disposed: string[] = [];
-    let componentOwner: ReturnType<typeof getOwner> = null;
+    vi.stubEnv("SSR", false);
 
-    const result = runWithOwner(owner, () =>
-      $mount(() => {
-        componentOwner = getOwner();
-        onMount(() => {
-          mounted.push("parent");
-          return () => disposed.push("parent");
-        });
+    try {
+      const owner = createOwner(null);
+      const mounted: string[] = [];
+      const disposed: string[] = [];
+      let componentOwner: ReturnType<typeof getOwner> = null;
 
-        return $mount(() => {
+      const result = runWithOwner(owner, () =>
+        $mount(() => {
+          componentOwner = getOwner();
           onMount(() => {
-            mounted.push("child");
-            return () => disposed.push("child");
+            mounted.push("parent");
+            return () => disposed.push("parent");
           });
-          return "child" as never;
-        });
-      }),
-    );
 
-    expect(componentOwner).toBe(owner);
-    expect(result).toBe("child");
-    expect(mounted).toEqual(["child", "parent"]);
+          return $mount(() => {
+            onMount(() => {
+              mounted.push("child");
+              return () => disposed.push("child");
+            });
+            return "child" as never;
+          });
+        }),
+      );
 
-    disposeOwner(owner);
-    expect(disposed).toEqual(["child", "parent"]);
+      expect(componentOwner).toBe(owner);
+      expect(result).toBe("child");
+      expect(mounted).toEqual(["child", "parent"]);
+
+      disposeOwner(owner);
+      expect(disposed).toEqual(["child", "parent"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("discards mount registrations when component invocation throws", () => {
