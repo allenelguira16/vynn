@@ -18,15 +18,6 @@ function createRows(rowCount = INITIAL_ROW_COUNT): Row[] {
   }));
 }
 
-function RowItem({ row }: { row: Row }) {
-  return (
-    <tr>
-      <td class="font-mono">{row.id}</td>
-      <td>Hi key-{row.value}</td>
-    </tr>
-  );
-}
-
 export default function RowsPage({
   rowCount = INITIAL_ROW_COUNT,
 }: RowsPageProps) {
@@ -44,7 +35,10 @@ export default function RowsPage({
 
         <tbody>
           {rows.map((row) => (
-            <RowItem key={row.id} row={row} />
+            <tr key={row.id}>
+              <td class="font-mono">{row.id}</td>
+              <td>Hi key-{row.value}</td>
+            </tr>
           ))}
         </tbody>
       </table>

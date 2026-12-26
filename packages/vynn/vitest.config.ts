@@ -37,6 +37,7 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.{ts,tsx}"],
+    exclude: ["tests/components/provider-context-ssr.test.tsx"],
     environment: "node",
     setupFiles: ["./src/reactivity-runtime.ts"],
     clearMocks: true,

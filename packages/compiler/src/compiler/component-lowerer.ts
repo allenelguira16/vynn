@@ -15,22 +15,18 @@ import {
   inheritSourceLocation,
   isComponentFunctionDeclaration,
   isBlockStatement,
-  isComponentElement,
   isExpression,
   isIdentifier,
   isJSXAttribute,
-  isJSXElement,
   isJSXEmptyExpression,
   isJSXExpressionContainer,
   isJSXFragment,
   isJSXIdentifier,
   isJSXMemberExpression,
   isJSXSpreadAttribute,
-  isJSXText,
   isLiteralString,
   isStringLiteral,
   memberExpression,
-  normalizeJSXText,
   objectExpression,
   objectMethod,
   propertyKey,
@@ -44,6 +40,7 @@ import {
   voidZero,
 } from "../ast.ts";
 import type { ComponentPropsLowerer } from "./component-props-lowerer.ts";
+import { createComponentChildrenPlan } from "./component-plan.ts";
 
 export type ComponentLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
@@ -63,7 +60,7 @@ export type ComponentLowererOptions = {
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ComponentLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
+  isRegionExpression(expression: Node): boolean;
   createDynamicExpression(expression: ExpressionNode): ExpressionNode;
   throwLocatedError(node: Node | null | undefined, message: string): never;
 };
@@ -310,16 +307,9 @@ export class ComponentLowerer {
     node: NodeOfType<"JSXElement">,
     allocator: ComponentLowererAllocator,
   ): Node | null {
+    const plan = createComponentChildrenPlan(node.children);
     const children: ExpressionNode[] = [];
     const statements: Node[] = [];
-
-    const hasLaterHostElement: boolean[] = new Array(node.children.length).fill(false);
-    let hasHostElement = false;
-    for (let index = node.children.length - 1; index >= 0; index--) {
-      hasLaterHostElement[index] = hasHostElement;
-      const sibling = node.children[index];
-      if (isJSXElement(sibling) && !isComponentElement(sibling)) hasHostElement = true;
-    }
 
     // Setup for a later host child is emitted into this getter. Materialize
     // earlier sibling values first so their evaluation order stays unchanged.
@@ -331,59 +321,58 @@ export class ComponentLowerer {
       return child;
     };
 
-    for (let index = 0; index < node.children.length; index++) {
-      const child = node.children[index];
-      if (isJSXText(child)) {
-        const text = normalizeJSXText(child.value);
-        if (text) {
-          const expression = stringLiteral(text);
-          children.push(hasLaterHostElement[index] ? captureChild(expression) : expression);
-        }
+    for (const child of plan) {
+      if (child.kind === "text") {
+        const expression = stringLiteral(child.value);
+        children.push(
+          child.captureBeforeLaterHost ? captureChild(expression) : expression,
+        );
         continue;
       }
 
-      if (isJSXExpressionContainer(child)) {
-        const expression = child.expression;
-        if (isJSXEmptyExpression(expression) || !isExpression(expression)) continue;
-
-        const transformed = isStringLiteral(expression)
-          ? stringLiteral(expression.value)
-          : this.options.transformExpression(expression, allocator);
+      if (child.kind === "expression") {
+        const transformed = isStringLiteral(child.expression)
+          ? stringLiteral(child.expression.value)
+          : this.options.transformExpression(child.expression, allocator);
         const value =
-          isStringLiteral(expression) ||
+          isStringLiteral(child.expression) ||
           this.options.isForExpression(transformed) ||
           this.options.isIfExpression(transformed) ||
-          this.options.isNodesExpression(transformed)
+          this.options.isRegionExpression(transformed)
             ? transformed
             : this.options.createDynamicExpression(transformed);
-        children.push(hasLaterHostElement[index] ? captureChild(value) : value);
+        children.push(
+          child.captureBeforeLaterHost ? captureChild(value) : value,
+        );
         continue;
       }
 
-      if (isJSXElement(child)) {
-        if (isComponentElement(child)) {
-          const component = this.createComponentCall(child, allocator);
-          children.push(hasLaterHostElement[index] ? captureChild(component) : component);
-          continue;
-        }
+      if (child.kind === "component") {
+        const component = this.createComponentCall(child.element, allocator);
+        children.push(
+          child.captureBeforeLaterHost ? captureChild(component) : component,
+        );
+        continue;
+      }
 
+      if (child.kind === "host") {
         const statementCount = statements.length;
-        const element = this.options.createElement(child, allocator, statements);
+        const element = this.options.createElement(child.element, allocator, statements);
 
         // A static host template has no setup statements, so evaluate its
         // factory call now when a later host element could otherwise overtake it.
         children.push(
-          hasLaterHostElement[index] && statements.length === statementCount
+          child.captureBeforeLaterHost && statements.length === statementCount
             ? captureChild(element)
             : element,
         );
         continue;
       }
 
-      if (isJSXFragment(child)) {
-        const fragment = this.options.transformFragment(child, allocator, true);
-        children.push(hasLaterHostElement[index] ? captureChild(fragment) : fragment);
-      }
+      const fragment = this.options.transformFragment(child.fragment, allocator, true);
+      children.push(
+        child.captureBeforeLaterHost ? captureChild(fragment) : fragment,
+      );
     }
 
     if (children.length === 0) return null;

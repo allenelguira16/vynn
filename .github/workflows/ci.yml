@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - "perf/**"
+      - "rewrite"
       - "fix/**"
       - "test/**"
       - "chore/**"

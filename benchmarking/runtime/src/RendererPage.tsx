@@ -12,15 +12,6 @@ function createRows(rowCount: number): Row[] {
   }));
 }
 
-function RowItem({ row }: { row: Row }) {
-  return (
-    <tr>
-      <td>{row.id}</td>
-      <td>Hi key-{row.value}</td>
-    </tr>
-  );
-}
-
 /**
  * Creates a keyed component-list workload with the same table shape used by
  * the Solid comparison. The returned controls mutate the same reactive store
@@ -37,7 +28,10 @@ export function createRendererHarness(rowCount: number) {
       <table>
         <tbody>
           {rows.map((row) => (
-            <RowItem key={row.id} row={row} />
+            <tr key={row.id}>
+              <td>{row.id}</td>
+              <td>Hi key-{row.value}</td>
+            </tr>
           ))}
         </tbody>
       </table>
@@ -111,7 +105,10 @@ export function createPositionalRendererHarness(rowCount: number) {
       <table>
         <tbody>
           {rows.map((row) => (
-            <RowItem row={row} />
+            <tr>
+              <td>{row.id}</td>
+              <td>Hi key-{row.value}</td>
+            </tr>
           ))}
         </tbody>
       </table>

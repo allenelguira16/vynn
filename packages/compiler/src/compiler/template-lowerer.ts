@@ -19,6 +19,7 @@ import {
   isJSXText,
   isType,
   normalizeJSXText,
+  numericLiteral,
   returnStatement,
   stringLiteral,
   variableDeclaration,
@@ -26,6 +27,7 @@ import {
 } from "../ast.ts";
 
 import type { TemplateSerializer } from "./template-serializer.ts";
+import { createTemplatePlan } from "./render-plan.ts";
 
 export type TemplateLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
@@ -35,8 +37,7 @@ export type TemplateRuntimeHelperName =
   | "$staticTemplate"
   | "$template"
   | "$finishTemplate"
-  | "$sibling"
-  | "$child";
+  | "$templateTarget";
 
 export type TemplateLowererOptions = {
   serializer: TemplateSerializer;
@@ -44,6 +45,7 @@ export type TemplateLowererOptions = {
   templateFactories: Map<string, NodeOfType<"Identifier">>;
   generateUidIdentifier(hint: string): NodeOfType<"Identifier">;
   getRuntimeHelper(name: TemplateRuntimeHelperName): NodeOfType<"Identifier">;
+  markPureTemplateCall(expression: ExpressionNode): void;
   transformEmbeddedExpression(
     expression: ExpressionNode,
     allocator: TemplateLowererAllocator,
@@ -80,27 +82,39 @@ export class TemplateLowerer {
     const serialized = this.options.serializer.serialize(node);
     if (!serialized) return null;
 
-    const { markup, bindings } = serialized;
+    const plan = createTemplatePlan(serialized);
+    const { markup, bindings } = plan;
     const isDocumentTemplate = /^<(?:html|head|body|title|meta|link)(?:\s|>)/i.test(markup);
-    const useStaticTemplate = bindings.length === 0 && !isDocumentTemplate;
-    const templateKey = (useStaticTemplate ? "static:" : "dynamic:") + markup;
+    const useStaticTemplate = plan.isStatic && !isDocumentTemplate;
+    const targetPaths = plan.targets.map((target) => target.path);
+    const templateKey = useStaticTemplate
+      ? "static:" + markup
+      : "dynamic:" + markup + ":" + JSON.stringify(targetPaths);
     const existingTemplate = this.options.templateFactories.get(templateKey);
     const templateName = existingTemplate ?? this.options.generateUidIdentifier("tmpl");
     const templateHelper = useStaticTemplate ? "$staticTemplate" : "$template";
 
     if (!existingTemplate) {
+      const factoryCall = callExpression(this.options.getRuntimeHelper(templateHelper), [
+        stringLiteral(markup),
+        ...(!useStaticTemplate
+          ? [
+              arrayExpression(
+                targetPaths.map((path) =>
+                  arrayExpression(path.map((index) => numericLiteral(index))),
+                ),
+              ),
+            ]
+          : []),
+      ]);
+      this.options.markPureTemplateCall(factoryCall);
       this.options.templateStatements.push(
-        variableDeclaration("const", [
-          variableDeclarator(
-            templateName,
-            callExpression(this.options.getRuntimeHelper(templateHelper), [stringLiteral(markup)]),
-          ),
-        ]),
+        variableDeclaration("const", [variableDeclarator(templateName, factoryCall)]),
       );
       this.options.templateFactories.set(templateKey, templateName);
     }
 
-    if (bindings.length === 0) {
+    if (plan.isStatic) {
       if (useStaticTemplate) {
         return inheritSourceLocation(callExpression(cloneNode(templateName), []), node);
       }
@@ -141,37 +155,40 @@ export class TemplateLowerer {
       ]),
     );
 
-    const references = new Map<string, NodeOfType<"Identifier">>();
-    references.set("[]", root);
+    const references = new Map<number, NodeOfType<"Identifier">>();
+    references.set(0, root);
 
-    const getReference = (path: number[]): NodeOfType<"Identifier"> => {
-      const key = JSON.stringify(path);
-      const existing = references.get(key);
+    // Resolve only the binding target that is needed, in authored order.
+    // During hydration this preserves the incremental static-claim sequence
+    // around dynamic child and async regions.
+    const getReference = (targetId: number): NodeOfType<"Identifier"> => {
+      const existing = references.get(targetId);
       if (existing) return existing;
 
-      const parentPath = path.slice(0, -1);
-      const parent = getReference(parentPath);
-      const index = path[path.length - 1];
-      const previous = index > 0 ? getReference([...parentPath, index - 1]) : undefined;
+      if (!plan.targets[targetId]) {
+        throw new Error("[vynn compiler]: Missing template target " + targetId + ".");
+      }
+
       const reference = allocator.nextElement();
-      const navigation = previous
-        ? callExpression(this.options.getRuntimeHelper("$sibling"), [cloneNode(previous)])
-        : callExpression(this.options.getRuntimeHelper("$child"), [cloneNode(parent)]);
+      const lookup = callExpression(this.options.getRuntimeHelper("$templateTarget"), [
+        cloneNode(root),
+        numericLiteral(targetId),
+      ]);
 
       statements.push(
-        variableDeclaration("const", [variableDeclarator(reference, navigation)]),
+        variableDeclaration("const", [variableDeclarator(reference, lookup)]),
       );
-      references.set(key, reference);
+      references.set(targetId, reference);
 
       return reference;
     };
 
     for (const binding of bindings) {
       if (binding.kind === "title") {
-        if (!isJSXElement(binding.node)) continue;
+        if (!isJSXElement(binding.source)) continue;
 
-        const target = getReference(binding.path);
-        const content = this.createTitleContentExpression(binding.node, allocator);
+        const target = getReference(binding.targetId);
+        const content = this.createTitleContentExpression(binding.source, allocator);
         statements.push(expressionStatement(this.options.createInsert(target, content)));
         continue;
       }
@@ -179,18 +196,18 @@ export class TemplateLowerer {
       if (binding.kind === "child") {
         let child: ExpressionNode;
 
-        if (isJSXElement(binding.node)) {
-          child = this.options.createComponentCall(binding.node, allocator);
+        if (isJSXElement(binding.source)) {
+          child = this.options.createComponentCall(binding.source, allocator);
         } else if (
-          isJSXExpressionContainer(binding.node) &&
-          isExpression(binding.node.expression)
+          isJSXExpressionContainer(binding.source) &&
+          isExpression(binding.source.expression)
         ) {
-          child = this.options.transformEmbeddedExpression(binding.node.expression, allocator);
+          child = this.options.transformEmbeddedExpression(binding.source.expression, allocator);
         } else {
           continue;
         }
 
-        const parent = getReference(binding.path.slice(0, -1));
+        const parent = getReference(binding.parentTargetId);
         const slot = allocator.nextElement();
 
         if (!binding.slot) {
@@ -205,30 +222,30 @@ export class TemplateLowerer {
             ),
           ]),
         );
-        references.set(JSON.stringify(binding.path), slot);
+
         continue;
       }
 
-      const target = getReference(binding.path);
+      const target = getReference(binding.targetId);
 
       if (binding.kind === "spread") {
-        if (!isJSXSpreadAttribute(binding.node)) continue;
+        if (!isJSXSpreadAttribute(binding.source)) continue;
 
         statements.push(
           expressionStatement(
             this.options.createSpreadAttribute(
               target,
-              this.options.transformEmbeddedExpression(binding.node.argument, allocator),
+              this.options.transformEmbeddedExpression(binding.source.argument, allocator),
             ),
           ),
         );
         continue;
       }
 
-      if (!isJSXAttribute(binding.node)) continue;
+      if (!isJSXAttribute(binding.source)) continue;
 
-      const name = getJSXAttributeName(binding.node.name);
-      const value = binding.node.value;
+      const name = getJSXAttributeName(binding.source.name);
+      const value = binding.source.value;
 
       if (name === "ref") {
         if (

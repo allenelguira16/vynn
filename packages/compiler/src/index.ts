@@ -45,6 +45,8 @@ export type VynnCompilerOptions = {
   lang?: "js" | "jsx" | "ts" | "tsx";
   /** Source module type; Vynn modules are normally ESM. */
   sourceType?: "module" | "script" | "unambiguous";
+  /** Set false to preserve JSX-producing Array#map calls as native .map inside a reactive region. Defaults to true. */
+  useFor?: boolean;
 };
 
 export type VynnSourceMap = {
@@ -120,7 +122,7 @@ function compileVynnOxc(
   }
   if (!programContainsJSX(program)) return { code: source, map: null };
   addSourceLocations(program, source);
-  const state = new TransformState(program, filename);
+  const state = new TransformState(program, filename, options);
   state.transformProgram();
 
   // Oxc exposes comment spans as offsets. esrap accepts ESTree-style comment
@@ -134,10 +136,20 @@ function compileVynnOxc(
       end: positionAt(comment.end),
     },
   }));
-  const output = print(program, tsx({ comments }), {
-    sourceMapSource: filename,
-    sourceMapContent: source,
-  });
+  const output = print(
+    program,
+    tsx({
+      comments,
+      getLeadingComments: (node) =>
+        state.isPureTemplateCall(node)
+          ? [{ type: "Block", value: " @__PURE__ " }]
+          : undefined,
+    }),
+    {
+      sourceMapSource: filename,
+      sourceMapContent: source,
+    },
+  );
   // esrap currently exposes its generated map as `unknown`. The generated
   // object follows the standard source-map shape consumed by build tools.
   const map = output.map as VynnSourceMap | undefined;
@@ -149,8 +161,10 @@ class TransformState {
   private readonly nameAllocator: NameAllocator;
   private readonly runtimeImportManager: RuntimeImportManager;
   private readonly filename: string;
+  private readonly useFor: boolean;
   private readonly templateStatements: Node[] = [];
   private readonly templateFactories = new Map<string, NodeOfType<"Identifier">>();
+  private readonly pureTemplateCalls = new WeakSet<object>();
   private readonly generatedForExpressions = new WeakSet<object>();
   private readonly generatedIfExpressions = new WeakSet<object>();
   private readonly generatedForIndexReferences = new WeakSet<object>();
@@ -176,9 +190,10 @@ class TransformState {
   private readonly elementLowerer: ElementLowerer;
   private readonly fragmentLowerer: FragmentLowerer;
 
-  constructor(program: NodeOfType<"Program">, filename: string) {
+  constructor(program: NodeOfType<"Program">, filename: string, options: VynnCompilerOptions = {}) {
     this.program = program;
     this.filename = filename;
+    this.useFor = options.useFor !== false;
     this.bindingAnalyzer = new BindingAnalyzer();
     this.jsxAnalyzer = new JSXAnalyzer({
       namedMapCallbacks: this.namedMapCallbacks,
@@ -207,7 +222,7 @@ class TransformState {
         this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions),
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
-      isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
+      isRegionExpression: (expression) => this.runtimeImportManager.isRegionExpression(expression),
     });
     this.templateSerializer = new TemplateSerializer({
       jsxKeyAttributes: this.jsxAnalyzer.jsxKeyAttributes,
@@ -222,6 +237,9 @@ class TransformState {
       templateFactories: this.templateFactories,
       generateUidIdentifier: (hint) => this.nameAllocator.generateUidIdentifier(hint),
       getRuntimeHelper: (name) => this.runtimeImportManager.getRuntimeHelper(name),
+      markPureTemplateCall: (expression) => {
+        this.pureTemplateCalls.add(expression);
+      },
       transformEmbeddedExpression: (expression, allocator) =>
         this.expressionLowerer.transform(expression, allocator),
       createComponentCall: (node, allocator) => this.elementLowerer.createComponentCall(node, allocator),
@@ -245,7 +263,7 @@ class TransformState {
         this.expressionLowerer.transform(expression, allocator),
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
-      isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
+      isRegionExpression: (expression) => this.runtimeImportManager.isRegionExpression(expression),
       createDynamicExpression: (expression) => this.expressionLowerer.createDynamicExpression(expression),
     });
     this.statementLowerer = new StatementLowerer({
@@ -264,6 +282,7 @@ class TransformState {
       throwLocatedError: (node, message) => this.throwLocatedError(node, message),
     });
     this.expressionLowerer = new ExpressionLowerer({
+      useFor: this.useFor,
       generatedForExpressions: this.generatedForExpressions,
       generatedIfExpressions: this.generatedIfExpressions,
       generatedForIndexReferences: this.generatedForIndexReferences,
@@ -283,7 +302,7 @@ class TransformState {
         this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions),
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
-      isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
+      isRegionExpression: (expression) => this.runtimeImportManager.isRegionExpression(expression),
       transformForCallbackItemParameter: (parameters, body) =>
         this.listLowerer.transformForCallbackItemParameter(parameters, body),
       transformBlockStatement: (block, allocator) => this.statementLowerer.transformBlockStatement(block, allocator),
@@ -295,6 +314,7 @@ class TransformState {
     });
     this.namedMapCallbackLowerer = new NamedMapCallbackLowerer({
       program: this.program,
+      useFor: this.useFor,
       jsxKeyAttributes: this.jsxAnalyzer.jsxKeyAttributes,
       specializedForCallbacks: this.specializedForCallbacks,
       namedMapCallbacks: this.namedMapCallbacks,
@@ -364,7 +384,7 @@ class TransformState {
         this.fragmentLowerer.transform(fragment, allocator, dynamicExpressions),
       isForExpression: (expression) => this.runtimeImportManager.isForExpression(expression),
       isIfExpression: (expression) => this.runtimeImportManager.isIfExpression(expression),
-      isNodesExpression: (expression) => this.runtimeImportManager.isNodesExpression(expression),
+      isRegionExpression: (expression) => this.runtimeImportManager.isRegionExpression(expression),
       createDynamicExpression: (expression) => this.expressionLowerer.createDynamicExpression(expression),
       throwLocatedError: (node, message) => this.throwLocatedError(node, message),
     });
@@ -397,6 +417,10 @@ class TransformState {
       transformExpression: (expression, allocator) => this.expressionLowerer.transform(expression, allocator),
     });
 
+  }
+
+  isPureTemplateCall(node: object): boolean {
+    return this.pureTemplateCalls.has(node);
   }
 
   private throwLocatedError(node: Node | null | undefined, message: string): never {

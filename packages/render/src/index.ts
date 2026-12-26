@@ -11,6 +11,6 @@ export { installDynamicTemplateHydration, setStaticTemplateHydrator } from "./re
 export * from "./render/$cmpnt.util";
 export * from "./render/resolve-node";
 export type { JSX } from "./types/jsx";
-export { removeRenderedNode } from "./render/$nodes";
+export { removeRenderedNode } from "./render/$region";
 export * from "./context/ssr-modules";
 export { memo } from "./utils/memo";

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Catch } from "vynn";
 import { renderToDOM } from "@vynn/client";
-import { $state } from "@vynn/reactivity";
+import { $state, onDestroy } from "@vynn/reactivity";
+import { $cmpnt } from "@vynn/render";
 import type { JSX } from "../../src/types/jsx";
 
 describe("components/catch.ts", () => {
@@ -77,5 +78,33 @@ describe("components/catch.ts", () => {
 
     unmount();
   });
+
+  it("disposes the fallback subtree when Catch is unmounted while recovering", () => {
+    const container = document.createElement("div");
+    const cleanup = vi.fn();
+    const Fallback = $cmpnt(() => {
+      onDestroy(cleanup);
+      return document.createElement("strong");
+    });
+
+    const unmount = renderToDOM(
+      () => Catch({
+        children: (() => {
+          throw new Error("Child failed");
+        }) as unknown as JSX.Element,
+        fallback: () => Fallback(),
+      }),
+      container,
+    );
+
+    expect(container.querySelector("strong")).not.toBeNull();
+    expect(cleanup).not.toHaveBeenCalled();
+
+    unmount();
+
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(container.childNodes).toHaveLength(0);
+  });
+
 
 });

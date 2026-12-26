@@ -35,7 +35,10 @@ export function isHydrationElementCompatible(
     return false;
   }
 
-  if (node.localName !== expectedTag.toLowerCase() || node.namespaceURI !== expectedNamespace) {
+  if (
+    node.localName.toLowerCase() !== expectedTag.toLowerCase() ||
+    node.namespaceURI !== expectedNamespace
+  ) {
     const actual = `<${node.localName}> in namespace ${JSON.stringify(node.namespaceURI)}`;
     const expected = `<${expectedTag}> in namespace ${JSON.stringify(expectedNamespace)}`;
 

@@ -1,0 +1,92 @@
+name: Rows memory profile
+
+on:
+  push:
+    branches:
+      - perf/rows-memory-20261225
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 10
+
+      - name: Preserve the candidate profiling harness
+        run: |
+          mkdir -p /tmp/vynn-rows-memory/benchmarking/runtime/src
+          mkdir -p /tmp/vynn-rows-memory/benchmarking/runtime/profiles
+          cp package.json /tmp/vynn-rows-memory/package.json
+          cp benchmarking/runtime/package.json /tmp/vynn-rows-memory/benchmarking/runtime/package.json
+          cp benchmarking/runtime/vite.config.ts /tmp/vynn-rows-memory/benchmarking/runtime/vite.config.ts
+          cp benchmarking/runtime/src/entry.ts /tmp/vynn-rows-memory/benchmarking/runtime/src/entry.ts
+          cp benchmarking/runtime/src/RowsPage.tsx /tmp/vynn-rows-memory/benchmarking/runtime/src/RowsPage.tsx
+          cp benchmarking/runtime/src/PositionalRowsPage.tsx /tmp/vynn-rows-memory/benchmarking/runtime/src/PositionalRowsPage.tsx
+          cp benchmarking/runtime/profiles/memory.profile.mjs /tmp/vynn-rows-memory/benchmarking/runtime/profiles/memory.profile.mjs
+
+      - name: Resolve rewrite baseline
+        id: baseline
+        run: |
+          git fetch origin rewrite
+          BASE_SHA="$(git merge-base origin/rewrite "$GITHUB_SHA")"
+          if [ -z "$BASE_SHA" ]; then
+            echo "Could not resolve the rewrite merge base." >&2
+            exit 1
+          fi
+          echo "sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
+          echo "Using rewrite baseline: $BASE_SHA"
+
+      - name: Profile rewrite baseline
+        run: |
+          git checkout --detach "${{ steps.baseline.outputs.sha }}"
+          mkdir -p benchmarking/runtime/src benchmarking/runtime/profiles
+          cp /tmp/vynn-rows-memory/package.json package.json
+          cp /tmp/vynn-rows-memory/benchmarking/runtime/package.json benchmarking/runtime/package.json
+          cp /tmp/vynn-rows-memory/benchmarking/runtime/vite.config.ts benchmarking/runtime/vite.config.ts
+          cp /tmp/vynn-rows-memory/benchmarking/runtime/src/entry.ts benchmarking/runtime/src/entry.ts
+          cp /tmp/vynn-rows-memory/benchmarking/runtime/src/RowsPage.tsx benchmarking/runtime/src/RowsPage.tsx
+          cp /tmp/vynn-rows-memory/benchmarking/runtime/src/PositionalRowsPage.tsx benchmarking/runtime/src/PositionalRowsPage.tsx
+          cp /tmp/vynn-rows-memory/benchmarking/runtime/profiles/memory.profile.mjs benchmarking/runtime/profiles/memory.profile.mjs
+          pnpm --filter=./benchmarking/runtime build
+          npm install --prefix benchmarking/runtime/.cache/solid --no-save --no-package-lock --ignore-scripts --no-audit --no-fund solid-js@2.0.5 @solidjs/web@2.0.5
+          node --expose-gc benchmarking/runtime/profiles/memory.profile.mjs --rows=1000 --samples=7 --cycle-rows=1000 --cycles=12 2>&1 | tee /tmp/rows-memory-rewrite.log
+
+      - name: Profile optimized branch
+        run: |
+          git reset --hard
+          git clean -fd
+          git checkout --detach "$GITHUB_SHA"
+          pnpm --filter=./benchmarking/runtime build
+          node --expose-gc benchmarking/runtime/profiles/memory.profile.mjs --rows=1000 --samples=7 --cycle-rows=1000 --cycles=12 2>&1 | tee /tmp/rows-memory-optimized.log
+
+      - name: Upload paired memory profiles
+        uses: actions/upload-artifact@v4
+        with:
+          name: rows-memory-profile
+          path: |
+            /tmp/rows-memory-rewrite.log
+            /tmp/rows-memory-optimized.log
+          if-no-files-found: error
+          retention-days: 14

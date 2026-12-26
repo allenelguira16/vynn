@@ -3,6 +3,28 @@ import { describe, expect, it } from "vitest";
 import { transformVynnOxc } from "../src/index.ts";
 
 describe("JSX expression and rendering transforms", () => {
+  it("marks generated dynamic template factories as pure", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { title: string }) {
+        return <button title={props.title}>Try Again</button>;
+      }`,
+      "pure-dynamic-template.tsx",
+    );
+
+    expect(code).toContain("/* @__PURE__ */ _$template(");
+  });
+
+  it("marks generated static template factories as pure", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <div>Static</div>;
+      }`,
+      "pure-static-template.tsx",
+    );
+
+    expect(code).toContain("/* @__PURE__ */ _$staticTemplate(");
+  });
+
   it("turns arrays containing JSX into identity-based lists", () => {
     const code = transformVynnOxc(
       `function Page() {
@@ -36,7 +58,8 @@ describe("JSX expression and rendering transforms", () => {
       "logical-or.tsx",
     );
 
-    expect(code).toContain("_$nodes");
+    expect(code).toContain("_$region");
+    expect(code).not.toContain("_$nodes");
     expect(code).toContain("props.fallback");
     expect(code).toContain("Fallback(");
   });
@@ -49,7 +72,7 @@ describe("JSX expression and rendering transforms", () => {
       "nullish.tsx",
     );
 
-    expect(code).toContain("_$nodes");
+    expect(code).toContain("_$region");
     expect(code).toContain("??");
     expect(code).toContain("Fallback(");
   });
@@ -75,7 +98,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("_$staticTemplate");
-    expect(code).toContain("_$nodes");
+    expect(code).toContain("_$region");
     expect(code).toContain("props.name");
   });
 
@@ -306,6 +329,33 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("_$for");
     expect(code).toContain("Row(");
     expect(code).toContain("item");
+  });
+
+  it("serializes keyed table rows as one complete row template", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return (
+          <table>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.id}</td>
+                  <td>Hi key-{row.value}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        );
+      }`,
+      "keyed-table-row-template.tsx",
+    );
+
+    expect(code).toContain(
+      "<tr><td><!--$v0--></td><td>Hi key-<!--$v1--></td></tr>",
+    );
+    expect(code).not.toContain('"<tr></tr>"');
+    expect(code).not.toContain('"<td></td>"');
+    expect(code).toContain("_$for");
   });
 
   it("lowers nested head elements as ordinary JSX without metadata registration", () => {
@@ -780,7 +830,7 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("Last host");
     expect(code).toContain('"literal"');
     expect(code).toContain("_$if");
-    expect(code).toContain("_$nodes");
+    expect(code).toContain("_$region");
     expect(code).toContain("Fallback(");
   });
 
@@ -796,5 +846,59 @@ describe("JSX expression and rendering transforms", () => {
     expect(code).toContain("First ");
     expect(code).toContain("middle");
     expect(code).toContain(" last");
+  });
+});
+
+
+describe("native list rendering option", () => {
+  it("keeps JSX map callbacks as native .map calls inside a reactive region", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <ul>{items.map((item, index) => <li>{item.name}:{index}</li>)}</ul>;
+      }`,
+      "native-map.tsx",
+      { useFor: false },
+    );
+
+    expect(code).toContain("items.map");
+    expect(code).toContain("_$region");
+    expect(code).not.toContain("_$for");
+    expect(code).not.toContain("item.value");
+    expect(code).not.toContain("index.value");
+  });
+
+  it("keeps named JSX map callbacks as ordinary callbacks", () => {
+    const code = transformVynnOxc(
+      `function renderItem(item, index) {
+        return <li>{item.name}:{index}</li>;
+      }
+      function Page() {
+        return <ul>{items.map(renderItem)}</ul>;
+      }`,
+      "native-named-map.tsx",
+      { useFor: false },
+    );
+
+    expect(code).toContain("items.map(renderItem)");
+    expect(code).toContain("_$region");
+    expect(code).not.toContain("_$for");
+    expect(code).not.toContain("__vynn_for_");
+    expect(code).not.toContain("item.value");
+    expect(code).not.toContain("index.value");
+  });
+
+  it("uses a reactive region for JSX arrays without generating $for", () => {
+    const code = transformVynnOxc(
+      `function Page() {
+        return <section>{[<span>First</span>, <span>Second</span>]}</section>;
+      }`,
+      "native-array.tsx",
+      { useFor: false },
+    );
+
+    expect(code).toContain("_$region");
+    expect(code).not.toContain("_$for");
+    expect(code).toContain("First");
+    expect(code).toContain("Second");
   });
 });

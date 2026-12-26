@@ -51,9 +51,10 @@ export type ExpressionLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
 };
 
-export type ExpressionRuntimeHelperName = "$nodes" | "$if";
+export type ExpressionRuntimeHelperName = "$region" | "$if";
 
 export type ExpressionLowererOptions = {
+  useFor: boolean;
   generatedForExpressions: WeakSet<object>;
   generatedIfExpressions: WeakSet<object>;
   generatedForIndexReferences: WeakSet<object>;
@@ -72,7 +73,7 @@ export type ExpressionLowererOptions = {
   transformFragment(fragment: NodeOfType<"JSXFragment">, allocator: ExpressionLowererAllocator, dynamicExpressions: boolean): ExpressionNode;
   isForExpression(expression: Node): boolean;
   isIfExpression(expression: Node): boolean;
-  isNodesExpression(expression: Node): boolean;
+  isRegionExpression(expression: Node): boolean;
   transformForCallbackItemParameter(parameters: Node[], body: Node): Node;
   transformBlockStatement(block: NodeOfType<"BlockStatement">, allocator: ExpressionLowererAllocator): NodeOfType<"BlockStatement">;
   withForCallback<T>(parameters: Node[], callback: () => T): T;
@@ -89,7 +90,7 @@ export class ExpressionLowerer {
   constructor(private readonly options: ExpressionLowererOptions) {}
 
   createDynamicExpression(expression: ExpressionNode): ExpressionNode {
-    return callExpression(this.options.getRuntimeHelper("$nodes"), [
+    return callExpression(this.options.getRuntimeHelper("$region"), [
       arrowFunctionExpression([], expression),
     ]);
   }
@@ -111,7 +112,7 @@ export class ExpressionLowerer {
       ),
     ]);
 
-    return callExpression(this.options.getRuntimeHelper("$nodes"), [arrowFunctionExpression([], body)]);
+    return callExpression(this.options.getRuntimeHelper("$region"), [arrowFunctionExpression([], body)]);
   }
 
   /**
@@ -120,7 +121,7 @@ export class ExpressionLowerer {
    * Branches stay lazy. Scalar branches need their own dynamic range so
    * reactive values keep updating while that branch is active. Existing
    * control-flow helpers retain their own lifecycle and must not be wrapped
-   * by another $nodes call.
+   * by another region call.
    */
   private createIfExpression(
     test: ExpressionNode,
@@ -133,11 +134,11 @@ export class ExpressionLowerer {
       if (
         this.options.isForExpression(expression) ||
         this.options.isIfExpression(expression) ||
-        this.options.isNodesExpression(expression) ||
+        this.options.isRegionExpression(expression) ||
         this.options.containsJSX(source)
       ) {
-        // JSX, lists, conditionals and existing dynamic ranges already
-        // produce renderable nodes; another $nodes wrapper is redundant.
+        // JSX, lists, conditionals and existing dynamic regions already
+        // produce renderable nodes; another region wrapper is redundant.
         return expression;
       }
 
@@ -200,7 +201,11 @@ export class ExpressionLowerer {
     const transformedForIndex = this.options.transformForIndexReference(expression);
     if (transformedForIndex !== expression) return transformedForIndex;
 
-    if (isCallExpression(expression) && this.options.isJSXMapExpression(expression)) {
+    if (
+      isCallExpression(expression) &&
+      this.options.useFor &&
+      this.options.isJSXMapExpression(expression)
+    ) {
       return inheritSourceLocation(this.options.createMapFor(expression, allocator), expression);
     }
 
@@ -223,7 +228,10 @@ export class ExpressionLowerer {
             : element;
         }),
       );
-      return inheritSourceLocation(this.options.createArrayIdentityFor(expression), expression);
+      const renderedArray = this.options.useFor
+        ? this.options.createArrayIdentityFor(expression)
+        : this.createDynamicExpression(expression);
+      return inheritSourceLocation(renderedArray, expression);
     }
 
     if (isJSXElement(expression)) {
@@ -295,6 +303,8 @@ export class ExpressionLowerer {
       return expression;
     }
     if (isCallExpression(expression)) {
+      const isNativeJSXMap =
+        !this.options.useFor && this.options.isJSXMapExpression(expression);
       // A call's callee can contain keyed list item references too, including
       // member calls (item.format()) and immediately invoked callbacks
       // (() => item.name)(). Transform it before the arguments, preserving
@@ -323,7 +333,9 @@ export class ExpressionLowerer {
             : argument;
         }),
       );
-      return expression;
+      return isNativeJSXMap
+        ? inheritSourceLocation(this.createDynamicExpression(expression), expression)
+        : expression;
     }
     if (isArrowFunctionExpression(expression)) {
       const transformBody = () => {

@@ -19,6 +19,9 @@ Both functions accept optional compiler settings:
   language from the filename.
 - `sourceType`: `"module"`, `"script"`, or `"unambiguous"`. Defaults to
   `"module"`.
+- `useFor`: set `false` to preserve JSX-producing `.map()` calls as native
+  JavaScript `.map()` inside a reactive region instead of lowering them to
+  `$for`. Defaults to `true`.
 
 The output imports generated helpers from `@vynn/render`, so transformed
 applications must include `@vynn/render` for generated helpers and `vynn` for framework APIs. Generated local aliases keep

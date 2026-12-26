@@ -1,7 +1,7 @@
 import type { JSX } from "../jsx-runtime";
 
 import { runAfterHydration } from "../client/hydration-runtime";
-import { bindOwner, getOwner, getOwnerCleanups } from "@vynn/reactivity";
+import { addOwnerCleanup, bindOwner, getOwner } from "@vynn/reactivity";
 import { untrack } from "@vynn/reactivity";
 import { isRootNode, rootNodes } from "./$cmpnt.util";
 
@@ -40,7 +40,7 @@ export function $cmpnt<P>(Component: ((props?: P) => JSX.Element) | (() => JSX.E
               const cleanup = mount();
 
               if (typeof cleanup === "function") {
-                getOwnerCleanups(owner).push(bindOwner(cleanup));
+                addOwnerCleanup(owner, bindOwner(cleanup));
               }
             }
           }, "current");

@@ -793,4 +793,55 @@ describe("Vynn JSX compiler", () => {
 
     expect(transformVynnOxc(source, "plain.ts")).toBe(source);
   });
+  it("resolves template targets lazily in authored binding order", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { name: string; title: string }) {
+        return (
+          <main>
+            <h1>{props.name}</h1>
+            <button title={props.title}>Save</button>
+          </main>
+        );
+      }`,
+      "template-target-order.tsx",
+    );
+
+    const insert = code.indexOf("_$insert(");
+    const laterTargetLookup = code.lastIndexOf("_$templateTarget(");
+
+    expect(insert).toBeGreaterThan(-1);
+    expect(laterTargetLookup).toBeGreaterThan(insert);
+  });
+
+  it("passes the deduplicated target path table to the dynamic template factory", () => {
+    const code = transformVynnOxc(
+      `function Page(props: { name: string; title: string }) {
+        return (
+          <main>
+            <span>{props.name}</span>
+            <button title={props.title}>Save</button>
+          </main>
+        );
+      }`,
+      "template-target-table.tsx",
+    );
+
+    expect(code).toMatch(/_\$template\([\s\S]*?,\s*\[\s*\[\s*\]\s*,\s*\[\s*0\s*\]\s*,\s*\[\s*1\s*\]\s*\]/);
+    expect(code).toMatch(/_\$templateTarget\([^,]+,\s*1\)/);
+    expect(code).toMatch(/_\$templateTarget\([^,]+,\s*2\)/);
+  });
+
+  it("reuses one generated target reference for multiple bindings on one element", () => {
+    const code = transformVynnOxc(
+      `function Button(props: { title: string; label: string }) {
+        return <main><button title={props.title} aria-label={props.label} /></main>;
+      }`,
+      "shared-template-target.tsx",
+    );
+
+    expect(code.match(/_\$templateTarget\(/g)).toHaveLength(1);
+    expect(code).toContain("props.title");
+    expect(code).toContain("props.label");
+  });
+
 });

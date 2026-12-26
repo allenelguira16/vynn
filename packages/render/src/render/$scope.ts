@@ -8,7 +8,7 @@ import {
   allocateOwnerIdentityID,
   createOwner,
   getOwner,
-  getOwnerCleanups,
+  addOwnerCleanup,
   runWithOwner,
 } from "@vynn/reactivity";
 import {
@@ -20,6 +20,7 @@ import {
   registerOwnerNode,
   removeManagedNode,
 } from "./$cmpnt.util";
+import { createManagedRange, type ManagedRange } from "../dom/managed-range";
 import { createSSRComment } from "./resolve-node";
 import { getRenderHostOrUndefined } from "../host";
 
@@ -37,18 +38,6 @@ function createScopeTextNode(): Node {
 function createScopeComment(value: string): JSX.Element {
   const operations = getRenderHostOrUndefined()?.nodes;
   return (operations ? operations.createComment(value) : createSSRComment(value)) as JSX.Element;
-}
-
-function getScopeNodeParent(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.parent(node) as Node | null;
-  return node.parentNode;
-}
-
-function getScopeNodeNextSibling(node: Node): Node | null {
-  const operations = getRenderHostOrUndefined()?.nodes;
-  if (operations?.isNode(node)) return operations.nextSibling(node) as Node | null;
-  return node.nextSibling;
 }
 
 function registerScopeNodes(value: JSX.Element, owner: ReturnType<typeof createOwner>): void {
@@ -73,22 +62,20 @@ function removeScopeNodes(value: JSX.Element, owner: ReturnType<typeof createOwn
   }
 }
 
-function removeScopeRange(start: Node, end: Node, owner: ReturnType<typeof createOwner>): void {
-  const parent = getScopeNodeParent(start);
+function removeScopeRange(
+  range: ManagedRange,
+  owner: ReturnType<typeof createOwner>,
+): void {
+  const remove = (node: Node) =>
+    removeManagedNode(node, { scopeOwner: owner, disposeOwners: false });
 
-  if (parent && getScopeNodeParent(end) === parent) {
-    let current = getScopeNodeNextSibling(start);
-    while (current && current !== end) {
-      const next = getScopeNodeNextSibling(current);
-      removeManagedNode(current, { scopeOwner: owner, disposeOwners: false });
-      current = next;
-    }
-  }
+  // Snapshot before removing nodes. A nested managed range may otherwise
+  // remove several siblings while the outer scope is walking live siblings.
+  if (range.remove(remove)) return;
 
-  removeManagedNode(start, { scopeOwner: owner, disposeOwners: false });
-  removeManagedNode(end, { scopeOwner: owner, disposeOwners: false });
+  remove(range.start);
+  remove(range.end);
 }
-
 /**
  * Isolates JSX created outside the component's returned render tree.
  *
@@ -113,7 +100,7 @@ export function $scope(render: () => JSX.Element): JSX.Element {
 
       if (!import.meta.env.SSR) {
         registerScopeNodes(content, owner);
-        getOwnerCleanups(owner).push(() => removeScopeNodes(content, owner));
+        addOwnerCleanup(owner,() => removeScopeNodes(content, owner));
       }
 
       return content;
@@ -131,6 +118,7 @@ export function $scope(render: () => JSX.Element): JSX.Element {
   const range = getServerRenderedHydrationScopeRange(id);
   const start = range?.start ?? createScopeTextNode();
   const end = range?.end ?? createScopeTextNode();
+  const managedRange = createManagedRange(start, end);
 
   // Associate the complete range with this Owner. Removing any top-level
   // node disposes the scope, while nested component/range owners keep priority.
@@ -140,7 +128,7 @@ export function $scope(render: () => JSX.Element): JSX.Element {
   return withServerRenderedHydrationScope(id, owner, () => {
     const content = render();
     registerScopeNodes(content, owner);
-    getOwnerCleanups(owner).push(() => removeScopeRange(start, end, owner));
+    addOwnerCleanup(owner,() => removeScopeRange(managedRange, owner));
 
     return [start, content, end] as JSX.Element;
   });

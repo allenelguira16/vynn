@@ -18,18 +18,9 @@ function createRows(rowCount = INITIAL_ROW_COUNT): Row[] {
   }));
 }
 
-function RowItem({ row }: { row: Row }) {
-  return (
-    <tr>
-      <td class="font-mono">{row.id}</td>
-      <td>Hi key-{row.value}</td>
-    </tr>
-  );
-}
-
 /**
- * Memory-profile workload for the default positional .map() path. It has the
- * same DOM and row component shape as RowsPage, but deliberately has no JSX key.
+ * Memory-profile workload for the positional .map() path. It has the same
+ * inline row template as RowsPage, but deliberately omits the JSX key.
  */
 export default function PositionalRowsPage({
   rowCount = INITIAL_ROW_COUNT,
@@ -48,7 +39,10 @@ export default function PositionalRowsPage({
 
         <tbody>
           {rows.map((row) => (
-            <RowItem row={row} />
+            <tr>
+              <td class="font-mono">{row.id}</td>
+              <td>Hi key-{row.value}</td>
+            </tr>
           ))}
         </tbody>
       </table>

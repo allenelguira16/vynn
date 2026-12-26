@@ -10,6 +10,7 @@ import { getOwner, runWithOwner } from "@vynn/reactivity";
 import { NotReadyError } from "@vynn/reactivity";
 import { getCurrentDOMNamespace, getElementNamespace, withDOMNamespace } from "./namespace";
 import { getRenderHostOrUndefined } from "../host";
+import { createRenderText, isRenderNode } from "../dom/node-operations";
 
 /**
  * Base class for every server-rendering node.
@@ -261,10 +262,7 @@ export function resolveNode(child: () => JSX.Element, claimText = true): Node[] 
 }
 
 function createClientTextNode(value: string): Text {
-  const hostNodes = getRenderHostOrUndefined()?.nodes;
-  return (hostNodes
-    ? hostNodes.createText(value)
-    : document.createTextNode(value)) as Text;
+  return createRenderText(value);
 }
 
 export function resolveElement(element: JSX.Element, claimText = true): Node[] {
@@ -290,14 +288,7 @@ export function resolveElement(element: JSX.Element, claimText = true): Node[] {
     return [text];
   }
 
-  const hostNodes = getRenderHostOrUndefined()?.nodes;
-  if (hostNodes && hostNodes.isNode(element)) {
-    return [element as Node];
-  }
-
-  if (element instanceof Node) {
-    return [element];
-  }
+  if (isRenderNode(element)) return [element];
 
   if (typeof element === "function") {
     return resolveElement((element as unknown as () => JSX.Element)(), claimText);

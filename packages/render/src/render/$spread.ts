@@ -1,4 +1,4 @@
-import { bindOwner, getOwner, getOwnerCleanups, runWithOwner } from "@vynn/reactivity";
+import { addOwnerCleanup, bindOwner, getOwner, runWithOwner } from "@vynn/reactivity";
 import { $renderEffectInternal } from "@vynn/reactivity";
 import { $attr, setDOMAttributeValue, type AttributeValue } from "./$attr";
 import { addRenderEventListener, removeRenderEventListener } from "../host";
@@ -121,7 +121,7 @@ export function $spread<E extends Element, P extends Record<string, any>>(
     clearRef();
   };
 
-  if (owner) getOwnerCleanups(owner).push(disposeSpread);
+  if (owner) addOwnerCleanup(owner, disposeSpread);
 
   $renderEffectInternal(() => {
     const next = props() ?? ({} as P);

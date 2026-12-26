@@ -33,7 +33,10 @@ export async function resolveString(
     throw requestAbortReason(requestSignal);
   }
 
-  async function resolveStringBoundary(node: SSR_ASYNC | SSR_DEFERRED): Promise<string> {
+  async function resolveStringBoundary(
+    node: SSR_ASYNC | SSR_DEFERRED,
+    parentTag?: string,
+  ): Promise<string> {
     if (node instanceof SSR_DEFERRED && node.blocking) {
       await waitForRequest(Promise.all(node.promises), requestSignal);
     } else {
@@ -44,15 +47,15 @@ export async function resolveString(
       throw requestAbortReason(requestSignal);
     }
 
-    return await runWithOwner(owner, () => resolve(node.children()));
+    return await runWithOwner(owner, () => resolve(node.children(), parentTag));
   }
 
-  async function resolve(app: SSR_NODE[]): Promise<string> {
+  async function resolve(app: SSR_NODE[], parentTag?: string): Promise<string> {
     const html: string[] = [];
 
     for (const node of flattenSSRNodes(app)) {
       if (node instanceof SSR_ASYNC || node instanceof SSR_DEFERRED) {
-        html.push(await runWithOwner(owner, () => resolveStringBoundary(node)));
+        html.push(await runWithOwner(owner, () => resolveStringBoundary(node, parentTag)));
         continue;
       }
 
@@ -61,7 +64,7 @@ export async function resolveString(
           await runWithOwner(owner, () =>
             renderErrorBoundaryAsync(
               node,
-              resolve,
+              (nodes) => resolve(nodes, parentTag),
               () => requestSignal?.aborted ?? false,
               owner,
             ),
@@ -71,7 +74,7 @@ export async function resolveString(
       }
 
       if (node instanceof SSR_TEXT) {
-        html.push(renderText(node));
+        html.push(renderText(node, parentTag));
         continue;
       }
 
@@ -81,7 +84,7 @@ export async function resolveString(
       }
 
       if (node instanceof SSR_ELEMENT) {
-        const children = await resolve(node.children);
+        const children = await resolve(node.children, node.type);
         html.push(runWithOwner(owner, () => renderElement(node, children)));
       }
     }

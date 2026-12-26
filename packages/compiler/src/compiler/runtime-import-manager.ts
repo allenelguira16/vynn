@@ -13,13 +13,14 @@ import {
 } from "../ast.ts";
 
 export type RuntimeHelperName =
-  | "$nodes"
+  | "$region"
   | "$scope"
   | "$text"
   | "$template"
   | "$staticTemplate"
   | "$child"
   | "$sibling"
+  | "$templateTarget"
   | "$finishTemplate"
   | "$cmpnt"
   | "$insert"
@@ -58,7 +59,16 @@ export class RuntimeImportManager {
   }
 
   getExistingRuntimeHelper(name: RuntimeHelperName): NodeOfType<"Identifier"> | null {
-    return this.runtimeHelpers.get(name) ?? null;
+    const cached = this.runtimeHelpers.get(name);
+    if (cached) return cached;
+
+    const imported = this.findExistingRuntimeImport(name);
+    if (imported) {
+      this.runtimeHelpers.set(name, imported);
+      return imported;
+    }
+
+    return null;
   }
 
   getRuntimeHelper(name: RuntimeHelperName): NodeOfType<"Identifier"> {
@@ -94,8 +104,8 @@ export class RuntimeImportManager {
     return this.isRuntimeHelperCall(expression, "$if");
   }
 
-  isNodesExpression(expression: Node): boolean {
-    return this.isRuntimeHelperCall(expression, "$nodes");
+  isRegionExpression(expression: Node): boolean {
+    return this.isRuntimeHelperCall(expression, "$region");
   }
 
   injectRuntimeImports(): void {
