@@ -306,6 +306,10 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("components.__vynn_for_Counter ?? components.Counter");
     expect(code).toContain("components.__vynn_key_Counter");
     expect(code).not.toContain("_$forItemProps");
+
+    const namespaceImport = code.indexOf('_CounterModule from "./components"');
+    expect(namespaceImport).toBeGreaterThanOrEqual(0);
+    expect(namespaceImport).toBeLessThan(code.indexOf("function List"));
   });
 
   it("reuses companions when an imported callback is passed to map", () => {

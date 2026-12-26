@@ -12,6 +12,7 @@ import {
   isFunctionDeclaration,
   isFunctionLike,
   isIdentifier,
+  isExpressionStatement,
   isImportDeclaration,
   isImportSpecifier,
   isJSXElement,
@@ -831,7 +832,24 @@ export class NamedMapCallbackLowerer {
     }
 
     if (extraImports.length > 0) {
-      setNodeProperty(this.options.program, "body", [...this.options.program.body, ...extraImports]);
+      const body = this.options.program.body;
+      let insertionIndex = 0;
+
+      // Keep directive prologues and existing imports ahead of executable
+      // statements when adding compiler-generated companion imports.
+      while (insertionIndex < body.length) {
+        const statement = body[insertionIndex]!;
+        if (
+          isImportDeclaration(statement) ||
+          (isExpressionStatement(statement) && isLiteralString(statement.expression))
+        ) {
+          insertionIndex++;
+          continue;
+        }
+        break;
+      }
+
+      body.splice(insertionIndex, 0, ...extraImports);
     }
   }
 
