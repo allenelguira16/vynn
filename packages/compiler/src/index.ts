@@ -328,6 +328,7 @@ class TransformState {
       isSupportedForItemParameter: (parameter) => this.listLowerer.isSupportedForItemParameter(parameter),
       getMapCallbackKey: (callback) => this.listLowerer.getMapCallbackKey(callback),
       createMapKeySelector: (callback, expression) => this.listLowerer.createMapKeySelector(callback, expression),
+      getRuntimeHelper: (name) => this.runtimeImportManager.getRuntimeHelper(name),
     });
     this.componentPropReferenceRewriter = new ComponentPropReferenceRewriter({
       collectBindingNames: (node, names) => this.bindingAnalyzer.collectBindingNames(node, names),
