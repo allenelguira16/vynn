@@ -383,15 +383,14 @@ export class NamedMapCallbackLowerer {
       // A default-exported named component can expose its existing $cmpnt
       // wrapper as the default companion. Other components aren't list callbacks.
       if (isComponentName(binding.name)) {
-        // Components already have $cmpnt wrappers. Named PascalCase exports
-        // can be imported directly; $for recognizes the wrapper at runtime
-        // and supplies its live item props proxy. Default and lowercase aliases
-        // retain companions because their component identity is not apparent
-        // from the importing binding name.
+        // Named PascalCase exports and default components can be passed
+        // directly to $for; runtime wrapper metadata supplies their live row
+        // props. Lowercase aliases retain companions because their component
+        // identity is not apparent from the importing binding name.
         if (binding.variantName) return binding.variantName;
 
         const companionNames = [...new Set(binding.exportNames)].filter(
-          (name) => name === "default" || !isComponentName(name),
+          (name) => name !== "default" && !isComponentName(name),
         );
 
         if (
@@ -709,9 +708,8 @@ export class NamedMapCallbackLowerer {
               this.options.namedMapCallbacks.set(node, identifier(callbackArgument.name));
             } else if (
               isLocalSource &&
-              importedName !== null &&
-              importedName !== "default" &&
-              isComponentName(importedName)
+              (importedName === "default" ||
+                (importedName !== null && isComponentName(importedName)))
             ) {
               const importedNamespace = getImportedNamespace(binding);
               if (importedNamespace) {

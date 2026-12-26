@@ -679,6 +679,19 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("users");
   });
 
+  it("uses default-exported components directly when no list companion exists", () => {
+    const code = transformVynnOxc(
+      `import Page from "./page";
+      function List() {
+        return <ul>{users.map(Page)}</ul>;
+      }`,
+      "default-component-map-callback.tsx",
+    );
+
+    expect(code).toContain("__vynn_for_default ?? Page");
+    expect(code).toContain("__vynn_key_default");
+  });
+
   it("does not rewrite callbacks imported from external packages", () => {
     const code = transformVynnOxc(
       `import renderUser from "ui-kit";
@@ -762,6 +775,8 @@ describe("Vynn JSX compiler", () => {
 
     expect(code).toContain("_$cmpnt");
     expect(code).toContain("export default Page");
+    expect(code).not.toContain("__vynn_for_default");
+    expect(code).not.toContain("__vynn_key_default");
   });
 
   it("wraps anonymous default-exported functions as components", () => {
