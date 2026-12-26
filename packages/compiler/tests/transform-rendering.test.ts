@@ -13,7 +13,7 @@ describe("JSX expression and rendering transforms", () => {
     );
 
     expect(code).toContain("const nameEl = _$scope(() => {");
-    expect(code).toContain("const _root = _tmpl1();");
+    expect(code).toContain("const _root = _tmpl();");
     expect(code).toContain("_$insert(_root, () => forms.name");
     expect(code).toContain("_$finishTemplate(_root);");
     expect(code).toContain("return _root;");
