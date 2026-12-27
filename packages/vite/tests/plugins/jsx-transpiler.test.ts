@@ -82,6 +82,33 @@ describe("Vynn Vite JSX adapter", () => {
         `import { MemberCard } from "./cards.tsx";
         export function Page() { return <ul>{members.map(() => <MemberCard />)}</ul>; }`,
       );
+
+      const invalidated: object[] = [];
+      const providerModule = { id: providerPath };
+      const handleHotUpdate = plugin.handleHotUpdate;
+      if (typeof handleHotUpdate !== "function") {
+        throw new Error("Expected the JSX plugin to expose its HMR hook.");
+      }
+
+      const updatedModules = await handleHotUpdate.call(
+        {} as never,
+        {
+          file: importerPath,
+          timestamp: Date.now(),
+          modules: [],
+          read: async () => importerSource,
+          server: {
+            moduleGraph: {
+              getModuleById: (id: string) => id === providerPath ? providerModule : undefined,
+              invalidateModule: (module: object) => invalidated.push(module),
+            },
+          },
+        } as never,
+      );
+
+      expect(invalidated).toContain(providerModule);
+      expect(updatedModules).toContain(providerModule);
+
       await plugin.buildStart.call({
         resolve: async (source: string, importer: string) => ({
           id: resolve(dirname(importer), source),
