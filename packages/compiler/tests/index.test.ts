@@ -1,7 +1,11 @@
 import { generatedPositionFor, originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { describe, expect, it } from "vitest";
 
-import { transformVynnOxc, transformVynnOxcWithMap } from "../src/index.ts";
+import {
+  analyzeVynnCompanionImports,
+  transformVynnOxc,
+  transformVynnOxcWithMap,
+} from "../src/index.ts";
 
 describe("Vynn JSX compiler", () => {
   it("leaves modules without JSX untouched", () => {
@@ -542,6 +546,63 @@ describe("Vynn JSX compiler", () => {
     });
   });
 
+
+  it("analyzes companion imports without running module-level JSX validation", () => {
+    expect(
+      analyzeVynnCompanionImports(
+        `import { renderUser } from "./rows";
+        const detached = <main />;
+        function Page() { return <ul>{users.map(renderUser)}</ul>; }`,
+        "page.tsx",
+      ),
+    ).toEqual([{ source: "./rows", importedName: "renderUser" }]);
+  });
+
+  it("does not request a component companion for an inline map callback", () => {
+    expect(
+      analyzeVynnCompanionImports(
+        `import { MemberCard } from "./cards";
+        function Page() { return <ul>{members.map(() => <MemberCard />)}</ul>; }`,
+        "page.tsx",
+      ),
+    ).toEqual([]);
+  });
+
+  it("emits exported companions only when requested by the build integration", () => {
+    const source = `export function MemberCard(props) { return <li>{props.name}</li>; }
+      export function UnusedCard(props) { return <li>{props.name}</li>; }`;
+    const code = transformVynnOxc(source, "cards.tsx", { forCompanionExports: ["MemberCard"] });
+
+    expect(code).toContain("__vynn_for_MemberCard");
+    expect(code).not.toContain("__vynn_for_UnusedCard");
+  });
+
+  it("reports imported named map callbacks to the build integration", () => {
+    const result = transformVynnOxcWithMap(
+      `import { renderUser as Row } from "./rows";
+      function Page() { return <ul>{users.map(Row)}</ul>; }`,
+      "page.tsx",
+      { forCompanionExports: [] },
+    );
+
+    expect(result.companionImports).toEqual([
+      { source: "./rows", importedName: "renderUser" },
+    ]);
+    expect(result.code).toContain("__vynn_for_renderUser");
+  });
+
+  it("reports namespace map callback requests", () => {
+    const result = transformVynnOxcWithMap(
+      `import * as rows from "./rows";
+      function Page() { return <ul>{users.map(rows.renderUser)}</ul>; }`,
+      "page.tsx",
+      { forCompanionExports: [] },
+    );
+
+    expect(result.companionImports).toEqual([
+      { source: "./rows", importedName: "renderUser" },
+    ]);
+  });
 
   it("exports companions for named callback aliases", () => {
     const code = transformVynnOxc(
