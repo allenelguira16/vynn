@@ -2,8 +2,6 @@ import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
 import {
   getNodeProperty,
   getVisitorKeys,
-  identifier,
-  inheritSourceLocation,
   isComponentFunctionDeclaration,
   isArrowFunctionExpression,
   isBlockStatement,
@@ -76,22 +74,10 @@ export class ModuleLowerer {
 
       if (isFunctionDeclaration(declaration)) {
         if (declaration.id && isComponentName(declaration.id.name)) {
-          const transformed = this.options.transformComponentDeclaration(declaration);
-
-          if (isVariableDeclaration(transformed) && transformed.declarations.length === 1) {
-            // Keep the named component in module scope so a companion export can
-            // reference the already-wrapped $cmpnt function.
-            return [
-              transformed,
-              inheritSourceLocation(
-                {
-                  ...statement,
-                  declaration: identifier(declaration.id.name),
-                },
-                statement,
-              ),
-            ];
-          }
+          // Transform props and body in place while retaining the declaration
+          // and its native hoisting behavior.
+          this.options.transformComponentDeclaration(declaration);
+          return statement;
         }
 
         if (!declaration.id) {
@@ -152,14 +138,12 @@ export class ModuleLowerer {
   private visitNestedDeclarations(node: Node): Node {
     if (!isNode(node)) return node;
 
-    // Component declarations are transformed into $cmpnt(...) wrappers.
+    // Component definitions remain ordinary functions. Their call sites
+    // carry the runtime invocation semantics through $mount.
     if (isFunctionDeclaration(node)) {
       if (node.id && isComponentName(node.id.name)) {
-        const transformed = this.options.transformComponentDeclaration(node);
-
-        if (transformed !== node) {
-          return transformed;
-        }
+        this.options.transformComponentDeclaration(node);
+        return node;
       }
 
       // Ordinary functions still need their JSX expressions transformed.

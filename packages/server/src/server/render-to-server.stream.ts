@@ -17,6 +17,7 @@ import {
   SSR_ERROR_BOUNDARY,
   type SSR_NODE,
   SSR_TEXT,
+  $mount,
   resolveNode,
 } from "@vynn/render";
 import { renderNonceAttribute } from "./render-script";
@@ -244,7 +245,7 @@ export function resolveStream(
 
   async function renderInitialHTML(): Promise<void> {
     try {
-      const app = runWithOwner(owner, () => resolveNode(App)) as unknown as SSR_NODE[];
+      const app = runWithOwner(owner, () => resolveNode(() => $mount(App))) as unknown as SSR_NODE[];
 
       const html = await runWithOwner(owner, () => resolve(app));
       if (streamClosed) return;

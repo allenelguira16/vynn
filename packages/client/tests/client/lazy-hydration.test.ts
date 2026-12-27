@@ -24,7 +24,7 @@ import {
   $renderEffect,
 } from "@vynn/reactivity";
 import { onMount } from "@vynn/reactivity";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 
 describe("client lazy and scoped hydration", () => {
   it("hydrates sibling lazy boundaries independently and in either order", () => {
@@ -206,10 +206,10 @@ describe("client lazy and scoped hydration", () => {
     const frames: FrameRequestCallback[] = [];
     const ready = vi.fn();
     const owner = createOwner(null);
-    const Root = $cmpnt(() => {
+    const Root = () => {
       onMount(ready);
       return null;
-    });
+    };
 
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frames.push(callback);
@@ -218,7 +218,7 @@ describe("client lazy and scoped hydration", () => {
 
     try {
       withHydration(() => {
-        runWithOwner(owner, Root);
+        runWithOwner(owner, () => $mount(Root));
       }, root);
 
       // The root still has unclaimed nodes and an unrelated compiler scope.
@@ -243,10 +243,10 @@ describe("client lazy and scoped hydration", () => {
     const frames: FrameRequestCallback[] = [];
     const ready = vi.fn();
     const owner = createOwner(null, { identity: false });
-    const Component = $cmpnt(() => {
+    const Component = () => {
       onMount(ready);
       return null;
-    });
+    };
 
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frames.push(callback);
@@ -255,7 +255,7 @@ describe("client lazy and scoped hydration", () => {
 
     try {
       withHydration(() => {
-        withServerRenderedHydrationScope("component", owner, Component);
+        withServerRenderedHydrationScope("component", owner, () => $mount(Component));
       }, root);
 
       expect(frames).toHaveLength(1);
@@ -290,14 +290,14 @@ describe("client lazy and scoped hydration", () => {
     const firstReady = vi.fn();
     const allReady = vi.fn();
     const owner = createOwner(null);
-    const Root = $cmpnt(() => {
+    const Root = () => {
       onMount(rootReady);
       return null;
-    });
-    const First = $cmpnt(() => {
+    };
+    const First = () => {
       onMount(firstReady);
       return null;
-    });
+    };
 
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frames.push(callback);
@@ -306,10 +306,10 @@ describe("client lazy and scoped hydration", () => {
 
     try {
       withHydration(() => {
-        runWithOwner(owner, Root);
+        runWithOwner(owner, () => $mount(Root));
 
         // The first component captures its own active lazy hydration scope.
-        runWithOwner(owner, () => withServerRenderedLazy("first", First));
+        runWithOwner(owner, () => withServerRenderedLazy("first", () => $mount(First)));
 
         // This explicit global barrier still waits for every lazy boundary.
         runAfterHydration(allReady);

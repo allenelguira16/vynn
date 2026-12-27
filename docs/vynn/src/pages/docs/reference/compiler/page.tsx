@@ -51,20 +51,20 @@ const CompilerPage = () => (
       }
     />
     <p>
-      A PascalCase function component is rewritten as a function expression passed to
-      <code>$cmpnt()</code>. The component's body is still JavaScript. The JSX inside that body is
-      what gets lowered into runtime calls.
+      A component definition stays an ordinary JavaScript function. JSX component invocations are
+      lowered to <code>$mount(Component, props)</code>, which runs the function in the active Owner
+      and connects its lifecycle to the rendered tree.
     </p>
     <CodeBlock
       lang="ts"
       code={
-        'import {\n  $cmpnt as _$cmpnt,\n  $template as _$template,\n  $insert as _$insert,\n} from "@vynn/render";\n\nconst _tmpl = _$template("<h1>Hello <!--$v0--></h1>");\n\nconst Greeting = _$cmpnt(function Greeting(props: { name: string }) {\n  const el1 = _tmpl();\n  _$insert(el1, () => props.name, "0");\n  return el1;\n});\n\nconst App = _$cmpnt(function App() {\n  return Greeting({\n    get name() {\n      return "Ada";\n    },\n  });\n});'
+        'import {\n  $mount as _$mount,\n  $template as _$template,\n  $insert as _$insert,\n} from "@vynn/render";\n\nconst _tmpl = _$template("<h1>Hello <!--$v0--></h1>");\n\nfunction Greeting(props: { name: string }) {\n  const el1 = _tmpl();\n  _$insert(el1, () => props.name, "0");\n  return el1;\n}\n\nfunction App() {\n  return _$mount(Greeting, {\n    get name() {\n      return "Ada";\n    },\n  });\n}'
       }
     />
     <p>
       This is a simplified view of the generated module. Generated runtime helpers keep their
       original <code>$</code> prefix and receive a leading underscore in the local alias, such as
-      <code>$cmpnt as _$cmpnt</code>. The underscore marks compiler-generated bindings without
+      <code>$mount as _$mount</code>. The underscore marks compiler-generated bindings without
       hiding the Vynn helper name. Temporary names such as <code>el1</code> are allocated
       separately, and numeric suffixes are used when a generated name would collide with a source
       identifier. Exact formatting and import order may differ. The important parts are the
@@ -73,12 +73,11 @@ const CompilerPage = () => (
     <ol>
       <li>
         <strong>
-          <code>Greeting</code> becomes a callable component.
+          <code>Greeting</code> remains an ordinary function.
         </strong>{" "}
-        The declaration becomes <code>$cmpnt(function Greeting(props))</code>. The function itself
-        remains a normal JavaScript function. <code>$cmpnt()</code> returns a callable wrapper that
-        creates the component's reactive owner, runs the function in that owner, and connects its
-        lifetime to the rendered component.
+        The declaration stays a plain function. It is not wrapped and does not create a separate Owner.
+        The generated invocation site uses <code>$mount()</code> to run it untracked in the active
+        Owner, preserve context, and collect lifecycle registrations for the mounted tree.
       </li>
       <li>
         <strong>Native tags become DOM instructions.</strong> <code>&lt;h1&gt;</code> becomes
@@ -91,21 +90,20 @@ const CompilerPage = () => (
       </li>
       <li>
         <strong>Component tags become function calls.</strong>{" "}
-        <code>&lt;Greeting name="Ada" /&gt;</code> becomes <code>Greeting(propsObject)</code>. Its
+        <code>&lt;Greeting name="Ada" /&gt;</code> becomes <code>$mount(Greeting, propsObject)</code>. Its
         props are represented by getters, so expression-valued props can be read lazily and remain
         reactive. The compiler also turns JSX children into the <code>children</code> prop.
       </li>
       <li>
         <strong>Runtime imports are added automatically.</strong> The compiler imports only the
         helpers needed by that module from <code>@vynn/render</code>. These helpers handle element
-        creation, insertion, events, attributes, dynamic ranges, and component ownership.
+        creation, insertion, events, attributes, dynamic ranges, and component invocation.
       </li>
     </ol>
     <p>
-      So a Vynn component is not a special JSX object. It is a JavaScript function wrapped by
-      <code>$cmpnt()</code>, and using it in JSX is compiled into an ordinary function call. The
-      wrapper supplies Vynn's owner and lifecycle behavior; the generated render calls handle the
-      DOM and reactive updates.
+      So a Vynn component is an ordinary JavaScript function. The compiler emits <code>$mount()</code>
+      only where that function is invoked as a component. The mount primitive preserves the active
+      Owner and lifecycle semantics; the generated render calls handle the DOM and reactive updates.
     </p>
     <h2>Keep the document in _document.tsx</h2>
     <p>
@@ -289,9 +287,9 @@ export default function Document(props: { children: JSX.Element }) {
           </tr>
           <tr>
             <td>
-              <code>$cmpnt()</code>
+              <code>$mount()</code>
             </td>
-            <td>Wraps a component invocation in its own owner and lifetime.</td>
+            <td>Invokes a component in the active Owner and registers its mount lifecycle.</td>
           </tr>
           <tr>
             <td>

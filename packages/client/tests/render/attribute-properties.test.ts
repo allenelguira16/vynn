@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderToDOM } from "@vynn/client";
 import { onDestroy } from "@vynn/reactivity";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 import { $insert } from "@vynn/render";
 import { $state } from "@vynn/reactivity";
 import { $attr, hasRawHTMLContent, serializeStyleValue, setDOMAttributeValue } from "@vynn/render";
@@ -188,12 +188,12 @@ describe("render/$attr.ts form controls and raw HTML", () => {
     setDOMAttributeValue(host, "html", "<p>initial raw content</p>");
     setDOMAttributeValue(host, "html", null);
 
-    const Child = $cmpnt(() => {
+    const Child = () => {
       onDestroy(() => cleanupCount++);
       return document.createElement("span");
-    });
+    };
 
-    $insert(host, () => Child());
+    $insert(host, () => $mount(Child));
     expect(host.querySelector("span")).not.toBeNull();
 
     setDOMAttributeValue(host, "html", "<strong>replacement</strong>");
@@ -208,16 +208,16 @@ describe("render/$attr.ts form controls and raw HTML", () => {
     const node = document.createElement("span");
     let cleanupCount = 0;
 
-    const Child = $cmpnt(() => {
+    const Child = () => {
       onDestroy(() => cleanupCount++);
       return node;
-    });
+    };
 
     const unmount = renderToDOM(() => {
       const root = document.createElement("main");
       $insert(root, () => {
         revision.value;
-        return Child();
+        return $mount(Child);
       });
       return root;
     }, host);
@@ -237,15 +237,15 @@ describe("render/$attr.ts form controls and raw HTML", () => {
     const value = $state(true);
     let cleanupCount = 0;
 
-    const Child = $cmpnt(() => {
+    const Child = () => {
       onDestroy(() => cleanupCount++);
       return document.createElement("span");
-    });
+    };
 
     const unmount = renderToDOM(() => {
       const root = document.createElement("main");
       $insert(root, () =>
-        value.value ? Child() : document.createTextNode("replacement"),
+        value.value ? $mount(Child) : document.createTextNode("replacement"),
       );
       return root;
     }, host);
