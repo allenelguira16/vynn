@@ -824,15 +824,39 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("<main>Home</main>");
   });
 
-  it("keeps default-exported arrow components as plain functions", () => {
+  it("preserves the arrow form of default-exported arrow components", () => {
     const code = transformVynnOxc(
       "export default () => <main>Home</main>;",
       "default-arrow-component.tsx",
     );
 
-    expect(code).toContain("export default function");
+    expect(code).toContain("export default () =>");
+    expect(code).not.toContain("export default function");
     expect(code).not.toContain("_$cmpnt");
     expect(code).toContain("<main>Home</main>");
+  });
+
+  it("preserves PascalCase component variable arrows without JSX", () => {
+    const code = transformVynnOxc(
+      "const Input = () => {};",
+      "pascalcase-arrow.tsx",
+    );
+
+    expect(code).toContain("const Input = () =>");
+    expect(code).not.toContain("const Input = function Input");
+  });
+
+  it("preserves PascalCase component variable arrows while lowering props and JSX", () => {
+    const code = transformVynnOxc(
+      "const Card = (props: { title: string }) => <div>{props.title}</div>;",
+      "pascalcase-component-arrow.tsx",
+    );
+
+    expect(code).toContain("const Card = (");
+    expect(code).toContain("=>");
+    expect(code).not.toContain("function Card");
+    expect(code).toContain("props.title");
+    expect(code).toContain("_$template");
   });
 
   it("transforms JSX inside top-level expression statements", () => {
