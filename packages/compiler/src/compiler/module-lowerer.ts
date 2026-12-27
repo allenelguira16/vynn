@@ -101,18 +101,22 @@ export class ModuleLowerer {
       }
 
       if (isArrowFunctionExpression(declaration) || isFunctionExpression(declaration)) {
-        setNodeProperty(
-          statement,
-          "declaration",
-          this.options.createComponentFunction(
-            null,
-            declaration.params,
-            declaration.body,
-            !!declaration.generator,
-            !!declaration.async,
-            declaration,
-          ),
+        const transformed = this.options.createComponentFunction(
+          null,
+          declaration.params,
+          declaration.body,
+          !!declaration.generator,
+          !!declaration.async,
+          declaration,
         );
+
+        // Keep anonymous default exports in their original function form.
+        // Only the component props and body require lowering.
+        setNodeProperty(declaration, "params", transformed.params);
+        setNodeProperty(declaration, "body", transformed.body);
+        if (isArrowFunctionExpression(declaration)) {
+          setNodeProperty(declaration, "expression", false);
+        }
         return statement;
       }
     }
