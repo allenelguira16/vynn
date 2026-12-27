@@ -148,7 +148,14 @@ export class ComponentLowerer {
       component,
     );
 
-    setNodeProperty(declaration, "init", transformed);
+    // Preserve the authored function kind and identity. Component lowering
+    // only needs the transformed parameters and body; replacing an arrow with
+    // a FunctionExpression changes observable semantics for no runtime benefit.
+    setNodeProperty(component, "params", transformed.params);
+    setNodeProperty(component, "body", transformed.body);
+    if (component.type === "ArrowFunctionExpression") {
+      setNodeProperty(component, "expression", false);
+    }
     return true;
   }
 
