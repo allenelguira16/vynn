@@ -722,6 +722,7 @@ export class NamedMapCallbackLowerer {
                 memberExpression(
                   identifier(callbackArgument.object.name),
                   cloneNode(callbackArgument.property),
+                  callbackArgument.computed,
                 ),
                 callbackArgument.object.name + "." + propertyName,
               );
