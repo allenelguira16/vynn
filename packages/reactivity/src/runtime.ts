@@ -3005,16 +3005,20 @@ function createResource<T>(
         (pendingUpdate?.blocked.has(computation)
           ? pendingUpdate.pending.values().next().value
           : undefined);
+      // Async boundaries suspend reactive reads, not imperative reads from
+      // event handlers. Outside a running computation, a writable resource
+      // can expose its last committed value while a refresh is pending.
+      const shouldSuspend = activeComputation !== null && getAsyncBoundary() !== undefined;
       if (
         updatePendingPromise &&
-        getAsyncBoundary() !== undefined &&
+        shouldSuspend &&
         !computation.hydratedValueWhilePending
       ) {
         throw new PendingReadError(updatePendingPromise, computation);
       }
 
       if (computation.pending && computation.pendingPromise &&
-          (!computation.hasValue || getAsyncBoundary() !== undefined) &&
+          (!computation.hasValue || shouldSuspend) &&
           !computation.hydratedValueWhilePending) {
         throw new PendingReadError(
           computation.pendingPromise,
