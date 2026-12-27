@@ -14,6 +14,7 @@ import {
   identifier,
   inheritSourceLocation,
   isComponentFunctionDeclaration,
+  isFunctionExpression,
   isBlockStatement,
   isExpression,
   isIdentifier,
@@ -45,7 +46,7 @@ import { createComponentChildrenPlan } from "./component-plan.ts";
 export type ComponentLowererAllocator = {
   nextElement(): NodeOfType<"Identifier">;
 };
-export type ComponentRuntimeHelperName = "$cmpnt";
+export type ComponentRuntimeHelperName = "$mount";
 export type ComponentLowererOptions = {
   filename: string;
   componentPropsLowerer: ComponentPropsLowerer;
@@ -106,17 +107,16 @@ export class ComponentLowerer {
       async,
     );
 
-    return inheritSourceLocation(
-      callExpression(this.options.getRuntimeHelper("$cmpnt"), [component]),
-      source,
-    );
+    // Keep component definitions as ordinary functions. Invocation semantics
+    // are introduced at JSX call sites by $mount.
+    return inheritSourceLocation(component, source);
   }
 
   transformComponentDeclaration(node: NodeOfType<"FunctionDeclaration">): Node {
     const id = node.id;
     if (!id) return node;
 
-    const wrapped = this.createComponentFunction(
+    const transformed = this.createComponentFunction(
       cloneNode(id),
       node.params,
       node.body,
@@ -125,17 +125,21 @@ export class ComponentLowerer {
       node,
     );
 
-    return inheritSourceLocation(
-      variableDeclaration("const", [variableDeclarator(cloneNode(id), wrapped)]),
-      node,
-    );
+    if (!isFunctionExpression(transformed)) {
+      throw new Error("[Vynn compiler] Expected a transformed component function.");
+    }
+
+    // Mutate the declaration body in place, preserving declaration hoisting.
+    setNodeProperty(node, "params", transformed.params);
+    setNodeProperty(node, "body", transformed.body);
+    return node;
   }
 
   transformComponentVariable(declaration: Node): boolean {
     if (!isComponentFunctionDeclaration(declaration)) return false;
 
     const component = declaration.init;
-    const wrapped = this.createComponentFunction(
+    const transformed = this.createComponentFunction(
       identifier(declaration.id.name),
       component.params,
       component.body,
@@ -144,7 +148,7 @@ export class ComponentLowerer {
       component,
     );
 
-    setNodeProperty(declaration, "init", wrapped);
+    setNodeProperty(declaration, "init", transformed);
     return true;
   }
 
@@ -160,7 +164,7 @@ export class ComponentLowerer {
   ): ExpressionNode {
     const componentExpression = this.createComponentExpression(node.openingElement.name);
     const props = this.createComponentProps(node, allocator);
-    return callExpression(componentExpression, props ? [props] : []);
+    return callExpression(this.options.getRuntimeHelper("$mount"), [componentExpression, ...(props ? [props] : [])]);
   }
 
   private createComponentExpression(name: Node): ExpressionNode {

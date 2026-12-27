@@ -26,11 +26,12 @@ export function createClientEntry(appSpecifier: string, documentSpecifier: strin
     `import * as appModule from ${JSON.stringify(appSpecifier)};`,
     `import * as documentModule from ${JSON.stringify(documentSpecifier)};`,
     `import { ${renderer} } from "@vynn/client";`,
+    `import { $mount } from "@vynn/render";`,
     `const App = ${selected("appModule", "App")};`,
     `const Document = ${selected("documentModule", "Document")};`,
     `if (typeof App !== "function") throw new Error("[Vynn App] The app module must export a component as default or App.");`,
     `if (typeof Document !== "function") throw new Error("[Vynn App] src/_document.tsx must export a document component as default or Document.");`,
-    `${renderer}(() => Document({ children: () => App({ url: window.location.pathname + window.location.search + window.location.hash }) }), document);`,
+    `${renderer}(() => $mount(Document, { children: () => $mount(App, { url: window.location.pathname + window.location.search + window.location.hash }) }), document);`,
     "",
   ].join("\n");
 }
@@ -52,12 +53,13 @@ export function createServerEntry(appSpecifier: string, documentSpecifier: strin
     `import * as appModule from ${JSON.stringify(appSpecifier)};`,
     `import * as documentModule from ${JSON.stringify(documentSpecifier)};`,
     `import { renderToServer } from "@vynn/server";`,
+    `import { $mount } from "@vynn/render";`,
     `const App = ${selected("appModule", "App")};`,
     `const Document = ${selected("documentModule", "Document")};`,
     `if (typeof App !== "function") throw new Error("[Vynn App] The app module must export a component as default or App.");`,
     `if (typeof Document !== "function") throw new Error("[Vynn App] src/_document.tsx must export a document component as default or Document.");`,
     `export function render(url, request) {`,
-    `  return renderToServer(() => Document({ children: () => App({ url }) }), ${JSON.stringify(ssrMode)}, request);`,
+    `  return renderToServer(() => $mount(Document, { children: () => $mount(App, { url }) }), ${JSON.stringify(ssrMode)}, request);`,
     `}`,
     "",
   ].join("\n");

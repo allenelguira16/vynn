@@ -11,7 +11,7 @@ import { createOwner, disposeOwner, getOwner, runWithOwner } from "@vynn/reactiv
 import { regsterAsyncGetterFromLazy } from "./lazy-metadata";
 import { registerSsrModule } from "@vynn/render";
 import { $computed } from "@vynn/reactivity";
-import { $cmpnt, $region } from "@vynn/render";
+import { $mount, $region } from "@vynn/render";
 import { createSSRComment } from "@vynn/render";
 
 type AnyComponent = (props: never) => JSX.Element;
@@ -72,7 +72,7 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
     return componentPromise;
   }
 
-  const LazyComponent = $cmpnt(function LazyComponent(
+  const LazyComponent = function LazyComponent(
     props: Parameters<Component>[0],
   ): JSX.Element {
     const parentOwner = getOwner();
@@ -100,7 +100,7 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
 
         return $region(() => [
           createSSRComment(`${LAZY_START_SSR_MARKER}:${lazyID}`),
-          component.value(props),
+          $mount(component.value, props),
           createSSRComment(`${LAZY_END_SSR_MARKER}:${lazyID}`),
         ] as JSX.Element);
       }
@@ -111,7 +111,7 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
       // current view. Render that resolved component synchronously so the new
       // outlet does not briefly mount as an empty lazy range.
       if (resolvedComponent && !existingRange) {
-        return resolvedComponent(props);
+        return $mount(resolvedComponent, props);
       }
 
       regsterAsyncGetterFromLazy(loadComponent);
@@ -120,13 +120,13 @@ export function lazy<M extends Record<string, unknown>, K extends keyof M = "def
 
       return withServerRenderedLazy(lazyID, () =>
         $region(() => {
-          const rendered = component.value(props);
+          const rendered = $mount(component.value, props);
           finishServerRenderedLazy(lazyID);
           return rendered;
         }, existingRange),
       );
     });
-  });
+  };
 
   // Routers can wait for the module before committing a route transition.
   // Keep this out of the public component type; it is an internal capability.
