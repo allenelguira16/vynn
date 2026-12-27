@@ -1,7 +1,5 @@
 import type { ExpressionNode, Node, NodeOfType } from "../ast.ts";
 import {
-  arrowFunctionExpression,
-  callExpression,
   cloneNode,
   forEachChild,
   generatedNode,
