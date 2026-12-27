@@ -148,6 +148,10 @@ export class ComponentLowerer {
       component,
     );
 
+    if (!isFunctionExpression(transformed)) {
+      throw new Error("[Vynn compiler] Expected a transformed component function.");
+    }
+
     // Preserve the authored function kind and identity. Component lowering
     // only needs the transformed parameters and body; replacing an arrow with
     // a FunctionExpression changes observable semantics for no runtime benefit.
