@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { $computed } from "@vynn/reactivity";
+import { bindOwner, enterAsyncBoundary } from "@vynn/reactivity";
 import { $effect } from "@vynn/reactivity";
 import { $state } from "@vynn/reactivity";
 import { $store } from "@vynn/reactivity";
@@ -278,6 +279,44 @@ describe("reactivity generators", () => {
 
     expect(aborted).toEqual([true]);
     expect(() => count.value).toThrow();
+  });
+
+  it("allows owner-bound event handlers to update committed async state while it refreshes", async () => {
+    const version = $state(0);
+    const gates = [createGate(), createGate()];
+    const owner = createOwner(null);
+
+    const { count, increment } = runWithOwner(owner, () => {
+      enterAsyncBoundary(() => {});
+      const count = $state(function* () {
+        const current = version.value;
+        yield gates[current].promise;
+        return current;
+      });
+      return {
+        count,
+        increment: bindOwner(() => count.value++),
+      };
+    });
+
+    expect(() => count.value).toThrow();
+
+    gates[0].resolve();
+    await flushPromises();
+    expect(count.value).toBe(0);
+
+    // The dependency change starts a new generator run, but the last
+    // committed value remains available to imperative event handlers.
+    version.value = 1;
+    expect(() => increment()).not.toThrow();
+    expect(count.value).toBe(1);
+
+    // The cancelled generator must not overwrite the explicit state update.
+    gates[1].resolve();
+    await flushPromises();
+    expect(count.value).toBe(1);
+
+    disposeOwner(owner);
   });
 
   it("throws rejected yielded promises back into the generator", async () => {
