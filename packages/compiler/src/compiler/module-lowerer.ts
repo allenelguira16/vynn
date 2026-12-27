@@ -110,6 +110,10 @@ export class ModuleLowerer {
           declaration,
         );
 
+        if (!isFunctionExpression(transformed)) {
+          throw new Error("[Vynn compiler] Expected a transformed default component function.");
+        }
+
         // Keep anonymous default exports in their original function form.
         // Only the component props and body require lowering.
         setNodeProperty(declaration, "params", transformed.params);
