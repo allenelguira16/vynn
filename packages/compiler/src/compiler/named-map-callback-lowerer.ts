@@ -50,6 +50,8 @@ export type NamedMapCallbackLowererOptions = {
   getMapCallbackKey(callback: Node): { expression: ExpressionNode; attribute: Node } | null;
   createMapKeySelector(callback: Node, expression: ExpressionNode): Node;
   getRuntimeHelper(name: "$mount" | "$forItemProps"): NodeOfType<"Identifier">;
+  requestedCompanionExports?: ReadonlySet<string>;
+  companionImports: Map<string, Set<string>>;
 };
 
 /**
@@ -337,6 +339,19 @@ export class NamedMapCallbackLowerer {
 
     const companionName = (exportName: string): string => "__vynn_for_" + exportName;
     const companionKeyName = (exportName: string): string => "__vynn_key_" + exportName;
+    const getExportNames = (binding: CallbackBinding): string[] =>
+      binding.exportNames.filter((name) =>
+        this.options.requestedCompanionExports === undefined ||
+        this.options.requestedCompanionExports.has(name),
+      );
+    const recordCompanionImport = (source: string, importedName: string): void => {
+      let names = this.options.companionImports.get(source);
+      if (!names) {
+        names = new Set<string>();
+        this.options.companionImports.set(source, names);
+      }
+      names.add(importedName);
+    };
 
     const createExportSpecifier = (localName: string, exportedName: string): Node =>
       generatedNode({
@@ -412,8 +427,8 @@ export class NamedMapCallbackLowerer {
         const added = byAnchor.get(binding.statement) ?? [];
         added.push(variantStatement);
 
-        if (binding.exportNames.length > 0) {
-          const exportNames = [...new Set(binding.exportNames)];
+        const exportNames = [...new Set(getExportNames(binding))];
+        if (exportNames.length > 0) {
           const selectorId = this.options.generateUidIdentifier(binding.name + "Key");
           added.push(
             createCompanionExport(variantId.name, exportNames),
@@ -435,7 +450,7 @@ export class NamedMapCallbackLowerer {
         !binding.statementList ||
         binding.callback.async ||
         binding.callback.generator ||
-        (binding.exportNames.length === 0 && !callbackReturnsJSX(binding.callback))
+        (getExportNames(binding).length === 0 && !callbackReturnsJSX(binding.callback))
       ) {
         return null;
       }
@@ -475,7 +490,7 @@ export class NamedMapCallbackLowerer {
         // Export a raw-item key selector beside the specialized render callback.
         // The importing module cannot inspect this function's source AST, so the
         // selector must cross the module boundary as compiler metadata.
-        if (binding.exportNames.length > 0) {
+        if (getExportNames(binding).length > 0) {
           const selectorId = this.options.generateUidIdentifier(binding.name + "Key");
           keySelectorName = selectorId.name;
           const selector = this.options.createMapKeySelector(binding.callback, listKey.expression);
@@ -484,7 +499,7 @@ export class NamedMapCallbackLowerer {
             variableDeclarator(cloneNode(selectorId), selector),
           ]);
         }
-      } else if (binding.exportNames.length > 0) {
+      } else if (getExportNames(binding).length > 0) {
         // Every exported callback has a companion slot. An undefined selector
         // lets the importing module keep the normal positional behavior when
         // the callback does not declare an explicit row key.
@@ -519,8 +534,8 @@ export class NamedMapCallbackLowerer {
       const added = byAnchor.get(binding.statement) ?? [];
       added.push(variantStatement);
       if (keySelectorStatement) added.push(keySelectorStatement);
-      if (binding.exportNames.length > 0) {
-        const exportNames = [...new Set(binding.exportNames)];
+      const exportNames = [...new Set(getExportNames(binding))];
+      if (exportNames.length > 0) {
         added.push(createCompanionExport(variantName, exportNames));
         if (keySelectorName) {
           added.push(createCompanionKeyExport(keySelectorName, exportNames));
@@ -576,6 +591,8 @@ export class NamedMapCallbackLowerer {
 
         return local;
       };
+
+      recordCompanionImport(imported.source, imported.importedName);
 
       if (!imported.companionLocal) {
         imported.companionLocal = addCompanionImport(
@@ -704,6 +721,9 @@ export class NamedMapCallbackLowerer {
             isLocalModuleSource(namespace.imported.source) &&
             propertyName
           ) {
+            if (this.options.useFor) {
+              recordCompanionImport(namespace.imported.source, propertyName);
+            }
             this.options.namedMapCallbacks.set(
               node,
               this.options.useFor
@@ -731,10 +751,10 @@ export class NamedMapCallbackLowerer {
 
     visitStatements(this.options.program.body, null, true);
 
-    // Exported function callbacks need companions even when this module does
-    // not use them in a list; their consumers compile independently.
+    // Emit exported companions only when the build integration has identified
+    // a consumer that passes this export directly as a JSX-rendering map callback.
     for (const binding of exportCandidates) {
-      createVariant(binding);
+      if (getExportNames(binding).length > 0) createVariant(binding);
     }
 
     // Insert each variant and its companion export beside the source declaration.

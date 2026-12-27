@@ -47,6 +47,8 @@ export type VynnCompilerOptions = {
   sourceType?: "module" | "script" | "unambiguous";
   /** Set false to preserve JSX-producing Array#map calls as native .map inside a reactive region. Defaults to true. */
   useFor?: boolean;
+  /** Export only companions requested by consumers. Undefined preserves standalone compiler behavior. */
+  forCompanionExports?: string[];
 };
 
 export type VynnSourceMap = {
@@ -63,6 +65,7 @@ export type VynnSourceMap = {
 export type VynnTransformResult = {
   code: string;
   map: VynnSourceMap | null;
+  companionImports: Array<{ source: string; importedName: string }>;
 };
 
 /** Transform source and return the generated code. */
@@ -72,6 +75,45 @@ export function transformVynnOxc(
   options: VynnCompilerOptions = {},
 ): string {
   return transformVynnOxcWithMap(source, filename, options).code;
+}
+
+/**
+ * Analyze direct imported map callbacks without running JSX lowering.
+ * Build integrations use this before module transforms to coordinate companion exports.
+ */
+export function analyzeVynnCompanionImports(
+  source: string,
+  filename = "module.tsx",
+  options: VynnCompilerOptions = {},
+): Array<{ source: string; importedName: string }> {
+  const lang = options.lang ?? inferLang(filename);
+  const parsed = parseSync(filename, source, {
+    lang,
+    sourceType: options.sourceType ?? "module",
+    astType: "ts",
+    preserveParens: false,
+    showSemanticErrors: false,
+  });
+
+  const fatal = parsed.errors.filter((error) => error.severity === "Error");
+  if (fatal.length > 0) {
+    const positionAt = createPositionLookup(source);
+    const messages = fatal
+      .map((error) => {
+        const label = error.labels[0];
+        if (!label) return error.message;
+        const position = positionAt(label.start);
+        const labelMessage = label.message ? ` (${label.message})` : "";
+        return `${position.line}:${position.column + 1}: ${error.message}${labelMessage}`;
+      })
+      .join("\n");
+    throw new Error(`Oxc failed to parse ${filename}:\n${messages}`);
+  }
+
+  const program = parsed.program as unknown as Node;
+  if (!isType(program, "Program") || !programContainsJSX(program)) return [];
+  addSourceLocations(program, source);
+  return new TransformState(program, filename, options).analyzeCompanionImports();
 }
 
 /** Transform source and return the generated code and source map. */
@@ -120,7 +162,7 @@ function compileVynnOxc(
   if (!isType(program, "Program")) {
     throw new Error(`Oxc returned an invalid program for ${filename}.`);
   }
-  if (!programContainsJSX(program)) return { code: source, map: null };
+  if (!programContainsJSX(program)) return { code: source, map: null, companionImports: [] };
   addSourceLocations(program, source);
   const state = new TransformState(program, filename, options);
   state.transformProgram();
@@ -153,7 +195,11 @@ function compileVynnOxc(
   // esrap currently exposes its generated map as `unknown`. The generated
   // object follows the standard source-map shape consumed by build tools.
   const map = output.map as VynnSourceMap | undefined;
-  return { code: output.code, map: map ?? null };
+  return {
+    code: output.code,
+    map: map ?? null,
+    companionImports: state.getCompanionImports(),
+  };
 }
 
 class TransformState {
@@ -172,6 +218,7 @@ class TransformState {
   private readonly namedMapCallbacks = new WeakMap<object, Node>();
   private readonly namedMapCallbackKeys = new WeakMap<object, Node>();
   private readonly namedMapCallbackSources = new WeakMap<object, Node>();
+  private readonly companionImports = new Map<string, Set<string>>();
   /** Function nodes cloned specifically for a named Vynn list callback. */
   private readonly specializedForCallbacks = new WeakSet<object>();
   private readonly namedMapCallbackLowerer: NamedMapCallbackLowerer;
@@ -329,6 +376,9 @@ class TransformState {
       getMapCallbackKey: (callback) => this.listLowerer.getMapCallbackKey(callback),
       createMapKeySelector: (callback, expression) => this.listLowerer.createMapKeySelector(callback, expression),
       getRuntimeHelper: (name) => this.runtimeImportManager.getRuntimeHelper(name),
+      requestedCompanionExports:
+        options.forCompanionExports === undefined ? undefined : new Set(options.forCompanionExports),
+      companionImports: this.companionImports,
     });
     this.componentPropReferenceRewriter = new ComponentPropReferenceRewriter({
       collectBindingNames: (node, names) => this.bindingAnalyzer.collectBindingNames(node, names),
@@ -430,6 +480,17 @@ class TransformState {
       ? `${this.filename}:${position.line}:${position.column + 1}`
       : this.filename;
     throw new Error(`[Vynn compiler] ${location}: ${message}`);
+  }
+
+  analyzeCompanionImports(): Array<{ source: string; importedName: string }> {
+    this.namedMapCallbackLowerer.prepare();
+    return this.getCompanionImports();
+  }
+
+  getCompanionImports(): Array<{ source: string; importedName: string }> {
+    return [...this.companionImports].flatMap(([source, names]) =>
+      [...names].map((importedName) => ({ source, importedName })),
+    );
   }
 
   transformProgram(): void {
