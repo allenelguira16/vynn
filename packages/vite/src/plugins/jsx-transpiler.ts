@@ -139,6 +139,7 @@ export function vynnOxcPlugin(options: VynnOxcPluginOptions = {}): Plugin {
   const { enabled, ...compilerOptions } = options;
   let root = process.cwd();
   const companionExportsByModule = new Map<string, Set<string>>();
+  let resolveModule: ResolveModule | undefined;
 
   const refreshCompanionExports = async (resolveModule: ResolveModule): Promise<void> => {
     const collected = await collectCompanionExports(root, compilerOptions, resolveModule);
@@ -157,21 +158,18 @@ export function vynnOxcPlugin(options: VynnOxcPluginOptions = {}): Plugin {
     async buildStart() {
       companionExportsByModule.clear();
       if (enabled === false) return;
-      const resolveModule = (this as unknown as {
+      resolveModule = (this as unknown as {
         resolve: ResolveModule;
       }).resolve.bind(this);
       await refreshCompanionExports(resolveModule);
     },
 
     async handleHotUpdate({ server, modules }) {
-      if (enabled === false) return;
+      if (enabled === false || !resolveModule) return;
       const previous = new Map<string, Set<string>>(
         [...companionExportsByModule].map(([id, names]) => [id, new Set(names)] as const),
       );
 
-      const resolveModule = (this as unknown as {
-        resolve: ResolveModule;
-      }).resolve.bind(this);
       await refreshCompanionExports(resolveModule);
 
       const changedIds = new Set([...previous.keys(), ...companionExportsByModule.keys()]);
