@@ -10,7 +10,6 @@ import {
   isAssignmentPattern,
   isBlockStatement,
   isCallExpression,
-  isComponentName,
   isFunctionDeclaration,
   isFunctionLike,
   isIdentifier,
@@ -370,50 +369,8 @@ export class NamedMapCallbackLowerer {
         attributes: [],
       });
 
-    const componentVariants = new Map<string, NodeOfType<"Identifier">>();
-
-    const createComponentVariant = (
-      binding: CallbackBinding,
-      component: Node,
-      cacheKey: string,
-    ): Node | null => {
-      const cached = componentVariants.get(cacheKey);
-      if (cached) return cloneNode(cached);
-      if (!binding.statement || !binding.statementList) return null;
-
-      const variantId = this.options.generateUidIdentifier(binding.name + "For");
-      const itemId = this.options.generateUidIdentifier(binding.name + "Item");
-      const props = callExpression(this.options.getRuntimeHelper("$forItemProps"), [
-        cloneNode(itemId),
-      ]);
-      const mounted = callExpression(this.options.getRuntimeHelper("$mount"), [
-        cloneNode(component),
-        props,
-      ]);
-      const variantStatement = variableDeclaration("const", [
-        variableDeclarator(
-          cloneNode(variantId),
-          arrowFunctionExpression([cloneNode(itemId)], mounted),
-        ),
-      ]);
-
-      let byAnchor = insertions.get(binding.statementList);
-      if (!byAnchor) {
-        byAnchor = new Map<Node, Node[]>();
-        insertions.set(binding.statementList, byAnchor);
-      }
-      const added = byAnchor.get(binding.statement) ?? [];
-      added.push(variantStatement);
-      byAnchor.set(binding.statement, added);
-
-      componentVariants.set(cacheKey, variantId);
-      binding.variantName = variantId.name;
-      return cloneNode(variantId);
-    };
-
     const createVariant = (binding: CallbackBinding): string | null => {
       if (!this.options.useFor) {
-        if (isComponentName(binding.name)) return binding.name;
         return binding.callback &&
           !binding.callback.async &&
           !binding.callback.generator &&
@@ -422,24 +379,12 @@ export class NamedMapCallbackLowerer {
           : null;
       }
 
-      // Component definitions remain plain functions. A direct component map
-      // callback therefore gets an explicit row adapter that converts the
-      // reactive item State into lazy component props and invokes $mount.
-      if (isComponentName(binding.name)) {
-        return (
-          createComponentVariant(binding, identifier(binding.name), binding.name) as
-            | NodeOfType<"Identifier">
-            | null
-        )?.name ?? null;
-      }
-
       if (
         !binding.callback ||
         !binding.statement ||
         !binding.statementList ||
         binding.callback.async ||
-        binding.callback.generator ||
-        (binding.exportNames.length === 0 && !callbackReturnsJSX(binding.callback))
+        binding.callback.generator
       ) {
         return null;
       }
@@ -545,14 +490,6 @@ export class NamedMapCallbackLowerer {
         return null;
       }
 
-      const importedComponent =
-        isComponentName(binding.name) ||
-        (!!imported.importedName &&
-          imported.importedName !== "default" &&
-          isComponentName(imported.importedName));
-      if (!imported.namespace && importedComponent) {
-        return createComponentVariant(binding, identifier(binding.name), binding.name);
-      }
       if (imported.namespace || !imported.importedName) return null;
 
       const canAppend =
@@ -678,9 +615,7 @@ export class NamedMapCallbackLowerer {
             const variantName = createVariant(binding);
             if (variantName) {
               this.options.namedMapCallbacks.set(node, identifier(variantName));
-              if (!isComponentName(binding.name)) {
-                this.options.namedMapCallbackSources.set(node, binding.callback);
-              }
+              this.options.namedMapCallbackSources.set(node, binding.callback);
             }
           } else if (renderChild && binding?.imported && !binding.imported.typeOnly) {
             if (!this.options.useFor) {
@@ -716,36 +651,23 @@ export class NamedMapCallbackLowerer {
             isLocalModuleSource(namespace.imported.source) &&
             propertyName
           ) {
-            if (this.options.useFor && isComponentName(propertyName)) {
-              const variant = createComponentVariant(
-                namespace,
+            this.options.namedMapCallbacks.set(
+              node,
+              this.options.useFor
+                ? memberExpression(
+                    identifier(callbackArgument.object.name),
+                    identifier(companionName(propertyName)),
+                  )
+                : cloneNode(callbackArgument),
+            );
+            if (this.options.useFor) {
+              this.options.namedMapCallbackKeys.set(
+                node,
                 memberExpression(
                   identifier(callbackArgument.object.name),
-                  cloneNode(callbackArgument.property),
-                  callbackArgument.computed,
+                  identifier(companionKeyName(propertyName)),
                 ),
-                callbackArgument.object.name + "." + propertyName,
               );
-              if (variant) this.options.namedMapCallbacks.set(node, variant);
-            } else {
-              this.options.namedMapCallbacks.set(
-                node,
-                this.options.useFor
-                  ? memberExpression(
-                      identifier(callbackArgument.object.name),
-                      identifier(companionName(propertyName)),
-                    )
-                  : cloneNode(callbackArgument),
-              );
-              if (this.options.useFor) {
-                this.options.namedMapCallbackKeys.set(
-                  node,
-                  memberExpression(
-                    identifier(callbackArgument.object.name),
-                    identifier(companionKeyName(propertyName)),
-                  ),
-                );
-              }
             }
           }
         }
@@ -759,10 +681,6 @@ export class NamedMapCallbackLowerer {
     // Exported function callbacks need companions even when this module does
     // not use them in a list; their consumers compile independently.
     for (const binding of exportCandidates) {
-      // Component consumers build their own row adapters around the imported
-      // component reference. Do not emit an unused adapter from the definition
-      // module merely because the component is exported.
-      if (this.options.useFor && isComponentName(binding.name)) continue;
       createVariant(binding);
     }
 
