@@ -320,6 +320,8 @@ describe("Vynn JSX compiler", () => {
 
     expect(definition).not.toContain("__vynn_for_MemberCard");
     expect(definition).not.toContain("__vynn_key_MemberCard");
+    expect(definition).not.toContain("_$mount");
+    expect(definition).not.toContain("_$forItemProps");
     expect(usage).not.toContain("__vynn_for_MemberCard");
     expect(usage).not.toContain("__vynn_key_MemberCard");
     expect(usage).toContain("_$mount(card, _$forItemProps(");
