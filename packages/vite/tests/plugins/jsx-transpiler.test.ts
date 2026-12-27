@@ -1,3 +1,7 @@
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import vynn from "../../src/index.ts";
@@ -22,6 +26,77 @@ describe("Vynn Vite JSX adapter", () => {
       code: expect.any(String),
       map: expect.any(Object),
     });
+  });
+
+  it("requests only companions used by direct map callbacks across modules", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vynn-for-companions-"));
+    const sourceDirectory = join(root, "src");
+    const providerPath = join(sourceDirectory, "cards.tsx");
+    const importerPath = join(sourceDirectory, "page.tsx");
+    const detachedPath = join(sourceDirectory, "detached.tsx");
+    const providerSource = `export function MemberCard(props) { return <li>{props.name}</li>; }
+      export function UnusedCard(props) { return <li>{props.name}</li>; }`;
+    const importerSource = `import { MemberCard } from "./cards.tsx";
+      export function Page() { return <ul>{members.map(MemberCard)}</ul>; }`;
+
+    try {
+      await mkdir(sourceDirectory, { recursive: true });
+      await writeFile(providerPath, providerSource);
+      await writeFile(importerPath, importerSource);
+      await writeFile(detachedPath, "const detached = <main />;");
+
+      const plugin = vynnOxcPlugin();
+      const configResolved = plugin.configResolved;
+      if (typeof configResolved === "function") {
+        configResolved.call({} as never, { root } as never);
+      } else if (configResolved) {
+        configResolved.handler.call({} as never, { root } as never);
+      }
+
+      if (typeof plugin.buildStart !== "function" || typeof plugin.transform !== "function") {
+        throw new Error("Expected the JSX plugin to expose buildStart and transform hooks.");
+      }
+
+      await plugin.buildStart.call({
+        resolve: async (source: string, importer: string) => ({
+          id: resolve(dirname(importer), source),
+          external: false,
+        }),
+      } as never);
+
+      const result = plugin.transform.call(
+        {} as never,
+        providerSource,
+        providerPath,
+      );
+
+      if (!result || typeof result === "string") {
+        throw new Error("Expected the provider module to be transformed.");
+      }
+
+      expect(result.code).toContain("__vynn_for_MemberCard");
+      expect(result.code).not.toContain("__vynn_for_UnusedCard");
+
+      await writeFile(
+        importerPath,
+        `import { MemberCard } from "./cards.tsx";
+        export function Page() { return <ul>{members.map(() => <MemberCard />)}</ul>; }`,
+      );
+      await plugin.buildStart.call({
+        resolve: async (source: string, importer: string) => ({
+          id: resolve(dirname(importer), source),
+          external: false,
+        }),
+      } as never);
+
+      const inlineResult = plugin.transform.call({} as never, providerSource, providerPath);
+      if (!inlineResult || typeof inlineResult === "string") {
+        throw new Error("Expected the provider module to be transformed after inline callback analysis.");
+      }
+      expect(inlineResult.code).not.toContain("__vynn_for_MemberCard");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("ignores dependencies and modules without JSX", () => {
