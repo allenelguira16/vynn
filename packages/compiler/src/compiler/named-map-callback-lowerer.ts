@@ -370,6 +370,47 @@ export class NamedMapCallbackLowerer {
         attributes: [],
       });
 
+    const componentVariants = new Map<string, NodeOfType<"Identifier">>();
+
+    const createComponentVariant = (
+      binding: CallbackBinding,
+      component: Node,
+      cacheKey: string,
+    ): Node | null => {
+      const cached = componentVariants.get(cacheKey);
+      if (cached) return cloneNode(cached);
+      if (!binding.statement || !binding.statementList) return null;
+
+      const variantId = this.options.generateUidIdentifier(binding.name + "For");
+      const itemId = this.options.generateUidIdentifier(binding.name + "Item");
+      const props = callExpression(this.options.getRuntimeHelper("$forItemProps"), [
+        cloneNode(itemId),
+      ]);
+      const mounted = callExpression(this.options.getRuntimeHelper("$mount"), [
+        cloneNode(component),
+        props,
+      ]);
+      const variantStatement = variableDeclaration("const", [
+        variableDeclarator(
+          cloneNode(variantId),
+          arrowFunctionExpression([cloneNode(itemId)], mounted),
+        ),
+      ]);
+
+      let byAnchor = insertions.get(binding.statementList);
+      if (!byAnchor) {
+        byAnchor = new Map<Node, Node[]>();
+        insertions.set(binding.statementList, byAnchor);
+      }
+      const added = byAnchor.get(binding.statement) ?? [];
+      added.push(variantStatement);
+      byAnchor.set(binding.statement, added);
+
+      componentVariants.set(cacheKey, variantId);
+      binding.variantName = variantId.name;
+      return cloneNode(variantId);
+    };
+
     const createVariant = (binding: CallbackBinding): string | null => {
       if (!this.options.useFor) {
         if (isComponentName(binding.name)) return binding.name;
@@ -385,48 +426,11 @@ export class NamedMapCallbackLowerer {
       // callback therefore gets an explicit row adapter that converts the
       // reactive item State into lazy component props and invokes $mount.
       if (isComponentName(binding.name)) {
-        if (binding.variantName) return binding.variantName;
-        if (!binding.statement || !binding.statementList) return binding.name;
-
-        const variantId = this.options.generateUidIdentifier(binding.name + "For");
-        const itemId = this.options.generateUidIdentifier(binding.name + "Item");
-        const props = callExpression(this.options.getRuntimeHelper("$forItemProps"), [
-          cloneNode(itemId),
-        ]);
-        const mounted = callExpression(this.options.getRuntimeHelper("$mount"), [
-          identifier(binding.name),
-          props,
-        ]);
-        const variantStatement = variableDeclaration("const", [
-          variableDeclarator(
-            cloneNode(variantId),
-            arrowFunctionExpression([cloneNode(itemId)], mounted),
-          ),
-        ]);
-
-        let byAnchor = insertions.get(binding.statementList);
-        if (!byAnchor) {
-          byAnchor = new Map<Node, Node[]>();
-          insertions.set(binding.statementList, byAnchor);
-        }
-        const added = byAnchor.get(binding.statement) ?? [];
-        added.push(variantStatement);
-
-        if (binding.exportNames.length > 0) {
-          const exportNames = [...new Set(binding.exportNames)];
-          const selectorId = this.options.generateUidIdentifier(binding.name + "Key");
-          added.push(
-            createCompanionExport(variantId.name, exportNames),
-            variableDeclaration("const", [
-              variableDeclarator(cloneNode(selectorId), voidZero()),
-            ]),
-            createCompanionKeyExport(selectorId.name, exportNames),
-          );
-        }
-
-        byAnchor.set(binding.statement, added);
-        binding.variantName = variantId.name;
-        return binding.variantName;
+        return (
+          createComponentVariant(binding, identifier(binding.name), binding.name) as
+            | NodeOfType<"Identifier">
+            | null
+        )?.name ?? null;
       }
 
       if (
@@ -536,12 +540,20 @@ export class NamedMapCallbackLowerer {
       if (
         !imported ||
         imported.typeOnly ||
-        imported.namespace ||
-        !imported.importedName ||
         !isLocalModuleSource(imported.source)
       ) {
         return null;
       }
+
+      const importedComponent =
+        isComponentName(binding.name) ||
+        (!!imported.importedName &&
+          imported.importedName !== "default" &&
+          isComponentName(imported.importedName));
+      if (!imported.namespace && importedComponent) {
+        return createComponentVariant(binding, identifier(binding.name), binding.name);
+      }
+      if (imported.namespace || !imported.importedName) return null;
 
       const canAppend =
         imported.statement.importKind !== "type" &&
@@ -704,23 +716,35 @@ export class NamedMapCallbackLowerer {
             isLocalModuleSource(namespace.imported.source) &&
             propertyName
           ) {
-            this.options.namedMapCallbacks.set(
-              node,
-              this.options.useFor
-                ? memberExpression(
-                    identifier(callbackArgument.object.name),
-                    identifier(companionName(propertyName)),
-                  )
-                : cloneNode(callbackArgument),
-            );
-            if (this.options.useFor) {
-              this.options.namedMapCallbackKeys.set(
-                node,
+            if (this.options.useFor && isComponentName(propertyName)) {
+              const variant = createComponentVariant(
+                namespace,
                 memberExpression(
                   identifier(callbackArgument.object.name),
-                  identifier(companionKeyName(propertyName)),
+                  cloneNode(callbackArgument.property),
                 ),
+                callbackArgument.object.name + "." + propertyName,
               );
+              if (variant) this.options.namedMapCallbacks.set(node, variant);
+            } else {
+              this.options.namedMapCallbacks.set(
+                node,
+                this.options.useFor
+                  ? memberExpression(
+                      identifier(callbackArgument.object.name),
+                      identifier(companionName(propertyName)),
+                    )
+                  : cloneNode(callbackArgument),
+              );
+              if (this.options.useFor) {
+                this.options.namedMapCallbackKeys.set(
+                  node,
+                  memberExpression(
+                    identifier(callbackArgument.object.name),
+                    identifier(companionKeyName(propertyName)),
+                  ),
+                );
+              }
             }
           }
         }
