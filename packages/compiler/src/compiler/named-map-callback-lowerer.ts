@@ -759,6 +759,10 @@ export class NamedMapCallbackLowerer {
     // Exported function callbacks need companions even when this module does
     // not use them in a list; their consumers compile independently.
     for (const binding of exportCandidates) {
+      // Component consumers build their own row adapters around the imported
+      // component reference. Do not emit an unused adapter from the definition
+      // module merely because the component is exported.
+      if (this.options.useFor && isComponentName(binding.name)) continue;
       createVariant(binding);
     }
 
