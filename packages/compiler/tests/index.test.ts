@@ -297,7 +297,8 @@ describe("Vynn JSX compiler", () => {
       "component-map-callback.tsx",
     );
 
-    expect(code).toContain("__vynn_for_MemberCard");
+    expect(code).not.toContain("__vynn_for_MemberCard");
+    expect(code).not.toContain("__vynn_key_MemberCard");
     expect(code).toContain("_$mount(MemberCard, _$forItemProps(");
     expect(code).not.toContain("_$cmpnt");
   });
@@ -317,9 +318,39 @@ describe("Vynn JSX compiler", () => {
       "member-list.tsx",
     );
 
-    expect(definition).toContain("__vynn_for_MemberCard");
-    expect(usage).toContain("__vynn_for_MemberCard as");
-    expect(usage).toContain("_$for(() => members, _cardFor, _cardKey)");
+    expect(definition).not.toContain("__vynn_for_MemberCard");
+    expect(definition).not.toContain("__vynn_key_MemberCard");
+    expect(usage).not.toContain("__vynn_for_MemberCard");
+    expect(usage).not.toContain("__vynn_key_MemberCard");
+    expect(usage).toContain("_$mount(card, _$forItemProps(");
+    expect(usage).toContain("_$for(() => members, _cardFor)");
+  });
+
+  it("creates consumer-local adapters for namespace-imported components", () => {
+    const usage = transformVynnOxc(
+      `import * as cards from "./member-card";
+      export function List() {
+        return <ul>{members.map(cards.MemberCard)}</ul>;
+      }`,
+      "namespace-component-map.tsx",
+    );
+
+    expect(usage).toContain("_$mount(cards.MemberCard, _$forItemProps(");
+    expect(usage).not.toContain("__vynn_for_MemberCard");
+    expect(usage).not.toContain("__vynn_key_MemberCard");
+  });
+
+  it("creates consumer-local adapters for computed namespace component references", () => {
+    const usage = transformVynnOxc(
+      `import * as cards from "./member-card";
+      export function List() {
+        return <ul>{members.map(cards["MemberCard"])}</ul>;
+      }`,
+      "computed-namespace-component-map.tsx",
+    );
+
+    expect(usage).toContain("_$mount(cards[\"MemberCard\"], _$forItemProps(");
+    expect(usage).not.toContain("__vynn_for_MemberCard");
   });
 
   it("reuses companions when an imported callback is passed to map", () => {
