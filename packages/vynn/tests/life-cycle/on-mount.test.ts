@@ -12,7 +12,7 @@ import {
 } from "@vynn/reactivity";
 import { $renderEffect } from "@vynn/reactivity";
 import { $state } from "@vynn/reactivity";
-import { $cmpnt } from "@vynn/render";
+import { $mount } from "@vynn/render";
 import { $staticTemplate } from "@vynn/render";
 import { renderToDOM } from "@vynn/client";
 
@@ -20,7 +20,7 @@ describe("life-cycle/on-mount.ts", () => {
   it("runs after component evaluation and disposes its returned cleanup with the active scope", async () => {
     const calls: string[] = [];
     const owner = createOwner(null);
-    const component = $cmpnt(() => {
+    const component = () => {
       calls.push("render");
 
       onMount(() => {
@@ -29,9 +29,9 @@ describe("life-cycle/on-mount.ts", () => {
       });
 
       return document.createTextNode("component");
-    });
+    };
 
-    const rendered = runWithOwner(owner, component);
+    const rendered = runWithOwner(owner, () => $mount(component));
 
     expect(rendered).toBeInstanceOf(Text);
     expect(calls).toEqual(["render", "mount"]);
@@ -106,12 +106,12 @@ describe("life-cycle/on-mount.ts", () => {
     const owner = createOwner(null);
     let observedOwner: ReturnType<typeof getOwner> | undefined;
 
-    const component = $cmpnt(() => {
+    const component = () => {
       observedOwner = getOwner();
       return null;
-    });
+    };
 
-    runWithOwner(owner, component);
+    runWithOwner(owner, () => $mount(component));
     expect(observedOwner).toBe(owner);
     disposeOwner(owner);
   });
@@ -121,15 +121,15 @@ describe("life-cycle/on-mount.ts", () => {
     const count = $state(0);
     let executions = 0;
 
-    const component = $cmpnt(() => {
+    const component = () => {
       executions++;
       void count.value;
       return null;
-    });
+    };
 
     runWithOwner(owner, () =>
       $renderEffect(() => {
-        component();
+        $mount(component);
       }),
     );
     expect(executions).toBe(1);

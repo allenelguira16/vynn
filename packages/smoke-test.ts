@@ -109,7 +109,7 @@ assert.equal(typeof serverFunctionServer.ServerFunctionError, "function");
 assert.equal(typeof serverFunctionSerialization.serializeServerFunctionValue, "function");
 assert.equal(typeof serverFunctionSerialization.deserializeServerFunctionValue, "function");
 const serverRendered = await server.renderToServer(
-  () => render.$cmpnt(() => "Server package rendered without DOM")(),
+  () => "Server package rendered without DOM",
   "string",
 );
 assert.match(serverRendered.body, /Server package rendered without DOM/);

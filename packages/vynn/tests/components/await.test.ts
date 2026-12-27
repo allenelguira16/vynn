@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Await } from "../../src/components/await";
 import { renderToDOM } from "@vynn/client";
-import { $cmpnt, $insert } from "@vynn/render";
+import { $mount, $insert } from "@vynn/render";
 import { $state, onDestroy } from "@vynn/reactivity";
 import type { JSX } from "../../src/types/jsx";
 
@@ -19,7 +19,7 @@ describe("components/await.ts", () => {
     const container = document.createElement("div");
 
     const unmount = renderToDOM(
-      () => Await({
+      () => $mount(Await, {
         fallback: "Loading",
         children: document.createTextNode("Ready"),
       }),
@@ -48,7 +48,7 @@ describe("components/await.ts", () => {
         return output;
       }) as unknown as JSX.Element;
 
-      return Await({
+      return $mount(Await, {
         fallback: "Loading",
         children,
       });
@@ -80,12 +80,12 @@ describe("components/await.ts", () => {
         return output;
       }) as unknown as JSX.Element;
 
-      const outerChildren = (() => Await({
+      const outerChildren = (() => $mount(Await, {
         fallback: "Inner loading",
         children: innerChildren,
       })) as unknown as JSX.Element;
 
-      return Await({
+      return $mount(Await, {
         fallback: "Outer loading",
         children: outerChildren,
       });
@@ -120,7 +120,7 @@ describe("components/await.ts", () => {
         return output;
       }) as unknown as JSX.Element;
 
-      return Await({
+      return $mount(Await, {
         fallback: "Loading",
         children,
       });
@@ -161,7 +161,7 @@ describe("components/await.ts", () => {
         return output;
       }) as unknown as JSX.Element;
 
-      return Await({
+      return $mount(Await, {
         fallback: "Loading",
         suspense: true,
         children,
@@ -190,12 +190,12 @@ describe("components/await.ts", () => {
     const resolvers: Array<(value: string) => void> = [];
     const cleanup = vi.fn();
 
-    const Child = $cmpnt(() => {
+    const Child = () => {
       onDestroy(cleanup);
       const output = document.createElement("span");
       $insert(output, () => value.value);
       return output;
-    });
+    };
 
     let value!: ReturnType<typeof $state<string>>;
     const unmount = renderToDOM(() => {
@@ -206,10 +206,10 @@ describe("components/await.ts", () => {
         });
       });
 
-      return Await({
+      return $mount(Await, {
         fallback: "Loading",
         suspense: true,
-        children: (() => Child()) as unknown as JSX.Element,
+        children: (() => $mount(Child)) as unknown as JSX.Element,
       });
     }, container);
 
