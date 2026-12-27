@@ -286,7 +286,7 @@ describe("Vynn JSX compiler", () => {
     expect(code).not.toContain('"key"');
   });
 
-  it("creates a mounted row adapter for direct component map callbacks", () => {
+  it("creates standard companions for direct component map callbacks", () => {
     const code = transformVynnOxc(
       `export function MemberCard(props) {
         return <li>{props.name}</li>;
@@ -297,13 +297,14 @@ describe("Vynn JSX compiler", () => {
       "component-map-callback.tsx",
     );
 
-    expect(code).not.toContain("__vynn_for_MemberCard");
-    expect(code).not.toContain("__vynn_key_MemberCard");
-    expect(code).toContain("_$mount(MemberCard, _$forItemProps(");
+    expect(code).toContain("__vynn_for_MemberCard");
+    expect(code).toContain("__vynn_key_MemberCard");
+    expect(code).toContain("_$for(() => members, _MemberCardFor");
+    expect(code).not.toContain("_$mount(MemberCard, _$forItemProps(");
     expect(code).not.toContain("_$cmpnt");
   });
 
-  it("resolves imported component map callbacks through generated companions, not alias casing", () => {
+  it("resolves imported component map callbacks through standard companions", () => {
     const definition = transformVynnOxc(
       `export function MemberCard(props) {
         return <li>{props.name}</li>;
@@ -318,17 +319,16 @@ describe("Vynn JSX compiler", () => {
       "member-list.tsx",
     );
 
-    expect(definition).not.toContain("__vynn_for_MemberCard");
-    expect(definition).not.toContain("__vynn_key_MemberCard");
+    expect(definition).toContain("__vynn_for_MemberCard");
+    expect(definition).toContain("__vynn_key_MemberCard");
     expect(definition).not.toContain("_$mount");
     expect(definition).not.toContain("_$forItemProps");
-    expect(usage).not.toContain("__vynn_for_MemberCard");
-    expect(usage).not.toContain("__vynn_key_MemberCard");
-    expect(usage).toContain("_$mount(card, _$forItemProps(");
-    expect(usage).toContain("_$for(() => members, _cardFor)");
+    expect(usage).toContain("__vynn_for_MemberCard as");
+    expect(usage).toContain("__vynn_key_MemberCard as");
+    expect(usage).toContain("_$for(() => members, _cardFor");
   });
 
-  it("creates consumer-local adapters for namespace-imported components", () => {
+  it("uses standard companions for namespace-imported components", () => {
     const usage = transformVynnOxc(
       `import * as cards from "./member-card";
       export function List() {
@@ -337,9 +337,9 @@ describe("Vynn JSX compiler", () => {
       "namespace-component-map.tsx",
     );
 
-    expect(usage).toContain("_$mount(cards.MemberCard, _$forItemProps(");
-    expect(usage).not.toContain("__vynn_for_MemberCard");
-    expect(usage).not.toContain("__vynn_key_MemberCard");
+    expect(usage).toContain("cards.__vynn_for_MemberCard");
+    expect(usage).toContain("cards.__vynn_key_MemberCard");
+    expect(usage).not.toContain("_$mount(cards.MemberCard");
   });
 
   it("creates consumer-local adapters for computed namespace component references", () => {
@@ -351,8 +351,23 @@ describe("Vynn JSX compiler", () => {
       "computed-namespace-component-map.tsx",
     );
 
-    expect(usage).toContain("_$mount(cards[\"MemberCard\"], _$forItemProps(");
-    expect(usage).not.toContain("__vynn_for_MemberCard");
+    expect(usage).toContain("cards.__vynn_for_MemberCard");
+    expect(usage).toContain("cards.__vynn_key_MemberCard");
+    expect(usage).not.toContain("_$mount(cards[\"MemberCard\"]");
+  });
+
+  it("lowers named $for callbacks regardless of identifier casing", () => {
+    for (const name of ["someFunction", "SomeFunction", "some_function", "somefunction"]) {
+      const code = transformVynnOxc(
+        `function ${name}(item) { return <li>{item.name}</li>; }
+        function List() { return <ul>{items.map(${name})}</ul>; }`,
+        `named-map-${name}.tsx`,
+      );
+
+      expect(code).toContain(`function _${name}For`);
+      expect(code).toContain(`_$for(() => items, _${name}For`);
+      expect(code).not.toContain(`items.map(${name})`);
+    }
   });
 
   it("reuses companions when an imported callback is passed to map", () => {
@@ -614,7 +629,7 @@ describe("Vynn JSX compiler", () => {
     expect(code).toContain("void 0");
   });
 
-  it("keeps named callbacks that do not return JSX as ordinary map calls", () => {
+  it("lowers named callbacks used as $for children regardless of their return expression", () => {
     const code = transformVynnOxc(
       `function formatUser(user) {
         return user.name.toUpperCase();
@@ -625,8 +640,9 @@ describe("Vynn JSX compiler", () => {
       "ordinary-map-callback.tsx",
     );
 
-    expect(code).toContain("users.map(formatUser)");
-    expect(code).not.toContain("__vynn_for_formatUser");
+    expect(code).toContain("_$for(() => users, _formatUserFor");
+    expect(code).toContain("function _formatUserFor");
+    expect(code).not.toContain("users.map(formatUser)");
   });
 
   it("does not resolve an imported callback when a function parameter shadows it", () => {
