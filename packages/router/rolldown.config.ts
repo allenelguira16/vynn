@@ -4,8 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dts } from "rolldown-plugin-dts";
 import { defineConfig } from "rolldown";
 
-import type { Plugin, Rolldown } from "vite";
-import { transformVynnOxcWithMap, type VynnCompilerOptions } from "@vynn/compiler";
+import { createRouterCompilerPlugin } from "./src/compiler-plugin.ts";
 
 const nodeBuiltins = new Set([
   ...builtinModules,
@@ -16,26 +15,6 @@ const packageRoot = fileURLToPath(new URL(".", import.meta.url));
 const tsconfig = resolve(packageRoot, "tsconfig.json");
 const input = { index: "src/index.tsx" };
 
-
-function vynnOxcPlugin(options: VynnCompilerOptions = {}): Plugin {
-  return {
-    name: "@vynn/router:jsx",
-    enforce: "pre",
-    transform(source, id) {
-      if (id.includes("node_modules") || id.startsWith("\\0")) return null;
-
-      const cleanId = id.split("?", 1)[0];
-      if (!/\\.(?:[cm]?[jt]sx?)$/i.test(cleanId)) return null;
-      if (!source.includes("<")) return null;
-
-      const result = transformVynnOxcWithMap(source, cleanId, options);
-      return {
-        code: result.code,
-        map: result.map as Rolldown.SourceMapInput | null,
-      };
-    },
-  };
-}
 
 const common = {
   cwd: packageRoot,
@@ -56,7 +35,7 @@ const common = {
 function createRuntimeBuild(ssr: boolean) {
   return {
     ...common,
-    plugins: [vynnOxcPlugin()],
+    plugins: [createRouterCompilerPlugin()],
     transform: {
       target: "es2022",
       define: {

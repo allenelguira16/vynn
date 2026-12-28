@@ -1558,8 +1558,6 @@ describe("Vynn reactivity compared with Solid 2.0.5", () => {
     () => {
       const scenarios = createScenarios();
       const measurements: Measurement[] = [];
-      let rawComputedConstruction: ReturnType<typeof profileVynnRawComputedConstruction>;
-      let computedScopeDispatch: ReturnType<typeof profileComputedScopeDispatch>;
       const computedOwnerScopeSwitch = profileComputedOwnerScopeSwitch();
 
       for (const scenario of scenarios) {
@@ -1633,8 +1631,8 @@ describe("Vynn reactivity compared with Solid 2.0.5", () => {
 
       // Run focused graph/context probes after comparative scenarios so their
       // allocation/GC workload cannot skew the paired runtime measurements.
-      computedScopeDispatch = profileComputedScopeDispatch();
-      rawComputedConstruction = profileVynnRawComputedConstruction();
+      const computedScopeDispatch = profileComputedScopeDispatch();
+      const rawComputedConstruction = profileVynnRawComputedConstruction();
 
       const outputPath = resolve(
         process.cwd(),

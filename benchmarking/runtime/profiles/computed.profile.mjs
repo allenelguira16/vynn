@@ -63,7 +63,7 @@ function aggregateAllocationStacks(profile) {
     if (node.selfSize > 0 && frame) {
       const stackKey = stack.slice(-10).reverse().join("\\n  <- ");
       const current = totals.get(stackKey) ?? {
-        allocationSite: stack[0],
+        allocationSite: stack[stack.length - 1],
         stack: stackKey,
         sampledBytes: 0,
       };

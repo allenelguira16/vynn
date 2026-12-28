@@ -38,6 +38,11 @@ function cleanModuleId(id: string): string {
   return resolve(id.split("?", 1)[0]);
 }
 
+/** Checks a path segment rather than a POSIX-only substring. */
+export function isNodeModulesPath(id: string): boolean {
+  return id.replace(/\\/g, "/").toLowerCase().split("/").includes("node_modules");
+}
+
 async function* walkSourceFiles(directory: string): AsyncGenerator<string> {
   let entries;
   try {
@@ -115,7 +120,7 @@ async function collectCompanionExports(
       requested.add(request.importedName);
 
       if (
-        !providerId.includes("/node_modules/") &&
+        !isNodeModulesPath(providerId) &&
         sourceExtensions.has(extname(providerId).toLowerCase()) &&
         !providerId.endsWith(".d.ts") &&
         !providerId.endsWith(".d.mts") &&
@@ -140,9 +145,16 @@ export function vynnOxcPlugin(options: VynnOxcPluginOptions = {}): Plugin {
   let root = process.cwd();
   const companionExportsByModule = new Map<string, Set<string>>();
   let resolveModule: ResolveModule | undefined;
+  let companionRefreshRevision = 0;
 
   const refreshCompanionExports = async (resolveModule: ResolveModule): Promise<void> => {
+    const revision = ++companionRefreshRevision;
     const collected = await collectCompanionExports(root, compilerOptions, resolveModule);
+
+    // HMR updates can overlap while Vite resolves imports. An older scan must
+    // never replace a newer module-to-companion snapshot when it finishes late.
+    if (revision !== companionRefreshRevision) return;
+
     companionExportsByModule.clear();
     for (const [id, names] of collected) companionExportsByModule.set(id, names);
   };
@@ -193,7 +205,7 @@ export function vynnOxcPlugin(options: VynnOxcPluginOptions = {}): Plugin {
 
     transform(source, id) {
       if (enabled === false) return null;
-      if (id.includes("node_modules") || id.startsWith("\0")) return null;
+      if (isNodeModulesPath(id) || id.startsWith("\0")) return null;
 
       const cleanId = id.split("?", 1)[0];
       if (!/\.(?:[cm]?[jt]sx?)$/i.test(cleanId)) return null;

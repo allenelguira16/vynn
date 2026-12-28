@@ -2242,30 +2242,31 @@ function runComputation(computation: Computation): void {
   computation.runID++;
   const runID = computation.runID;
 
-  // Computation nodes are Owners; reruns replace their owned child scope.
-  disposeOwnerScope(computation);
-  const previousCleanup = computation.cleanup;
-  computation.cleanup = undefined;
-  if (previousCleanup) runWithOwner(computation, () => untrack(previousCleanup));
-
-  computation.controller?.abort();
-  if (computation.cancelGenerator) {
-    computation.cancelGenerator();
-    computation.cancelGenerator = undefined;
-    computation.generator = undefined;
-  }
-  let controller: AbortController | undefined;
-  if (computation.kind !== "effect") {
-    controller = computation.initialController ?? new AbortController();
-    computation.initialController = undefined;
-    computation.controller = controller;
-  }
-  detachDependencies(computation);
-  const hydrationAttempt = computation.kind === "effect" && computation.priority === 1
-    ? beginRuntimeHydrationAttempt()
-    : undefined;
-
+  let hydrationAttempt: unknown;
   try {
+    // Computation nodes are Owners; reruns replace their owned child scope.
+    disposeOwnerScope(computation);
+    const previousCleanup = computation.cleanup;
+    computation.cleanup = undefined;
+    if (previousCleanup) runWithOwner(computation, () => untrack(previousCleanup));
+
+    computation.controller?.abort();
+    if (computation.cancelGenerator) {
+      computation.cancelGenerator();
+      computation.cancelGenerator = undefined;
+      computation.generator = undefined;
+    }
+    let controller: AbortController | undefined;
+    if (computation.kind !== "effect") {
+      controller = computation.initialController ?? new AbortController();
+      computation.initialController = undefined;
+      computation.controller = controller;
+    }
+    detachDependencies(computation);
+    hydrationAttempt = computation.kind === "effect" && computation.priority === 1
+      ? beginRuntimeHydrationAttempt()
+      : undefined;
+
     const result = computation.initialResultReady
       ? computation.initialResult
       : executeWithOwner(computation, () =>
@@ -2608,9 +2609,8 @@ export function assertNotInComputedGetter(name: string): void {
 
 export function createStateValue<T>(initial: T): State<T> {
   const source: Source = node();
-  let state!: WritableReactiveRef<T>;
   const record: StateRecord = { source, ref: null as unknown as object, value: initial };
-  state = {
+  const state = {
     get value(): T {
       track(source);
       if (activeDraftUpdate?.rootWrites.has(record)) {
@@ -3323,7 +3323,6 @@ const rawValues = new WeakMap<object, object>();
 const reactiveValues = new WeakMap<object, object>();
 type PropertySourceCache = Source | Source[] | Map<unknown, Source>;
 const propertySources = new WeakMap<object, PropertySourceCache>();
-let suppressedStoreNotifications = 0;
 
 function sameStoreKey(left: unknown, right: unknown): boolean {
   // Match Map's SameValueZero key semantics for NaN and signed zero.
@@ -3471,13 +3470,11 @@ function trackKey(target: object, key: unknown): void {
 }
 
 function triggerKey(target: object, key: unknown): void {
-  if (suppressedStoreNotifications > 0) return;
   const source = getCachedPropertySource(propertySources.get(target), key);
   if (source) notify(source);
 }
 
 function triggerAll(target: object): void {
-  if (suppressedStoreNotifications > 0) return;
   forEachPropertySource(propertySources.get(target), notify);
 }
 
@@ -3495,7 +3492,6 @@ function toReactive<T>(value: T): T {
 }
 
 function triggerAdded(target: object, key: PropertyKey, oldLength?: number): void {
-  if (suppressedStoreNotifications > 0) return;
   triggerKey(target, key);
 
   if (Array.isArray(target)) {
@@ -3515,7 +3511,7 @@ function triggerChanged(
   previous: unknown,
   oldLength?: number
 ): void {
-  if (suppressedStoreNotifications > 0 || Object.is(next, previous)) return;
+  if (Object.is(next, previous)) return;
 
   if (Array.isArray(target) && key === "length") {
     const length = Number(next);
@@ -3537,7 +3533,6 @@ function triggerChanged(
 }
 
 function triggerDeleted(target: object, key: PropertyKey): void {
-  if (suppressedStoreNotifications > 0) return;
   triggerKey(target, key);
   triggerKey(target, Array.isArray(target) ? ARRAY_ITERATE : ITERATE);
 }

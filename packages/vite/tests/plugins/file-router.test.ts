@@ -147,6 +147,48 @@ describe("Vynn App Router transform", () => {
     );
   });
 
+  it("ignores type-only exports when discovering runtime route hooks", () => {
+    const root = createProject();
+    writeAppFile(
+      "src/app/page.tsx",
+      [
+        'export type { BeforeLoad as beforeLoad, SearchSchema as search } from "./types";',
+        "export default function Home() { return null; }",
+      ].join("\n"),
+    );
+    writeAppFile(
+      "src/app/about/page.tsx",
+      [
+        'export { type BeforeLoad as beforeLoad, type SearchSchema as search } from "./types";',
+        "export default function About() { return null; }",
+      ].join("\n"),
+    );
+    writeAppFile(
+      "src/app/collision/page.tsx",
+      [
+        'export type { BeforeLoad as beforeLoad } from "./types";',
+        'export { beforeLoad } from "./runtime";',
+        "export default function Collision() { return null; }",
+      ].join("\n"),
+    );
+
+    const transformed = transformFileRouterCalls(
+      'import { toFileRouter } from "@vynn/router"; const routes = toFileRouter("./app");',
+      resolve(root, "src", "routes.ts"),
+      root,
+    );
+
+    expect(transformed).toContain(
+      '"path":"/src/app/page.tsx","kind":"page","beforeLoad":false,"search":false',
+    );
+    expect(transformed).toContain(
+      '"path":"/src/app/about/page.tsx","kind":"page","beforeLoad":false,"search":false',
+    );
+    expect(transformed).toContain(
+      '"path":"/src/app/collision/page.tsx","kind":"page","beforeLoad":true,"search":false',
+    );
+  });
+
   it("requires page and layout files to have a default export", () => {
     const root = createProject();
     writeAppFile("src/app/page.tsx", "export const page = true;");
