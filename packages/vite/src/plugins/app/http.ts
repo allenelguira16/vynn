@@ -434,12 +434,33 @@ export async function writeResponse(
     if (value !== undefined) res.setHeader(key, value);
   }
 
+  const responseHeaders = response.headers as Headers & {
+    getSetCookie?: () => string[];
+  };
+  const responseCookies = typeof responseHeaders.getSetCookie === "function"
+    ? responseHeaders.getSetCookie.call(responseHeaders)
+    : undefined;
+
   response.headers.forEach((value, key) => {
+    const normalizedKey = key.toLowerCase();
     // The Node server owns transfer-encoding and computes lengths for bodies.
-    if (key.toLowerCase() !== "content-length" && key.toLowerCase() !== "transfer-encoding") {
+    // Set-Cookie is handled separately because Headers.forEach() combines
+    // cookies into a comma-delimited value, which is not a valid cookie list.
+    if (
+      normalizedKey !== "content-length" &&
+      normalizedKey !== "transfer-encoding" &&
+      normalizedKey !== "set-cookie"
+    ) {
       res.setHeader(key, value);
     }
   });
+
+  if (responseCookies && responseCookies.length > 0) {
+    res.setHeader("set-cookie", responseCookies);
+  } else if (!responseCookies && response.headers.has("set-cookie")) {
+    // Retain compatibility with Fetch implementations that lack getSetCookie().
+    res.setHeader("set-cookie", response.headers.get("set-cookie") ?? "");
+  }
 
   if (compression) {
     res.setHeader("Content-Encoding", compression);

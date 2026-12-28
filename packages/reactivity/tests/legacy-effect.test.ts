@@ -298,6 +298,36 @@ describe("reactivity/effect.ts", () => {
     stopRenderEffect();
   });
 
+  it("recovers after a previous render-effect cleanup throws", () => {
+    const count = $state(0);
+    const values: number[] = [];
+    const cleanupError = new Error("cleanup failed");
+
+    const stop = $renderEffect(() => {
+      const value = count.value;
+      values.push(value);
+
+      if (value === 0) {
+        return () => {
+          throw cleanupError;
+        };
+      }
+    });
+
+    expect(() => {
+      count.value = 1;
+    }).toThrow(cleanupError);
+
+    // The failed cleanup must not leave the computation marked as running.
+    // Its previous dependency remains connected so a later update can recover.
+    expect(() => {
+      count.value = 2;
+    }).not.toThrow();
+    expect(values).toEqual([0, 2]);
+
+    stop();
+  });
+
   it("reruns an effect when it invalidates itself during execution", () => {
     const count = $state(0);
     const values: number[] = [];

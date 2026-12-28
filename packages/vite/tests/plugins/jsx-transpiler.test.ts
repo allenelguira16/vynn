@@ -5,9 +5,15 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import vynn from "../../src/index.ts";
-import { vynnOxcPlugin } from "../../src/plugins/jsx-transpiler.ts";
+import { isNodeModulesPath, vynnOxcPlugin } from "../../src/plugins/jsx-transpiler.ts";
 
 describe("Vynn Vite JSX adapter", () => {
+  it("detects dependency paths across Windows and POSIX separators", () => {
+    expect(isNodeModulesPath("/project/node_modules/pkg/index.ts")).toBe(true);
+    expect(isNodeModulesPath("C:\\project\\node_modules\\pkg\\index.ts")).toBe(true);
+    expect(isNodeModulesPath("/project/src/my-node_modules-file.ts")).toBe(false);
+  });
+
   it("returns transformed code and a source map", () => {
     const plugin = vynnOxcPlugin();
     const transform = plugin.transform;
@@ -122,6 +128,95 @@ describe("Vynn Vite JSX adapter", () => {
       }
       expect(inlineResult.code).not.toContain("__vynn_for_MemberCard");
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("does not let an older companion scan overwrite a newer HMR snapshot", async () => {
+    const root = await mkdtemp(join(tmpdir(), "vynn-for-companion-race-"));
+    const sourceDirectory = join(root, "src");
+    const providerPath = join(sourceDirectory, "cards.tsx");
+    const importerPath = join(sourceDirectory, "page.tsx");
+    const providerSource = "export function MemberCard(props) { return <li>{props.name}</li>; }";
+    const namedCallbackSource = [
+      'import { MemberCard } from "./cards.tsx";',
+      "export function Page() { return <ul>{members.map(MemberCard)}</ul>; }",
+    ].join("\n");
+    const inlineCallbackSource = [
+      'import { MemberCard } from "./cards.tsx";',
+      "export function Page() { return <ul>{members.map(() => <MemberCard />)}</ul>; }",
+    ].join("\n");
+
+    let enteredBlockedResolve!: () => void;
+    let releaseBlockedResolve!: () => void;
+    const blockedResolveEntered = new Promise<void>((resolve) => {
+      enteredBlockedResolve = resolve;
+    });
+    const blockedResolve = new Promise<void>((resolve) => {
+      releaseBlockedResolve = resolve;
+    });
+    let blockNextResolve = false;
+    let didBlockResolve = false;
+
+    const resolveModule = async (source: string, importer: string) => {
+      if (blockNextResolve && !didBlockResolve) {
+        didBlockResolve = true;
+        enteredBlockedResolve();
+        await blockedResolve;
+      }
+
+      return {
+        id: resolve(dirname(importer), source),
+        external: false,
+      };
+    };
+
+    try {
+      await mkdir(sourceDirectory, { recursive: true });
+      await writeFile(providerPath, providerSource);
+      await writeFile(importerPath, namedCallbackSource);
+
+      const plugin = vynnOxcPlugin();
+      const configResolved = plugin.configResolved;
+      if (typeof configResolved === "function") {
+        configResolved.call({} as never, { root } as never);
+      }
+
+      if (typeof plugin.buildStart !== "function" || typeof plugin.handleHotUpdate !== "function" ||
+          typeof plugin.transform !== "function") {
+        throw new Error("Expected the JSX plugin to expose its build and HMR hooks.");
+      }
+
+      await plugin.buildStart.call({ resolve: resolveModule } as never);
+
+      const handleHotUpdate = plugin.handleHotUpdate;
+      const updateContext = {
+        file: importerPath,
+        timestamp: Date.now(),
+        modules: [],
+        read: async () => namedCallbackSource,
+        server: { moduleGraph: { getModuleById: () => undefined, invalidateModule() {} } },
+      };
+
+      blockNextResolve = true;
+      const olderUpdate = handleHotUpdate.call({} as never, updateContext as never);
+      await blockedResolveEntered;
+
+      // The newer source no longer passes the imported component as a mapper.
+      await writeFile(importerPath, inlineCallbackSource);
+      await handleHotUpdate.call({} as never, updateContext as never);
+
+      // Let the stale scan finish last. It must not republish its old request.
+      releaseBlockedResolve();
+      await olderUpdate;
+
+      const transformed = plugin.transform.call({} as never, providerSource, providerPath);
+      if (!transformed || typeof transformed === "string") {
+        throw new Error("Expected the provider module to be transformed.");
+      }
+      expect(transformed.code).not.toContain("__vynn_for_MemberCard");
+    } finally {
+      releaseBlockedResolve();
       await rm(root, { recursive: true, force: true });
     }
   });

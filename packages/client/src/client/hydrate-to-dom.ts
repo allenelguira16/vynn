@@ -10,9 +10,12 @@ import { setStaticTemplateHydrator } from "@vynn/render";
 import { HTML_NAMESPACE, getChildDOMNamespace, withDOMNamespace } from "@vynn/render";
 import { resolveNode } from "@vynn/render";
 import {
+  beginHydrationClaim,
   claimHydrationElement,
   claimHydrationText,
   isHydrationClaimActive,
+  rollbackHydrationClaim,
+  skipHydrationSubtree,
   withHydration,
 } from "./hydration";
 import {
@@ -34,15 +37,25 @@ function hydrateStaticTemplate(root: Element): Element {
     root.namespaceURI,
   );
 
-  const claimChildren = (expectedParent: Node): void => {
+  const claimChildren = (expectedParent: Node, claimedParent: Node): void => {
     let child = expectedParent.firstChild;
 
-    while (child) {
+    while (child && compatible) {
       const next = child.nextSibling;
 
       if (child.nodeType === Node.ELEMENT_NODE) {
         const expected = child as Element;
+        const snapshot = beginHydrationClaim();
         const claimed = claimHydrationElement<Element>();
+
+        // A missing nested server node can make the global claim cursor point
+        // at the next component's root. Roll that claim back before replacing
+        // the current template, otherwise the sibling loses its hydration slot.
+        if (!claimed || !claimedParent.contains(claimed)) {
+          rollbackHydrationClaim(snapshot);
+          compatible = false;
+          return;
+        }
 
         if (
           !isHydrationElementCompatible(
@@ -52,25 +65,45 @@ function hydrateStaticTemplate(root: Element): Element {
           )
         ) {
           compatible = false;
+          skipHydrationSubtree(claimed);
+          return;
         }
 
-        claimChildren(expected);
+        claimChildren(expected, claimed);
       } else if (child.nodeType === Node.TEXT_NODE) {
-        if (!synchronizeHydrationText(claimHydrationText(), child.nodeValue ?? "")) {
+        const snapshot = beginHydrationClaim();
+        const claimed = claimHydrationText();
+
+        if (!claimed || !claimedParent.contains(claimed)) {
+          rollbackHydrationClaim(snapshot);
           compatible = false;
+          return;
+        }
+
+        if (!synchronizeHydrationText(claimed, child.nodeValue ?? "")) {
+          compatible = false;
+          return;
         }
       } else if (
         child.nodeType === Node.COMMENT_NODE &&
         (child as Comment).data === EMPTY_TEXT_SSR_MARKER
       ) {
-        if (!claimHydrationText()) compatible = false;
+        const snapshot = beginHydrationClaim();
+        const claimed = claimHydrationText();
+
+        if (!claimed || !claimedParent.contains(claimed)) {
+          rollbackHydrationClaim(snapshot);
+          compatible = false;
+          return;
+        }
       }
 
       child = next;
     }
   };
 
-  claimChildren(root);
+  if (compatible) claimChildren(root, claimedRoot);
+  else skipHydrationSubtree(claimedRoot);
 
   if (compatible && claimedRoot) return claimedRoot;
 

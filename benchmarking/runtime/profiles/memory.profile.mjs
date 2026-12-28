@@ -404,7 +404,7 @@ async function profileVynnAllocations(runtime, rowCount, mode) {
       // be attributed to the Vynn operation that caused their allocation.
       const stackKey = stack.slice(-8).reverse().join("\\n  <- ");
       const current = totals.get(stackKey) ?? {
-        allocationSite: stack[0],
+        allocationSite: stack[stack.length - 1],
         stack: stackKey,
         allocatedBytes: 0,
       };
