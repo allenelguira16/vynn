@@ -206,6 +206,50 @@ describe("Vite request adapter", () => {
 });
 
 describe("Vite response headers", () => {
+  it("preserves multiple Set-Cookie response headers as separate cookies", async () => {
+    const cookies = [
+      "session=active; Path=/; HttpOnly; SameSite=Lax",
+      "theme=dark; Expires=Wed, 21 Oct 2030 07:28:00 GMT; Path=/",
+    ];
+    const server = createServer((_req, res) => {
+      const headers = new Headers();
+      for (const cookie of cookies) headers.append("set-cookie", cookie);
+
+      void writeResponse(res, new Response("ok", { headers })).catch((error: unknown) => {
+        res.destroy(error instanceof Error ? error : new Error(String(error)));
+      });
+    });
+
+    server.listen(0, "127.0.0.1");
+    await new Promise<void>((resolveListen) => server.once("listening", resolveListen));
+
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("Test server did not bind a TCP port");
+      }
+
+      const response = await new Promise<string[] | undefined>((resolveResponse, rejectResponse) => {
+        const request = httpRequest(
+          { host: "127.0.0.1", port: address.port, path: "/" },
+          (incoming) => {
+            incoming.resume();
+            incoming.once("end", () => resolveResponse(incoming.headers["set-cookie"]));
+            incoming.once("error", rejectResponse);
+          },
+        );
+        request.once("error", rejectResponse);
+        request.end();
+      });
+
+      expect(response).toEqual(cookies);
+    } finally {
+      await new Promise<void>((resolveClose, rejectClose) => {
+        server.close((error) => (error ? rejectClose(error) : resolveClose()));
+      });
+    }
+  });
+
   it("applies configured headers as defaults and lets response headers override them", async () => {
     const server = createServer((_req, res) => {
       void writeResponse(

@@ -333,6 +333,44 @@ export function getServerRenderedHydrationScopeRange(
  * independent, so sibling boundaries can hydrate in whichever order their
  * dynamic imports resolve.
  */
+/**
+ * Advances the active claim queues past the descendants of a server element
+ * that cannot be reused. The flattened queues omit lazy/scope-owned nodes, so
+ * checking the actual queued nodes preserves those independent boundaries.
+ */
+export function skipHydrationSubtree(root: Element): void {
+  const boundary = getActiveHydrationBoundary();
+  const scope = boundary?.scope;
+  const elements = scope?.elements ?? serverRenderedElements;
+  const texts = scope?.texts ?? serverRenderedTexts;
+
+  const containsDescendant = (node: Node): boolean => root !== node && root.contains(node);
+
+  while (
+    (scope?.elementIndex ?? hydrationElementIndex) < elements.length &&
+    containsDescendant(elements[scope?.elementIndex ?? hydrationElementIndex])
+  ) {
+    if (scope) scope.elementIndex++;
+    else hydrationElementIndex++;
+  }
+
+  while (
+    (scope?.textIndex ?? hydrationTextIndex) < texts.length &&
+    containsDescendant(texts[scope?.textIndex ?? hydrationTextIndex])
+  ) {
+    if (scope) scope.textIndex++;
+    else hydrationTextIndex++;
+  }
+
+  if (scope) {
+    if (boundary?.key === HYDRATION_SCOPE) finishHydrationScopeIfClaimed(scope);
+    else finishIfClaimed(scope);
+  } else {
+    releaseRootHydrationNodes();
+    scheduleAfterHydrationCheck();
+  }
+}
+
 export function claimHydrationElement<T extends Element>() {
   if (areHydrationClaimsDisabled()) return undefined;
 
@@ -413,7 +451,7 @@ export function withServerRenderedLazy<T>(lazyID: string, callback: () => T): T 
 
   // Keep this scope on a dedicated owner. Writing it to the caller's owner
   // would leak the lazy boundary into sibling route renders created later.
-  const owner = createOwner(undefined, { identity: false });
+  const owner = createOwner(getOwner(), { identity: false });
 
   return runWithOwner(owner, () => {
     setOwnerContext(LAZY_HYDRATION, scope);

@@ -107,7 +107,7 @@ function parseModule(source: string, filePath: string): AstNode {
   const parsed = parseSync(filePath, source, {
     lang,
     sourceType: "module",
-    astType: "js",
+    astType: "ts",
     preserveParens: false,
     showSemanticErrors: false,
   } as never) as unknown as { program: AstNode };
@@ -136,6 +136,29 @@ function getSpecialFileExports(
   let hasBeforeLoad = false;
   let hasSearch = false;
 
+  // OXC does not consistently expose whole-statement type-only re-export metadata.
+  // Record type-only exported names from source, then match them to AST specifiers.
+  const typeOnlyReexports = new Set<string>();
+  const typeOnlyReexportSpecifiers = new Set<string>();
+  const typeOnlyReexportPattern =
+    /\bexport\s+type\s*\{([^}]*)\}\s*from\s*(['"])(.*?)\2/g;
+
+  for (const match of source.matchAll(typeOnlyReexportPattern)) {
+    const sourcePath = match[3];
+    for (const rawSpecifier of match[1].split(",")) {
+      const specifier = rawSpecifier.trim();
+      if (!specifier) continue;
+
+      const [localName, exportedName] = specifier.split(/\s+as\s+/);
+      const local = localName.trim();
+      const exported = (exportedName ?? localName).trim();
+      if (local && exported) {
+        typeOnlyReexports.add(JSON.stringify([sourcePath, local, exported]));
+        typeOnlyReexportSpecifiers.add(JSON.stringify([local, exported]));
+      }
+    }
+  }
+
   for (const statement of body) {
     if (statement.type === "ExportDefaultDeclaration") {
       hasDefault = true;
@@ -144,25 +167,43 @@ function getSpecialFileExports(
 
     if (statement.type !== "ExportNamedDeclaration") continue;
 
-    const declaration = asNode(statement.declaration);
+    // Type-only declarations do not become runtime exports.
+    if (statement.exportKind !== "type") {
+      const declaration = asNode(statement.declaration);
 
-    if (declaration?.type === "FunctionDeclaration" && getName(declaration.id) === "beforeLoad") {
-      hasBeforeLoad = true;
-    }
+      if (
+        declaration?.type === "FunctionDeclaration" &&
+        declaration.declare !== true &&
+        getName(declaration.id) === "beforeLoad"
+      ) {
+        hasBeforeLoad = true;
+      }
 
-    if (declaration?.type === "VariableDeclaration") {
-      for (const declarator of asNodes(declaration.declarations)) {
-        if (getName(declarator.id) === "beforeLoad") {
-          hasBeforeLoad = true;
-        }
-        if (getName(declarator.id) === "search") {
-          hasSearch = true;
+      if (declaration?.type === "VariableDeclaration" && declaration.declare !== true) {
+        for (const declarator of asNodes(declaration.declarations)) {
+          if (getName(declarator.id) === "beforeLoad") {
+            hasBeforeLoad = true;
+          }
+          if (getName(declarator.id) === "search") {
+            hasSearch = true;
+          }
         }
       }
     }
 
     for (const specifier of asNodes(statement.specifiers)) {
       const exportedName = getName(specifier.exported);
+      const localName = getName(specifier.local);
+      const sourcePath = getStringLiteral(statement.source);
+      const isTypeOnlyReexport = localName && exportedName && (
+        sourcePath
+          ? typeOnlyReexports.has(JSON.stringify([sourcePath, localName, exportedName]))
+          : typeOnlyReexportSpecifiers.has(JSON.stringify([localName, exportedName]))
+      );
+      if (specifier.exportKind === "type" || isTypeOnlyReexport) {
+        continue;
+      }
+
       if (exportedName === "default") hasDefault = true;
       if (exportedName === "beforeLoad") hasBeforeLoad = true;
       if (exportedName === "search") hasSearch = true;

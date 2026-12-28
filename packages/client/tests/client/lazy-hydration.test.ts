@@ -175,6 +175,22 @@ describe("client lazy and scoped hydration", () => {
     }
   });
 
+  it("disposes lazy hydration owners with their parent render scope", () => {
+    const parentOwner = createOwner(null);
+    let nestedOwner: ReturnType<typeof createOwner> | undefined;
+
+    runWithOwner(parentOwner, () => {
+      withServerRenderedLazy("owned-lazy-boundary", () => {
+        nestedOwner = createOwner();
+        finishServerRenderedLazy("owned-lazy-boundary");
+      });
+    });
+
+    expect(nestedOwner?.disposed).toBe(false);
+    disposeOwner(parentOwner);
+    expect(nestedOwner?.disposed).toBe(true);
+  });
+
   it("does not let a client-only scope consume root hydration nodes", () => {
     const root = document.createElement("main");
     root.innerHTML = "<button>Server button</button>";

@@ -80,6 +80,58 @@ describe("client template hydration", () => {
     unmount();
   });
 
+  it("keeps following sibling claims aligned after a nested server shape mismatch", () => {
+    const root = document.createElement("main");
+    root.innerHTML =
+      "<div><article><strong>Server nested content</strong></article></div>" +
+      "<p>Server sibling</p>";
+    const serverSibling = root.querySelector("p");
+    const createMain = $staticTemplate<HTMLDivElement>(
+      "<div><span>Client nested content</span></div>",
+    );
+    const createSibling = $staticTemplate<HTMLParagraphElement>(
+      "<p>Client sibling</p>",
+    );
+
+    const unmount = hydrateToDOM(
+      () => [createMain(), createSibling()] as never,
+      root,
+    );
+
+    expect(root.children).toHaveLength(2);
+    expect(root.children[0].localName).toBe("div");
+    expect(root.children[1]).toBe(serverSibling);
+    expect(root.children[1].textContent).toBe("Client sibling");
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
+  it("does not consume the next sibling when a nested server child is missing", () => {
+    const root = document.createElement("main");
+    root.innerHTML = "<div></div><p>Server sibling</p>";
+    const serverSibling = root.querySelector("p");
+    const createMain = $staticTemplate<HTMLDivElement>(
+      "<div><span>Client nested content</span></div>",
+    );
+    const createSibling = $staticTemplate<HTMLParagraphElement>(
+      "<p>Client sibling</p>",
+    );
+
+    const unmount = hydrateToDOM(
+      () => [createMain(), createSibling()] as never,
+      root,
+    );
+
+    expect(root.children).toHaveLength(2);
+    expect(root.children[0].querySelector("span")?.textContent).toBe("Client nested content");
+    expect(root.children[1]).toBe(serverSibling);
+    expect(root.children[1].textContent).toBe("Client sibling");
+
+    unmount();
+    expect(root.childNodes).toHaveLength(0);
+  });
+
   it("claims an empty-text SSR marker while reusing static server nodes", () => {
     const root = document.createElement("main");
     root.innerHTML = "<div><span>Server text</span><!--$0--><b>After</b></div>";
