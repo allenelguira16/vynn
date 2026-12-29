@@ -89,6 +89,28 @@ export function removeManagedRange(
 }
 
 /**
+ * Returns whether the live nodes between the range boundaries exactly match
+ * the previous render. This allows common append/truncate operations to avoid
+ * allocating a Set and running the general reorder algorithm.
+ */
+function matchesManagedRangeSequence(
+  parent: Node,
+  start: Node,
+  end: Node,
+  nodes: readonly Node[],
+): boolean {
+  if (getParent(start) !== parent || getParent(end) !== parent) return false;
+
+  let cursor = getNextSibling(start);
+  for (const node of nodes) {
+    if (cursor !== node) return false;
+    cursor = getNextSibling(cursor!);
+  }
+
+  return cursor === end;
+}
+
+/**
  * Reconciles a managed range while preserving the position of already-correct
  * nodes. The callback owns removal semantics because each caller has a
  * different lifecycle policy for nodes that leave its range.
@@ -102,6 +124,64 @@ export function reconcileManagedRangeNodes(
   remove: (parent: Node, node: Node) => void,
 ): boolean {
   if (getParent(start) !== parent || getParent(end) !== parent) return false;
+
+  if (matchesManagedRangeSequence(parent, start, end, previousNodes)) {
+    const previousLength = previousNodes.length;
+    const nextLength = nextNodes.length;
+
+    // Exact prefix retention covers no-op updates, initial insertion, and append.
+    if (nextLength >= previousLength) {
+      let retainsPrefix = true;
+      for (let index = 0; index < previousLength; index++) {
+        if (nextNodes[index] !== previousNodes[index]) {
+          retainsPrefix = false;
+          break;
+        }
+      }
+
+      if (retainsPrefix) {
+        for (let index = previousLength; index < nextLength; index++) {
+          insertBefore(parent, nextNodes[index]!, end);
+        }
+        return true;
+      }
+    } else {
+      // A shorter exact prefix is a tail removal (including clearing the range).
+      let retainsPrefix = true;
+      for (let index = 0; index < nextLength; index++) {
+        if (nextNodes[index] !== previousNodes[index]) {
+          retainsPrefix = false;
+          break;
+        }
+      }
+
+      if (retainsPrefix) {
+        for (let index = nextLength; index < previousLength; index++) {
+          const node = previousNodes[index]!;
+          if (getParent(node) === parent) remove(parent, node);
+        }
+        return true;
+      }
+
+      // A shorter exact suffix is a head removal. Retained nodes stay in place.
+      const offset = previousLength - nextLength;
+      let retainsSuffix = true;
+      for (let index = 0; index < nextLength; index++) {
+        if (nextNodes[index] !== previousNodes[offset + index]) {
+          retainsSuffix = false;
+          break;
+        }
+      }
+
+      if (retainsSuffix) {
+        for (let index = 0; index < offset; index++) {
+          const node = previousNodes[index]!;
+          if (getParent(node) === parent) remove(parent, node);
+        }
+        return true;
+      }
+    }
+  }
 
   const nextSet = new Set(nextNodes);
 
