@@ -55,7 +55,7 @@ type Harness = {
 };
 
 type Framework = {
-  name: "Vynn" | "Solid 2.0";
+  name: "Vynn" | "Solid 2.0" | "DOM keyed" | "DOM positional";
   create(rowCount: number): Harness;
   mount(harness: Harness, host: HTMLDivElement): () => void;
   flush(): void;
@@ -434,6 +434,223 @@ function createRows(rowCount: number): Row[] {
   }));
 }
 
+
+function createDOMRow(row: Row): HTMLTableRowElement {
+  const element = document.createElement("tr");
+  const idCell = document.createElement("td");
+  const valueCell = document.createElement("td");
+
+  idCell.textContent = String(row.id);
+  valueCell.textContent = "Hi key-" + row.value;
+  element.append(idCell, valueCell);
+  return element;
+}
+
+function setDOMRow(node: HTMLTableRowElement, row: Row): void {
+  const idCell = node.cells.item(0);
+  const valueCell = node.cells.item(1);
+  if (!idCell || !valueCell) {
+    throw new Error("DOM benchmark row is missing a cell.");
+  }
+  idCell.textContent = String(row.id);
+  valueCell.textContent = "Hi key-" + row.value;
+}
+
+/**
+ * A framework-free lower bound for the same two-cell row workload. Keyed mode
+ * preserves row-node identity by id; positional mode preserves identity by index.
+ */
+function createDOMHarness(rowCount: number, keyed: boolean): Harness {
+  let rows: Row[] = [];
+  let table: HTMLTableElement | undefined;
+  let body: HTMLTableSectionElement | undefined;
+  let nextId = rowCount + 1;
+  const keyedNodes = keyed ? new Map<number, HTMLTableRowElement>() : undefined;
+  const positionalNodes: HTMLTableRowElement[] = [];
+
+  const getBody = (): HTMLTableSectionElement => {
+    if (!body) throw new Error("DOM benchmark has not been mounted.");
+    return body;
+  };
+
+  const getNode = (index: number, row: Row): HTMLTableRowElement => {
+    if (keyed) {
+      const node = keyedNodes!.get(row.id);
+      if (!node) throw new Error("DOM benchmark is missing row " + row.id + ".");
+      return node;
+    }
+    const node = positionalNodes[index];
+    if (!node) throw new Error("DOM benchmark is missing positional row " + index + ".");
+    return node;
+  };
+
+  const syncPositionalNodes = (): void => {
+    for (let index = 0; index < rows.length; index++) {
+      setDOMRow(positionalNodes[index]!, rows[index]!);
+    }
+  };
+
+  const appendNewRows = (items: readonly Row[]): void => {
+    const parent = getBody();
+    if (keyed) {
+      for (const row of items) {
+        const node = createDOMRow(row);
+        keyedNodes!.set(row.id, node);
+        parent.appendChild(node);
+      }
+    } else {
+      for (const row of items) {
+        const node = createDOMRow(row);
+        positionalNodes.push(node);
+        parent.appendChild(node);
+      }
+    }
+  };
+
+  const App = (): HTMLTableElement => {
+    rows = createRows(rowCount);
+    table = document.createElement("table");
+    body = document.createElement("tbody");
+    table.appendChild(body);
+    appendNewRows(rows);
+    return table;
+  };
+
+  return {
+    App,
+    updateOne(): void {
+      const index = Math.floor(rows.length / 2);
+      const row = rows[index]!;
+      row.value++;
+      const valueCell = getNode(index, row).cells.item(1);
+      if (!valueCell) throw new Error("DOM benchmark row is missing its value cell.");
+      valueCell.textContent = "Hi key-" + row.value;
+    },
+    updateAll(): void {
+      for (let index = 0; index < rows.length; index++) {
+        const row = rows[index]!;
+        row.value++;
+        const valueCell = getNode(index, row).cells.item(1);
+        if (!valueCell) throw new Error("DOM benchmark row is missing its value cell.");
+        valueCell.textContent = "Hi key-" + row.value;
+      }
+    },
+    reverse(): void {
+      rows.reverse();
+      if (keyed) {
+        const fragment = document.createDocumentFragment();
+        for (const row of rows) fragment.appendChild(getNode(0, row));
+        getBody().appendChild(fragment);
+      } else {
+        syncPositionalNodes();
+      }
+    },
+    append(count: number): void {
+      const added: Row[] = [];
+      for (let index = 0; index < count; index++) {
+        const id = nextId++;
+        added.push({ id, value: id });
+      }
+      rows.push(...added);
+      appendNewRows(added);
+    },
+    appendRows(items: Row[]): void {
+      rows.push(...items);
+      appendNewRows(items);
+    },
+    removeFirst(count: number): Row[] {
+      const removed = rows.slice(0, count);
+      rows.splice(0, count);
+
+      if (keyed) {
+        for (const row of removed) {
+          const node = keyedNodes!.get(row.id);
+          node?.parentNode?.removeChild(node);
+          keyedNodes!.delete(row.id);
+        }
+      } else {
+        syncPositionalNodes();
+        const removedNodes = positionalNodes.splice(rows.length);
+        for (const node of removedNodes) node.parentNode?.removeChild(node);
+      }
+
+      return removed;
+    },
+    removeLast(count: number): Row[] {
+      const removed = rows.slice(-count);
+      rows.splice(-count, count);
+
+      if (keyed) {
+        for (const row of removed) {
+          const node = keyedNodes!.get(row.id);
+          node?.parentNode?.removeChild(node);
+          keyedNodes!.delete(row.id);
+        }
+      } else {
+        const removedNodes = positionalNodes.splice(rows.length);
+        for (const node of removedNodes) node.parentNode?.removeChild(node);
+      }
+
+      return removed;
+    },
+    prepend(items: Row[]): void {
+      rows.unshift(...items);
+
+      if (keyed) {
+        const fragment = document.createDocumentFragment();
+        for (const row of items) {
+          const node = createDOMRow(row);
+          keyedNodes!.set(row.id, node);
+          fragment.appendChild(node);
+        }
+        getBody().insertBefore(fragment, getBody().firstChild);
+      } else {
+        while (positionalNodes.length < rows.length) {
+          const index = positionalNodes.length;
+          const node = createDOMRow(rows[index]!);
+          positionalNodes.push(node);
+          getBody().appendChild(node);
+        }
+        syncPositionalNodes();
+      }
+    },
+    get length(): number {
+      return rows.length;
+    },
+    get firstRow(): Row | undefined {
+      return rows[0];
+    },
+    get middleRow(): Row | undefined {
+      return rows[Math.floor(rows.length / 2)];
+    },
+    get lastRow(): Row | undefined {
+      return rows[rows.length - 1];
+    },
+  };
+}
+
+const keyedDOMFramework: Framework = {
+  name: "DOM keyed",
+  create: (rowCount) => createDOMHarness(rowCount, true),
+  mount: (harness, host) => {
+    const root = harness.App();
+    host.appendChild(root);
+    return () => root.parentNode?.removeChild(root);
+  },
+  flush: () => {},
+};
+
+const positionalDOMFramework: Framework = {
+  name: "DOM positional",
+  create: (rowCount) => createDOMHarness(rowCount, false),
+  mount: (harness, host) => {
+    const root = harness.App();
+    host.appendChild(root);
+    return () => root.parentNode?.removeChild(root);
+  },
+  flush: () => {},
+};
+
 const positionalFrameworks: Framework[] = [
   {
     name: "Vynn",
@@ -729,8 +946,8 @@ describe("Vynn renderer compared with Solid 2.0", () => {
 
       const measurements: Measurement[] = [];
       const suites = [
-        { identity: "keyed", frameworks },
-        { identity: "positional", frameworks: positionalFrameworks },
+        { identity: "keyed", frameworks: [...frameworks, keyedDOMFramework] },
+        { identity: "positional", frameworks: [...positionalFrameworks, positionalDOMFramework] },
       ] as const;
 
       for (const suite of suites) {
