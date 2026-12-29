@@ -278,8 +278,8 @@ export function unregisterOwnerNode(node: Node, owner: Owner): void {
 export function unregisterOwnerNodes(owner: Owner): void {
   const nodes = ownerNodes.get(owner);
   if (nodes instanceof Set) {
-    // unregisterOwnerNode mutates the Set, so iterate a stable snapshot.
-    for (const node of [...nodes]) unregisterOwnerNode(node, owner);
+    // Set iteration remains stable when the current entry is deleted.
+    for (const node of nodes) unregisterOwnerNode(node, owner);
   } else if (nodes) {
     unregisterOwnerNode(nodes, owner);
   }

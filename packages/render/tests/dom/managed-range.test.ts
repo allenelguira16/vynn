@@ -103,6 +103,83 @@ describe("dom/managed-range.ts", () => {
     expect(removed).toEqual([obsolete, leftover]);
   });
 
+  it("uses the append fast path while preserving the existing range nodes", () => {
+    const parent = document.createElement("div");
+    const start = document.createTextNode("");
+    const retained = document.createElement("span");
+    const end = document.createTextNode("");
+    const outside = document.createElement("i");
+    const added = document.createElement("strong");
+    parent.append(start, retained, end, outside);
+    const range = createManagedRange(start, end);
+    const remove = vi.fn((node: Node) => node.parentNode?.removeChild(node));
+
+    expect(range.reconcile(parent, [retained], [retained, added], remove)).toBe(true);
+    expect([...parent.childNodes]).toEqual([start, retained, added, end, outside]);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("uses the tail-removal fast path for a retained prefix", () => {
+    const parent = document.createElement("div");
+    const start = document.createTextNode("");
+    const first = document.createElement("span");
+    const second = document.createElement("strong");
+    const third = document.createElement("b");
+    const end = document.createTextNode("");
+    const outside = document.createElement("i");
+    parent.append(start, first, second, third, end, outside);
+    const range = createManagedRange(start, end);
+    const removed: Node[] = [];
+
+    expect(range.reconcile(parent, [first, second, third], [first], (_parent, node) => {
+      removed.push(node);
+      node.parentNode?.removeChild(node);
+    })).toBe(true);
+
+    expect(removed).toEqual([second, third]);
+    expect([...parent.childNodes]).toEqual([start, first, end, outside]);
+  });
+
+  it("uses the head-removal fast path for a retained suffix", () => {
+    const parent = document.createElement("div");
+    const start = document.createTextNode("");
+    const first = document.createElement("span");
+    const second = document.createElement("strong");
+    const third = document.createElement("b");
+    const end = document.createTextNode("");
+    const outside = document.createElement("i");
+    parent.append(start, first, second, third, end, outside);
+    const range = createManagedRange(start, end);
+    const removed: Node[] = [];
+
+    expect(range.reconcile(parent, [first, second, third], [third], (_parent, node) => {
+      removed.push(node);
+      node.parentNode?.removeChild(node);
+    })).toBe(true);
+
+    expect(removed).toEqual([first, second]);
+    expect([...parent.childNodes]).toEqual([start, third, end, outside]);
+  });
+
+  it("falls back to general reconciliation when the live range has unexpected nodes", () => {
+    const parent = document.createElement("div");
+    const start = document.createTextNode("");
+    const retained = document.createElement("span");
+    const unexpected = document.createElement("b");
+    const end = document.createTextNode("");
+    parent.append(start, retained, unexpected, end);
+    const range = createManagedRange(start, end);
+    const removed: Node[] = [];
+
+    expect(range.reconcile(parent, [retained], [retained], (_parent, node) => {
+      removed.push(node);
+      node.parentNode?.removeChild(node);
+    })).toBe(true);
+
+    expect(removed).toEqual([unexpected]);
+    expect([...parent.childNodes]).toEqual([start, retained, end]);
+  });
+
   it("does not mutate a range whose boundaries are not in the supplied parent", () => {
     const parent = document.createElement("div");
     const otherParent = document.createElement("div");
